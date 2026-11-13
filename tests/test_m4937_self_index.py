@@ -81,37 +81,26 @@ def test_explain_real_queries_hit():
     assert _hits == len(_samples), f"只命中 {_hits}/{len(_samples)}"
 
 
-def test_shadow_log_writes():
+def test_shadow_log_writes(tmp_path, monkeypatch):
+    # 493.31 刀2：原用例直接备份/删除/还原**生产** data/monitor/self_query_shadow.jsonl
+    # （哪怕还原，mtime 也被改写）。改为注入 tmp 路径，生产观测面只由活体写。
     import os as _os
     from nucleus.self_index import fastpath as _fp
-    _p = _os.path.join("data", "monitor", "self_query_shadow.jsonl")
-    # 备份并清空，保证断言只覆盖本次写入
-    _backup = None
-    if _os.path.isfile(_p):
-        with open(_p, "r", encoding="utf-8") as _f:
-            _backup = _f.read()
-        _os.remove(_p)
-    try:
-        _fp.record_self_query_shadow(
-            "胃在哪",
-            {"answer": "胃 在代码路径 x", "action_id": "organ.location",
-             "organ": "胃", "confidence": 0.9, "intent": "location", "elapsed_ms": 1.0})
-        assert _os.path.isfile(_p)
-        _lines = open(_p, encoding="utf-8").read().strip().splitlines()
-        assert len(_lines) == 1
-        _row = json.loads(_lines[0])
-        assert _row["query"] == "胃在哪"
-        assert _row["action_id"] == "organ.location"
-        assert _row["organ"] == "胃"
-        assert _row["confidence"] == 0.9
-        assert _row["would_answer"] == "胃 在代码路径 x"
-    finally:
-        if _backup is None:
-            if _os.path.isfile(_p):
-                _os.remove(_p)
-        else:
-            with open(_p, "w", encoding="utf-8") as _f:
-                _f.write(_backup)
+    _p = str(tmp_path / "shadow.jsonl")
+    monkeypatch.setattr(_fp, "_SHADOW_PATH_OVERRIDE", _p, raising=False)
+    _fp.record_self_query_shadow(
+        "胃在哪",
+        {"answer": "胃 在代码路径 x", "action_id": "organ.location",
+         "organ": "胃", "confidence": 0.9, "intent": "location", "elapsed_ms": 1.0})
+    assert _os.path.isfile(_p)
+    _lines = open(_p, encoding="utf-8").read().strip().splitlines()
+    assert len(_lines) == 1
+    _row = json.loads(_lines[0])
+    assert _row["query"] == "胃在哪"
+    assert _row["action_id"] == "organ.location"
+    assert _row["organ"] == "胃"
+    assert _row["confidence"] == 0.9
+    assert _row["would_answer"] == "胃 在代码路径 x"
 
 
 # ── 493.7-2 动作层硬 bug ──

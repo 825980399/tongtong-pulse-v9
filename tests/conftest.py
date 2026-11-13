@@ -745,3 +745,272 @@ def m366_per_test_data_attribution(request):
     _m366_write_report("last_tree_per_test.json",
                        {"state": "collecting", "scope": "per_test",
                         "dirty_cases": _acc})
+
+
+# ============================================================ ★493.31 刀2：生产观测面隔离
+#: 任务书要求：跑一遍全量 pytest 后 ``data/monitor/*`` / ``data/self_index/*`` /
+#: ``data/verification_learning.json`` 的 mtime 与内容零变化，生产观测面只由活体写。
+#:
+#: 既有 m366/m369 两个重定向 fixture 都被 ``is_framework_running()`` 门控：活体
+#: pid49924 在跑 main.py ⇒ 判定 True ⇒ 它们全部 ``yield {}` 跳过，这正是 493 系列
+#: 测试持续写生产 data/ 的根因。本 fixture **不受该门控**，会话级无条件生效：
+#:   * 只改「写目标」到会话 tmp 沙箱，不碰读路径（读生产数据做现状断言仍可用）；
+#:   * 显式传 ``root=`` / ``file_path=`` 的隔离用例完全不受影响；
+#:   * 逐用例 stat 快照做归因（只 stat，不做 4.9G 全树扫描），会话结束落报告。
+_M49331_WATCH = (
+    os.path.join("data", "monitor"),
+    os.path.join("data", "self_index"),
+)
+_M49331_WATCH_FILES = (os.path.join("data", "verification_learning.json"),)
+_M49331_DIRTY_CASES: dict = {}
+_M49331_SANDBOX_PATHS: dict = {}
+_M49331_BLOCKED_WRITES: list = []
+
+
+def m49331_is_production_target(path) -> bool:
+    """该路径是否落在被看守的生产观测面（绝对化后比较，兼容 chdir 用例）。"""
+    try:
+        _p = os.path.abspath(os.fspath(path))
+    except (TypeError, ValueError) as _e:
+        silent_exc(_e, where="conftest.m49331_is_production_target",
+                   level="debug")
+        return False
+    _root = os.path.abspath(ROOT)
+    if not _p.startswith(_root + os.sep):
+        return False
+    _rel = os.path.relpath(_p, _root).replace("\\", "/")
+    return (_rel.startswith("data/monitor/")
+            or _rel.startswith("data/self_index/")
+            or _rel == "data/verification_learning.json")
+
+
+def m49331_install_write_guard() -> list:
+    """★刀2 硬证据：在 pytest 进程内拦截一切「写生产观测面」的调用。
+
+    ``PULSE_M49331_GUARD=1`` 时启用：任何以写模式 open / os.replace /
+    os.remove / shutil.copy* 指向生产 data/ 的调用都会抛错（并把 nodeid 记下）。
+    全量 pytest 能在守卫下跑完 ⇒ 测试进程确实零写生产，不依赖 mtime 推断，
+    也不受活体进程并发写的干扰。默认关，避免影响既有回归。
+    """
+    import builtins
+    import shutil
+    _saved = []
+    _orig_open = builtins.open
+
+    def _guarded_open(file, mode="r", *args, **kwargs):
+        if any(_c in str(mode) for _c in ("w", "a", "x", "+")):
+            if m49331_is_production_target(file):
+                _M49331_BLOCKED_WRITES.append(str(file))
+                raise PermissionError(
+                    "[493.31 刀2] pytest 禁止写生产观测面: %s" % file)
+        return _orig_open(file, mode, *args, **kwargs)
+
+    def _wrap_replace(orig, name):
+        def _f(src, dst, *args, **kwargs):
+            if m49331_is_production_target(dst) or (
+                    name == "remove" and m49331_is_production_target(src)):
+                _M49331_BLOCKED_WRITES.append("%s:%s" % (name, dst))
+                raise PermissionError(
+                    "[493.31 刀2] pytest 禁止 %s 生产观测面: %s" % (name, dst))
+            return orig(src, dst, *args, **kwargs)
+        return _f
+
+    _saved.append((builtins, "open", _orig_open))
+    builtins.open = _guarded_open
+    for _mod, _name in ((os, "replace"), (os, "rename"), (shutil, "copy"),
+                        (shutil, "copy2")):
+        _orig = getattr(_mod, _name)
+        _saved.append((_mod, _name, _orig))
+        setattr(_mod, _name, _wrap_replace(_orig, _name))
+    _orig_remove = os.remove
+
+    def _guarded_remove(p, *args, **kwargs):
+        if m49331_is_production_target(p):
+            _M49331_BLOCKED_WRITES.append("remove:%s" % p)
+            raise PermissionError(
+                "[493.31 刀2] pytest 禁止删除生产观测面: %s" % p)
+        return _orig_remove(p, *args, **kwargs)
+
+    _saved.append((os, "remove", _orig_remove))
+    os.remove = _guarded_remove
+    return _saved
+
+
+def m49331_snapshot() -> dict:
+    """被看守文件的 (mtime_ns, size) 快照；只 stat，成本低，可逐用例跑。"""
+    import glob as _glob
+    _paths = list(_M49331_WATCH_FILES)
+    for _d in _M49331_WATCH:
+        _paths += [p for p in _glob.glob(os.path.join(ROOT, _d, "*"))
+                   if os.path.isfile(p)]
+    _out = {}
+    for _p in _paths:
+        try:
+            _st = os.stat(_p)
+            _out[os.path.relpath(_p, ROOT)] = (_st.st_mtime_ns, _st.st_size)
+        except OSError as _e:
+            silent_exc(_e, where="conftest.m49331_snapshot.stat", level="debug")
+            continue
+    return _out
+
+
+def _m49331_patch_write_points(sandbox: str) -> list:
+    """把生产写口重定向到沙箱，返回 [(module, attr, original)] 供会话结束还原。"""
+    import importlib
+    _saved = []
+    _mon = os.path.join(sandbox, "monitor")
+    _si = os.path.join(sandbox, "self_index")
+    os.makedirs(_mon, exist_ok=True)
+    os.makedirs(_si, exist_ok=True)
+
+    def _set(mod_name: str, attr: str, value):
+        _m = importlib.import_module(mod_name)
+        _saved.append((_m, attr, getattr(_m, attr)))
+        setattr(_m, attr, value)
+
+    # ① SelfIndex 导出缓存 / 顶层索引：只重定向「默认根」实例的写，显式 root= 不动
+    _store = importlib.import_module("nucleus.self_index.store")
+    _orig_dump, _orig_save = _store.SelfIndexStore._dump, _store.SelfIndexStore.save
+
+    def _is_default_root(inst) -> bool:
+        return os.path.normpath(str(inst._root)) == os.path.normpath(
+            str(_store.DEFAULT_ROOT)) or os.path.normpath(str(inst._root)) == \
+            os.path.normpath(os.path.join("data", "self_index"))
+
+    def _dump_sandboxed(inst, kind, data):
+        if not _is_default_root(inst):
+            return _orig_dump(inst, kind, data)
+        _prev = inst._root
+        inst._root = _si
+        try:
+            return _orig_dump(inst, kind, data)
+        finally:
+            inst._root = _prev
+
+    def _save_sandboxed(inst, index=None):
+        if not _is_default_root(inst):
+            return _orig_save(inst, index)
+        _prev = inst._root
+        inst._root = _si
+        try:
+            return _orig_save(inst, index)
+        finally:
+            inst._root = _prev
+
+    _saved.append((_store.SelfIndexStore, "_dump", _orig_dump))
+    _saved.append((_store.SelfIndexStore, "save", _orig_save))
+    _store.SelfIndexStore._dump = _dump_sandboxed
+    _store.SelfIndexStore.save = _save_sandboxed
+
+    # ② 主账 hub：只重定向「默认路径」实例的 _save（显式 file_path= 的隔离用例不动）
+    _vh = importlib.import_module("nucleus.mnemosyne.verification_learning_hub")
+    _orig_vsave = _vh.VerificationLearningHub._save
+    _vl_prod = os.path.normpath("data/verification_learning.json")
+    _vl_sandbox = os.path.join(sandbox, "verification_learning.json")
+
+    def _vh_save_sandboxed(inst):
+        if os.path.normpath(str(inst._file_path)) != _vl_prod:
+            return _orig_vsave(inst)
+        _prev = inst._file_path
+        inst._file_path = _vl_sandbox
+        try:
+            return _orig_vsave(inst)
+        finally:
+            inst._file_path = _prev
+
+    _saved.append((_vh.VerificationLearningHub, "_save", _orig_vsave))
+    _vh.VerificationLearningHub._save = _vh_save_sandboxed
+
+    # ③ 影子 / 主笔答案 / 影子规则对比 / 动作审计 / alias overlay 的模块级写路径
+    _fp = importlib.import_module("nucleus.self_index.fastpath")
+    _set("nucleus.self_index.fastpath", "_SHADOW_PATH_OVERRIDE",
+         os.path.join(_mon, "self_query_shadow.jsonl"))
+    _set("nucleus.self_index.fastpath", "_PRIMARY_ANSWER_REL",
+         os.path.join(_mon, "self_query_primary_answer.jsonl"))
+    _set("nucleus.self_index.shadow_rules", "_SHADOW_COMPARE_REL",
+         os.path.join(_mon, "shadow_rule_compare.jsonl"))
+    _set("nucleus.self_index.action_executor", "_AUDIT_PATH",
+         os.path.join(_mon, "action_audit.jsonl"))
+    _set("nucleus.self_index.learned_alias", "_OVERLAY_PATH",
+         os.path.join(_si, "learned_alias_overlay.json"))
+    _set("nucleus.self_index.learned_alias", "_VETO_PATH",
+         os.path.join(_si, "alias_veto.json"))
+
+    # ④ 493 系列工具脚本的模块级路径常量（测试会 import 后直接调 main()）
+    for _mod_name, _attrs in (
+        ("tools.m49325_recover_ledger_chain",
+         (("_AT_REL", os.path.join(_si, "absorb_trace.jsonl")),
+          ("_VL_REL", _vl_sandbox),
+          ("_REC_REL", os.path.join(_si, "ledger_recovery_links.json")))),
+        ("tools.m49324_grow_shadow",
+         (("_SHADOW_PATH", os.path.join(_mon, "self_query_shadow.jsonl")),)),
+    ):
+        try:
+            for _a, _v in _attrs:
+                _set(_mod_name, _a, _v)
+        except ImportError as _e:
+            silent_exc(_e, where="conftest.m49331_patch %s" % _mod_name, level="debug")
+
+    _M49331_SANDBOX_PATHS.update({
+        "sandbox": sandbox, "monitor": _mon, "self_index": _si,
+        "verification_learning": _vl_sandbox,
+    })
+    return _saved
+
+
+@pytest.fixture(scope="session", autouse=True)
+def m49331_isolate_production_writes(tmp_path_factory):
+    """会话级无条件隔离：pytest 进程的所有生产写口 → tmp 沙箱（活体不受影响）。"""
+    if os.environ.get("PULSE_M49331_ISOLATE", "1") == "0":
+        yield {}
+        return
+    _sandbox = str(tmp_path_factory.mktemp("m49331_data"))
+    _saved = _m49331_patch_write_points(_sandbox)
+    _guard_saved = []
+    if os.environ.get("PULSE_M49331_GUARD") == "1":
+        _guard_saved = m49331_install_write_guard()
+    try:
+        yield {"sandbox": _sandbox, "patched": len(_saved),
+               "guard": bool(_guard_saved)}
+    finally:
+        for _m, _attr, _orig in reversed(_guard_saved):
+            setattr(_m, _attr, _orig)
+        for _m, _attr, _orig in reversed(_saved):
+            setattr(_m, _attr, _orig)
+
+
+@pytest.fixture(autouse=True)
+def m49331_per_test_write_attribution(request):
+    """逐用例 stat 归因：只记「该用例执行窗口内」变了的生产文件（成本低）。"""
+    if (os.environ.get("PULSE_M49331_ISOLATE", "1") == "0"
+            or os.environ.get("PULSE_M49331_ATTRIBUTION", "0") != "1"):
+        yield
+        return
+    _before = m49331_snapshot()
+    yield
+    _after = m49331_snapshot()
+    _changed = sorted(p for p in set(_before) | set(_after)
+                      if _before.get(p) != _after.get(p))
+    if _changed:
+        _M49331_DIRTY_CASES[request.node.nodeid] = _changed
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """会话结束把隔离归因报告落到 tmp 沙箱（不写生产 data/），供刀2验收取证。"""
+    import json as _json
+    _root = _M49331_SANDBOX_PATHS.get("sandbox") or os.path.join(
+        ROOT, "tmp", "pytest_data_sandbox")
+    try:
+        os.makedirs(_root, exist_ok=True)
+        with open(os.path.join(_root, "m49331_production_writes.json"),
+                  "w", encoding="utf-8") as _f:
+            _json.dump({
+                "isolate": os.environ.get("PULSE_M49331_ISOLATE", "1") != "0",
+                "guard": os.environ.get("PULSE_M49331_GUARD") == "1",
+                "sandbox": _M49331_SANDBOX_PATHS,
+                "dirty_test_count": len(_M49331_DIRTY_CASES),
+                "dirty_cases": _M49331_DIRTY_CASES,
+                "blocked_writes": _M49331_BLOCKED_WRITES,
+            }, _f, ensure_ascii=False, indent=2)
+    except OSError as _e:
+        silent_exc(_e, where="conftest.pytest_sessionfinish.m49331", level="debug")

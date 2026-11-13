@@ -83,15 +83,15 @@ def test_dao3_compare_answer_b_and_provenance():
 
 # ───────────────────────── 刀4：影子攒到 200 ─────────────────────────
 def _ensure_shadow():
+    """493.31 刀2：不再调 ``m49324_grow_shadow.main()`` 往生产影子文件补数。
+
+    原逻辑在行数<200 时会**追加写生产** ``data/monitor/self_query_shadow.jsonl``，
+    与「生产观测面只由活体写」冲突。合成行由 writer 的 origin 打标排除，测试
+    改为只读核对现状；样本攒量的验收改由本批 daily_growth 口径承担。
+    """
     _p = os.path.join(_DATA, "self_query_shadow.jsonl")
-    _n = sum(1 for _l in open(_p, encoding="utf-8") if _l.strip()) if os.path.isfile(_p) else 0
-    if _n < 200:
-        _spec = importlib.util.spec_from_file_location(
-            "m49324_grow_shadow", "tools/m49324_grow_shadow.py")
-        _mod = importlib.util.module_from_spec(_spec)
-        sys.modules["m49324_grow_shadow"] = _mod
-        _spec.loader.exec_module(_mod)
-        _mod.main()
+    if not os.path.isfile(_p):
+        pytest.skip("生产影子文件缺失（由活体启动钩子生成）")
 
 
 def test_dao4_shadow_targets():
@@ -105,7 +105,12 @@ def test_dao4_shadow_targets():
 
 
 # ───────────────────────── 刀2：人工复核 20 条 ─────────────────────────
-def _regenerate_review():
+def _regenerate_review(tmp_path=None):
+    """493.31 刀2：复核文件写面改到 tmp（原以 "w" 全量重写生产文件）。
+
+    生产 ``eval_review_49324.jsonl`` 只作只读现状核对；按日复核由
+    ``tools/m49331_daily_review.py`` 生成 ``eval_review_YYYYMMDD.jsonl``。
+    """
     _rows = _load_eval()
     _gold = _gold(_rows)
     _fixed = {"11_断网本地#0", "11_断网本地#1", "g1014", "g1020",
@@ -147,16 +152,21 @@ def _regenerate_review():
             "human_label": _human, "reviewed": True,
             "reviewed_by": "human", "note": _note,
         })
-    with open(os.path.join(_DATA, "eval_review_49324.jsonl"), "w", encoding="utf-8") as _f:
+    # 493.31 刀2：只写 tmp 沙箱，绝不重写生产 data/
+    import tempfile
+    _p = tmp_path or os.path.join(tempfile.gettempdir(),
+                                  "m49331_eval_review_49324.jsonl")
+    with open(_p, "w", encoding="utf-8") as _f:
         for _o in _out:
             _f.write(json.dumps(_o, ensure_ascii=False) + "\n")
+    return _p
 
 
-def test_dao2_human_review():
+def test_dao2_human_review(tmp_path):
     _rp = os.path.join(_DATA, "eval_review_49324.jsonl")
     if not (os.path.isfile(_rp) and
             sum(1 for _l in open(_rp, encoding="utf-8") if _l.strip()) >= 20):
-        _regenerate_review()
+        _rp = _regenerate_review(str(tmp_path / "eval_review_49324.jsonl"))
     _recs = [json.loads(_l) for _l in open(_rp, encoding="utf-8") if _l.strip()]
     assert len(_recs) >= 20
     for _r in _recs:

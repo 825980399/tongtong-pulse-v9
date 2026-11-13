@@ -2483,6 +2483,40 @@ class PulseFramework:
                       f"构件={len(_si.get('components', []))}")
         except Exception as _si_e:
             silent_exc(_si_e, where="main.py:start SelfIndex.load_or_build（不阻断启动）", level="debug")
+        # ★493.31 刀0：两套账**启动自愈**（真修「合并写没生效」）。
+        #   493.30 的合并写只保得住「当下盘上还在」的条目；3 条 applied 在 20:07
+        #   被旧版整文件覆盖抹掉后，重启 _load() 读到的是已抹掉的文件，且启动流程
+        #   无任何重放动作 ⇒ applied 永远 0、sidecar vl_id 永远悬空。此处启动期
+        #   经**活体单例**重放 durable sidecar，使条目活在活体内存里（后续任意
+        #   _save 都带着它），幂等、失败不阻断启动。
+        try:
+            from nucleus.mnemosyne.ledger_selfheal import (
+                selfheal_on_startup, diagnose)
+            _lh_b = diagnose()
+            _lh = selfheal_on_startup()
+            self._log(LogLevel.INFO,
+                      f"两套账启动自愈: status={_lh.get('status')} "
+                      f"重放={len(_lh.get('replayed', []))} 条 | "
+                      f"主账 applied {_lh_b.get('main_applied')}→"
+                      f"{(_lh.get('after') or {}).get('main_applied')} | "
+                      f"悬空链 {len(_lh_b.get('dangling', []))}→"
+                      f"{len((_lh.get('after') or {}).get('dangling', []))}")
+        except Exception as _lh_e:
+            silent_exc(_lh_e, where="main.py:start 两套账启动自愈（不阻断启动）", level="debug")
+        # ★493.31 刀1：影子流启动恢复。影子 writer 纯事件驱动（真实 chat /
+        #   offline_local），17:30 降级窗闭合后无上游触发，重启不会自复活。此处
+        #   启动期经**同一 writer** 写一行 origin=startup_reinit 的自查询探针，
+        #   证明写链复活；该行明确打标、不计入「生产影子」日增。失败不阻断启动。
+        try:
+            from nucleus.self_index.shadow_reinit import reinit_on_startup
+            _sr = reinit_on_startup()
+            self._log(LogLevel.INFO,
+                      f"影子流启动恢复: 写入={_sr.get('wrote')} "
+                      f"行数 {_sr.get('rows_before')}→{_sr.get('rows_after')} "
+                      f"proc_gen_live={_sr.get('proc_gen_live')} "
+                      f"origin={_sr.get('origin')}")
+        except Exception as _sr_e:
+            silent_exc(_sr_e, where="main.py:start 影子流启动恢复（不阻断启动）", level="debug")
         # ===== 新增: 恢复生命连续性状态 =====
         extra_state = self.snapshot.get_extra_state()
         if extra_state:

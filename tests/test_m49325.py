@@ -234,16 +234,41 @@ def test_ledger_restart_durability():
             f"链不可复算: {_r['rule_id']}"
 
 
-def test_recover_ledger_chain_live():
-    """在真实数据上跑恢复工具，断言至少 3 条完整可复算链（幂等）。"""
+def test_recover_ledger_chain_live(tmp_path, monkeypatch):
+    """在**真实 data 内容的副本**上跑恢复工具，断言至少 3 条完整可复算链（幂等）。
+
+    493.31 刀2：原用例直接 ``_rec.main()`` 写生产三本账（absorb_trace /
+    verification_learning / ledger_recovery_links）。改为把真实文件复制进 tmp、
+    再把工具与 ledger_reconcile 的模块级路径常量注入 tmp，全程零写生产。
+    """
     _at_real = "data/self_index/absorb_trace.jsonl"
     _vl_real = "data/verification_learning.json"
+    _rec_real = "data/self_index/ledger_recovery_links.json"
     if not (os.path.isfile(_at_real) and os.path.isfile(_vl_real)):
         pytest.skip("两套账数据未生成（运行时产物）")
+    import shutil
+    _si = tmp_path / "self_index"
+    _si.mkdir(parents=True, exist_ok=True)
+    _at = str(_si / "absorb_trace.jsonl")
+    _vl = str(tmp_path / "verification_learning.json")
+    _rec_p = str(_si / "ledger_recovery_links.json")
+    shutil.copy2(_at_real, _at)
+    shutil.copy2(_vl_real, _vl)
+    if os.path.isfile(_rec_real):
+        shutil.copy2(_rec_real, _rec_p)
     import tools.m49325_recover_ledger_chain as _rec
+    from nucleus.mnemosyne import verification_learning_hub as _vh
+    from nucleus.mnemosyne import ledger_reconcile as _lrmod
+    monkeypatch.setattr(_rec, "_AT_REL", _at, raising=False)
+    monkeypatch.setattr(_rec, "_VL_REL", _vl, raising=False)
+    monkeypatch.setattr(_rec, "_REC_REL", _rec_p, raising=False)
+    monkeypatch.setattr(_lrmod, "_AT_REL", _at, raising=False)
+    monkeypatch.setattr(_lrmod, "_VL_REL", _vl, raising=False)
+    monkeypatch.setattr(_lrmod, "_RECOVERY_LINKS_REL", _rec_p, raising=False)
+    monkeypatch.setattr(_vh, "DEFAULT_FILE_PATH", _vl, raising=False)
     _rc = _rec.main()
     assert _rc == 0
-    _applied = [r for r in lr.load_all_at(_at_real)
+    _applied = [r for r in lr.load_all_at(_at)
                 if r.get("result") in ("applied", "applied_correction_edge")]
     assert len(_applied) >= 3, "applied trace 不足3条"
     _all_ok = all(lr.get_chain(r["rule_id"]).get("applied")

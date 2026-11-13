@@ -19,18 +19,30 @@ _OVERLAY = os.path.join("data", "self_index", "alias_overlay.json")
 
 
 @pytest.fixture
-def _isolate():
-    backups = {}
-    for p in (_SHADOW, _DRYRUN, _VETO, _OVERLAY):
-        if os.path.isfile(p):
-            backups[p] = p + ".bak49312"
-            shutil.copyfile(p, backups[p])
-            if p in (_DRYRUN, _OVERLAY):
-                os.remove(p)  # 让候选/overlay 测试从干净开始
+def _isolate(tmp_path, monkeypatch):
+    """★493.31 刀2：原 fixture 把生产文件备份成 ``data/**.bak49312`` 再还原，
+    等于每跑一次就往生产 data/ 写 4 个文件（mtime 全变）。改为把被测模块与
+    本模块的路径常量整体注入 tmp，生产观测面零写、零删。"""
+    import sys
+    _si = tmp_path / "self_index"
+    _si.mkdir(parents=True, exist_ok=True)
+    _dry = str(_si / "alias_candidates_dryrun.jsonl")
+    _veto = str(_si / "alias_veto.json")
+    _ov = str(_si / "learned_alias_overlay.json")
+    _sh = str(tmp_path / "shadow.jsonl")
+    monkeypatch.setattr(la, "_OVERLAY_PATH", _ov, raising=False)
+    monkeypatch.setattr(la, "_VETO_PATH", _veto, raising=False)
+    monkeypatch.setattr(la, "_dryrun_candidates_path",
+                        lambda: _dry, raising=False)
+    _self = sys.modules[__name__]
+    monkeypatch.setattr(_self, "_SHADOW", _sh, raising=False)
+    monkeypatch.setattr(_self, "_DRYRUN", _dry, raising=False)
+    monkeypatch.setattr(_self, "_VETO", _veto, raising=False)
+    monkeypatch.setattr(_self, "_OVERLAY", _ov, raising=False)
+    monkeypatch.setattr(la, "_DRYRUN_COUNTER", 0, raising=False)
+    monkeypatch.setattr(la, "_SEED_VETO_DONE", False, raising=False)
+    monkeypatch.setattr(la, "_DRYRUN_BACKFILL_DONE", False, raising=False)
     yield
-    for p, b in backups.items():
-        shutil.copyfile(b, p)
-        os.remove(b)
     # 复位计数器，避免跨测试污染（493.19 刀4 新增回填标志一并复位）
     la._DRYRUN_COUNTER = 0
     la._SEED_VETO_DONE = False

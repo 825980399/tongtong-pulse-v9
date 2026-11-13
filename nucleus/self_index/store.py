@@ -26,12 +26,17 @@ _TTL = {
     "module_graph": 3600,        # 493.5-1：模块图每小时刷新（构建一次约 <10s，落盘缓存）
 }
 
+#: 493.31 刀2：默认落盘根单一常量。生产 = ``data/self_index``；pytest 会话期由
+#: conftest 的 autouse 重定向指到 tmp 沙箱，使「生产观测面」只由活体写。
+#: 显式传 ``root=`` 的调用方不受影响（尊重调用方注入）。
+DEFAULT_ROOT = "data/self_index"
+
 
 class SelfIndexStore:
     """Self-Index 进程内缓存 + 落盘。线程不安全（单线程查询场景足够）。"""
 
-    def __init__(self, root: str = "data/self_index"):
-        self._root = root
+    def __init__(self, root: str | None = None):
+        self._root = root if root is not None else DEFAULT_ROOT
         self._cache: dict = {}
         self._cache_at: dict = {}
 

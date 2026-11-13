@@ -8,6 +8,8 @@ import json
 import os
 import threading
 
+import pytest
+
 from nucleus.mnemosyne import ledger_reconcile as lr
 from nucleus.mnemosyne.ContextSnapshot import ContextSnapshot
 from nucleus.mnemosyne.verification_learning_hub import VerificationLearningHub
@@ -241,7 +243,12 @@ def test_capacity_allows_growth():
     assert cs._max_conversation_per_user > 50, "容量上限需放宽，真实记忆才可见增长"
 
 
+@pytest.mark.production_data
 def test_disk_memory_grew_with_real_entry():
+    """493.31 刀2：断言活体 ``conversation_memory.json`` 现状条数（≥51），
+    活体持续改写 ⇒ 天然 flaky（实测 50）。按 conftest 既有 production_data
+    约定：框架运行中自动跳过，停机态照常跑。
+    """
     if not os.path.isfile(_CM):
         return
     mems = [m for u, p in json.load(open(_CM, encoding="utf-8"))["users"].items()

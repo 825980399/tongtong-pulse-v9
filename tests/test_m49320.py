@@ -114,9 +114,18 @@ def test_disk_compare_has_3_rules_with_singular_fields():
 
 # ── 刀2：两套账对账 ──────────────────────────────────────────────
 def test_check_alignment_detects_missing(tmp_path):
+    """493.31 刀2：显式注入**空 sidecar** 到 tmp。
+
+    原用例不传 recovery_path ⇒ 默认读真实 ``ledger_recovery_links.json``；
+    493.31 刀0 启动自愈把 3 条链真实恢复进主账后，真实 sidecar 有 3 条
+    applied 链，``bidirectional`` 变成 3 而非 0 ⇒ 假失败。本用例本意是
+    「对账能检出缺失」，不应依赖生产 sidecar 现状，故隔离到 tmp。
+    """
+    _empty = tmp_path / "empty_recovery_links.json"
+    _empty.write_text(json.dumps({"chains": {}}), encoding="utf-8")
     at_rows = [dict(r, result="applied", verification_learning_id="vl_x")
                for r in _RULES]
-    stat = lr.check_alignment(at_rows, [])
+    stat = lr.check_alignment(at_rows, [], recovery_path=str(_empty))
     assert stat["bidirectional"] == 0
     assert len(stat["missing_rule_ids"]) == 3
 

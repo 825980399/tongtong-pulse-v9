@@ -93,8 +93,11 @@ def main():
         if (_q, _sid) in _seen:
             continue
         _explain = fastpath.self_query_fastpath_explain(_q)
+        # 493.31 刀1：本脚本是测试桩/合成数据，显式打 origin=synthetic，
+        # 日增统计（shadow_reinit.daily_growth）据此排除，绝不冒充生产影子。
         record_self_query_shadow(_q, _explain, session_id=_sid,
-                                 source_path="cortex")
+                                 source_path="cortex",
+                                 origin="synthetic")
         _added += 1
     print(f"新增 {_added} 条（多轮 {len(_MULTI_TURN) * 2} 条 / 6 会话），"
           f"当前总数={_current_count()}")

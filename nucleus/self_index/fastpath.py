@@ -201,6 +201,11 @@ def fastpath_should_skip(content) -> bool:
 #: 493.11-5：进程代（影子日志与 action_audit 各自独立，同进程内一致）
 _SHADOW_PROC_GEN = None
 
+#: 493.31 刀1/刀2：影子日志路径注入口。``None`` ⇒ 真实
+#: ``data/monitor/self_query_shadow.jsonl``；测试期由 conftest 指到 tmp 沙箱，
+#: 使「生产观测面」只由活体写、pytest 零写生产 data/。
+_SHADOW_PATH_OVERRIDE = None
+
 
 def _shadow_proc_gen():
     global _SHADOW_PROC_GEN
@@ -208,6 +213,35 @@ def _shadow_proc_gen():
         import time as _t
         _SHADOW_PROC_GEN = round(_t.time(), 3)
     return _SHADOW_PROC_GEN
+
+
+def shadow_path() -> str:
+    """影子日志实际落盘路径（493.31 刀1：单一取数口，writer 与统计共用）。
+
+    ``_SHADOW_PATH_OVERRIDE`` 只在 CWD 仍是项目根时生效：测试若用
+    ``monkeypatch.chdir(tmp_path)`` 做相对路径隔离，则仍走相对路径自然落 tmp，
+    两套隔离手法不打架（493.31 刀2）。
+    """
+    _root = os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))
+    if _SHADOW_PATH_OVERRIDE and os.path.abspath(os.getcwd()) == _root:
+        return _SHADOW_PATH_OVERRIDE
+    return os.path.join("data", "monitor", "self_query_shadow.jsonl")
+
+
+def live_proc_gen() -> str:
+    """493.31 刀1：**可对到活体**的进程代次 ``pid<N>@<创建时刻>``。
+
+    原 ``proc_gen`` 是 ``round(time.time(),3)`` 浮点时间戳，只能说明「哪台机器
+    什么时候起过」，无法对到活体进程。这里统一走全项目唯一取数口
+    ``nucleus.proc_gen.proc_gen_str()``（335 批 A-11），不另造口径。
+    """
+    try:
+        from nucleus.proc_gen import proc_gen_str
+        return proc_gen_str()
+    except Exception as _e:
+        silent_exc(_e, where="fastpath.live_proc_gen", level="debug")
+        return "unknown"
 
 
 def _guard_reason(content) -> str | None:
@@ -240,13 +274,22 @@ def record_self_query_shadow(content, explain, *, session_id=None,
                              source_path="cortex", guard_reason=None,
                              error_reason=None, group=None,
                              variant_id=None, answer_a=None, answer_b=None,
-                             winner=None, answer_source=None) -> None:
+                             winner=None, answer_source=None,
+                             origin="live") -> None:
     """493.7-4 影子日志：fastpath 照常计算但不答、不 emit，仅落盘 self_query_shadow.jsonl。
 
     493.11-5 新增字段：session_id / proc_gen / source_path / guard_reason /
     error_reason / expect_organ / labeled_correct（后两者留空供人工标注）。
     ``would_answer=null`` 的行**必须**带 guard_reason 或 error_reason，不准静默空。
     开关 ENABLE_M49311_SHADOW_FIELDS 关 → 逐字回 493.10（只写原有字段）。
+
+    493.31 刀1：
+      * ``proc_gen`` 由浮点时间戳改为**活体进程代次** ``pid<N>@<创建时刻>``
+        （``nucleus.proc_gen.proc_gen_str()``，全项目唯一取数口），可对到活体；
+        原数值另存 ``proc_gen_ts``（不丢老口径）；
+      * 新增 ``origin`` 打标（默认 ``live``）：合成/replay/启动探针行由调用方显式
+        传 ``synthetic`` / ``replay`` / ``startup_reinit``，日增统计不计入生产影子；
+      * 路径统一走 ``shadow_path()``（支持 conftest 注入 tmp，刀2 隔离生产面）。
 
     493.19 刀2 schema 前置：`group` / `variant_id` / `answer_a` / `answer_b` /
     `winner` 五个可选字段，**默认 None、不填值**（本批只扩 schema，不跑真 A/B；
@@ -262,10 +305,9 @@ def record_self_query_shadow(content, explain, *, session_id=None,
       labeled_correct 人工标注 + 显著性判定回填。
     """
     try:
-        import os
         import json
         import time as _t
-        _path = os.path.join("data", "monitor", "self_query_shadow.jsonl")
+        _path = shadow_path()
         _ans = explain.get("answer")
         # 493.8-1：影子日志扩字段 label / self_ref（四类标注；开关关 → 不计算、字段留 None）
         _label = None
@@ -316,12 +358,18 @@ def record_self_query_shadow(content, explain, *, session_id=None,
                 # 不静默空：无答案且无 guard ⇒ 记为「fastpath 未命中」
                 _er = "fastpath_no_match"
             _pg = _shadow_proc_gen()
+            _pg_live = live_proc_gen()
             _row.update({
                 # 493.20 刀3：通用兜底——任何来源（cortex/offline/直连）都不写 null。
                 # 493.18 只在 offline_local 调用前兜底；这里在 writer 层统一兜底，
                 # 不覆盖显式传入的真实 session_id（只补 None）。
                 "session_id": session_id or f"{source_path}:{_pg}",
-                "proc_gen": _pg,
+                # 493.31 刀1：proc_gen 改为活体进程代次（可对到活体）；
+                # 旧浮点时间戳保留在 proc_gen_ts，不丢历史口径。
+                "proc_gen": _pg_live,
+                "proc_gen_live": _pg_live,
+                "proc_gen_ts": _pg,
+                "origin": origin,
                 "source_path": source_path,
                 "guard_reason": _gr,
                 "error_reason": _er,

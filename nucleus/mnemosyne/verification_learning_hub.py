@@ -57,16 +57,21 @@ def _m335_strategy_key(rule: dict) -> str:
     return ("%s::%s" % (_t, _k)) if _k else _t
 
 
+#: 493.31 刀2：主账默认路径单一常量（原为 __init__ 默认参数字面量，无法重定向）。
+#: pytest 会话期由 conftest 指到 tmp 沙箱；生产不注入 → 真实 data/。
+DEFAULT_FILE_PATH = "data/verification_learning.json"
+
+
 class VerificationLearningHub:
     """全框架终身学习引擎统一骨架"""
 
-    def __init__(self, file_path: str = "data/verification_learning.json",
+    def __init__(self, file_path: str | None = None,
                  # ★P1: 原阈值 2000 在正常运营中几乎不可达，导致蒸馏永不触发、规则永不回灌。
                  #   降为 200 使累计对比记录能周期性蒸馏并经 applier 真正作用于 QICA（闭合回灌链）。
                  #   distill_rules 仍保留「单器官≥3条 + 同概念≥2次」护栏，不会因阈值降低产生噪声规则。
                  distill_threshold: int = 200,
                  strategies_path: str | None = None):
-        self._file_path = file_path
+        self._file_path = file_path if file_path is not None else DEFAULT_FILE_PATH
         # ★335批刀5：absorb 策略盘账路径（`strategies_path` 仅供隔离验证注入，
         #   生产调用方不传 ⇒ 走项目根下的默认相对路径。铁律158）
         self._m335_strategy_path: str | None = strategies_path

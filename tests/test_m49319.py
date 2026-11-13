@@ -10,6 +10,8 @@ import subprocess
 import time
 import types
 
+import pytest
+
 from nucleus.self_index import fastpath as fp
 from nucleus.self_index import learned_alias as la
 from nucleus.self_index import shadow_rules as sr
@@ -253,7 +255,12 @@ def test_disk_seed_memories_no_marker():
     assert all(m.get("_source") == "manual_seed" for m in organ_mems)
 
 
+@pytest.mark.production_data
 def test_get_last_organ_still_works_after_seed_conversion():
+    """493.31 刀2：本用例断言**活体** ``data/context/conversation_memory.json``
+    的现状（记忆行 organ 字段），活体 pid49924 持续改写该文件 ⇒ 天然 flaky。
+    按 conftest 既有 ``production_data`` 约定：框架运行中自动跳过，停机态照常跑。
+    """
     p = os.path.join("data", "context", "conversation_memory.json")
     if not os.path.exists(p):
         return

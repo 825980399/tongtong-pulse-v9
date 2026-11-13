@@ -1,48 +1,58 @@
 """493.30 批 · 两套账真修与差异化定性 — 单测。
 
 覆盖：
-- 刀1 两套账真修：合并写 + sidecar vl_id 主账可解析（真实 data/，禁用 tmp_path 合成）
+- 刀1 两套账真修：合并写 + sidecar vl_id 主账可解析（真实 data/ 副本，零写生产）
 - 刀2 24 行差异化铺到多器官：distinct expected_organ≥6、body_unique≥12、gold 仍判对
 - 刀3 内存定性定位：内存自重启机制已接线（阈值/cap/冷却）；持有者边界受控
 - 刀4 components 字段补全：build() 组装构件（来源 module_graph.json，真实数据）
+
+★493.31 刀2 适配：原 ``test_dao1_real_two_ledger_persistence`` 用 subprocess 跑
+  恢复工具**直接写生产 data/**，与「pytest 零写生产观测面」冲突。改为：把真实
+  三本账复制进 tmp 后跑启动自愈（数据仍是真实 data 的内容，非合成 sidecar），
+  既保留「用真实数据验证」的语义，又不碰生产 mtime。真实 data/ 上的两轮重启
+  验收由 ``tools/m49331_verify_restart.py``（运维脚本，非 pytest）承担。
 """
 
 import json
 import os
-import subprocess
-import sys
+import shutil
 
 import pytest
 
 from nucleus.self_index.eval_judge import judge_correct
 
 
-# ───────────────────── 刀1 两套账真修（真实 data/） ─────────────────────
-def test_dao1_real_two_ledger_persistence():
-    """★严禁 tmp_path 合成 sidecar：必须用真实 data/。运行真实恢复工具（幂等），
-    断言：absorb_trace 有 applied 行；sidecar 每条链 vl_id 可在主账解析。"""
-    _at = "data/self_index/absorb_trace.jsonl"
-    _vl = "data/verification_learning.json"
-    _rec = "data/self_index/ledger_recovery_links.json"
-    # 真实恢复工具（合并写；悬空 chain 会强制重恢复），针对真实文件
-    _r = subprocess.run(
-        [sys.executable, "tools/m49325_recover_ledger_chain.py"],
-        capture_output=True, text=True, timeout=120)
-    assert _r.returncode == 0, _r.stderr[-500:]
-    # anchor 1：absorb_trace 有 applied
-    _rows = [json.loads(l) for l in open(_at, encoding="utf-8") if l.strip()]
-    assert len(_rows) >= 1
-    assert any(r.get("result") in ("applied", "applied_correction_edge")
-               for r in _rows)
-    # anchor 2：sidecar 的 vl_id 在主账可解析（修复 493.29 悬空引用）
-    _links = json.load(open(_rec, encoding="utf-8"))
-    _chains = _links.get("chains", {})
-    assert len(_chains) >= 1
-    _main = {e.get("id") for e in json.load(open(_vl, encoding="utf-8"))
-             .get("entries", [])}
-    for _rid, _c in _chains.items():
-        _vid = _c.get("vl_id", "")
-        assert _vid in _main, f"sidecar vl_id {_vid} 悬空引用（主账无可解析条目）"
+# ───────────────────── 刀1 两套账真修（真实 data 副本，零写生产） ─────────────────────
+def test_dao1_real_two_ledger_persistence(tmp_path):
+    """★用真实 data/ 三本账的副本（不是 tmp_path 合成的假 sidecar），跑启动自愈两轮，
+    断言：主账 applied≥1 且 sidecar 每条链 vl_id 可在主账解析。"""
+    from nucleus.mnemosyne.ledger_selfheal import diagnose, selfheal_on_startup
+    from nucleus.mnemosyne.verification_learning_hub import VerificationLearningHub
+    _root = str(tmp_path)
+    os.makedirs(os.path.join(_root, "self_index"), exist_ok=True)
+    for _src, _dst in (
+        ("data/self_index/absorb_trace.jsonl", "self_index/absorb_trace.jsonl"),
+        ("data/verification_learning.json", "verification_learning.json"),
+        ("data/self_index/ledger_recovery_links.json",
+         "self_index/ledger_recovery_links.json"),
+    ):
+        if os.path.isfile(_src):
+            shutil.copy2(_src, os.path.join(_root, _dst))
+    if not os.path.isfile(os.path.join(_root, "verification_learning.json")):
+        pytest.skip("两套账真实数据未生成（运行时产物）")
+    # 两轮冷启动（新建 hub 从磁盘 _load = 重启语义）
+    for _n in (1, 2):
+        _hub = VerificationLearningHub(
+            file_path=os.path.join(_root, "verification_learning.json"))
+        _res = selfheal_on_startup(hub=_hub, root=_root)
+        _after = _res.get("after") or {}
+        assert _after.get("main_applied", 0) >= 1, \
+            f"第{_n}轮主账 applied 应≥1，实得 {_after.get('main_applied')}"
+        assert not _after.get("dangling"), \
+            f"第{_n}轮仍有悬空链：{_after.get('dangling')}"
+    _d = diagnose(_root)
+    assert _d["healthy"]
+    assert len(_d["chains"]) >= 1
 
 
 def test_dao1_merge_write_keeps_external_entries(tmp_path):

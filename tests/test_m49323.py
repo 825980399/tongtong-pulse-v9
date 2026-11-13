@@ -30,11 +30,14 @@ def _rows(p):
 
 # ── 刀1：A/B 链路补全 ─────────────────────────────────────────────
 def test_record_primary_answer_writes():
-    n0 = len(_rows(_PRIMARY))
+    # 493.31 刀2：读路径必须与 writer 一致（conftest 把 _PRIMARY_ANSWER_REL 指到
+    # tmp 沙箱），否则会误读生产文件导致断言假失败，且写会污染生产观测面。
+    _p = fp._PRIMARY_ANSWER_REL
+    n0 = len(_rows(_p))
     k = fp.record_primary_answer("测试查询X", "测试主笔回答Y", session_id="s1",
                                   source="offline_local_fallback")
     assert k == 1
-    rows = _rows(_PRIMARY)
+    rows = _rows(_p)
     assert len(rows) == n0 + 1
     assert rows[-1]["answer"] == "测试主笔回答Y"
     assert rows[-1]["source"] == "offline_local_fallback"
