@@ -25,6 +25,57 @@ from nucleus.self_index.exporters import ORGAN_ALIAS_TABLE
 #: 仅 ASCII 字母数字下划线（避免 \w 吞掉中文，例如「InfoField在哪」被整段匹配）
 _TOKEN = r"[A-Za-z_][A-Za-z0-9_]*"
 
+#: 493.24 刀1：类名/别名 → 代码路径（模块位置分支解析用，补全「SelfIndexStore → store.py」）。
+_CLASS_TO_FILE = {
+    "SelfIndexStore": "nucleus/self_index/store.py",
+}
+#: 493.24 刀1：类名 → (模块路径, 类名)（代码指称职责分支用，从 docstring 生成）。
+_CLASS_DOC = {
+    "SelfIndexStore": ("nucleus.self_index.store", "SelfIndexStore"),
+}
+
+
+def _class_to_file(kw):
+    """493.24 刀1：类名/别名（含 .py 后缀） → 代码路径。"""
+    _k = str(kw or "").strip()
+    if not _k:
+        return None
+    if _k in _CLASS_TO_FILE:
+        return _CLASS_TO_FILE[_k]
+    if _k.endswith(".py"):
+        _base = _k[:-3]
+        if _base in _CLASS_TO_FILE:
+            return _CLASS_TO_FILE[_base]
+    return None
+
+
+def _answer_code_reference(token):
+    """493.24 刀1：代码指称职责（X 是干嘛的/负责什么）→ 类/模块 docstring 生成。
+
+    真实可得：动态 import 目标类/模块，取其 docstring 首段，绝不编造。
+    """
+    _info = _CLASS_DOC.get(str(token).strip())
+    if not _info:
+        return None
+    _mod, _cls = _info
+    try:
+        import importlib
+        _m = importlib.import_module(_mod)
+        _obj = getattr(_m, _cls, None)
+        _doc = (_obj.__doc__ if _obj is not None else _m.__doc__) or ""
+        _doc = _doc.strip().split("\n")[0].strip()
+        _file = (_CLASS_TO_FILE.get(str(token).strip())
+                 or str(getattr(_m, "__file__", "") or ""))
+        _file = _file.replace("\\", "/")
+        if _file.endswith(".pyc"):
+            _file = _file[:-1]
+        if not _doc:
+            return f"{token} 的代码路径是 {_file}（暂无 docstring 说明）。"
+        return f"{token} 是{_doc}（代码路径 {_file}）。"
+    except Exception as _e:
+        silent_exc(_e, where="_answer_code_reference", level="debug")
+        return None
+
 
 def _fastpath_on() -> bool:
     try:
@@ -1109,6 +1160,31 @@ def self_query_fastpath_explain(query) -> dict:
         _set("我一直在，随时可以聊～你呢？有什么想说的？", "social.greeting", 0.95, intent="social")
         return _explain
 
+    # 0c) 493.24 刀1：断网/离线/本地模式 自我指称（真实缺口补全）
+    #   本系统离线本地能答身体结构/器官位置/模块代码路径类问题；不编造联网能力。
+    #   仅当 query 不含已知器官/模块指称时才命中，避免劫持器官/模块问法。
+    if (re.search(r"断网|离线|本地(?:应答|模式|回答|兜底|能力)|没网|不联网", _q)
+            and not _has_organ_ref(_q)
+            and not (_m49310_on() and _has_module_ref(_q))):
+        _set("断网（联网大模型不可达）时，我能用本地 Self-Index 回答身体结构、"
+             "器官位置、模块代码路径这类自我指称问题；本地应答即离线兜底文本，"
+             "不会编造联网才能给的信息。", "offline.local", 0.8, intent="offline_local")
+        return _explain
+
+    # 0d) 493.24 刀1：代码指称职责（X 是干嘛的/干什么的/负责什么）
+    #   从模块 docstring/类 docstring 生成（真实可得，不编造）。
+    #   ★必须早于分支3（位置）：否则「SelfIndexStore 是干嘛的」会被类名→文件
+    #     解析截成「模块在代码路径…」，丢掉职责意图。
+    _mc_ref = re.search(
+        r"([一-龥A-Za-z_]{2,24}?)\s*"
+        r"(?:是干嘛的|是干啥的|干什么的|干嘛的|负责什么|干什么用|干嘛用|"
+        r"是做什么的|用来做什么|有什么用)", _q)
+    if _mc_ref:
+        _ans = _answer_code_reference(_mc_ref.group(1).strip())
+        if _ans:
+            _set(_ans, "code.reference", 0.85, intent="code_reference")
+            return _explain
+
     # 1) 器官计数
     if re.search(r"器官.*(多少|几个|几只)|(多少|几个|几只).*器官", _q) \
             or "有多少个器官" in _q or "几个器官" in _q:
@@ -1144,6 +1220,13 @@ def self_query_fastpath_explain(query) -> dict:
         r"(?:哪|什么位置|哪里|哪个位置|什么地方|文件|路径|代码|位置|地方|定位|何处)", _q)
     if _m:
         _kw = _m.group(1) or _m.group(2) or _m.group(3)
+        # 493.24 刀1：类名别名（SelfIndexStore → nucleus/self_index/store.py）
+        # 模块位置分支优先解析，避免落到器官描述。
+        _cf = _class_to_file(_kw)
+        if _cf:
+            _set(f"{_kw} 模块在代码路径 {_cf}（模块 nucleus.self_index.store）。",
+                 "module.location", 0.85, intent="location")
+            return _explain
         # ★493.11-1：补 493.10-2 遗漏 —— 位置分支走 _find_organ（按文件路径匹配），
         #   模块名如 PulseCortex 会被绑成「大脑皮层」。先判模块 token，是则答模块位置，
         #   不走器官描述。复用 493.10 总闸（关 → 逐字回 493.9）。
