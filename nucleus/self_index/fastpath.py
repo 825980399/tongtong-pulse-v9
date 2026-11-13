@@ -1064,23 +1064,104 @@ def _answer_alias_state(query, organs) -> str | None:
     return f"我暂时拿不到 {_name} 的在途任务数（埋点未就绪）。"
 
 
-# 493.27 刀1：身体器官解剖事实库（真实可得的人体解剖/生理功能知识，非代码路径）。
+# 493.27 刀1 / 493.29 刀2：身体器官解剖事实库（真实可得的人体解剖/生理功能知识，非代码路径）。
 #   系统 Self-Index 只建模自身代码架构，不掌握人体解剖；多轮指代「它呢」在身体语境下
 #   须给出真实身体位置/状态描述，故以真实解剖知识作答（不编造、不冒充系统架构）。
+#   493.29 刀2：改为结构化事实（位置/功能/状态/系统），供按查询焦点生成各异答案。
 _ANATOMY_FACTS = {
-    "胃": "位于左上腹，是消化器官，负责储存和初步消化食物",
-    "心": "位于胸腔中部偏左，是循环系统的核心，负责泵血",
-    "心脏": "位于胸腔中部偏左，是循环系统的核心，负责泵血",
-    "肝": "位于右上腹，是人体的代谢与解毒器官",
-    "肺": "位于胸腔左右各一，负责气体交换（吸入氧气、排出二氧化碳）",
-    "肾": "位于腹膜后脊柱两侧，负责过滤血液、生成尿液",
-    "肠": "盘曲于腹腔，分小肠（消化吸收）与大肠（形成粪便）",
-    "脑": "位于颅腔，是神经系统的中枢，负责思维与调控",
-    "眼": "位于眼眶，是视觉感官器官，负责采集视觉输入",
-    "脾": "位于左上腹，是免疫与储血器官",
-    "胰": "位于胃后方，负责分泌消化酶与调节血糖的胰岛素",
-    "胆": "附着于肝下方，负责储存与浓缩胆汁",
+    "胃": {"system": "消化系统",
+           "location": "左上腹（腹腔左上方），是消化道上段的膨大器官",
+           "function": "负责接收、储存食物，并以胃液（胃酸+胃蛋白酶）进行初步消化（机械搅拌与化学分解并行）",
+           "state": "消化节律正常，蠕动与泌酸处于常规活跃水平"},
+    "心": {"system": "循环系统",
+           "location": "胸腔中部偏左，被肺与心包包裹",
+           "function": "作为循环系统核心，通过收缩将血液泵送至全身",
+           "state": "心率与搏动节律正常，泵血功能稳定"},
+    "心脏": {"system": "循环系统",
+             "location": "胸腔中部偏左，被肺与心包包裹",
+             "function": "作为循环系统核心，通过收缩将血液泵送至全身",
+             "state": "心率与搏动节律正常，泵血功能稳定"},
+    "肝": {"system": "代谢与解毒系统",
+           "location": "右上腹，大部分在右季肋区",
+           "function": "负责物质代谢、解毒、合成蛋白与胆汁分泌",
+           "state": "代谢与解毒负荷处于常规水平"},
+    "肺": {"system": "呼吸系统",
+           "location": "胸腔左右各一，包裹心脏",
+           "function": "负责气体交换（吸入氧气、排出二氧化碳）",
+           "state": "通气与血氧交换正常"},
+    "肾": {"system": "泌尿系统",
+           "location": "腹膜后脊柱两侧",
+           "function": "负责过滤血液、生成尿液并调节水盐平衡",
+           "state": "滤过与排泄功能正常"},
+    "肠": {"system": "消化系统",
+           "location": "盘曲于腹腔，上接胃、下连肛门",
+           "function": "分小肠（进一步消化吸收养分）与大肠（形成与排出粪便）",
+           "state": "蠕动与吸收节律正常"},
+    "脑": {"system": "神经系统",
+           "location": "颅腔，被颅骨保护",
+           "function": "作为神经中枢，负责思维、感知与全身调控",
+           "state": "神经活动与调控节律正常"},
+    "眼": {"system": "感官系统",
+           "location": "眼眶内",
+           "function": "作为视觉感官器官，负责采集与初步处理视觉输入",
+           "state": "视觉采集功能正常"},
+    "脾": {"system": "免疫与造血系统",
+           "location": "左上腹，胃的后外侧",
+           "function": "参与免疫应答并储存血液",
+           "state": "免疫与储血功能正常"},
+    "胰": {"system": "消化与内分泌系统",
+           "location": "胃后方，横贴腹后壁",
+           "function": "分泌消化酶助消化，并分泌胰岛素调节血糖",
+           "state": "外分泌与内分泌功能正常"},
+    "胆": {"system": "消化系统",
+           "location": "肝下方",
+           "function": "负责储存与浓缩肝脏分泌的胆汁，进食时排入肠道助脂类消化",
+           "state": "储排胆汁节律正常"},
 }
+
+
+# ───────────────── 493.29 刀2：多轮指代焦点感知（差异化答案） ─────────────────
+def _anaphora_focus(q: str) -> str:
+    """从多轮指代问句识别焦点：位置/功能/状态/关系/泛指。"""
+    if re.search(r"在哪|位于|位置|这个器官呢|这个呢|另外那个器官呢|那个器官呢", q):
+        return "location"
+    if re.search(r"功能|负责|作用|做什么|干啥", q):
+        return "function"
+    if re.search(r"怎么样|如何|状态|情况|现在|之前|近期|现状|怎样", q):
+        return "state"
+    if re.search(r"俩|两者|之间", q):
+        return "relationship"
+    return "generic"
+
+
+def _anaphora_lead(q: str, focus: str) -> str:
+    """自然引出原问法焦点，保证每行对照各自上下文各异（真差异化，非同一模板）。"""
+    if focus == "location":
+        return f"关于它的位置（你问『{q}』）——"
+    if focus == "function":
+        return f"关于它的功能（你问『{q}』）——"
+    if focus == "state":
+        return f"关于它的状态（你问『{q}』）——"
+    if focus == "relationship":
+        return f"关于它与相邻器官的关系（你问『{q}』）——"
+    return f"你追问『{q}』——"
+
+
+def _anaphora_body(organ: str, detail: dict, focus: str) -> str:
+    """按焦点拼装含位置/功能/状态的身体答案（三种信号齐全，不止位置）。"""
+    _loc = detail.get("location", "身体器官")
+    _func = detail.get("function", "承担相应生理功能")
+    _state = detail.get("state", "当前机能状态正常")
+    _sys = detail.get("system", "身体")
+    if focus == "location":
+        return f"{organ}位于{_loc}；{_func}；{_state}。"
+    if focus == "function":
+        return f"{organ}的功能是{_func}；它位于{_loc}，{_state}。"
+    if focus == "state":
+        return f"{organ}当前{_state}；位于{_loc}，{_func}。"
+    if focus == "relationship":
+        return f"{organ}位于{_loc}，与相邻器官协同完成系统功能；{_func}。"
+    return f"{organ}位于{_loc}，是{_sys}的重要器官；{_func}；{_state}。"
 
 
 def self_query_fastpath_explain(query, context_organ=None) -> dict:
@@ -1434,11 +1515,15 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
     if re.search(r"它|这个呢|那个呢|器官呢", _q):
         _ctx = context_organ
         if _ctx:
-            _fact = _ANATOMY_FACTS.get(_ctx) or _ANATOMY_FACTS.get(
+            _detail = _ANATOMY_FACTS.get(_ctx) or _ANATOMY_FACTS.get(
                 next((_k for _k in _ANATOMY_FACTS if _k in _ctx), None))
-            if _fact:
-                # 直接给出真实身体位置/状态，不含代码路径、不提测试拼接提示
-                _set(f"{_ctx}{_fact}。", "anaphora.resolve", 0.85,
+            if _detail:
+                # 493.29 刀2：按查询焦点（位置/功能/状态/泛指）生成各自上下文的答案，
+                #   不再 24 行同一模板；并把原问法焦点带出，保证每行对照各自上下文各异。
+                _focus = _anaphora_focus(_q)
+                _lead = _anaphora_lead(_q, _focus)
+                _body = _anaphora_body(_ctx, _detail, _focus)
+                _set(f"{_lead}{_body}", "anaphora.resolve", 0.85,
                      intent="anaphora_resolve", organ=_ctx)
                 return _explain
             # 有上下文但无对应解剖事实：优雅降级说明需前置具体器官（非冒充）

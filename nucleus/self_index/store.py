@@ -117,3 +117,57 @@ class SelfIndexStore:
             _im.get("intents", []),
             _br,
         )
+
+    # ───────────────── 493.29 刀1：顶层索引落盘 / 启动加载 ─────────────────
+    def save(self, index: dict | None = None) -> str:
+        """将组装好的顶层索引落盘到 ``data/self_index/self_index.json``。
+
+        493.28 只跑了 build 但没落盘 → 重启即丢、每次重建。这里把 build 结果写盘，
+        使重启能从文件加载（见 ``load`` / ``load_or_build``）。``build`` 已写入
+        ``generated_at``，文件自带时间戳。
+        """
+        _idx = index if index is not None else self.build()
+        _path = os.path.join(self._root, "self_index.json")
+        with open(_path, "w", encoding="utf-8") as _f:
+            json.dump(_idx, _f, ensure_ascii=False, indent=2)
+        return _path
+
+    def load(self) -> dict | None:
+        """从 ``data/self_index/self_index.json`` 加载已落盘的顶层索引。
+
+        文件缺失 / 损坏 / 版本字段缺失 / 关键字段为空时返回 ``None``，交由调用方
+        重新 build（满足任务书『文件不存在或损坏时才重新 build』）。
+        """
+        _path = os.path.join(self._root, "self_index.json")
+        if not os.path.isfile(_path):
+            return None
+        try:
+            _d = json.load(open(_path, encoding="utf-8"))
+        except Exception as _e:
+            from nucleus.self_index.exporters import silent_exc
+            silent_exc(_e, where="SelfIndexStore.load", level="debug")
+            return None
+        if not isinstance(_d, dict):
+            return None
+        if not _d.get("version"):
+            return None
+        if not (_d.get("organs") and _d.get("events") and _d.get("intents")):
+            return None
+        return _d
+
+    def load_or_build(self) -> dict:
+        """493.29 刀1：优先从落盘文件加载；缺失/损坏/版本不符时重新 build 并落盘。
+
+        返回索引本身；调用方可通过 ``generated_at`` 判断来源（磁盘加载 vs 重建）。
+        构建失败不影响返回。
+        """
+        _idx = self.load()
+        if _idx is not None:
+            return _idx
+        _idx = self.build()
+        try:
+            self.save(_idx)
+        except Exception as _e:
+            from nucleus.self_index.exporters import silent_exc
+            silent_exc(_e, where="SelfIndexStore.load_or_build", level="debug")
+        return _idx

@@ -106,12 +106,12 @@ def test_dao3_selfindex_build_callable_and_assembles():
 
 
 def test_dao3_main_start_injects_build_call():
-    """main.start 必须真实注入一次 SelfIndexStore().build()（带日志、失败不阻断）。"""
+    """main.start 必须真实注入 SelfIndexStore().load_or_build()（落盘/启动加载，带日志、失败不阻断）。"""
     _src = open("main.py", encoding="utf-8").read()
-    assert "SelfIndexStore().build()" in _src, \
-        "main.start 应注入 SelfIndexStore().build() 真实调用"
-    assert "SelfIndex 顶层 build 完成" in _src, \
-        "应有 build 完成日志（证明 build 真的跑）"
+    assert "SelfIndexStore().load_or_build()" in _src, \
+        "main.start 应注入 SelfIndexStore().load_or_build() 真实调用（落盘+磁盘加载）"
+    assert "SelfIndex 顶层索引就绪" in _src, \
+        "应有就绪日志（标注磁盘加载 / 重建落盘，证明真的跑）"
 
 
 # ─────────────────────── 刀4 效果卡 event 非空 ───────────────────────
