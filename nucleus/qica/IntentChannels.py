@@ -845,6 +845,30 @@ def linguistic_refine_intent(text, current_intent, intent_scores=None):
     return None, None
 
 
+# ★493.28 刀2：自我查询自指正则（规则命中，不依赖原型向量）
+#   主语为「我」且询问自身身份/名称/所在/来源 → 自指查询。
+_SELF_QUERY_RE = re.compile(
+    r"^(我是|我在|我叫|我到|我来自|我住|我多|我什么|关于我|你认识我)"
+)
+
+
+def detect_self_query(text: str) -> bool:
+    """★493.28 刀2：自我查询意图识别（规则命中，不依赖原型向量）。
+
+    意图表 ``ALL_INTENTS`` 已含「自我查询」（第 26 条），但 ``intent_prototypes.json``
+    仅 24 条原型向量、无「自我查询」→ 语义通道天然得 0 分、永不被识别（即任务书
+    所述「意图表 25 条」的有效可识别集合）。这里以规则兜底，使「我是谁/我在哪/
+    我叫什么…」等自指问句命中「自我查询」意图（method=self_index）。
+
+    Returns:
+        True 表示命中自指查询。
+    """
+    _t = (text or "").strip()
+    if not _t:
+        return False
+    return bool(_SELF_QUERY_RE.search(_t))
+
+
 def refine_intent(text: str, result: dict, semantic_raw: dict | None = None) -> dict:
     """意图精修：人名 + 关系词 同时出现时判定为「关系查询」。
 

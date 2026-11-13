@@ -33,6 +33,9 @@ def _fake_field(conditions):
 # ───────────────────────── 493-2 事件订阅者 ─────────────────────────
 def test_493_2_event_subscribers_normal(monkeypatch):
     from nucleus.self_index import exporters
+    # 隔离 M488 运行时账本合并（其覆盖由 test_m49328 单独验证），本测试只验条件表路径
+    monkeypatch.setattr(
+        "nucleus.self_index.exporters._read_latest_m488_events", lambda *a, **k: {})
     _conds = {
         "c1": {"condition": {"event_types": ["E1", "E2"], "organ_name": "胃"},
                "handler": lambda: None},
@@ -50,9 +53,12 @@ def test_493_2_empty_data(monkeypatch):
     """治理：InfoField 单例不可用（None）时 events 降级为空，不抛。
 
     注：fanout 取自独立的 health_snapshot（info_field.event_fanout），
-    与 InfoField 单例无关，故不强制为空。
+    与 InfoField 单例无关，故不强制为空。M488 合并路径由 test_m49328 验证，
+    此处隔离之，只验 InfoField=None 的降级分支。
     """
     from nucleus.self_index import exporters
+    monkeypatch.setattr(
+        "nucleus.self_index.exporters._read_latest_m488_events", lambda *a, **k: {})
     monkeypatch.setattr(
         "nucleus.field.InfoField.get_info_field", lambda: None)
     _d = exporters.export_event_subscribers()

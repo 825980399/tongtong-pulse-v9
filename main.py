@@ -2465,6 +2465,21 @@ class PulseFramework:
                 self._log(LogLevel.DEBUG, "补丁段生命周期对账: 无超期补丁")
         except Exception as _pl_e:
             silent_exc(_pl_e, where="main.py:start 补丁段生命周期对账（不阻断启动）", level="debug")
+        # ★493.28 刀3：SelfIndex 顶层 build 真调用（启动期一次性构建顶层自我索引）。
+        #   模块图已建 5282 边，但顶层 build 此前零调用（自然语言路由未走通）→ 顶层
+        #   自我索引从未真正构建。此处启动期调用一次，构建失败不阻断启动。
+        try:
+            from nucleus.self_index.store import SelfIndexStore
+            _si = SelfIndexStore().build()
+            self._log(LogLevel.INFO,
+                      "SelfIndex 顶层 build 完成: "
+                      f"器官={len(_si.get('organs', []))} "
+                      f"事件={len(_si.get('events', {}))} "
+                      f"意图={len(_si.get('intents', []))} "
+                      f"身体关系={len(_si.get('body_relations', []))} "
+                      f"构件={len(_si.get('components', []))}")
+        except Exception as _si_e:
+            silent_exc(_si_e, where="main.py:start SelfIndex.build（不阻断启动）", level="debug")
         # ===== 新增: 恢复生命连续性状态 =====
         extra_state = self.snapshot.get_extra_state()
         if extra_state:

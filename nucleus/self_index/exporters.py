@@ -61,14 +61,65 @@ def _parse_ts(ts) -> float | None:
 
 
 # ───────────────────────── 493-2 事件↔订阅者关系 ─────────────────────────
-def export_event_subscribers() -> dict:
+def _read_latest_m488_events(m488_ledger_path: str | None = None) -> dict:
+    """★493.28 刀1：读取最新 M488 事件账本末行，返回运行时真实事件真值。
+
+    事件总线确实在发事件（已由 M488 账本落盘 data/monitor/event_ledger_YYYYMMDD.jsonl，
+    每 60s 一窗），但 Self-Index 事件表面此前只从 InfoField 静态订阅表 ``_conditions``
+    派生（运行期该表为空），导致 event_count=0 / events={} 假闭环。这里把运行时真值
+    （真实事件类型 + 时间戳 + 来源）接回 Self-Index 事件账本表面，使其真接通。
+
+    Args:
+        m488_ledger_path: 测试可注入单条 jsonl 路径；默认自动取 data/monitor 下
+            ``event_ledger_*.jsonl`` 中最新的一个、读其末行（最近 60s 窗口）。
+
+    Returns:
+        {event_type: {"ts": float|None, "source": str}}
+    """
+    _res: dict[str, dict] = {}
+    try:
+        _path = m488_ledger_path
+        if not _path:
+            _dir = os.path.join("data", "monitor")
+            if not os.path.isdir(_dir):
+                return _res
+            _files = [f for f in os.listdir(_dir)
+                      if f.startswith("event_ledger_") and f.endswith(".jsonl")]
+            if not _files:
+                return _res
+            _files.sort()
+            _path = os.path.join(_dir, _files[-1])
+        # 只读末行（最近窗口），从文件尾反向读 ~64KB，避免整文件加载（日账本可达 ~10MB）
+        with open(_path, "rb") as _f:
+            _f.seek(0, 2)
+            _sz = _f.tell()
+            _chunk = min(_sz, 1 << 16)
+            _f.seek(_sz - _chunk)
+            _tail = _f.read().decode("utf-8", "replace")
+        _lines = [ln for ln in _tail.splitlines() if ln.strip()]
+        if not _lines:
+            return _res
+        _row = json.loads(_lines[-1])
+        _ledger = _row.get("ledger") or {}
+        _ts = _row.get("ts")
+        for _et in _ledger:
+            _res[_et] = {"ts": _ts, "source": "InfoField.event_ledger(M488)"}
+    except Exception as _e:
+        silent_exc(_e, where="exporters._read_latest_m488_events", level="debug")
+    return _res
+
+
+def export_event_subscribers(m488_ledger_path: str | None = None) -> dict:
     """从 InfoField 条件表 + 事件账本导出每个事件的完整订阅者列表。
 
     返回：
         {"generated_at", "version", "event_count",
-         "events": {event_name: [{"organ","handler","avg_latency_ms"}]},
+         "events": {event_name: [{"organ","handler","avg_latency_ms","ts","source"}]},
          "fanout": {event_name: 当前扇出(current)}}
     InfoField 单例不可用时降级为 {'events': {}, 'fanout': {}}。
+
+    ★493.28 刀1：在静态订阅表之外，并入 M488 运行时事件真值（真接通），使
+    event_count>0、events 含真实事件（时间戳 + 来源）。
     """
     _events: dict[str, list[dict]] = {}
     _fanout: dict[str, float] = {}
@@ -102,7 +153,23 @@ def export_event_subscribers() -> dict:
                         # 事件账本无延迟埋点，诚实标 null（493.10-4：与调用图无关，
                         # 不随模块图落地而自动补齐；原注释的批次指引已过期）
                         "avg_latency_ms": None,
+                        "ts": None,
+                        "source": None,
                     })
+        # ★493.28 刀1：并入 M488 运行时真实事件（事件总线已发、账本已落盘，此前未接回）
+        for _et, _meta in _read_latest_m488_events(m488_ledger_path).items():
+            if _et in _events:
+                for _entry in _events[_et]:
+                    _entry.setdefault("ts", _meta.get("ts"))
+                    _entry.setdefault("source", _meta.get("source"))
+            else:
+                _events[_et] = [{
+                    "organ": _meta.get("source", "InfoField"),
+                    "handler": None,
+                    "avg_latency_ms": None,
+                    "ts": _meta.get("ts"),
+                    "source": _meta.get("source"),
+                }]
     except Exception as _e:
         silent_exc(_e, where="exporters.export_event_subscribers", level="debug")
     return {

@@ -553,6 +553,16 @@ class QICA(BasePulseOrgan):
             _module_logger.debug(f"[异常已忽略] type={type(_exc).__name__} {_exc}")
         # ★182批刀4：181刀1 分层路由白名单消费侧接线（开关默认关 -> 原样返回）
         anchor = self._m182_apply_routing_layer(anchor, raw_text)
+        # ★493.28 刀2：自我查询意图识别（无原型向量，规则命中；不覆盖 PROTECTED）
+        try:
+            if anchor.get("task_type") not in ("PROTECTED",):
+                from nucleus.qica.IntentChannels import detect_self_query
+                if detect_self_query(raw_text):
+                    anchor["task_type"] = "自我查询"
+                    anchor["suggested_method"] = "self_index"
+                    anchor["self_query_hit"] = True
+        except Exception as _sq_e:
+            _module_logger.debug(f"[493.28 刀2] 自我查询识别异常已忽略: {_sq_e}")
         return anchor
 
     def _m182_apply_routing_layer(self, anchor: dict, raw_text: str = "") -> dict:
