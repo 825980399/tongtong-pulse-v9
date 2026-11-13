@@ -49,6 +49,34 @@ def _already_recovered(rule_id: str) -> bool:
     return bool(_c.get("found") and _c.get("applied") and _c.get("bidirectional"))
 
 
+def _recover_one(hub, at_rows, rule, rec):
+    """恢复单条 applied trace：活体 hub 登记 applied=True 验证条目并回指，
+    回填 absorb_trace 的 verification_learning_id，写 durable sidecar。"""
+    _vl_id = hub.record(
+        organ="self_index",
+        task_type="absorb_trace_recovery",
+        input_summary=f"两套账恢复 trace={rule}",
+        local_result={"note": "两套账恢复：trace→verification→applied 链",
+                      "rule_id": rule},
+        confidence=1.0,
+        relevance_score=1.0,
+        needs_verification=False,
+        remediation_triggered=True,   # → applied=True
+        origin="m49325_recover",
+        absorb_trace_id=rule,         # links：verification→trace 回指
+    )
+    for _r in at_rows:
+        if _r.get("rule_id") == rule:
+            _r["verification_learning_id"] = _vl_id
+    rec.setdefault("chains", {})[rule] = {
+        "vl_id": _vl_id,
+        "applied": True,
+        "recovered_at": time.time(),
+        "note": "trace→verification(applied=True)→回指 rule_id（可复算）",
+    }
+    return _vl_id
+
+
 def main() -> int:
     _at_rows = load_all_at(_AT_REL)
     _applied = [r for r in _at_rows
@@ -57,50 +85,7 @@ def main() -> int:
         print("absorb_trace 无 applied 规则，无需恢复。")
         return 0
 
-    # 已存在完整链则跳过，保证幂等
-    for _r in _applied:
-        if _already_recovered(_r.get("rule_id")):
-            print("已存在完整可复算链，跳过：", _r.get("rule_id"))
-            return 0
-
-    # 选第一条 applied trace 恢复
-    _rule = _applied[0]["rule_id"]
-    print(f"待恢复 trace rule_id={_rule}（result={_applied[0].get('result')}）")
-
-    # 1) 活体 hub 登记 applied=True 验证事件并回指 trace
-    _hub = VerificationLearningHub()
-    _vl_id = _hub.record(
-        organ="self_index",
-        task_type="absorb_trace_recovery",
-        input_summary=f"两套账恢复 trace={_rule}",
-        local_result={"note": "两套账恢复：trace→verification→applied 链",
-                      "rule_id": _rule},
-        confidence=1.0,
-        relevance_score=1.0,
-        needs_verification=False,
-        remediation_triggered=True,   # → applied=True
-        origin="m49325_recover",
-        absorb_trace_id=_rule,        # links：verification→trace 回指
-    )
-    print(f"已登记验证条目 vl_id={_vl_id}（applied=True, absorb_trace_id={_rule}）")
-
-    # 2) 回填 absorb_trace 行的 verification_learning_id（独立 jsonl，安全）
-    for _r in _at_rows:
-        if _r.get("rule_id") == _rule:
-            _r["verification_learning_id"] = _vl_id
-    _tmp = _AT_REL + ".tmp"
-    try:
-        with open(_tmp, "w", encoding="utf-8") as _f:
-            for _r in _at_rows:
-                _f.write(json.dumps(_r, ensure_ascii=False) + "\n")
-        os.replace(_tmp, _AT_REL)
-    except Exception as _e:
-        silent_exc(_e, where="m49325_recover.rewrite_at", level="warning")
-        return 1
-    print(f"已回填 absorb_trace.jsonl：{_rule}.verification_learning_id={_vl_id}")
-
-    # 2b) 写 durable sidecar（活体 hub 不拥有，不会被 vl 的 record() 重写抹掉）：
-    #     即使运行时随后重写 verification_learning.json，本链仍可经 sidecar 复算。
+    # 读已有 sidecar（幂等：仅恢复尚未记录的 rule）
     _rec = {"chains": {}}
     if os.path.isfile(_REC_REL):
         try:
@@ -110,29 +95,54 @@ def main() -> int:
         except Exception as _e:
             silent_exc(_e, where="m49325_recover.read_sidecar", level="debug")
             _rec = {"chains": {}}
-    _rec.setdefault("chains", {})[_rule] = {
-        "vl_id": _vl_id,
-        "applied": True,
-        "recovered_at": time.time(),
-        "note": "trace→verification(applied=True)→回指 rule_id（可复算）",
-    }
+    _todo = [r for r in _applied
+             if r.get("rule_id") not in _rec
+             or not _rec.get(r["rule_id"], {}).get("applied")]
+    if not _todo:
+        print("已存在完整可复算链（%d 条），跳过。" % len(_applied))
+        return 0
+
+    _hub = VerificationLearningHub()
+    print(f"待恢复 trace {len(_todo)} 条：{[r['rule_id'] for r in _todo]}")
+    for _r in _todo:
+        _rule = _r["rule_id"]
+        _vl_id = _recover_one(_hub, _at_rows, _rule, _rec)
+        print(f"  已恢复 {_rule} -> vl_id={_vl_id}（applied=True, 回指）")
+
+    # 原子写回 absorb_trace（独立 jsonl，不被 hub 覆盖，安全）
+    _tmp = _AT_REL + ".tmp"
+    try:
+        with open(_tmp, "w", encoding="utf-8") as _f:
+            for _r in _at_rows:
+                _f.write(json.dumps(_r, ensure_ascii=False) + "\n")
+        os.replace(_tmp, _AT_REL)
+    except Exception as _e:
+        silent_exc(_e, where="m49325_recover.rewrite_at", level="warning")
+        return 1
+
+    # 写 durable sidecar（活体 hub 不拥有，不会被 vl 的 record() 重写抹掉）
     try:
         with open(_REC_REL, "w", encoding="utf-8") as _f:
             json.dump(_rec, _f, ensure_ascii=False, indent=2)
     except Exception as _e:
         silent_exc(_e, where="m49325_recover.write_sidecar", level="warning")
         return 1
-    print(f"已写 durable sidecar：{_REC_REL}（rule={_rule} applied=True）")
+    print(f"已写 durable sidecar：{_REC_REL}（chains={len(_rec.get('chains', {}))}）")
 
-    # 3) 复算校验
-    _chain = get_chain(_rule)
+    # 复算校验：每条 applied trace 均应完整可复算
+    _all_ok = True
+    for _r in _applied:
+        _c = get_chain(_r["rule_id"])
+        if not (_c.get("applied") and _c.get("bidirectional")):
+            _all_ok = False
+        print("  链", _r["rule_id"], "=>", json.dumps(_c, ensure_ascii=False)[:90])
     _align = check_alignment(load_all_at(_AT_REL), _hub._entries)
-    print("复算链：", json.dumps(_chain, ensure_ascii=False))
     print("对齐统计：", json.dumps(_align, ensure_ascii=False))
-    if not (_chain.get("applied") and _chain.get("bidirectional")):
-        print("恢复失败：链不完整。")
+    if not _all_ok:
+        print("恢复失败：存在未完整链。")
         return 1
-    print("两套账恢复成功：至少 1 条 trace→verification(applied=True)→回指 完整可复算链。")
+    print(f"两套账恢复成功：{len(_applied)} 条 trace→verification(applied=True)"
+          f"→回指 完整可复算链。")
     return 0
 
 

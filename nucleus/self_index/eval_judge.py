@@ -104,10 +104,12 @@ def judge_correct(row: dict, actual: str = None, context_organ: str = None) -> b
                         else _resolved) or _exp_org
                 if normalize_organ(_org) in normalize_organ(_act):
                     return True
-                # 优雅降级（需要上下文）也算正确降级
-                if any(_k in _act for _k in
-                       ("上下文", "指代", "前文", "需要先", "哪个器官")):
-                    return True
+                # 优雅降级（需要上下文）：仅当该金标标注 allow_graceful=True
+                # 才算对；默认（13/14 等）必须真答出器官，降级判错。
+                _grace = any(_k in _act for _k in
+                             ("上下文", "指代", "前文", "需要先", "哪个器官"))
+                if _grace:
+                    return bool(row.get("allow_graceful"))
                 return False
             # 未标注解析器官（跨用户/过期/未指定）→ 宽松：正确不答=空
             return _act_empty

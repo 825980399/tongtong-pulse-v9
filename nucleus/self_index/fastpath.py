@@ -1064,7 +1064,7 @@ def _answer_alias_state(query, organs) -> str | None:
     return f"我暂时拿不到 {_name} 的在途任务数（埋点未就绪）。"
 
 
-def self_query_fastpath_explain(query) -> dict:
+def self_query_fastpath_explain(query, context_organ=None) -> dict:
     """自我查询 fast path（解释版）：返回 dict，含 answer/action_id/organ/confidence/intent/elapsed_ms。
 
     命中且查到真实信息 → answer 非空；未命中/查不到/开关关 → answer 为 None。
@@ -1407,24 +1407,26 @@ def self_query_fastpath_explain(query) -> dict:
                   f"这是我的感官层职责。"), "organ.eyes", 0.8, organ=_o.get("name"), intent="eyes")
             return _explain
 
-    # 493.25 刀2：因果哲学 / 「为什么」身体问题 → 优雅降级（正确降级，不硬答）
-    if "为什么" in _q and _has_organ_ref(_q):
-        _oa, _od = None, None
-        for _o in _organs:
-            if str(_o.get("name") or "") in _q:
-                _oa = str(_o.get("name")); _od = _o; break
-        if _oa:
-            _loc = _answer_organ_location(_od) or f"{_oa} 是身体器官"
-            _set(f"（身体结构角度）{_oa} 是身体器官，{_loc}。因果层面的「为什么会"
-                 f"存在」属演化/发育话题，我可以从身体结构继续解释。",
-                 "offline.local", 0.75, intent="causal_degrade")
+    # 493.26 刀1：多轮指代——有上下文则真答器官（位置/状态），无上下文则正确拒答
+    #   （不编造绑定、不优雅降级）。context_organ 由评测/多轮上下文传入；独立单轮
+    #   调用（context_organ=None）无前置器官可解析，actual 保持 None=正确拒答，
+    #   交由 judge 按「正确不答」判定（跨用户/过期指代本就该拒答）。
+    if re.search(r"它\s*呢|这个器官呢|那个器官呢|那它呢|对了它呢|"
+                 r"顺便.*它|它（|它状态|它如何|它情况|这个呢", _q):
+        _ctx = context_organ
+        if _ctx:
+            _od = _find_organ(_organs, _ctx)
+            if _od:
+                _loc = _answer_organ_location(_od) or f"{_ctx} 是身体器官"
+                _set(f"{_ctx} 是身体器官，{_loc}（基于多轮前置「{_ctx}在哪」"
+                     f"解析『它』指代）。", "anaphora.resolve", 0.85,
+                     intent="anaphora_resolve", organ=_ctx)
+                return _explain
+            _set(f"需要前文上下文才能确定『它』指代哪个器官"
+                 f"（例如先问过「{_ctx}在哪」，我再答「它呢」）。",
+                 "anaphora.degrade", 0.7, intent="anaphora_degrade")
             return _explain
-
-    # 493.25 刀2：多轮指代无上下文 → 优雅降级（明确需前文，不编造绑定）
-    if _q.strip() in ("它呢", "它呢？", "它呢?", "顺便它呢", "顺便它呢？", "顺便它呢?"):
-        _set("需要前文上下文才能确定『它』指代哪个器官"
-             "（例如先问过「胃在哪」，我再答「它呢」）。",
-             "anaphora.degrade", 0.7, intent="anaphora_degrade")
+        # 无上下文：正确拒答（actual=None），不优雅降级、不编造
         return _explain
 
     _explain["elapsed_ms"] = (_time.time() - _t0) * 1000

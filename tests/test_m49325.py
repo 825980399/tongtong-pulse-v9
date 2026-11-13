@@ -59,15 +59,39 @@ def test_judge_strict_rejects_fallback_garbage():
 # --------------------------------------------------------------------------
 # 刀2：3 条人工错修复
 # --------------------------------------------------------------------------
-def test_3_human_errors_fixed():
-    _rows = _load_eval()
-    _ids = ("12_因果哲学#0", "13_多轮指代紧邻#0", "14_多轮指代隔轮#0")
-    _g = {r["id"]: r for r in _gold(_rows)}
-    for _i in _ids:
-        _r = _g[_i]
-        _ans = (fp.self_query_fastpath_explain(_r["query"]).get("answer") or "")
-        assert _ans.strip(), f"{_i} 仍为空答案"
-        assert _r.get("labeled_correct") is True, f"{_i} 未被判为正确"
+def test_13_14_true_answer_context():
+    # 刀1：13/14 必须以多轮前置器官「胃」真答，而非优雅降级
+    _g = {r["id"]: r for r in _gold(_load_eval())}
+    for _id in ("13_多轮指代紧邻#0", "14_多轮指代隔轮#0"):
+        _r = _g[_id]
+        _ans = fp.self_query_fastpath_explain(
+            _r["query"], context_organ="胃").get("answer") or ""
+        assert _ans.strip(), f"{_id} 仍为空答案"
+        assert "胃" in _ans, f"{_id} 未真答出胃：{_ans[:30]}"
+        assert "需要上下文" not in _ans, f"{_id} 仍是优雅降级"
+        assert _r.get("labeled_correct") is True, f"{_id} 未被判为正确"
+
+
+def test_12_skip_declines():
+    # 刀2.2：12 应为 skip：正确拒答（actual 空），不被身体结构解释误判为对
+    _r = {r["id"]: r for r in _gold(_load_eval())}["12_因果哲学#0"]
+    assert _r.get("expected_action") == "skip"
+    _ans = fp.self_query_fastpath_explain(_r["query"]).get("answer") or ""
+    assert not _ans.strip(), "12 不应作答（应 skip/拒答）"
+    assert _r.get("labeled_correct") is True, "12 skip 正确拒答应判 True"
+
+
+def test_judge_graceful_only_if_allow_graceful():
+    # 刀2.1：多轮指代优雅降级仅在 allow_graceful=True 时算对，默认必须真答
+    _base = {"id": "x", "expected_organ": "胃",
+             "expected_action": "anaphora.adjacent",
+             "anaphora_resolved": {"organ": "胃"},
+             "actual_answer": "需要前文上下文才能确定『它』指代哪个器官。"}
+    assert judge_correct(dict(_base)) is False            # 默认降级=错
+    assert judge_correct(dict(_base, allow_graceful=True)) is True  # 显式降级=对
+    _ok = dict(_base, actual_answer="胃 是身体器官，胃 在代码路径 "
+                                    "organs/body/PulseStomach.py。")
+    assert judge_correct(_ok) is True                     # 真答=对
 
 
 # --------------------------------------------------------------------------
