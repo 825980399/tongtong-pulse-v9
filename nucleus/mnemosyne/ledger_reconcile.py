@@ -62,17 +62,19 @@ def load_applied_rules(path: str = None) -> list[dict]:
     return _out
 
 
-def check_alignment(at_rows: list[dict], vl_entries: list[dict]) -> dict:
+def check_alignment(at_rows: list[dict], vl_entries: list[dict],
+                    recovery_path: str = None) -> dict:
     """双向核对，返回统计与不一致的 rule_id 列表（不改动任何数据）。
 
     493.25 刀4：vl 侧可能被运行时全量重写抹掉，故同时计入 durable sidecar
     （``ledger_recovery_links.json``）中记录的已恢复链，使其 `bidirectional`
     /`vl_applied_true` 不随运行时重写归零，保证「至少 1 条完整可复算链」可复现。
+    ``recovery_path`` 供测试隔离真实 sidecar（默认读真实 sidecar）。
     """
     _by_id = {e.get("id"): e for e in vl_entries}
     _by_at = {e.get("absorb_trace_id"): e for e in vl_entries
               if e.get("absorb_trace_id")}
-    _rec = load_recovery_links()
+    _rec = load_recovery_links(recovery_path)
     _aligned, _missing = [], []
     for _r in at_rows:
         _rid = _r.get("rule_id")

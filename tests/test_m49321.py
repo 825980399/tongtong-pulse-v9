@@ -54,12 +54,15 @@ def test_reconcile_is_readonly_policy(tmp_path):
     assert vl.read_text(encoding="utf-8") == vl_before, "只读：不写 vl"
 
 
-def test_check_alignment_allows_none_links():
+def test_check_alignment_allows_none_links(tmp_path):
     # 关联字段允许 None：不因 None 报错，双向为 0 是正常观测值
+    # 用临时空 sidecar 隔离真实 ledger_recovery_links（避免其计入 bidirectional）
+    _sc = tmp_path / "sidecar.json"
+    _sc.write_text(json.dumps({"chains": {}}, ensure_ascii=False))
     at_rows = [dict(r, result="applied", verification_learning_id=None) for r in _RULES]
     vl_rows = [{"id": f"vl_{i}", "applied": False, "absorb_trace_id": None}
                for i in range(3)]
-    stat = lr.check_alignment(at_rows, vl_rows)
+    stat = lr.check_alignment(at_rows, vl_rows, recovery_path=str(_sc))
     assert stat["applied_rules"] == 3
     assert stat["bidirectional"] == 0
     assert stat["vl_applied_true"] == 0

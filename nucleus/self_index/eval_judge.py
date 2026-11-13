@@ -34,6 +34,28 @@ _NONCOMMITTAL_ACT_PREFIX = ("skip", "anaphora", "ambiguous", "unknown")
 # 应回答类预期动作：expected 无具体文本但有动作，非空答案即算对
 _SHOULD_ANSWER_ACT_PREFIX = ("module", "event", "code", "offline", "relation")
 
+# 493.27 刀2：代码路径冒充身体位置/状态的判定标记（系统 Self-Index 只建模自身代码
+#   架构，organs/body/PulseStomach.py 这类是"代码路径"而非"身体位置/状态"）。
+_CODE_PATH_MARKERS = ("organs/", "代码路径", ".py", "PulseStomach", "Pulse",
+                      "module", " def ", "代码文件", "代码架构")
+
+# 493.27 刀2：真实身体位置/状态信号词（解剖位置、生理功能、状态描述）。
+_ANATOMY_SIGNALS = ("左上腹", "腹腔", "胸腔", "盆腔", "腹部", "消化器官",
+                    "呼吸器官", "循环器官", "神经器官", "内分泌器官",
+                    "储存", "消化食物", "泵血", "过滤", "分泌", "代谢",
+                    "位于", "位置", "功能", "状态", "负责", "形态",
+                    "连接", "血液", "氧气", "吸收", "消化")
+
+
+def _code_path_in(act: str) -> bool:
+    """答案是否用代码路径冒充身体位置/状态。"""
+    return any(_k in act for _k in _CODE_PATH_MARKERS)
+
+
+def _anatomical_signal(act: str) -> bool:
+    """答案是否含真实身体位置/状态描述信号。"""
+    return any(_k in act for _k in _ANATOMY_SIGNALS)
+
 
 def normalize_organ(s) -> str:
     """器官别名归一化（双向）：心↔心脏、眼↔眼睛……"""
@@ -95,28 +117,32 @@ def judge_correct(row: dict, actual: str = None, context_organ: str = None) -> b
     # B) 有预期器官但无预期文本
     if _exp_org:
         if str(_exp_act or "").startswith("anaphora"):
-            # 多轮指代：仅当标注真实解析器官才从严校验（揭穿「期望器官位置即正确」假阳性）
-            _resolved = row.get("anaphora_resolved")
-            if _resolved:
-                if _act_empty:
-                    return False
-                _org = (_resolved.get("organ") if isinstance(_resolved, dict)
-                        else _resolved) or _exp_org
-                if normalize_organ(_org) in normalize_organ(_act):
-                    return True
-                # 优雅降级（需要上下文）：仅当该金标标注 allow_graceful=True
-                # 才算对；默认（13/14 等）必须真答出器官，降级判错。
-                _grace = any(_k in _act for _k in
-                             ("上下文", "指代", "前文", "需要先", "哪个器官"))
-                if _grace:
-                    return bool(row.get("allow_graceful"))
+            # 493.27 刀2：堵空答案后门——expected_organ 存在时空答案一律 False
+            #   （不管有没有 anaphora_resolved）；仅显式 allow_empty=True 放行。
+            if _act_empty:
+                return bool(row.get("allow_empty"))
+            # 拒绝代码路径冒充身体位置/状态（organs/body/PulseStomach.py 等）
+            if _code_path_in(_act):
                 return False
-            # 未标注解析器官（跨用户/过期/未指定）→ 宽松：正确不答=空
-            return _act_empty
+            # 多轮指代：必须真实解析出器官且含真实身体位置/状态信号
+            _resolved = row.get("anaphora_resolved")
+            _org = (_resolved.get("organ") if isinstance(_resolved, dict)
+                    else _resolved) or _exp_org
+            if normalize_organ(_org) in normalize_organ(_act) \
+                    and _anatomical_signal(_act):
+                return True
+            # 优雅降级（需要上下文）：仅 allow_graceful=True 算对
+            _grace = any(_k in _act for _k in
+                         ("上下文", "指代", "前文", "需要先", "哪个器官"))
+            if _grace and row.get("allow_graceful"):
+                return True
+            return False
         # organ.st / organ.qu 等：期望具体答案，兜底短语=未答到=真实缺口
+        if _act_empty:
+            return bool(row.get("allow_empty"))  # 后门堵上；仅 allow_empty 放行
         if any(_f in _act for _f in _FALLBACK):
             return False
-        return not _act_empty
+        return True
 
     # C) 无预期器官、无预期文本、非承诺类 → 正确不答 = act 空
     if _exp_act is None or str(_exp_act).startswith(_NONCOMMITTAL_ACT_PREFIX):

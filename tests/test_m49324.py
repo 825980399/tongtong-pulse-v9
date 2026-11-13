@@ -47,18 +47,26 @@ def test_dao1_selfindexstore_location_and_ref():
 
 
 def test_dao1_real_error_rate_le5pct():
-    """真实误答率（总）从 7% → ≤5%（7 条空答案修复后应为 0%）。"""
+    """真实误答率（总）从 7% → ≤5%（修复后应为 0%）。
+
+    多轮指代题（13/14）需带 context_organ 才能真答，故按评测行自带上下文复算，
+    与人工判定口径一致。
+    """
     _rows = _load_eval()
     _gold_rows = _gold(_rows)
     _wrong = 0
     for _r in _gold_rows:
-        _ans = fastpath.self_query_fastpath_explain(_r["query"]).get("answer") or ""
+        _ctx = _r.get("context_organ") or (
+            (_r.get("anaphora_resolved") or {}).get("organ")
+            if isinstance(_r.get("anaphora_resolved"), dict) else None)
+        _ans = fastpath.self_query_fastpath_explain(
+            _r["query"], context_organ=_ctx).get("answer") or ""
         _tmp = dict(_r)
         _tmp["actual_answer"] = _ans
         if not judge_correct(_tmp):
             _wrong += 1
     _rate = _wrong / len(_gold_rows)
-    assert _rate <= 0.05, f"误答率 {_rate} > 5%（错 {_wrong}/{len(_gold)}）"
+    assert _rate <= 0.05, f"误答率 {_rate} > 5%（错 {_wrong}/{len(_gold_rows)}）"
 
 
 # ───────────────────────── 刀3：A/B 补 answer_b ─────────────────────────

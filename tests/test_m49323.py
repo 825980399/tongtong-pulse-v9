@@ -58,10 +58,11 @@ def test_disk_compare_filled_with_truth():
     for r in rows:
         # 493.23 刀1：answer_a 已填真实主笔答案（不为全 None）
         assert r.get("answer_a") or r.get("answer_a") is None
-        # winner 只允许诚实取值
-        assert r.get("winner") in (None, "平局", "无影子候选", "双答案待评估")
+        # winner 只允许诚实取值（493.27 刀3：真值 a/b 或 None+原因，不得占位符）
+        assert r.get("winner") in (None, "a", "b"), \
+            f"winner 须为 a/b 或 None: {r.get('winner')}"
         # 不得写假 quality verdict
-        assert r.get("winner") not in ("主笔赢", "影子赢", "都不对")
+        assert r.get("winner") not in ("主笔赢", "影子赢", "都不对", "双答案待评估")
 
 
 def test_disk_compare_3_rules_answer_a_truth():
@@ -114,9 +115,20 @@ def test_judge_fixes_16_false_negatives():
               "actual_answer": "眼睛 在代码路径 organs/sense/PulseEye.py"}
     assert ej.judge_correct(alias2) is True
     # 4 多轮指代（带上下文解析代词为胃）
+    # 493.27 刀2：空答案后门已堵——无上下文指代须拒答（actual 空=False）
     ana = {"expected_organ": "胃", "expected_action": "anaphora.adjacent",
            "expect_answer_contains": None, "actual_answer": ""}
-    assert ej.judge_correct(ana) is True
+    assert ej.judge_correct(ana) is False
+    # 真答解剖事实（含胃+位置/状态信号）→ True
+    ana_ok = dict(ana, actual_answer="胃位于左上腹，是消化器官，负责储存和初步消化食物。")
+    assert ej.judge_correct(ana_ok) is True
+    # 优雅降级且显式 allow_graceful → True
+    ana_grace = dict(ana, actual_answer="需要前文上下文才能确定『它』指代哪个器官。",
+                     allow_graceful=True)
+    assert ej.judge_correct(ana_grace) is True
+    # 代码路径冒充位置/状态 → False
+    ana_code = dict(ana, actual_answer="organs/body/PulseStomach.py")
+    assert ej.judge_correct(ana_code) is False
 
 
 def test_real_error_rate_after_fix():

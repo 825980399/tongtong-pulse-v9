@@ -148,7 +148,8 @@ def test_disk_compare_3_rules_with_truth():
         assert all(k in r for k in ("answer_a", "answer_b", "winner"))
         # 493.23 刀1：answer_a 已填真实主笔答案；winner 只允许诚实取值，
         # 绝不写假 quality verdict（主笔赢/影子赢/都不对）。
-        assert r.get("winner") in (None, "平局", "无影子候选", "双答案待评估")
+        assert r.get("winner") in (None, "a", "b"), \
+            f"winner 须为 a/b 或 None: {r.get('winner')}"
         # 3 条都有真值：local_candidate_hit 为真实判定
         assert isinstance(r.get("local_candidate_hit"), bool)
 

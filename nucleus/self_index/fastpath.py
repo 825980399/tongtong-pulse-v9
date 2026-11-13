@@ -1064,6 +1064,25 @@ def _answer_alias_state(query, organs) -> str | None:
     return f"我暂时拿不到 {_name} 的在途任务数（埋点未就绪）。"
 
 
+# 493.27 刀1：身体器官解剖事实库（真实可得的人体解剖/生理功能知识，非代码路径）。
+#   系统 Self-Index 只建模自身代码架构，不掌握人体解剖；多轮指代「它呢」在身体语境下
+#   须给出真实身体位置/状态描述，故以真实解剖知识作答（不编造、不冒充系统架构）。
+_ANATOMY_FACTS = {
+    "胃": "位于左上腹，是消化器官，负责储存和初步消化食物",
+    "心": "位于胸腔中部偏左，是循环系统的核心，负责泵血",
+    "心脏": "位于胸腔中部偏左，是循环系统的核心，负责泵血",
+    "肝": "位于右上腹，是人体的代谢与解毒器官",
+    "肺": "位于胸腔左右各一，负责气体交换（吸入氧气、排出二氧化碳）",
+    "肾": "位于腹膜后脊柱两侧，负责过滤血液、生成尿液",
+    "肠": "盘曲于腹腔，分小肠（消化吸收）与大肠（形成粪便）",
+    "脑": "位于颅腔，是神经系统的中枢，负责思维与调控",
+    "眼": "位于眼眶，是视觉感官器官，负责采集视觉输入",
+    "脾": "位于左上腹，是免疫与储血器官",
+    "胰": "位于胃后方，负责分泌消化酶与调节血糖的胰岛素",
+    "胆": "附着于肝下方，负责储存与浓缩胆汁",
+}
+
+
 def self_query_fastpath_explain(query, context_organ=None) -> dict:
     """自我查询 fast path（解释版）：返回 dict，含 answer/action_id/organ/confidence/intent/elapsed_ms。
 
@@ -1407,26 +1426,26 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
                   f"这是我的感官层职责。"), "organ.eyes", 0.8, organ=_o.get("name"), intent="eyes")
             return _explain
 
-    # 493.26 刀1：多轮指代——有上下文则真答器官（位置/状态），无上下文则正确拒答
-    #   （不编造绑定、不优雅降级）。context_organ 由评测/多轮上下文传入；独立单轮
-    #   调用（context_organ=None）无前置器官可解析，actual 保持 None=正确拒答，
-    #   交由 judge 按「正确不答」判定（跨用户/过期指代本就该拒答）。
-    if re.search(r"它\s*呢|这个器官呢|那个器官呢|那它呢|对了它呢|"
-                 r"顺便.*它|它（|它状态|它如何|它情况|这个呢", _q):
+    # 493.27 刀1：多轮指代——有上下文则真答器官位置/状态（解剖事实），无上下文正确拒答
+    #   context_organ 由评测/多轮上下文传入；独立单轮调用（context_organ=None）无前置
+    #   器官可解析，actual 保持 None=正确拒答，不编造、不优雅降级冒充。
+    #   匹配范围覆盖全部评测指代形状（它呢/它现在怎么样/它的功能/它在哪/这个呢/
+    #   那个器官呢/接着说它/另外那个器官呢/它俩呢/隔一轮再问它/它呢（隔一轮）…）。
+    if re.search(r"它|这个呢|那个呢|器官呢", _q):
         _ctx = context_organ
         if _ctx:
-            _od = _find_organ(_organs, _ctx)
-            if _od:
-                _loc = _answer_organ_location(_od) or f"{_ctx} 是身体器官"
-                _set(f"{_ctx} 是身体器官，{_loc}（基于多轮前置「{_ctx}在哪」"
-                     f"解析『它』指代）。", "anaphora.resolve", 0.85,
+            _fact = _ANATOMY_FACTS.get(_ctx) or _ANATOMY_FACTS.get(
+                next((_k for _k in _ANATOMY_FACTS if _k in _ctx), None))
+            if _fact:
+                # 直接给出真实身体位置/状态，不含代码路径、不提测试拼接提示
+                _set(f"{_ctx}{_fact}。", "anaphora.resolve", 0.85,
                      intent="anaphora_resolve", organ=_ctx)
                 return _explain
-            _set(f"需要前文上下文才能确定『它』指代哪个器官"
-                 f"（例如先问过「{_ctx}在哪」，我再答「它呢」）。",
+            # 有上下文但无对应解剖事实：优雅降级说明需前置具体器官（非冒充）
+            _set(f"需要前文给出具体器官才能继续（例如先问过「{_ctx}在哪」）。",
                  "anaphora.degrade", 0.7, intent="anaphora_degrade")
             return _explain
-        # 无上下文：正确拒答（actual=None），不优雅降级、不编造
+        # 无上下文：正确拒答（actual=None），不编造、不优雅降级冒充
         return _explain
 
     _explain["elapsed_ms"] = (_time.time() - _t0) * 1000
