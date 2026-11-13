@@ -49,6 +49,17 @@ def _already_recovered(rule_id: str) -> bool:
     return bool(_c.get("found") and _c.get("applied") and _c.get("bidirectional"))
 
 
+def _main_ids() -> set:
+    """主账（verification_learning.json）当前条目 id 集合，用于判定 sidecar 的
+    vl_id 是否悬空引用。"""
+    try:
+        _d = json.load(open(_VL_REL, encoding="utf-8"))
+        return {e.get("id") for e in _d.get("entries", []) if isinstance(e, dict)}
+    except Exception as _e:
+        silent_exc(_e, where="m49325_recover._main_ids", level="debug")
+        return set()
+
+
 def _recover_one(hub, at_rows, rule, rec):
     """恢复单条 applied trace：活体 hub 登记 applied=True 验证条目并回指，
     回填 absorb_trace 的 verification_learning_id，写 durable sidecar。"""
@@ -95,9 +106,13 @@ def main() -> int:
         except Exception as _e:
             silent_exc(_e, where="m49325_recover.read_sidecar", level="debug")
             _rec = {"chains": {}}
+    # 493.30 刀1：sidecar 的 vl_id 必须在主账可解析；若悬空（上次写入后被活体 hub
+    #   整文件覆盖抹掉），视为未恢复、强制重新恢复，避免指向已消失的 vl_id。
+    _main = _main_ids()
     _todo = [r for r in _applied
              if r.get("rule_id") not in _rec
-             or not _rec.get(r["rule_id"], {}).get("applied")]
+             or not _rec.get(r["rule_id"], {}).get("applied")
+             or _rec.get(r["rule_id"], {}).get("vl_id") not in _main]
     if not _todo:
         print("已存在完整可复算链（%d 条），跳过。" % len(_applied))
         return 0

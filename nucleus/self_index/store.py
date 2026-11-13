@@ -106,16 +106,18 @@ class SelfIndexStore:
         return self._refresh("actions")
 
     def build(self) -> dict:
-        """组装顶层 Self-Index（含 body_relations 推导）。"""
+        """组装顶层 Self-Index（含 body_relations 推导 + 构件导出）。"""
         _ev = self.events() or {"events": {}}
         _or = self.organs_runtime() or {"organs": []}
         _im = self.intent_map() or {"intents": []}
         _br = exporters.derive_body_relations(_ev)
+        _comp = exporters.export_components()  # 493.30 刀4：架构构件（module_graph.json）
         return build_self_index(
             _or.get("organs", []),
             _ev.get("events", {}),
             _im.get("intents", []),
             _br,
+            components=_comp,
         )
 
     # ───────────────── 493.29 刀1：顶层索引落盘 / 启动加载 ─────────────────
@@ -151,7 +153,10 @@ class SelfIndexStore:
             return None
         if not _d.get("version"):
             return None
-        if not (_d.get("organs") and _d.get("events") and _d.get("intents")):
+        # 493.30 刀4：components 字段为新增必填；旧版落盘文件缺 components 时视为
+        # 失效、返回 None 触发重建（避免启动加载到缺构件的旧索引）。
+        if not (_d.get("organs") and _d.get("events") and _d.get("intents")
+                and _d.get("components")):
             return None
         return _d
 

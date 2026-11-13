@@ -33,13 +33,16 @@ def _now_str() -> str:
 
 
 def build_self_index(organs, events, intents, body_relations,
-                     generated_at: str | None = None) -> dict:
+                     generated_at: str | None = None,
+                     components=None) -> dict:
     """打包顶层 Self-Index（493-1 统一结构）。
 
     Args:
         organs/events/intents/body_relations: 各导出器产出的列表/字典。
         generated_at: 可选时间戳；缺省用当前本地时间。
+        components: 493.30 刀4 新增，架构组件清单（来源 module_graph.json），列表。
     """
+    _comps = list(components) if components is not None else []
     return {
         "version": SELF_INDEX_VERSION,
         "generated_at": generated_at or _now_str(),
@@ -47,6 +50,8 @@ def build_self_index(organs, events, intents, body_relations,
         "events": dict(events) if events is not None else {},
         "intents": list(intents) if intents is not None else [],
         "body_relations": list(body_relations) if body_relations is not None else [],
+        "components": _comps,
+        "component_count": len(_comps),
     }
 
 

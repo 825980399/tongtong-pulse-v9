@@ -148,13 +148,34 @@ class VerificationLearningHub:
     def _save(self):
         try:
             os.makedirs(os.path.dirname(self._file_path), exist_ok=True)
+            # 493.30 刀1：合并写而非整文件覆盖。多写者（活体 hub 单例 / m49325 恢复
+            #   工具各自独立实例）各自 load→改→dump，最后写者赢会把另一方新写入的条目
+            #   （如恢复工具写入的 applied 验证条目）整文件抹掉，导致 sidecar 的 vl_id
+            #   （ledger_recovery_links.json）悬空引用、主账 applied 归零。改为写出前
+            #   重读磁盘已有条目，保留「本实例内存没有、但磁盘上存在」的条目（按 id 去重，
+            #   内存优先），使跨进程/跨实例追加的条目在下次 save 仍存活。
+            _disk_entries = []
+            try:
+                _disk = safe_read_json(self._file_path, default={})
+                if isinstance(_disk, dict):
+                    _disk_entries = _disk.get("entries") or []
+            except Exception as _e:
+                silent_exc(_e, where="VerificationLearningHub._save.read_disk",
+                          level="debug")
+                _disk_entries = []
+            _mem_ids = {e.get("id") for e in self._entries
+                        if isinstance(e, dict) and e.get("id")}
+            _merged = list(self._entries)
+            for _de in _disk_entries:
+                if isinstance(_de, dict) and _de.get("id") not in _mem_ids:
+                    _merged.append(_de)
             # 493.17 刀1 兜底：写出前保证每条 entry 都带 applied。
             # 活体若仍是 493.16 前旧代码、写入不带 applied 的条目，新代码
             # 每次保存都会补齐（配合 _load 回填 → 重启后 applied 自愈落地）。
             # 493.20 刀2：同时保证 absorb_trace_id 键存在（不凭空填值，
             # 但旧代码写入的不带该键的条目补 None，避免两套账交叉引用字段
             # 在重启加载新代码后再次"整表覆盖"时整个键消失）。
-            for _e in self._entries:
+            for _e in _merged:
                 if "applied" not in _e:
                     _e["applied"] = bool(_e.get("remediation_triggered", False))
                 if "absorb_trace_id" not in _e:
@@ -162,7 +183,7 @@ class VerificationLearningHub:
             snapshot = {
                 "version": "v1.0",
                 "updated_at": time.time(),
-                "entries": self._entries,
+                "entries": _merged,
             }
             tmp_file = self._file_path + ".tmp"
             with open(tmp_file, 'w', encoding='utf-8') as f:

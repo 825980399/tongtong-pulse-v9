@@ -343,6 +343,37 @@ def export_intent_map() -> dict:
     }
 
 
+# ───────────────────────── 493.30 刀4：架构构件导出 ─────────────────────────
+def export_components(module_graph_path: str | None = None) -> list[dict]:
+    """导出系统架构构件清单（components 字段的数据源）。
+
+    来源为 ``data/self_index/module_graph.json``（模块依赖图，约 467 节点），属真实
+    架构组件数据。Self-Index 此前无 components 字段（构件=0），本函数补齐，使
+    ``self_index.json`` 的 components 有真实数据。
+
+    Returns:
+        [{name, kind}, ...]（节点即构件）；模块图缺失/损坏时降级为 []。
+    """
+    _path = module_graph_path or os.path.join("data", "self_index", "module_graph.json")
+    _comps: list[dict] = []
+    try:
+        if not os.path.isfile(_path):
+            return _comps
+        _d = json.load(open(_path, encoding="utf-8"))
+        for _n in (_d.get("nodes") or []):
+            if isinstance(_n, dict):
+                _name = _n.get("id") or _n.get("name") or _n.get("module")
+                _kind = _n.get("kind") or _n.get("type")
+            else:
+                _name = str(_n)
+                _kind = None
+            if _name:
+                _comps.append({"name": _name, "kind": _kind})
+    except Exception as _e:
+        silent_exc(_e, where="exporters.export_components", level="debug")
+    return _comps
+
+
 # ───────────────────────── 连接关系推导（body_relations） ─────────────────────────
 def derive_body_relations(event_subscribers: dict) -> list[dict]:
     """从事件订阅者反推「谁订阅谁」连接关系（493-1 schema 的 body_relations）。

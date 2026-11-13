@@ -64,9 +64,9 @@ def test_dao2_twentyfour_differentiated():
     assert len(_nonempty) >= 20, f"至少 20/24 非空，实际 {len(_nonempty)}"
     _uniq = set(r["actual_answer"] for r in _sel)
     assert len(_uniq) >= 20, f"唯一答案应 ≥20，实际 {len(_uniq)}"
-    # 每个答案须含器官名 + 解剖信号（judge 通过）
+    # 每个答案须含其各自器官名 + 解剖信号（judge 通过；493.30 已铺到多器官）
     for _r in _sel:
-        assert "胃" in _r["actual_answer"], _r["id"]
+        assert _r["expected_organ"] in _r["actual_answer"], _r["id"]
 
 
 def test_dao2_answers_cover_position_function_state():
