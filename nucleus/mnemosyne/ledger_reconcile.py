@@ -115,3 +115,75 @@ def reconcile(at_path: str = None, vl_path: str = None, hub=None) -> dict:
         "note": ("493.21 方案A：两本账不同粒度/不同来源，不做强制双向 ID 对齐；"
                  "verification_learning_id / absorb_trace_id 允许为 None"),
     }
+
+
+def load_all_at(path: str = None) -> list[dict]:
+    """读 absorb_trace.jsonl 全部行（不限 result），供复算链追溯。"""
+    _p = path or _AT_REL
+    _out: list[dict] = []
+    if not os.path.isfile(_p):
+        return _out
+    try:
+        with open(_p, encoding="utf-8") as _f:
+            for _line in _f:
+                _line = _line.strip()
+                if not _line:
+                    continue
+                try:
+                    _r = json.loads(_line)
+                except Exception as _e:
+                    silent_exc(_e, where="ledger_reconcile.load_all_at.json",
+                               level="debug")
+                    continue
+                _out.append(_r)
+    except Exception as _e:
+        silent_exc(_e, where="ledger_reconcile.load_all_at", level="debug")
+    return _out
+
+
+def _load_vl_entries(path: str = None) -> list[dict]:
+    _p = path or _VL_REL
+    if not os.path.isfile(_p):
+        return []
+    try:
+        return json.load(open(_p, encoding="utf-8")).get("entries", [])
+    except Exception as _e:
+        silent_exc(_e, where="ledger_reconcile._load_vl_entries", level="debug")
+        return []
+
+
+def get_chain(rule_id: str, at_path: str = None, vl_path: str = None) -> dict:
+    """493.25 刀4：给定 absorb_trace 的 ``rule_id``，**复算**一条完整链：
+
+        trace(rule_id) → verification(verification_learning_id)
+                       → applied=True 且 absorb_trace_id 回指 rule_id
+
+    每一步都从磁盘重新读取（不依赖内存缓存），因此结果可复算、可重放。
+    返回结构含 ``found / trace / verification / applied / bidirectional /
+    consistent / note``，供测试与报表直接断言。
+    """
+    _at_rows = load_all_at(at_path)
+    _trace = next((_r for _r in _at_rows if _r.get("rule_id") == rule_id), None)
+    if _trace is None:
+        return {"found": False, "trace": None, "verification": None,
+                "applied": False, "bidirectional": False, "consistent": False,
+                "note": "trace 不存在（absorb_trace 无此 rule_id）"}
+    _vl_rows = _load_vl_entries(vl_path)
+    _vl_id = _trace.get("verification_learning_id")
+    _v = next((_e for _e in _vl_rows if _e.get("id") == _vl_id), None)
+    if _v is None:
+        return {"found": True, "trace": _trace, "verification": None,
+                "applied": False, "bidirectional": False, "consistent": False,
+                "note": "trace→verification 断链：verification_learning_id "
+                        "指向不存在的验证条目"}
+    _applied = bool(_v.get("applied"))
+    _consistent = (_v.get("absorb_trace_id") == rule_id)
+    if _applied and _consistent:
+        _note = "完整可复算链：trace→verification(applied=True)→回指 rule_id"
+    elif not _applied:
+        _note = "verification 存在但 applied=False（断在 verification→applied）"
+    else:
+        _note = "verification 存在但 absorb_trace_id 未回指（links 断）"
+    return {"found": True, "trace": _trace, "verification": _v,
+            "applied": _applied, "bidirectional": _consistent,
+            "consistent": _consistent, "note": _note}

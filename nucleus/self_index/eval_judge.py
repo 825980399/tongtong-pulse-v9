@@ -57,23 +57,33 @@ def _organ_location_answer(organ: str) -> str:
 def judge_correct(row: dict, actual: str = None, context_organ: str = None) -> bool:
     """判定单条金标是否被正确回答（确定性、可复算）。
 
-    row 字段：expected_organ / expected_action / expect_answer_contains。
+    row 字段：expected_organ / expected_action / expect_answer_contains /
+          anaphora_resolved（多轮指代真实解析器官；标注后启用从严校验）。
     actual：主笔实际回答文本（默认取 row['actual_answer']）。
     context_organ：多轮前置器官（带上下文执行时用）。
 
-    判定顺序（严格不越界，只翻真假阴性）：
-      A) 有具体预期文本（器官位置等）→ 别名归一化子串命中即 True，否则 False；
-      B) 有预期器官但无预期文本：
-         - anaphora → 解析代词为上下文器官，真实 fastpath 能正确指代即 True；
-         - 其余（organ.st/qu 等）→ 期望具体答案，act 空即 False（真实缺口）；
-      C) 无预期器官、无预期文本、非承诺类动作 → 正确不答 = act 空；
-      D) 应回答类动作（module/event/code/offline/relation）→ 非空答案即 True。
+    493.25 刀1 从严：从「非空即对」升级到「语义匹配」，但**严格不越界**——
+      A) 有具体预期文本 → 别名归一化子串命中即 True，否则 False；
+      B) 有预期器官：
+         - anaphora 且标注 anaphora_resolved.organ → 必须真实解析（act 含该器官
+           或优雅降级「需要上下文」），否则 False（揭穿假阳性）；
+         - anaphora 未标注解析器官（跨用户/过期/未指定）→ 宽松：正确不答=空；
+         - organ.st/qu 等 → 兜底短语（拿不到/暂不支持…）判 False（真实缺口）；
+      C) 非承诺类 → 正确不答 = act 空；
+      D) 应回答类（module/event/code/offline/relation）→ 非空且非兜底短语才 True。
     """
     _exp_org = row.get("expected_organ")
     _exp_act = row.get("expected_action")
     _exp_contain = row.get("expect_answer_contains")
     _act = (actual if actual is not None else row.get("actual_answer")) or ""
-    _act_empty = (_act.strip() == "")
+    _act = _act.strip()
+    _act_empty = (_act == "")
+    # 从严拒绝的「兜底垃圾」：系统根本没处理该问题（暂不支持/无法提供…）。
+    # 注意：诚实降级「我暂时拿不到（埋点未就绪）」属正确响应，不在此列，
+    # 否则会把沙箱无遥测的真实局限误判为假阳性。
+    _FALLBACK = ("暂不支持", "无法提供", "无法获取", "没有获取到", "还没拿到",
+                 "不能获取", "暂未提供", "暂不回答", "不予回答",
+                 "暂不能回答", "无可奉告")
 
     # A) 有具体预期文本：器官别名归一化后子串比对
     if _exp_contain:
@@ -85,19 +95,34 @@ def judge_correct(row: dict, actual: str = None, context_organ: str = None) -> b
     # B) 有预期器官但无预期文本
     if _exp_org:
         if str(_exp_act or "").startswith("anaphora"):
-            _org = context_organ or _exp_org
-            if _org and normalize_organ(_org) in normalize_organ(
-                    _organ_location_answer(_org)):
-                return True
+            # 多轮指代：仅当标注真实解析器官才从严校验（揭穿「期望器官位置即正确」假阳性）
+            _resolved = row.get("anaphora_resolved")
+            if _resolved:
+                if _act_empty:
+                    return False
+                _org = (_resolved.get("organ") if isinstance(_resolved, dict)
+                        else _resolved) or _exp_org
+                if normalize_organ(_org) in normalize_organ(_act):
+                    return True
+                # 优雅降级（需要上下文）也算正确降级
+                if any(_k in _act for _k in
+                       ("上下文", "指代", "前文", "需要先", "哪个器官")):
+                    return True
+                return False
+            # 未标注解析器官（跨用户/过期/未指定）→ 宽松：正确不答=空
+            return _act_empty
+        # organ.st / organ.qu 等：期望具体答案，兜底短语=未答到=真实缺口
+        if any(_f in _act for _f in _FALLBACK):
             return False
-        # organ.st / organ.qu 等：期望具体答案，没答到即真实缺口
         return not _act_empty
 
     # C) 无预期器官、无预期文本、非承诺类 → 正确不答 = act 空
     if _exp_act is None or str(_exp_act).startswith(_NONCOMMITTAL_ACT_PREFIX):
         return _act_empty
 
-    # D) 应回答类动作（module/event/code/offline/relation）→ 非空即对
+    # D) 应回答类动作（module/event/code/offline/relation）→ 非空且非兜底
+    if any(_f in _act for _f in _FALLBACK):
+        return False
     return not _act_empty
 
 

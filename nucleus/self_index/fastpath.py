@@ -1407,6 +1407,26 @@ def self_query_fastpath_explain(query) -> dict:
                   f"这是我的感官层职责。"), "organ.eyes", 0.8, organ=_o.get("name"), intent="eyes")
             return _explain
 
+    # 493.25 刀2：因果哲学 / 「为什么」身体问题 → 优雅降级（正确降级，不硬答）
+    if "为什么" in _q and _has_organ_ref(_q):
+        _oa, _od = None, None
+        for _o in _organs:
+            if str(_o.get("name") or "") in _q:
+                _oa = str(_o.get("name")); _od = _o; break
+        if _oa:
+            _loc = _answer_organ_location(_od) or f"{_oa} 是身体器官"
+            _set(f"（身体结构角度）{_oa} 是身体器官，{_loc}。因果层面的「为什么会"
+                 f"存在」属演化/发育话题，我可以从身体结构继续解释。",
+                 "offline.local", 0.75, intent="causal_degrade")
+            return _explain
+
+    # 493.25 刀2：多轮指代无上下文 → 优雅降级（明确需前文，不编造绑定）
+    if _q.strip() in ("它呢", "它呢？", "它呢?", "顺便它呢", "顺便它呢？", "顺便它呢?"):
+        _set("需要前文上下文才能确定『它』指代哪个器官"
+             "（例如先问过「胃在哪」，我再答「它呢」）。",
+             "anaphora.degrade", 0.7, intent="anaphora_degrade")
+        return _explain
+
     _explain["elapsed_ms"] = (_time.time() - _t0) * 1000
     return _explain
 
