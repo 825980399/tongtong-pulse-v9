@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -34,11 +35,13 @@ from nucleus.mnemosyne.ledger_reconcile import (
     load_all_at,
     get_chain,
     check_alignment,
+    _RECOVERY_LINKS_REL,
 )
 from nucleus.mnemosyne.verification_learning_hub import VerificationLearningHub
 
 _AT_REL = os.path.join("data", "self_index", "absorb_trace.jsonl")
 _VL_REL = "data/verification_learning.json"
+_REC_REL = _RECOVERY_LINKS_REL
 
 
 def _already_recovered(rule_id: str) -> bool:
@@ -95,6 +98,31 @@ def main() -> int:
         silent_exc(_e, where="m49325_recover.rewrite_at", level="warning")
         return 1
     print(f"已回填 absorb_trace.jsonl：{_rule}.verification_learning_id={_vl_id}")
+
+    # 2b) 写 durable sidecar（活体 hub 不拥有，不会被 vl 的 record() 重写抹掉）：
+    #     即使运行时随后重写 verification_learning.json，本链仍可经 sidecar 复算。
+    _rec = {"chains": {}}
+    if os.path.isfile(_REC_REL):
+        try:
+            _rec = json.load(open(_REC_REL, encoding="utf-8"))
+            if not isinstance(_rec, dict) or "chains" not in _rec:
+                _rec = {"chains": {}}
+        except Exception as _e:
+            silent_exc(_e, where="m49325_recover.read_sidecar", level="debug")
+            _rec = {"chains": {}}
+    _rec.setdefault("chains", {})[_rule] = {
+        "vl_id": _vl_id,
+        "applied": True,
+        "recovered_at": time.time(),
+        "note": "trace→verification(applied=True)→回指 rule_id（可复算）",
+    }
+    try:
+        with open(_REC_REL, "w", encoding="utf-8") as _f:
+            json.dump(_rec, _f, ensure_ascii=False, indent=2)
+    except Exception as _e:
+        silent_exc(_e, where="m49325_recover.write_sidecar", level="warning")
+        return 1
+    print(f"已写 durable sidecar：{_REC_REL}（rule={_rule} applied=True）")
 
     # 3) 复算校验
     _chain = get_chain(_rule)

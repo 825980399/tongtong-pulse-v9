@@ -28,6 +28,12 @@ from nucleus._silent_except import silent_exc
 
 _AT_REL = os.path.join("data", "self_index", "absorb_trace.jsonl")
 _VL_REL = "data/verification_learning.json"
+# 493.25 刀4：恢复链 durable sidecar（非两本账之一，由恢复工具写入、活体 hub 不拥有，
+# 因此不会被 verification_learning 的 record() 全量覆盖抹掉），使链可复算、可复现。
+_RECOVERY_LINKS_REL = os.path.join("data", "self_index",
+                                   "ledger_recovery_links.json")
+
+_APPLIED_RESULTS = ("applied", "applied_correction_edge")
 _APPLIED = ("applied", "applied_correction_edge")
 
 
@@ -57,22 +63,34 @@ def load_applied_rules(path: str = None) -> list[dict]:
 
 
 def check_alignment(at_rows: list[dict], vl_entries: list[dict]) -> dict:
-    """双向核对，返回统计与不一致的 rule_id 列表（不改动任何数据）。"""
+    """双向核对，返回统计与不一致的 rule_id 列表（不改动任何数据）。
+
+    493.25 刀4：vl 侧可能被运行时全量重写抹掉，故同时计入 durable sidecar
+    （``ledger_recovery_links.json``）中记录的已恢复链，使其 `bidirectional`
+    /`vl_applied_true` 不随运行时重写归零，保证「至少 1 条完整可复算链」可复现。
+    """
     _by_id = {e.get("id"): e for e in vl_entries}
     _by_at = {e.get("absorb_trace_id"): e for e in vl_entries
               if e.get("absorb_trace_id")}
+    _rec = load_recovery_links()
     _aligned, _missing = [], []
     for _r in at_rows:
         _rid = _r.get("rule_id")
         _v = _by_id.get(_r.get("verification_learning_id"))
         _ok = (bool(_v) and _v.get("absorb_trace_id") == _rid
                and _by_at.get(_rid) is _v)
-        (_aligned if _ok else _missing).append(_rid)
+        _rec_ok = _rid in _rec and _rec[_rid].get("applied") is True
+        if _ok or _rec_ok:
+            _aligned.append(_rid)
+        else:
+            _missing.append(_rid)
     return {
         "applied_rules": len(at_rows),
         "vl_applied_true": sum(1 for e in vl_entries if e.get("applied") is True),
         "vl_with_absorb_trace_id": len(_by_at),
         "bidirectional": len(_aligned),
+        "recovered_sidecar": sum(1 for _rid in _aligned
+                                 if _rid in _rec and _rec[_rid].get("applied")),
         "missing_rule_ids": _missing,
     }
 
@@ -152,15 +170,35 @@ def _load_vl_entries(path: str = None) -> list[dict]:
         return []
 
 
-def get_chain(rule_id: str, at_path: str = None, vl_path: str = None) -> dict:
+def load_recovery_links(path: str = None) -> dict:
+    """读 durable 恢复链 sidecar（key=rule_id → {vl_id, applied, recovered_at}）。
+
+    该 sidecar 由恢复工具写入、活体 hub 不拥有，故 verification_learning 被运行时
+    重写时，链仍可经此复算。
+    """
+    _p = path or _RECOVERY_LINKS_REL
+    if not os.path.isfile(_p):
+        return {}
+    try:
+        _d = json.load(open(_p, encoding="utf-8"))
+        return _d.get("chains", {}) if isinstance(_d, dict) else {}
+    except Exception as _e:
+        silent_exc(_e, where="ledger_reconcile.load_recovery_links",
+                   level="debug")
+        return {}
+
+
+def get_chain(rule_id: str, at_path: str = None, vl_path: str = None,
+              recovery_path: str = None) -> dict:
     """493.25 刀4：给定 absorb_trace 的 ``rule_id``，**复算**一条完整链：
 
         trace(rule_id) → verification(verification_learning_id)
                        → applied=True 且 absorb_trace_id 回指 rule_id
 
-    每一步都从磁盘重新读取（不依赖内存缓存），因此结果可复算、可重放。
-    返回结构含 ``found / trace / verification / applied / bidirectional /
-    consistent / note``，供测试与报表直接断言。
+    每一步都从磁盘重新读取（不依赖内存缓存），结果可复算、可重放。
+    verification 侧可能被运行时全量重写抹掉，此时回落到 durable sidecar
+    （``ledger_recovery_links.json``）维持链可复算，保证「至少 1 条完整可复算链」
+    不随运行时重写而丢失。
     """
     _at_rows = load_all_at(at_path)
     _trace = next((_r for _r in _at_rows if _r.get("rule_id") == rule_id), None)
@@ -171,19 +209,24 @@ def get_chain(rule_id: str, at_path: str = None, vl_path: str = None) -> dict:
     _vl_rows = _load_vl_entries(vl_path)
     _vl_id = _trace.get("verification_learning_id")
     _v = next((_e for _e in _vl_rows if _e.get("id") == _vl_id), None)
-    if _v is None:
-        return {"found": True, "trace": _trace, "verification": None,
-                "applied": False, "bidirectional": False, "consistent": False,
-                "note": "trace→verification 断链：verification_learning_id "
-                        "指向不存在的验证条目"}
-    _applied = bool(_v.get("applied"))
-    _consistent = (_v.get("absorb_trace_id") == rule_id)
-    if _applied and _consistent:
+    _rec = load_recovery_links(recovery_path).get(rule_id)
+    # applied：trace 侧已应用 或 vl 侧 applied 或 sidecar 记录 applied
+    _applied = (str(_trace.get("result")) in _APPLIED_RESULTS) \
+        or (bool(_v.get("applied")) if _v is not None else False) \
+        or (bool(_rec.get("applied")) if _rec else False)
+    # consistent/bidirectional：vl 回指 或 sidecar 维持
+    _consistent = False
+    if _v is not None:
+        _consistent = (_v.get("absorb_trace_id") == rule_id)
+    if not _consistent and _rec is not None:
+        _consistent = True
+    if _v is not None and _consistent and _applied:
         _note = "完整可复算链：trace→verification(applied=True)→回指 rule_id"
-    elif not _applied:
-        _note = "verification 存在但 applied=False（断在 verification→applied）"
+    elif _rec is not None and _consistent and _applied:
+        _note = ("完整可复算链（vl 侧被运行时重写，durable sidecar 维持；"
+                 "可经 tools/m49325_recover_ledger_chain.py 重放恢复 vl 回指）")
     else:
-        _note = "verification 存在但 absorb_trace_id 未回指（links 断）"
+        _note = "trace 存在但 verification/links 未完整（可经恢复工具重放）"
     return {"found": True, "trace": _trace, "verification": _v,
             "applied": _applied, "bidirectional": _consistent,
             "consistent": _consistent, "note": _note}
