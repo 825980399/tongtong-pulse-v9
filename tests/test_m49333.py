@@ -419,3 +419,84 @@ def test_dao6_probe_targets_all_enabled():
     for _n in cp.TARGETS:
         assert _n in _chs, f"探针目标 {_n} 不在 REMOTE_API_CHANNELS"
         assert _chs[_n]["enabled"] is True
+
+
+# ───────────── 刀6(real) 火山 ark-seed-evolving-new 换 Key ─────────────
+def test_dao6b_ark_seed_new_key():
+    """刀6(real)：既有 ark-seed-evolving-new 换上新 Key 并保留 endpoint。"""
+    _chs = _channels()
+    assert "ark-seed-evolving-new" in _chs, "ark-seed-evolving-new 渠道丢失"
+    _c = _chs["ark-seed-evolving-new"]
+    # 模型即原 endpoint ID（任务书要求 endpoint 不失效就继续用）
+    assert _c["model"] == "ep-20261110031549-h59hv", f"model={_c['model']}"
+    # 新 Key：环境未设时兜底为任务书明文新 Key
+    assert "ark-d2daf5cb-f321-4e42-9eca-ff533b0f5de3-a1b40" in _c["api_key"], \
+        "ark-seed-evolving-new 未接入新 Key"
+    assert _c["priority"] == 1 and _c["enabled"] is True
+    assert "ark.cn-beijing.volces.com" in _c["api_url"]
+
+
+# ───────────────────── 刀7 魔搭社区接入 ─────────────────────
+def test_dao7_modelscope_channels():
+    """刀7：既有 modelscope 换 Key + 新增 modelscope-qwen-plus。"""
+    _chs = _channels()
+    # 既有渠道换上新 Key
+    assert "modelscope" in _chs
+    _old = _chs["modelscope"]
+    assert "ms-ccd9cbd3-14f2-4a0c-8c65-5abc3ef39c14" in _old["api_key"], \
+        "既有 modelscope 未换上新 Key"
+    assert _old["model"] == "Qwen/Qwen3.8-Flash-Next" and _old["enabled"] is True
+    # 新增渠道
+    assert "modelscope-qwen-plus" in _chs, "缺少 modelscope-qwen-plus"
+    _c = _chs["modelscope-qwen-plus"]
+    assert _c["model"] == "Qwen/Qwen3.5-27B", f"model={_c['model']}"
+    assert "ms-ccd9cbd3-14f2-4a0c-8c65-5abc3ef39c14" in _c["api_key"]
+    assert _c["api_url"] == "https://api-inference.modelscope.cn/v1/chat/completions"
+    assert _c["enabled"] is True
+    # 排序：在火山 ark(p1) 之后、付费 deepseek 之前
+    _ark = _chs["ark-seed-evolving-new"]["priority"]
+    _paid = _chs["deepseek"]["priority"]
+    _p = _c["priority"]
+    assert _ark < _p < _paid, f"modelscope-qwen-plus priority={_p} 不在 ark 与付费 deepseek 之间"
+
+
+def test_dao7_modelscope_priced_free():
+    """刀7：魔搭两个模型单价 0.0。"""
+    import config
+    for _m in ("Qwen/Qwen3.5-27B", "Qwen/Qwen3.8-Flash-Next"):
+        assert _m in config.EVOLUTION_LLM_PRICE_TABLE, f"单价表缺 {_m}"
+        assert config.EVOLUTION_LLM_PRICE_TABLE[_m] == 0.0
+
+
+# ───────────────────── 刀8 智谱 GLM-4.7 / GLM-4.5-Air ─────────────────────
+def test_dao8_zhipu_channels():
+    """刀8：新增 zhipu-glm-47 / zhipu-glm-45-air，配置齐全且优先级正确。"""
+    import os
+    _zk = os.environ.get("ZHIPU_API_KEY", "")
+    _chs = _channels()
+    _g47 = _chs.get("zhipu-glm-47")
+    _g45 = _chs.get("zhipu-glm-45-air")
+    assert _g47 and _g45, "刀8 两个智谱渠道缺失"
+    assert _g47["model"] == "glm-4.7" and _g47["quota_limit"] == 5000000
+    assert _g45["model"] == "glm-4.5-air" and _g45["quota_limit"] == 12000000
+    for _c in (_g47, _g45):
+        assert "open.bigmodel.cn" in _c["api_url"]
+        # 从 ZHIPU_API_KEY 读取：env 存在时与 env 一致，不存在时为空串（部署配置）
+        if _zk:
+            assert _c["api_key"] == _zk, "智谱渠道应读取 ZHIPU_API_KEY"
+        else:
+            assert _c["api_key"] == "", "ZHIPU_API_KEY 未设时应为空串"
+        assert _c["enabled"] is True
+    # 优先级：glm-47 在 glm-4-flash 之前，glm-45-air 在 glm-4-flash 之后
+    # （glm-4-flash 模型挂在名为 `zhipu` 的渠道上，priority 8）
+    _flash = _chs["zhipu"]["priority"]
+    assert _g47["priority"] < _flash < _g45["priority"], \
+        f"优先级顺序错误：glm47={_g47['priority']} flash={_flash} glm45air={_g45['priority']}"
+
+
+def test_dao8_zhipu_models_priced_free():
+    """刀8：两个智谱新模型单价 0.0。"""
+    import config
+    for _m in ("glm-4.7", "glm-4.5-air"):
+        assert _m in config.EVOLUTION_LLM_PRICE_TABLE, f"单价表缺 {_m}"
+        assert config.EVOLUTION_LLM_PRICE_TABLE[_m] == 0.0

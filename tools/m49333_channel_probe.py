@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""493.33 刀5/刀6：渠道替换/接入后真机验证（发一条测试请求，确认不返回 403）。
+"""493.33 刀5/刀6/刀7/刀8：渠道替换/接入后真机验证（发一条测试请求，确认不返回 403）。
 
 只读 config.REMOTE_API_CHANNELS，对本次变更的目标渠道各发一条最小 chat
 completions 请求，报告 HTTP 状态码与判定。失败原因分级：
@@ -32,7 +32,7 @@ except Exception:  # 独立运行兜底（不静默：写 stderr）
     def silent_exc(e, where="", level="debug"):  # type: ignore[misc]
         sys.stderr.write(f"[probe] {where} {type(e).__name__}: {e}\n")
 
-# 目标渠道：刀5 替换的 4 个百炼渠道 + 刀6 新增的火山豆包
+# 目标渠道：刀5 替换的 4 个百炼渠道 + 刀6 火山豆包 + 刀6(real) ark + 刀7 魔搭 + 刀8 智谱
 TARGETS = [
     "bailian-deepseek-v41-flash",
     "bailian-glm53",
@@ -40,6 +40,11 @@ TARGETS = [
     "bailian-qwen35-flash",
     "volcengine-doubao-pro",
     "volcengine-doubao-lite",
+    "ark-seed-evolving-new",       # 刀6(real)：换 Key 后验证
+    "modelscope",                  # 刀7：既有渠道换 Key 后验证
+    "modelscope-qwen-plus",        # 刀7：新增
+    "zhipu-glm-47",                # 刀8：新增 GLM-4.7
+    "zhipu-glm-45-air",            # 刀8：新增 GLM-4.5-Air
 ]
 
 

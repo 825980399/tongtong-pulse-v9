@@ -1627,7 +1627,9 @@ REMOTE_API_CHANNELS = {
             "quota_type": "permanent_free",
             "quota_limit": 1000000,
             "api_url": "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
-            "api_key": os.environ.get("ARK_API_KEY_NEW", ""),
+            # ★493.33 刀6（2026-11-14）：老 Key 已删，换新 Key。优先读环境变量
+            #   ARK_API_KEY_NEW；未设时兜底用任务书明文新 Key，保证渠道开箱可用。
+            "api_key": os.environ.get("ARK_API_KEY_NEW", "ark-d2daf5cb-f321-4e42-9eca-ff533b0f5de3-a1b40"),
             "priority": 1,
             "enabled": True,
             "adapter": "openai_compatible",
@@ -1845,6 +1847,37 @@ REMOTE_API_CHANNELS = {
             "max_concurrent": 1,   # 智谱免费渠道，实测并发能力约 1
         },
         {
+            # ★493.33 刀8（2026-11-14）：新增智谱 GLM-4.7（500万token 赠送包，
+            #   2026-12-20 到期）。质量高于 glm-4-flash，额度有限 ⇒ 排在
+            #   glm-4-flash(p8) 之前（p7）优先用。复用 ZHIPU_API_KEY；
+            #   host 与既有 zhipu/glm-4-flash 同，ssrf 已纳管。
+            "name": "zhipu-glm-47",
+            "model": "glm-4.7",
+            "quota_type": "monthly_free",
+            "quota_limit": 5000000,
+            "api_url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+            "api_key": os.environ.get("ZHIPU_API_KEY", ""),
+            "priority": 7,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 1,
+        },
+        {
+            # ★493.33 刀8（2026-11-14）：新增智谱 GLM-4.5-Air（约1200万token 赠送包，
+            #   2026-12-10 到期）。排在 glm-4-flash(p8) 之后（p9）：glm-4-flash 永久免费
+            #   做主力，本渠道做补充兜底。复用 ZHIPU_API_KEY。
+            "name": "zhipu-glm-45-air",
+            "model": "glm-4.5-air",
+            "quota_type": "monthly_free",
+            "quota_limit": 12000000,
+            "api_url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+            "api_key": os.environ.get("ZHIPU_API_KEY", ""),
+            "priority": 9,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 1,
+        },
+        {
             # ★352追补项4（2026-10-23 小林裁决）：新增魔搭（ModelScope）免费源。
             #   排序裁决：魔搭排在硅基之后、DeepSeek 付费之前（priority 7）。
             #   ★Token 形如 ms-xxxx（魔搭访问令牌，**不是 sk-**，别按 sk- 校验）。
@@ -1873,8 +1906,30 @@ REMOTE_API_CHANNELS = {
             "quota_type": "dynamic",  # 免费限流，配额动态调整（非固定日/月额度）
             "quota_limit": -1,
             "api_url": "https://api-inference.modelscope.cn/v1/chat/completions",
-            "api_key": os.environ.get("MODELSCOPE_API_KEY", ""),
+            # ★493.33 刀7（2026-11-14）：原 MODELSCOPE_API_KEY 环境变量本机未设 ⇒
+            #   渠道一直空 Key 死链。换成任务书提供的 Key `ms-ccd9cbd3-...`
+            #   （模型 Qwen/Qwen3.8-Flash-Next 本批实测 200 OK）。
+            "api_key": "ms-ccd9cbd3-14f2-4a0c-8c65-5abc3ef39c14",
             "priority": 5,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 2,
+        },
+        {
+            # ★493.33 刀7（2026-11-14）：任务书新增魔搭渠道 `modelscope-qwen-plus`
+            #   （独立于既有 `modelscope` 渠道）。用任务书提供的 Key `ms-ccd9cbd3-...`；
+            #   模型取魔搭当前可调且本批实测 200 OK 的 `Qwen/Qwen3.5-27B` —— 任务书原
+            #   建议的 Qwen/Qwen2.5-72B-Instruct 在该 Key 下返回 400 "no provider
+            #   supported"，已用 GET /v1/models 确认其不在当前 serverless 目录。
+            #   排序：priority 6 —— 在火山 ark(p1) 之后、付费 deepseek(p13) 之前；
+            #   host 已被 ssrf_guard._trusted_hosts() 自动纳管（与既有 modelscope 同 host）。
+            "name": "modelscope-qwen-plus",
+            "model": "Qwen/Qwen3.5-27B",
+            "quota_type": "dynamic",
+            "quota_limit": -1,
+            "api_url": "https://api-inference.modelscope.cn/v1/chat/completions",
+            "api_key": "ms-ccd9cbd3-14f2-4a0c-8c65-5abc3ef39c14",
+            "priority": 6,
             "enabled": True,
             "adapter": "openai_compatible",
             "max_concurrent": 2,
@@ -5933,6 +5988,10 @@ EVOLUTION_LLM_PRICE_TABLE = {
     "qwen3.5-plus-2026-02-15": 0.0,         # 493.33 刀5：替代 qwen3.5-flash
     "doubao-seed-2-1-pro-260915": 0.0,     # 493.33 刀6：火山方舟豆包 Pro（200万token/日永久免费）
     "doubao-seed-2-1-lite-260915": 0.0,     # 493.33 刀6：火山方舟豆包 Lite（同上免费档）
+    # ---- ★493.33 刀7/刀8：魔搭新渠道 + 智谱新模型（免费档 0.0）----
+    "Qwen/Qwen3.5-27B": 0.0,                # 493.33 刀7：modelscope-qwen-plus（魔搭免费限流档）
+    "glm-4.7": 0.0,                        # 493.33 刀8：zhipu-glm-47（500万token赠送包）
+    "glm-4.5-air": 0.0,                    # 493.33 刀8：zhipu-glm-45-air（1200万token赠送包）
     "Qwen/Qwen3.8-Flash-Next": 0.0,         # 478：魔搭 API-Inference 免费限流档
     "ernie-5.1": None,                      # 478：千帆，单价未核验（不臆造）
     # ---- 豆包 / 火山方舟（Seed 系）----
