@@ -238,12 +238,20 @@ def telemetry_windows(path: str = "", hours: float = 2.0) -> dict:
 
 
 def holder_attribution(proc_gen: str = "", date_str: str = "") -> dict:
-    """493.31 刀4：2h 增幅 >500MB 时的持有者归因（只读真实产物）。
+    """493.31 刀4 / 493.32 刀3 修正：2h 增幅 >500MB 时的持有者归因（只读）。
 
-    数据源：``data/reports/memory/top_types_YYYYMMDD_*.json``（活体自建的
-    gc 对象快照）+ ``data/monitor/memory_by_organ_YYYYMMDD.json``（RSS 时序）。
-    对比同一 proc_gen 的首尾快照，给出 heap 增量、GC 可见类型增量、器官维度
-    对象增量 —— 用来判定「增长在 Python 对象里」还是「在 native/未跟踪分配里」。
+    ★493.32 前提纠正：493.31 的 ``native_or_untracked_allocation_dominates``
+    **是测量伪影，不能据此下 native 结论**。``top20`` 来自
+    ``PulseMetricsCollector.py:1720`` 的 ``gc.get_objects()``（只含 GC 跟踪的
+    容器）+ ``sys.getsizeof`` 浅尺寸（:1724），按 count 取前 20 且 2s 预算截断；
+    ``str``/``bytes``/``ndarray`` 与 dict 值里的大字符串**全部不可见**。
+    ``heap_mb = max(0, RSS - image_mb)``（:2406），Windows ``memory_maps()``
+    只暴露模块镜像（~168MB）⇒ heap_mb ≈ RSS。把 RSS 增量与浅口径容器字节相减，
+    量纲不对等；实测 −72.63MB 正是 ``list`` 跌出 top20 造成的截断假象。
+
+    故本函数现在只报告「GC 浅口径可见增量 / RSS 增量 / 覆盖率」，并把判词改为
+    ``unmeasured_by_gc_shallow_probe``；要定位真实分配请跑
+    ``tools/m49332_native_probe.py``（tracemalloc + pyarrow native replay）。
     """
     import glob
     _day = date_str or time.strftime("%Y%m%d")
@@ -286,9 +294,20 @@ def holder_attribution(proc_gen: str = "", date_str: str = "") -> dict:
         "untracked_share_pct": round(
             100.0 * (1 - _gc_bytes_delta / _heap_delta), 1) if _heap_delta > 0 else None,
         "top_growing_types": _deltas[:8],
-        "verdict": ("native_or_untracked_allocation_dominates"
+        # 493.32：不再把「GC 浅口径看不见」误判成「native 分配」。
+        "measurement_scope": {
+            "top20_source": "gc.get_objects() + sys.getsizeof (shallow, count-top20, 2s truncated)",
+            "invisible_to_probe": ["str", "bytes", "int", "float", "numpy.ndarray",
+                                   "dict/list VALUES", "pyarrow/native buffers"],
+            "heap_mb_definition": "max(0, RSS - image_mb); on Windows image_mb≈168MB ⇒ heap≈RSS",
+            "tracemalloc_mode": _b.get("tracemalloc_rows_state", "unknown"),
+            "valid_inference": "仅可说明『GC 浅口径未测到』，不能说明『native 分配主导』",
+        },
+        "verdict": ("unmeasured_by_gc_shallow_probe"
                     if _heap_delta > 500 and abs(_gc_bytes_delta) < _heap_delta * 0.2
-                    else "python_object_growth"),
+                    else "gc_shallow_visible_object_growth"),
+        "next_step": ("python tools/m49332_native_probe.py --nodes 5536"
+                      "  # tracemalloc + pyarrow native 真实分配调用点"),
     }
 
 

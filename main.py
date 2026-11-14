@@ -5540,6 +5540,27 @@ def main():
             #   此处检测到后走「应用+重启」流程，不再被动等待框架退出。
             _apply_check_counter += 1
             if _apply_check_counter % 10 == 0:  # 每 10 秒检查一次，避免频繁磁盘 IO
+                # ★493.32 刀3：每 N 小时计划内重启（默认 config 里为 0 ⇒ 整段跳过，
+                #   零回归）。与下方 12GB RSS 阈值自重启互补、互斥（任一 sys.exit 即止）。
+                try:
+                    from nucleus.observability.planned_restart import should_planned_restart
+                    import psutil as _pr_ps
+                    _pr = should_planned_restart(
+                        time.time() - _pr_ps.Process().create_time(),
+                        getattr(config, "PLANNED_RESTART_INTERVAL_HOURS", 0.0),
+                        getattr(framework, "_m49332_planned_restarts", 0),
+                        getattr(config, "PLANNED_RESTART_MAX_PER_PROCESS", 1))
+                    if _pr["should"]:
+                        _logger.warning("[计划内重启] uptime=%.2fh 达到计划间隔 %.2fh，"
+                                        "触发一次计划内重启（reason=%s）",
+                                        _pr["uptime_hours"], _pr["interval_hours"],
+                                        _pr["reason"])
+                        framework._m49332_planned_restarts = (
+                            getattr(framework, "_m49332_planned_restarts", 0) + 1)
+                        _spawn_self_restart()
+                        sys.exit(0)
+                except Exception as _pr_e:
+                    silent_exc(_pr_e, where="main.py[493.32计划内重启]", level="debug")
                 # 176批段2 内存自动重启动线（与下方补丁重启互斥：同区顺序执行，仅一者 sys.exit）
                 try:
                     _mc = getattr(framework, "metrics_collector", None)

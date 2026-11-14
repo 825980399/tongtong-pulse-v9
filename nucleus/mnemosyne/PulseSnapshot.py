@@ -1050,29 +1050,33 @@ class PulseSnapshot:
             # ★第81批补2 T3：改走统一全量检查点（刷新 Parquet + 仅物化成功才清空 jsonl）。
             return self._m67_full_checkpoint(saved_nodes, current_checksum, time.time())
         # 正常：upsert 行（含 checksum）+ 仅真删除的 delete 行
-        _buf = []
-        for _n in (_changed or []):
-            try:
-                _cs = getattr(_n, "checksum", "")
-                _buf.append(json.dumps({
-                    "node_id": getattr(_n, "node_id", "") or "",
-                    "action": "upsert", "ts": _now,
-                    "checksum": _cs,
-                    "data": _n.to_dict(),
-                }, ensure_ascii=False))
-            except Exception as _e:
-                self._log(LogLevel.DEBUG,
-                          f"[第81批 T3] 节点序列化跳过: {type(_e).__name__}: {_e}")
-        for _nid in _deleted_ids:
-            _buf.append(json.dumps({"node_id": str(_nid), "action": "delete", "ts": _now},
-                                   ensure_ascii=False))
+        # ★493.32 刀3：流式写，不再把全部节点 json.dumps 结果攒进 _buf。
+        #   tracemalloc replay 实测 json/encoder.py:263 单轮分配 ~835MB 的 str
+        #   （5536 真实节点），且 str 不在 gc.get_objects() 里 ⇒ 旧探针「GC 字节
+        #   净减」是测量伪影，RSS 却因 CRT/Python 分配器不归还页而留在高位。
+        #   改为逐条序列化+逐条写：每条大 str 写完即被引用计数释放，峰值从
+        #   O(N×节点大小) 降到 O(单节点大小)；输出行内容/顺序/追加语义完全不变。
         _path = self._m67_incremental_log_path()
         try:
             _d = os.path.dirname(_path)
             if _d and not os.path.exists(_d):
                 os.makedirs(_d, exist_ok=True)
             with open(_path, "a", encoding="utf-8") as f:
-                f.writelines(_l + "\n" for _l in _buf)
+                for _n in (_changed or []):
+                    try:
+                        _cs = getattr(_n, "checksum", "")
+                        f.write(json.dumps({
+                            "node_id": getattr(_n, "node_id", "") or "",
+                            "action": "upsert", "ts": _now,
+                            "checksum": _cs,
+                            "data": _n.to_dict(),
+                        }, ensure_ascii=False) + "\n")
+                    except Exception as _e:
+                        self._log(LogLevel.DEBUG,
+                                  f"[第81批 T3] 节点序列化跳过: {type(_e).__name__}: {_e}")
+                for _nid in _deleted_ids:
+                    f.write(json.dumps({"node_id": str(_nid), "action": "delete",
+                                        "ts": _now}, ensure_ascii=False) + "\n")
         except Exception as _e:
             self._log(LogLevel.WARNING,
                       f"[第81批 T3] 增量日志写入失败，回退原增量/全量: {type(_e).__name__}: {_e}")

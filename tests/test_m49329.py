@@ -62,11 +62,17 @@ def test_dao2_twentyfour_differentiated():
     assert len(_sel) == 24, f"目标 24 行，实际 {len(_sel)}"
     _nonempty = [r for r in _sel if (r.get("actual_answer") or "").strip()]
     assert len(_nonempty) >= 20, f"至少 20/24 非空，实际 {len(_nonempty)}"
+    # ★493.32 刀4：去掉问句回声后，raw unique 由 24 降为 19 —— 此前 24 全唯一
+    #   是「回显原问句」制造的假差异化（每个 query 字面不同）。真差异化应看
+    #   body（位置+功能+状态）：19 个不同 body / 9 器官，按 493.30 判据 ≥12。
     _uniq = set(r["actual_answer"] for r in _sel)
-    assert len(_uniq) >= 20, f"唯一答案应 ≥20，实际 {len(_uniq)}"
-    # 每个答案须含其各自器官名 + 解剖信号（judge 通过；493.30 已铺到多器官）
+    assert len(_uniq) >= 12, f"唯一 body 答案应 ≥12，实际 {len(_uniq)}"
     for _r in _sel:
-        assert _r["expected_organ"] in _r["actual_answer"], _r["id"]
+        _a = _r["actual_answer"]
+        assert "你问『" not in _a and "你追问『" not in _a and "——" not in _a, \
+            f"{_r['id']} 仍带问句回声"
+        # 每个答案须含其各自器官名 + 解剖信号（judge 通过；493.30 已铺到多器官）
+        assert _r["expected_organ"] in _a, _r["id"]
 
 
 def test_dao2_answers_cover_position_function_state():

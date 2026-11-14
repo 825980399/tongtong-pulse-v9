@@ -1183,16 +1183,15 @@ def _anaphora_focus(q: str) -> str:
 
 
 def _anaphora_lead(q: str, focus: str) -> str:
-    """自然引出原问法焦点，保证每行对照各自上下文各异（真差异化，非同一模板）。"""
-    if focus == "location":
-        return f"关于它的位置（你问『{q}』）——"
-    if focus == "function":
-        return f"关于它的功能（你问『{q}』）——"
-    if focus == "state":
-        return f"关于它的状态（你问『{q}』）——"
-    if focus == "relationship":
-        return f"关于它与相邻器官的关系（你问『{q}』）——"
-    return f"你追问『{q}』——"
+    """493.32 刀4：不再回显原问句。
+
+    此前此函数产出「关于它的位置（你问『…』）——」「你追问『…』——」，把用户
+    原话拼回答案。24 行评测答案因此 24/24 带「你问『/你追问『」，读起来像模板
+    拼接而非身体回答。493.32 要求答案只保留 body（位置+功能+状态），故本函数
+    保留为兼容入口（外部可能 import），但恒返回空串；差异改由 ``_anaphora_body``
+    按 (器官, 焦点) 真实承担，不再靠回声制造假差异化。
+    """
+    return ""
 
 
 def _anaphora_body(organ: str, detail: dict, focus: str) -> str:
@@ -1566,12 +1565,12 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
             _detail = _ANATOMY_FACTS.get(_ctx) or _ANATOMY_FACTS.get(
                 next((_k for _k in _ANATOMY_FACTS if _k in _ctx), None))
             if _detail:
-                # 493.29 刀2：按查询焦点（位置/功能/状态/泛指）生成各自上下文的答案，
-                #   不再 24 行同一模板；并把原问法焦点带出，保证每行对照各自上下文各异。
+                # 493.29 刀2：按查询焦点（位置/功能/状态/泛指）生成各自上下文的答案。
+                # 493.32 刀4：去掉问句回声，答案只保留 body（位置+功能+状态）；
+                #   差异化由 (器官, 焦点) 的 body 真实承担，不再拼接用户原话。
                 _focus = _anaphora_focus(_q)
-                _lead = _anaphora_lead(_q, _focus)
                 _body = _anaphora_body(_ctx, _detail, _focus)
-                _set(f"{_lead}{_body}", "anaphora.resolve", 0.85,
+                _set(_body, "anaphora.resolve", 0.85,
                      intent="anaphora_resolve", organ=_ctx)
                 return _explain
             # 有上下文但无对应解剖事实：优雅降级说明需前置具体器官（非冒充）

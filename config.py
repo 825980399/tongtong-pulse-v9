@@ -6406,6 +6406,15 @@ MEMORY_AUTO_RESTART_RSS_MB = 12288.0
 #   所以缩到 6h 影响的是「锁死后多久能再自愈」，不是「多久重启一次」。
 MEMORY_RESTART_COOLDOWN_HOURS = 6.0
 
+# ★493.32 刀3：「每 N 小时计划内重启」兜底容器（**默认 0 = 关闭，零回归**）。
+#   与上面的 RSS 阈值自重启互补：那个只在 RSS 越 12GB 时触发，这个是纯挂钟判据。
+#   493.32 实测 RSS 是启动 30~90min 爬坡后平台化（gen0 8.55h 仅 +461MB、
+#   is_leak_signal=false），并非无界泄漏；真正的分配热点已用 tracemalloc 定位到
+#   PulseSnapshot 全量 json.dumps（见 tools/m49332_native_probe.py），并改为流式写。
+#   故此处只作为「若 7 天观测期仍需兜底」的可选开关，不默认开启、不改主笔行为。
+PLANNED_RESTART_INTERVAL_HOURS = 0.0
+PLANNED_RESTART_MAX_PER_PROCESS = 1
+
 # ★176批段4 A1（2026-10-09）：真多步推理每步补写 _last_deep_think_partial 的灰度开关。
 #   默认 False（零回归）：开启后 _multi_step_execute_v2 每步复用 _m27_cache_partial(:15795)
 #   写部分结果，供看门狗超时复用，消除「硬兜底先行 + 完整答案后到」双响应。
