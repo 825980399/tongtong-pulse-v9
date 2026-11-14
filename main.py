@@ -1367,6 +1367,11 @@ class PulseFramework:
                 #   落 data/monitor/causal_strength_YYYYMMDD.json（频次/条件概率/时间衰减）。
                 from utils.causal_chain import register_causal_strength_schedule
                 register_causal_strength_schedule()
+                # ★493.34 刀4：self_index / effects_cards / intent_map 每日重建。
+                #   此前三份文件不落盘 / 从不重建 → 验收要求「generated_at 都是当天」。
+                #   挂进同一每日调度点，每日至少重建一次（run_daily_rebuild 无参签名）。
+                from tools.daily_rebuild import register_daily_rebuild_schedule
+                register_daily_rebuild_schedule()
                 # ★409刀2：假设对账——同一 03:00 挂点。刀1 只让假设"写下判据"，
                 #   写下 ≠ 验过；对账让到期假设真的出结论（confirmed/refuted/unknown）
                 #   并写回账本。判据探针（刀3）未装时一律落 unknown，不硬判。
