@@ -79,3 +79,89 @@ def test_dao6_no_hardcoded_api_keys():
         # 源头必须是环境变量读取（源码层面）：对应渠道块含 os.environ.get(...)
         _block = _cfg.split('"name": "%s"' % _n, 1)[1].split('"name":', 1)[0]
         assert "os.environ.get" in _block, f"{_n} 未走环境变量读取（源码）"
+
+
+# ───────────────────── 刀5 付费统计统一入口 ─────────────────────
+def test_dao5_manual_note_removed():
+    """刀5：6 处手动 note_direct_llm_call 已移除（改由 safe_http_json 统一收口）。"""
+    import subprocess
+    for _f in ("organs/brain/pulse_inner_world_knowledge.py",
+               "organs/brain/PulseInnerWorld.py",
+               "nucleus/reasoning/SafeEvolutionExecutor.py"):
+        _src = open(os.path.join(_ROOT, _f), encoding="utf-8").read()
+        assert "note_direct_llm_call as _m363_note" not in _src, \
+            f"{_f} 仍残留手动记账调用"
+
+
+def test_dao5_channel_resolution_not_direct():
+    """刀5：note_direct_llm_call 能正确反查嵌套 default_channels 得到真实渠道名
+    （不再是 'direct'，否则付费占比恒为 0）。"""
+    from nucleus.llm.call_recorder import note_direct_llm_call
+    import config
+    _chs = {c["name"]: c for c in config.REMOTE_API_CHANNELS["default_channels"]}
+    _d = _chs["deepseek"]
+    _out = note_direct_llm_call(url=_d["api_url"], model=_d["model"],
+                                usage={"total_tokens": 100}, caller="t", ok=True)
+    # ★493.34 刀5 核心修复点：反查必须得到真实渠道名（旧实现因嵌套结构永远得到
+    #   'direct'，导致付费占比恒为 0）。recorder 在测试环境可能未初始化（ok=False），
+    #   但渠道反查不依赖 recorder，故只断言 channel 解析正确。
+    assert _out["channel"] == "deepseek", \
+        f"渠道反查失败：得到 {_out['channel']!r}（应为 'deepseek'）"
+
+
+def test_dao5_is_llm_endpoint_gate():
+    """刀5：safe_http_json 的 LLM endpoint 判定对嵌套渠道表正确工作。"""
+    import nucleus.ssrf_guard as sg
+    import config
+    _chs = {c["name"]: c for c in config.REMOTE_API_CHANNELS["default_channels"]}
+    assert sg._m363_is_llm_endpoint(_chs["deepseek"]["api_url"]) is True
+    assert sg._m363_is_llm_endpoint("https://example.com/internal/fetch") is False
+
+
+# ───────────────────── 刀2 融合风暴 L2 限速 ─────────────────────
+def test_dao2_fusion_l2_knobs_exist():
+    """刀2：融合风暴 L2 限速旋钮必须存在（缺省非零值）。"""
+    import config
+    assert hasattr(config, "FUSION_L2_MAX_EVENTS_PER_SWEEP"), \
+        "缺少 FUSION_L2_MAX_EVENTS_PER_SWEEP 旋钮"
+    assert hasattr(config, "FUSION_L2_MIN_INTERVAL_SEC"), \
+        "缺少 FUSION_L2_MIN_INTERVAL_SEC 旋钮"
+    assert config.FUSION_L2_MAX_EVENTS_PER_SWEEP > 0
+    assert config.FUSION_L2_MIN_INTERVAL_SEC >= 0
+
+
+def test_dao2_gate_exhausts_budget():
+    """刀2：L2 限速闸门——预算耗尽后拒绝放行（纯旁路决策，不实例化重型 PulseLiver）。"""
+    import types
+    import organs.body.PulseLiver as liver_mod
+    _stub = types.SimpleNamespace(_fusion_l2_emit_budget=2, _fusion_l2_last_emit=0.0)
+    _stub._fusion_l2_gate_pass = types.MethodType(
+        liver_mod.PulseLiver._fusion_l2_gate_pass, _stub)
+    # 预算=2，每组消耗 2 ⇒ 第一次 True，第二次预算不足 False
+    assert _stub._fusion_l2_gate_pass(2) is True
+    assert _stub._fusion_l2_gate_pass(2) is False
+
+
+def test_dao2_gate_interval_throttle(monkeypatch):
+    """刀2：相邻放行间隔未到时拒绝（MIN_INTERVAL_SEC 生效）。"""
+    import config
+    import types
+    import organs.body.PulseLiver as liver_mod
+    monkeypatch.setattr(config, "FUSION_L2_MIN_INTERVAL_SEC", 10.0)
+    _stub = types.SimpleNamespace(_fusion_l2_emit_budget=100,
+                                  _fusion_l2_last_emit=0.0)
+    _stub._fusion_l2_gate_pass = types.MethodType(
+        liver_mod.PulseLiver._fusion_l2_gate_pass, _stub)
+    assert _stub._fusion_l2_gate_pass(1) is True
+    assert _stub._fusion_l2_gate_pass(1) is False  # 间隔 10s 未到
+
+
+def test_dao2_gate_does_not_touch_info_field():
+    """刀2 硬守卫：限速闸门是纯旁路决策，不得触碰 InfoField 派发核心
+    （info_field / pulse_core / publish / emit 一律不出现在本方法源码里）。"""
+    import inspect
+    import organs.body.PulseLiver as liver_mod
+    _src = inspect.getsource(liver_mod.PulseLiver._fusion_l2_gate_pass)
+    # 仅校验「代码本体」不触碰派发核心（docstring 里以「不动」措辞说明属正常）。
+    for _kw in ("self.info_field", "self.pulse_core", "publish(", "emit("):
+        assert _kw not in _src, f"闸门不得调用 {_kw!r}（InfoField 派发核心硬守卫）"

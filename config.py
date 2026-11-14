@@ -2823,6 +2823,18 @@ L3_BACKPRESSURE_WARN_EVERY = 3
 #          N 值漂移，影响 iw_consistency_baseline.json 等基线（任务书风险②）。
 # ★160下下-刀1 已翻 True（污染封堵生效）；应急回滚改 False（独立 commit）。
 KNOWLEDGE_FUSION_SKIP_PLACEHOLDER = True
+# ★第493.34批 刀2（知识融合风暴 L2 背压治理）：融合侧批间限速旋钮。
+#   根因（493.33 刀2 实测）：L2→L3 批量融合 + narrative 事件扇出会在数秒内把 L2 队列
+#   从 240 顶到 523，导致 4 次拒绝 + 307 次超限放行。两处 layer="L2" 的扇出
+#   （KnowledgeEvent.FUSED + narrative.record）是灌满队列的扇出源。
+#   治理：在 _fuse_group 内对这两类 L2 脉冲加「单次扫描预算 + 最小间隔」闸门——
+#   一次 _fuse_l2_to_l3 扫描最多放行 FUSION_L2_MAX_EVENTS_PER_SWEEP 个 L2 扇出单元
+#   （= 允许广播 L2 的融合组数，每组含 FUSED+narrative 两条），相邻两次放行间隔
+#   至少 FUSION_L2_MIN_INTERVAL_SEC 秒，遏制融合风暴瞬间灌满 L2。
+#   设 MAX_EVENTS_PER_SWEEP <= 0 ＝不限（应急回滚）；MIN_INTERVAL_SEC <= 0 ＝不节流。
+#   不影响 L3 节点落盘（融合结果照常持久化），只节流 L2 广播脉冲，InfoField 派发核心不动。
+FUSION_L2_MAX_EVENTS_PER_SWEEP = 60
+FUSION_L2_MIN_INTERVAL_SEC = 0.05
 # ★第167批 C3（T-内在世界检索万能复用-1 ＋ T-占位符空槽泄漏-1）：召回侧占位符过滤灰度开关。
 #   与 KNOWLEDGE_FUSION_SKIP_PLACEHOLDER 同源（知识路径占位符封堵），补召回（检索返回）侧
 #   最后一公里：检索返回节点若含占位符（空槽「」/截断 p.../字面量，复用

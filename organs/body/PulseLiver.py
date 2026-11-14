@@ -2651,6 +2651,13 @@ class PulseLiver(BasePulseOrgan):
         _ADAPTIVE_FUSE_COOLDOWN = self._get_adaptive_fuse_cooldown()
 
         groups = self._group_by_path_prefix(l2_nodes)
+
+        # ★第493.34批 刀2（融合风暴 L2 背压治理）：每次融合扫描开始时重置 L2 扇出预算。
+        #   闸门在 _fuse_group 内对 FUSED + narrative.record 两个 L2 脉冲统一限速；
+        #   预算按扫描重置，保证「一次扫描最多放行 N 个 L2 扇出单元」。
+        self._fusion_l2_emit_budget = int(getattr(config, "FUSION_L2_MAX_EVENTS_PER_SWEEP", 60) or 0)
+        self._fusion_l2_last_emit = 0.0
+
         fused_count = 0
         for prefix, nodes in groups.items():
             # ★L10修复：融合循环检查点，stop 后立即中断不再融合后续路径
@@ -3116,6 +3123,38 @@ class PulseLiver(BasePulseOrgan):
                 _q += 1
         return (len(_nodes) - _ph, _q)
 
+    def _fusion_l2_gate_pass(self, n_events: int = 2) -> bool:
+        """融合风暴 L2 限速闸门（★第493.34批 刀2）。
+
+        对 ``_fuse_group`` 内 FUSED + narrative.record 两个 ``layer="L2"`` 扇出脉冲做统一限速。
+        一次放行消耗 ``n_events`` 个预算（默认 2＝本组两条 L2 脉冲），并刷新最后放行时间戳。
+
+        返回 True 表示允许本次 L2 扇出；False 表示被节流（预算耗尽或间隔未到，事件按丢弃处理）。
+        预算在 ``_fuse_l2_to_l3`` 每次扫描开始时由 ``FUSION_L2_MAX_EVENTS_PER_SWEEP`` 重置。
+        InfoField 派发核心（``info_field.publish`` / ``pulse_core.emit``）完全不动，本方法只决定
+        「要不要调它」，是纯粹的旁路限速层。
+
+        应急回滚：旋钮 ``FUSION_L2_MAX_EVENTS_PER_SWEEP <= 0`` ＝不限；
+        ``FUSION_L2_MIN_INTERVAL_SEC <= 0`` ＝不节流。
+        """
+        _max = getattr(config, "FUSION_L2_MAX_EVENTS_PER_SWEEP", 60)
+        if isinstance(_max, (int, float)) and _max > 0:
+            _budget = getattr(self, "_fusion_l2_emit_budget", None)
+            if _budget is None:
+                _budget = int(_max)
+            if _budget < n_events:
+                return False
+        _min_interval = getattr(config, "FUSION_L2_MIN_INTERVAL_SEC", 0.05)
+        if isinstance(_min_interval, (int, float)) and _min_interval > 0:
+            _last = getattr(self, "_fusion_l2_last_emit", 0.0)
+            if time.time() - _last < _min_interval:
+                return False
+        # 放行：记账（消耗预算 + 刷新时间戳）
+        if isinstance(_max, (int, float)) and _max > 0:
+            self._fusion_l2_emit_budget = getattr(self, "_fusion_l2_emit_budget", int(_max)) - n_events
+        self._fusion_l2_last_emit = time.time()
+        return True
+
     def _fuse_group(self, prefix: str, nodes: list[PulseNode],
                     _min_quality_nodes: int | None = None) -> bool:
         try:
@@ -3313,7 +3352,12 @@ class PulseLiver(BasePulseOrgan):
             if self.knowledge_tree:
                 self.knowledge_tree.register_path(prefix)
 
-            if self.info_field and self.pulse_core:
+            # ★第493.34批 刀2：FUSED + narrative.record 两个 layer="L2" 扇出脉冲统一受
+            #   融合风暴限速闸门约束。闸门在 ``_fusion_l2_gate_pass`` 内按「单次扫描预算 +
+            #   最小间隔」放行；被节流时两条都丢弃，L3 节点仍照常落盘（不影响融合结果，
+            #   只缓解 L2 队列背压）。同一 ``_fusion_l2_ok`` 决策同时管两条脉冲。
+            _fusion_l2_ok = bool(self.info_field and self.pulse_core) and self._fusion_l2_gate_pass(2)
+            if _fusion_l2_ok:
                 fuse_pulse = self.pulse_core.emit(
                     source_organ=self.organ_name,
                     event_type=KnowledgeEvent.FUSED,
@@ -3326,6 +3370,9 @@ class PulseLiver(BasePulseOrgan):
                     layer="L2"
                 )
                 self.info_field.publish(fuse_pulse)
+            else:
+                self._log(LogLevel.DEBUG,
+                          f"融合L2限速: 跳过本组L2扇出(FUSED+narrative), 路径={prefix}")
 
             # 融合成功后触发轻微的成就感——我的知识根基又深了一层
             if self.info_field and self.pulse_core:
@@ -3353,8 +3400,8 @@ class PulseLiver(BasePulseOrgan):
                 f"从{len(nodes)}条L2认知节点中提炼出核心智慧。"
                 f"核心概念: {kw_text}。"
             )
-            # 发射演化叙事脉冲，供叙事自我记录
-            if self.info_field and self.pulse_core:
+            # 发射演化叙事脉冲，供叙事自我记录（与 FUSED 同受融合风暴 L2 限速闸门约束）
+            if _fusion_l2_ok:
                 self.info_field.publish(self.pulse_core.emit(
                     source_organ=self.organ_name,
                     event_type="narrative.record",
