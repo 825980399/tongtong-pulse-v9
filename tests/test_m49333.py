@@ -23,7 +23,10 @@ def _fake_eval(tmp_path, n=100):
         for _i in range(n):
             _f.write(json.dumps({
                 "id": f"g{_i:04d}", "query": f"问{_i}",
-                "category": f"cat{_i % 20:02d}", "gold": True,
+                "category": f"cat{_i % 20:02d}",
+                # 493.34 刀1：抽样框改为非 gold；测试数据需同时含 gold 与非 gold，
+                # 否则非 gold 池为空 ⇒ build_review_rows 抽不出行。约 80% gold。
+                "gold": (_i % 5 != 0),
                 "expected_organ": "胃", "expected_action": "organ.location",
                 "expect_answer_contains": None,
                 "actual_answer": f"胃位于左上腹，答{_i}",
@@ -391,7 +394,13 @@ def test_dao6_volcengine_channels_present():
         assert _c["model"] == _m, f"{_n} model={_c['model']}"
         assert _c["api_url"] == ("https://ark.cn-beijing.volces.com"
                                  "/api/v3/chat/completions")
-        assert _c["api_key"].startswith("ark-"), "volcengine 缺 API Key"
+        # 493.34 刀6：Key 已改回环境变量读取（未设时为 ""，不再硬编码明文）
+        import os
+        assert _c["api_key"] == os.environ.get("ARK_API_KEY_NEW", ""), \
+            "volcengine 渠道应读取 ARK_API_KEY_NEW 环境变量"
+        _cfg = open(os.path.join(os.path.dirname(__file__), "..", "config.py"),
+                    encoding="utf-8").read()
+        assert "ark-d2daf5cb" not in _cfg, "config.py 仍含硬编码 ark Key"
         assert _c["enabled"] is True
         assert _c["priority"] == _pri
     # 排序：> 百炼最大 priority(10)，< 付费官方 deepseek(13)
@@ -424,14 +433,18 @@ def test_dao6_probe_targets_all_enabled():
 # ───────────── 刀6(real) 火山 ark-seed-evolving-new 换 Key ─────────────
 def test_dao6b_ark_seed_new_key():
     """刀6(real)：既有 ark-seed-evolving-new 换上新 Key 并保留 endpoint。"""
+    import os
     _chs = _channels()
     assert "ark-seed-evolving-new" in _chs, "ark-seed-evolving-new 渠道丢失"
     _c = _chs["ark-seed-evolving-new"]
     # 模型即原 endpoint ID（任务书要求 endpoint 不失效就继续用）
     assert _c["model"] == "ep-20261110031549-h59hv", f"model={_c['model']}"
-    # 新 Key：环境未设时兜底为任务书明文新 Key
-    assert "ark-d2daf5cb-f321-4e42-9eca-ff533b0f5de3-a1b40" in _c["api_key"], \
-        "ark-seed-evolving-new 未接入新 Key"
+    # 493.34 刀6：Key 已改回环境变量读取（不再硬编码明文）
+    assert _c["api_key"] == os.environ.get("ARK_API_KEY_NEW", ""), \
+        "ark-seed-evolving-new 应读取 ARK_API_KEY_NEW 环境变量"
+    _cfg = open(os.path.join(os.path.dirname(__file__), "..", "config.py"),
+                encoding="utf-8").read()
+    assert "ark-d2daf5cb" not in _cfg, "config.py 仍含硬编码 ark Key（刀6 未改回环境变量）"
     assert _c["priority"] == 1 and _c["enabled"] is True
     assert "ark.cn-beijing.volces.com" in _c["api_url"]
 
@@ -439,18 +452,26 @@ def test_dao6b_ark_seed_new_key():
 # ───────────────────── 刀7 魔搭社区接入 ─────────────────────
 def test_dao7_modelscope_channels():
     """刀7：既有 modelscope 换 Key + 新增 modelscope-qwen-plus。"""
+    import os
     _chs = _channels()
     # 既有渠道换上新 Key
     assert "modelscope" in _chs
     _old = _chs["modelscope"]
-    assert "ms-ccd9cbd3-14f2-4a0c-8c65-5abc3ef39c14" in _old["api_key"], \
-        "既有 modelscope 未换上新 Key"
+    # 493.34 刀6：Key 已改回环境变量读取（不再硬编码明文）
+    assert _old["api_key"] == os.environ.get("MODELSCOPE_API_KEY", ""), \
+        "既有 modelscope 应读取 MODELSCOPE_API_KEY 环境变量"
     assert _old["model"] == "Qwen/Qwen3.8-Flash-Next" and _old["enabled"] is True
     # 新增渠道
     assert "modelscope-qwen-plus" in _chs, "缺少 modelscope-qwen-plus"
     _c = _chs["modelscope-qwen-plus"]
     assert _c["model"] == "Qwen/Qwen3.5-27B", f"model={_c['model']}"
-    assert "ms-ccd9cbd3-14f2-4a0c-8c65-5abc3ef39c14" in _c["api_key"]
+    assert _c["api_key"] == os.environ.get("MODELSCOPE_API_KEY", ""), \
+        "modelscope-qwen-plus 应读取 MODELSCOPE_API_KEY 环境变量"
+    _cfg = open(os.path.join(os.path.dirname(__file__), "..", "config.py"),
+                encoding="utf-8").read()
+    # 仅检查完整明文值缺失（注释里 `ms-ccd9cbd3-...` 带省略号不误伤）
+    assert '"ms-ccd9cbd3-14f2-4a0c-8c65-5abc3ef39c14"' not in _cfg, \
+        "config.py 仍含硬编码 modelscope Key 明文值（刀6 未改回环境变量）"
     assert _c["api_url"] == "https://api-inference.modelscope.cn/v1/chat/completions"
     assert _c["enabled"] is True
     # 排序：在火山 ark(p1) 之后、付费 deepseek 之前

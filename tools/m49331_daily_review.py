@@ -96,13 +96,14 @@ def _rotation_index(date_str: str, n_groups: int) -> int:
 
 
 def build_review_rows(eval_rows: list[dict], date_str: str,
-                      min_rows: int = _DEFAULT_MIN) -> list[dict]:
-    """确定性抽 gold 行 → **待盲评**复核行。
+                      min_rows: int = _DEFAULT_MIN,
+                      gold_control: int = 0) -> list[dict]:
+    """确定性抽 **非 gold** 行 → **待盲评**复核行。
 
     ★493.33 刀1（复核独立化）：
       1. 旧实现固定取每个类别的 ``#0``，date_str 只进 note/review_date，
          故 20261113 与 20261114 的 10 个 id **完全相同** ⇒ 复核分母是假的。
-         现按 ``(category, id)`` 稳定排序拍平全部 gold id，用日历序数派生
+         现按 ``(category, id)`` 稳定排序拍平全部 **非 gold** id，用日历序数派生
          ``rotation_index`` 切出当日连续 min_rows 个 id；相邻日期下标递增 ⇒
          id 集合必然不同且互不相交，3 天可完全不重样。
       2. 脚本**只抽样与留空**：``human_label=""``、``reviewed=False``、
@@ -111,24 +112,37 @@ def build_review_rows(eval_rows: list[dict], date_str: str,
          真值由 ``tools/m49333_blind_review.py`` 经独立身份回填。
       3. ``machine_labeled_correct`` 保留作机器基线（供对照差异），但 summary
          的「已复核日」判据只看 human_label，不再拿机器标签冒充人工。
+    ★493.34 刀1（抽样框修正）：抽样池从 **gold 改为 非 gold**。gold 行是「已确证可信」
+      参考集，不应占复核主体；复核优先覆盖 **非 gold（生产候选）** 行，才能发现真问题。
+      ``gold_control>0`` 时追加该数量 gold 行作对照（默认 0 ⇒ 全非 gold）。验收：
+      min_rows>=5 时返回结果至少 5 条来自非 gold。
     """
+    # ★493.34 刀1：抽样框 = 非 gold（生产候选）；gold 仅作可选对照。
+    _nongold = [r for r in eval_rows if not r.get("gold")]
     _gold = [r for r in eval_rows if r.get("gold")]
-    _by_cat: dict[str, list[dict]] = {}
-    for _r in _gold:
-        _by_cat.setdefault(str(_r.get("category") or "未分类"), []).append(_r)
-    for _c in _by_cat:
-        _by_cat[_c].sort(key=lambda x: str(x.get("id")))
-    # 跨类别交错拍平（保证前 min_rows 条覆盖多个类别，而非全挤在一个类别）
-    _flat: list[dict] = []
-    _max_len = max((len(v) for v in _by_cat.values()), default=0)
-    for _i in range(_max_len):
-        for _c in sorted(_by_cat):
-            if _i < len(_by_cat[_c]):
-                _flat.append(_by_cat[_c][_i])
-    _n_groups = max(1, len(_flat) // max(1, min_rows))
-    _k = _rotation_index(date_str, _n_groups)
-    _start = _k * min_rows
-    _picked = _flat[_start:_start + min_rows]
+
+    def _strat(pool: list[dict], n: int) -> tuple[list[dict], int]:
+        _by_cat: dict[str, list[dict]] = {}
+        for _r in pool:
+            _by_cat.setdefault(str(_r.get("category") or "未分类"), []).append(_r)
+        for _c in _by_cat:
+            _by_cat[_c].sort(key=lambda x: str(x.get("id")))
+        # 跨类别交错拍平（保证前 n 条覆盖多个类别，而非全挤在一个类别）
+        _flat: list[dict] = []
+        _max_len = max((len(v) for v in _by_cat.values()), default=0)
+        for _i in range(_max_len):
+            for _c in sorted(_by_cat):
+                if _i < len(_by_cat[_c]):
+                    _flat.append(_by_cat[_c][_i])
+        _n_groups = max(1, len(_flat) // max(1, n))
+        _k = _rotation_index(date_str, _n_groups)
+        _start = _k * n
+        return _flat[_start:_start + n], _k
+
+    _picked, _k = _strat(_nongold, min_rows)
+    if gold_control and _gold:
+        _g, _ = _strat(_gold, gold_control)
+        _picked += _g
     _out = []
     for _r in _picked:
         _machine = bool(_r.get("labeled_correct"))
@@ -137,6 +151,9 @@ def build_review_rows(eval_rows: list[dict], date_str: str,
             "id": _r.get("id"),
             "query": _r.get("query"),
             "category": _r.get("category"),
+            "gold": _r.get("gold"),          # ★493.34 刀1：把源行 gold 标记带进复核行，
+                                             #   否则下游 `r.get("gold")` 恒为 None，
+                                             #   「非 gold ≥5 条」验收会失真。
             "expected_organ": _r.get("expected_organ"),
             "expected_action": _r.get("expected_action"),
             "expect_answer_contains": _r.get("expect_answer_contains"),

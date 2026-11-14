@@ -1627,9 +1627,9 @@ REMOTE_API_CHANNELS = {
             "quota_type": "permanent_free",
             "quota_limit": 1000000,
             "api_url": "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
-            # ★493.33 刀6（2026-11-14）：老 Key 已删，换新 Key。优先读环境变量
-            #   ARK_API_KEY_NEW；未设时兜底用任务书明文新 Key，保证渠道开箱可用。
-            "api_key": os.environ.get("ARK_API_KEY_NEW", "ark-d2daf5cb-f321-4e42-9eca-ff533b0f5de3-a1b40"),
+            # ★493.34 刀6（2026-11-14）：API Key 从硬编码改回环境变量（安全）。
+            #   读 ARK_API_KEY_NEW；不再兜底明文（任务书要求 config 无硬编码 Key）。
+            "api_key": os.environ.get("ARK_API_KEY_NEW", ""),
             "priority": 1,
             "enabled": True,
             "adapter": "openai_compatible",
@@ -1906,10 +1906,9 @@ REMOTE_API_CHANNELS = {
             "quota_type": "dynamic",  # 免费限流，配额动态调整（非固定日/月额度）
             "quota_limit": -1,
             "api_url": "https://api-inference.modelscope.cn/v1/chat/completions",
-            # ★493.33 刀7（2026-11-14）：原 MODELSCOPE_API_KEY 环境变量本机未设 ⇒
-            #   渠道一直空 Key 死链。换成任务书提供的 Key `ms-ccd9cbd3-...`
-            #   （模型 Qwen/Qwen3.8-Flash-Next 本批实测 200 OK）。
-            "api_key": "ms-ccd9cbd3-14f2-4a0c-8c65-5abc3ef39c14",
+            # ★493.34 刀6（2026-11-14）：API Key 从硬编码改回环境变量（安全）。
+            #   读 MODELSCOPE_API_KEY；不再兜底明文（任务书要求 config 无硬编码 Key）。
+            "api_key": os.environ.get("MODELSCOPE_API_KEY", ""),
             "priority": 5,
             "enabled": True,
             "adapter": "openai_compatible",
@@ -1928,7 +1927,7 @@ REMOTE_API_CHANNELS = {
             "quota_type": "dynamic",
             "quota_limit": -1,
             "api_url": "https://api-inference.modelscope.cn/v1/chat/completions",
-            "api_key": "ms-ccd9cbd3-14f2-4a0c-8c65-5abc3ef39c14",
+            "api_key": os.environ.get("MODELSCOPE_API_KEY", ""),  # 493.34 刀6：Key 改回环境变量
             "priority": 6,
             "enabled": True,
             "adapter": "openai_compatible",
@@ -1998,7 +1997,7 @@ REMOTE_API_CHANNELS = {
             "quota_type": "permanent_free",
             "quota_limit": 2000000,  # 火山方舟：每日 200 万 token 永久免费额度
             "api_url": "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
-            "api_key": "ark-d2daf5cb-f321-4e42-9eca-ff533b0f5de3-a1b40",
+            "api_key": os.environ.get("ARK_API_KEY_NEW", ""),  # 493.34 刀6：Key 改回环境变量
             "priority": 11,
             "enabled": True,
             "adapter": "openai_compatible",
@@ -2012,7 +2011,7 @@ REMOTE_API_CHANNELS = {
             "quota_type": "permanent_free",
             "quota_limit": 2000000,
             "api_url": "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
-            "api_key": "ark-d2daf5cb-f321-4e42-9eca-ff533b0f5de3-a1b40",
+            "api_key": os.environ.get("ARK_API_KEY_NEW", ""),  # 493.34 刀6：Key 改回环境变量
             "priority": 12,
             "enabled": True,
             "adapter": "openai_compatible",
