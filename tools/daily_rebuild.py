@@ -84,7 +84,7 @@ def build_effects_cards(out_path: str = EFFECTS_CARDS_REL) -> str | None:
 
 
 def run_daily_rebuild() -> dict:
-    """跑一轮三份文件重建。单项失败不影响其它项（兜底 silent_exc）。"""
+    """跑一轮三份文件重建 + A/B 真值每日扩容。单项失败不影响其它项（兜底 silent_exc）。"""
     _a = _b = _c = None
     try:
         _a = build_self_index()
@@ -98,10 +98,18 @@ def run_daily_rebuild() -> dict:
         _c = build_effects_cards()
     except Exception as _e:  # noqa: BLE001
         silent_exc(_e, where="daily_rebuild.effects_cards", level="warning")
+    # ★493.35 刀5：统一每日重建真触发——A/B 真值随非 gold 样本增长而每日增量扩容。
+    _ab = 0
+    try:
+        from tools.m49335_ab_rebuild import expand_daily
+        _ab = expand_daily(limit=5)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="daily_rebuild.ab_expand", level="warning")
     return {
         "self_index": _a,
         "intent_map": _b,
         "effects_cards": _c,
+        "ab_expand": _ab,
         "generated_at": _now_str(),
     }
 
