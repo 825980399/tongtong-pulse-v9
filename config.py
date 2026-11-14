@@ -1674,14 +1674,17 @@ REMOTE_API_CHANNELS = {
             #   （控制台已无该条目）⇒ 换同族**带日期别名** `deepseek-v4.1-flash-1017`
             #   （剩 1M/共 1M，到期 2027-01-17）。渠道名/priority 全部保留。
             "name": "bailian-deepseek-v41-flash",
-            "model": "deepseek-v4.1-flash-1017",
+            # ★493.33 刀5（2026-11-14）：原 deepseek-v4.1-flash-1017 免费额度 0/1M 已失效
+            #   （任务书表：HTTP 403 insufficient_quota）。换为百炼满额同族 qwen3.7-max-2026-06-08
+            #   （剩 1M/共 1M，免费档）。渠道名/priority 全部保留（铁律：改名/改优先级会炸
+            #   test_m352/test_m426/test_m96 精确顺序契约）；只换 model + 恢复启用。
+            "model": "qwen3.7-max-2026-06-08",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
             "api_key": os.environ.get("DASHSCOPE_API_KEY", ""),
             "priority": 3,
-            # ★487批（2026-11-10）：额度已耗尽，关闭。
-            "enabled": False,
+            "enabled": True,
             "adapter": "openai_compatible",
             "max_concurrent": 4,
         },
@@ -1690,14 +1693,15 @@ REMOTE_API_CHANNELS = {
             # ★478批（2026-11-08）：`glm-5.3` 免费额度已耗尽 ⇒ 换 `glm-5.2`（剩 1M，
             #   同智谱族、能力档接近；glm-5/5.1 也满额，留作后续备选）。渠道名保留。
             "name": "bailian-glm53",
-            "model": "glm-5.2",
+            # ★493.33 刀5（2026-11-14）：原 glm-5.2 免费额度 0/1M 已失效（403）。
+            #   换为百炼满额 glm-5.1（剩 1M/共 1M，免费档）。渠道名/priority 保留。
+            "model": "glm-5.1",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
             "api_key": os.environ.get("DASHSCOPE_API_KEY", ""),
             "priority": 4,
-            # ★487批（2026-11-10）：额度已耗尽，关闭。
-            "enabled": False,
+            "enabled": True,
             "adapter": "openai_compatible",
             "max_concurrent": 2,
         },
@@ -1736,14 +1740,15 @@ REMOTE_API_CHANNELS = {
             #   `deepseek-v4-pro-0813`（剩 1M/共 1M）。渠道名/priority 全部保留。
             #   注意：价格表里 `deepseek-v4-pro` 仍是付费单价 0.0047，与本免费别名是两条键。
             "name": "bailian-deepseek-v4-pro",
-            "model": "deepseek-v4-pro-0813",
+            # ★493.33 刀5（2026-11-14）：原 deepseek-v4-pro-0813 免费额度 0/1M 已失效（403）。
+            #   换为百炼满额 qwen-max（剩 880K/1M，免费档）。渠道名/priority 保留。
+            "model": "qwen-max",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
             "api_key": os.environ.get("DASHSCOPE_API_KEY", ""),
             "priority": 9,
-            # ★487批（2026-11-10）：额度（剩 268K）快耗尽，关闭。
-            "enabled": False,
+            "enabled": True,
             "adapter": "openai_compatible",
             "max_concurrent": 1,
         },
@@ -1776,7 +1781,9 @@ REMOTE_API_CHANNELS = {
         },
         {
             "name": "bailian-qwen35-flash",
-            "model": "qwen3.5-flash",
+            # ★493.33 刀5（2026-11-14）：原 qwen3.5-flash 免费额度 0/1M 已失效（403）。
+            #   换为百炼满额 qwen3.5-plus-2026-02-15（剩 1M/共 1M，免费档）。渠道名/priority 保留。
+            "model": "qwen3.5-plus-2026-02-15",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1922,6 +1929,40 @@ REMOTE_API_CHANNELS = {
         #     "priority": 14, "enabled": True,
         #     "adapter": "openai_compatible", "max_concurrent": 1,
         # },
+        {
+            # ★493.33 刀6（2026-11-14）：接入火山引擎（豆包）免费渠道。
+            #   用户提供的 API Key（任务书明文）；每日 200 万 token 永久免费重置。
+            #   排序：priority 11/12 —— 排在百炼渠道（最大 priority=10）之后、付费官方
+            #   deepseek(13) 之前（任务书要求）。与既有 ark-seed-evolving-new 同 host，
+            #   ssrf_guard._trusted_hosts() 已自动纳管该 api_url（无需改守卫名单）。
+            #   ★模型名纠正：任务书写的 `doubao-pro-32k` 在该 key 下实测 404
+            #   （InvalidEndpointOrModel.NotFound）；用 GET /v3/models 拉到 54 个可用
+            #   模型后，选平台最强通用豆包 `doubao-seed-2-1-pro-260915`（实测 200 OK）。
+            "name": "volcengine-doubao-pro",
+            "model": "doubao-seed-2-1-pro-260915",
+            "quota_type": "permanent_free",
+            "quota_limit": 2000000,  # 火山方舟：每日 200 万 token 永久免费额度
+            "api_url": "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
+            "api_key": "ark-d2daf5cb-f321-4e42-9eca-ff533b0f5de3-a1b40",
+            "priority": 11,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 4,
+        },
+        {
+            # ★493.33 刀6 追补：第二个可用豆包模型（满足任务书「至少 2 个可用模型」）。
+            #   同 key / 同 host，`doubao-seed-2-1-lite-260915` 轻量档（实测 200 OK）。
+            "name": "volcengine-doubao-lite",
+            "model": "doubao-seed-2-1-lite-260915",
+            "quota_type": "permanent_free",
+            "quota_limit": 2000000,
+            "api_url": "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
+            "api_key": "ark-d2daf5cb-f321-4e42-9eca-ff533b0f5de3-a1b40",
+            "priority": 12,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 4,
+        },
         {
             "name": "deepseek",
             "model": "deepseek-v4-flash",  # 官方API，收费但便宜，最后兜底
@@ -5885,6 +5926,13 @@ EVOLUTION_LLM_PRICE_TABLE = {
     "qwen3.7-plus-2026-05-26": 0.0,         # 478：替代 qwen3.7-plus
     "deepseek-v4-pro-0813": 0.0,            # 478：替代 deepseek-v4-pro（免费别名）
     "glm-5.2": 0.0,                         # 478：替代 glm-5.3
+    # ---- ★493.33 刀5/刀6：本批新增/替换的免费档模型（额度内计费为 0）----
+    "qwen3.7-max-2026-06-08": 0.0,          # 493.33 刀5：替代 deepseek-v4.1-flash-1017
+    "glm-5.1": 0.0,                         # 493.33 刀5：替代 glm-5.2
+    "qwen-max": 0.0,                        # 493.33 刀5：替代 deepseek-v4-pro-0813
+    "qwen3.5-plus-2026-02-15": 0.0,         # 493.33 刀5：替代 qwen3.5-flash
+    "doubao-seed-2-1-pro-260915": 0.0,     # 493.33 刀6：火山方舟豆包 Pro（200万token/日永久免费）
+    "doubao-seed-2-1-lite-260915": 0.0,     # 493.33 刀6：火山方舟豆包 Lite（同上免费档）
     "Qwen/Qwen3.8-Flash-Next": 0.0,         # 478：魔搭 API-Inference 免费限流档
     "ernie-5.1": None,                      # 478：千帆，单价未核验（不臆造）
     # ---- 豆包 / 火山方舟（Seed 系）----

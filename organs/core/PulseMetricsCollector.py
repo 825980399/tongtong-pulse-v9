@@ -2897,6 +2897,31 @@ class PulseMetricsCollector(BasePulseOrgan):
                        level="debug")
             snapshot["backpressure"] = None
 
+        # ★493.33 刀2：把「每器官串行锁」的真实最大等待导出到健康快照。
+        #   此前 _m479_lock_wait 只活在 InfoField 内存里、仅以 hint 形式打日志，
+        #   烛微报告的 28.7min 无法从磁盘遥测复核 ⇒ 7 天观测的分母不可信。
+        #   这里**只读**该结构（[次数, 累计ms, 最大ms]），不改派发/节流核心。
+        try:
+            _lw = getattr(self.info_field, "_m479_lock_wait", None) or {}
+            _per = {}
+            for _k, _v in _lw.items():
+                if isinstance(_v, (list, tuple)) and len(_v) >= 3:
+                    _per[str(_k)] = {"count": int(_v[0]),
+                                     "sum_ms": round(float(_v[1]), 3),
+                                     "max_ms": round(float(_v[2]), 3)}
+            snapshot["organ_lock_wait"] = {
+                "per_organ": _per,
+                "max_ms_overall": round(max((x["max_ms"] for x in _per.values()),
+                                            default=0.0), 3),
+                "unit": "ms",
+                "note": "InfoField._m479_lock_wait（每器官串行锁 acquire 等待）",
+            }
+        except Exception as _lw_e:
+            silent_exc(_lw_e,
+                       where="PulseMetricsCollector::_build_observability_snapshot organ_lock_wait",
+                       level="debug")
+            snapshot["organ_lock_wait"] = None
+
         # ★483刀3：脉冲 deadline 三态观测（默认只观测不丢）。
         #   块必须**始终存在**：「值为 0」与「块缺失」是两回事，缺块即未接线。
         try:

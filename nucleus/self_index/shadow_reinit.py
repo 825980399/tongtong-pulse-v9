@@ -40,12 +40,21 @@ _LIVE_SOURCES = frozenset({"cortex", "offline_local"})
 def classify_origin(row: dict) -> str:
     """行归属。新行读 ``origin``；历史无 ``origin`` 的行按 session_id 前缀诚实归类。
 
+    - ★493.33 刀3：``is_synthetic is True`` 是**最高优先级**的硬标记，即便
+      ``origin`` 被误写成 live 也归 synthetic（防合成流量虚增生产分母）；
     - ``origin`` 显式 → 直接返回（live / synthetic / replay / startup_reinit / ...）；
     - 历史 ``sess_m49324_*`` / ``replay_*`` → synthetic / replay（演练桩，不计生产）；
     - 历史 ``source_path`` 为 cortex / offline_local → ``live_legacy``（老生产行）；
     - 其余 → ``unknown_legacy``（口径不明，同样不计生产，避免虚增日增）。
     """
     _o = row.get("origin")
+    if row.get("is_synthetic") is True:
+        # 硬标记优先：即便 origin 被误写成 live 也判 synthetic（防虚增生产分母）。
+        # 但若 origin 已经明确是更具体的非生产类（replay / startup_reinit /
+        # synthetic / test），保留具体标签，便于日增分项统计。
+        if str(_o or "") in _NON_PRODUCTION_ORIGINS:
+            return str(_o)
+        return "synthetic"
     if _o:
         return str(_o)
     _sid = str(row.get("session_id") or "")
@@ -151,6 +160,7 @@ def reinit_on_startup(path: str | None = None) -> dict:
             origin="startup_reinit",
             guard_reason=None,
             error_reason=None,
+            is_synthetic=True,   # 493.33 刀3：启动探针非真实对话
         )
         _after = read_rows(_out_path)
     finally:

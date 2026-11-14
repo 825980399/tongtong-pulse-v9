@@ -64,12 +64,30 @@ def test_dao1_create_today_and_refresh(tmp_path):
     assert _bad.get("error") == "refresh_only_today"
 
 
+def _blind_review_all(dr, br, monitor, dates):
+    """493.33：tmp 夹具里模拟**独立人工盲评**，让 review 成为真复核日。"""
+    for _d in dates:
+        _p = dr.review_path(_d, monitor)
+        _rows = dr._load_review(_p)
+        if not _rows:
+            continue
+        _out, _ = br.apply_labels(_rows, ["对"] * len(_rows),
+                                  f"manual_{_d}", _d)
+        br.write_back(_p, _out)
+
+
 def test_dao1_summary_requires_calendar_adjacent_days(tmp_path):
-    """★设计修复：跳日/未来日期不得凑出「连续 3 天」。"""
+    """★设计修复：跳日/未来日期不得凑出「连续 3 天」。
+
+    493.33 刀1 后，summary 只认独立人工盲评的日子，故先用盲评工具把 tmp
+    夹具真正复核一遍，再验日历相邻逻辑（否则全是 pending，测不到相邻语义）。
+    """
     import tools.m49331_daily_review as dr
+    import tools.m49333_blind_review as br
     _mon, _ev = str(tmp_path / "mon"), _fake_eval(tmp_path)
     for _d in ("20261110", "20261112", "20261113"):   # 中间跳了 11 号
         dr.create_daily(_d, 10, _mon, _ev, today="20261113")
+    _blind_review_all(dr, br, _mon, ("20261110", "20261112", "20261113"))
     _s = dr.summary(_mon, today="20261113")
     assert _s["days_count"] == 3
     assert _s["consecutive_under_5pct"] == 2, "跳日必须打断连续段"
@@ -77,6 +95,7 @@ def test_dao1_summary_requires_calendar_adjacent_days(tmp_path):
     assert _s["next_expected_date"] == "20261114"
     # 补上 11 号 → 真连续 4 天
     dr.create_daily("20261111", 10, _mon, _ev, today="20261113")
+    _blind_review_all(dr, br, _mon, ("20261111",))
     _s2 = dr.summary(_mon, today="20261113")
     assert _s2["consecutive_under_5pct"] == 4 and _s2["three_day_ok"] is True
     assert _s2["streak_dates"] == ["20261110", "20261111", "20261112", "20261113"]
@@ -84,9 +103,11 @@ def test_dao1_summary_requires_calendar_adjacent_days(tmp_path):
 
 def test_dao1_summary_ignores_future_dates(tmp_path):
     import tools.m49331_daily_review as dr
+    import tools.m49333_blind_review as br
     _mon, _ev = str(tmp_path / "mon"), _fake_eval(tmp_path)
     for _d in ("20261113", "20261114", "20261115", "20261116"):
         dr.create_daily(_d, 10, _mon, _ev, today="20261114")
+    _blind_review_all(dr, br, _mon, ("20261113", "20261114"))
     _s = dr.summary(_mon, today="20261114")
     assert _s["future_dates_ignored"] == ["20261115", "20261116"]
     assert _s["consecutive_under_5pct"] == 2
@@ -95,7 +116,11 @@ def test_dao1_summary_ignores_future_dates(tmp_path):
 
 
 def test_dao1_real_today_review_file(tmp_path):
-    """真实 data/ 只读验收：当日复核文件 ≥10 条、全部带日期戳、错误率 <5%。"""
+    """真实 data/ 只读验收：≥10 条、日期戳、机器基线 <5%。
+
+    493.33 刀1：真实文件是**待独立盲评**状态 —— 不能断言 reviewed=True，
+    那正是本批要消灭的假复核。改断言 human_label 留空 + reviewed_by 非工具名。
+    """
     import tools.m49331_daily_review as dr
     _s = dr.summary()
     _p = dr.review_path(_s["today"])
@@ -103,7 +128,9 @@ def test_dao1_real_today_review_file(tmp_path):
     _rows = dr._load_review(_p)
     assert len(_rows) >= 10
     assert all(r.get("review_date") == _s["today"] for r in _rows)
-    assert all(r.get("reviewed") for r in _rows)
+    assert all(r.get("human_label") == "" for r in _rows)
+    assert all("m49331" not in str(r.get("reviewed_by", "")) for r in _rows)
+    assert all(r.get("review_state") == "pending" for r in _rows)
     _er = _s["days"][_s["today"]]["error_rate"]
     assert _er is not None and _er < 0.05
 

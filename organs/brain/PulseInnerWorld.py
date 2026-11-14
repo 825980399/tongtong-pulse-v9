@@ -16704,6 +16704,11 @@ class PulseInnerWorld(
             _m32_ok = False
             _m32_ch = (str(_m31_src).split(":", 1)[1]
                        if str(_m31_src).startswith("channel:") else "")
+            # 493.33 刀2：统一在此算一次预算（无论是否走渠道池都要用），
+            #   避免依赖 dir() 之类的运行时变量探测。
+            from nucleus.observability.lock_budget import io_budget
+            _raw_to = float(_cfg["timeout_by_purpose"]["inner_world_chat"])
+            _budget = io_budget(_raw_to, _raw_to)
             if _m32_ch and self._m32_branch_concurrency_on():
                 try:
                     from nucleus.llm.ChannelConcurrency import (
@@ -16714,12 +16719,19 @@ class PulseInnerWorld(
                         # 幂等注册（与 _call_via_channels 一致，保证池热改后仍可见）
                         import config as _m32_cfg
                         _m32_mgr.register_channels(_m32_cfg.get_active_channels())
+                        # ★493.33 刀2：这段 acquire 与下面的 safe_http_json 都在
+                        #   InfoField 的**每器官串行锁**内执行（_dispatch_handler
+                        #   :1498 acquire → :1510 handler → :1519 release）。
+                        #   原值 45s(channel)+45s(http) ⇒ 单个 handler 可持锁 ~90s，
+                        #   L2 8 线程排队把等待放大到 28.7min。不改派发核心，
+                        #   只在 handler 侧把外部 IO 限时（超时语义不变：返回 None）。
                         _m32_slot = _m32_mgr.acquire(
                             _m32_ch, blocking=True,
-                            timeout=float(_cfg["timeout_by_purpose"]["inner_world_chat"]))
+                            timeout=_budget["channel_permit_sec"])
                         if not _m32_slot:
                             self._log(LogLevel.WARNING,
-                                      f"分支生成: 渠道 {_m32_ch} 并发已满，跳过本次生成")
+                                      f"分支生成: 渠道 {_m32_ch} 并发已满（限时 "
+                                      f"{_budget['channel_permit_sec']}s），跳过本次生成")
                             return None
                 except Exception as _m32_e:
                     # 管控不可用不得阻断分支生成 → 降级直连（与改造前等价）
@@ -16728,11 +16740,12 @@ class PulseInnerWorld(
                     _m32_mgr = None
                     _m32_slot = False
 
+            _m49333_t0 = time.perf_counter()
             try:
                 with api_rate_limited(enabled=_cfg.get('enable_rate_limit', True)):
                     _ok, _data = safe_http_json(
                         _api_url, method='POST', data=_payload_bytes, headers=_headers,
-                        timeout=_cfg["timeout_by_purpose"]["inner_world_chat"],
+                        timeout=_budget["http_sec"],
                     )
                 _m32_ok = bool(_ok)
                 # ★363刀B2：本路此前**零记账**（不走 trace_evolution_call / 渠道池）⇒
@@ -16756,6 +16769,21 @@ class PulseInnerWorld(
                 except Exception as _m363be:
                     silent_exc(_m363be, where="PulseInnerWorld::分支生成 记账", level="warning")
             finally:
+                # ★493.33 刀2：纯观测。这段在 InfoField 器官锁内执行，耗时直接
+                #   决定同器官其它脉冲的锁等待；>1s 记 WARNING（不改行为）。
+                try:
+                    from nucleus.observability.lock_budget import slow_handler_verdict
+                    _m49333_v = slow_handler_verdict(
+                        (time.perf_counter() - _m49333_t0) * 1000.0)
+                    if _m49333_v["slow"]:
+                        self._log(LogLevel.WARNING,
+                                  f"[493.33锁预算] 分支生成持器官锁 "
+                                  f"{_m49333_v['elapsed_ms']}ms 超限 "
+                                  f"{_m49333_v['over_budget_ms']}ms；"
+                                  f"IO预算={_budget['max_lock_hold_sec']}s")
+                except Exception as _slow_e:
+                    self._log(LogLevel.DEBUG,
+                              f"[493.33锁预算] 观测异常: {type(_slow_e).__name__}")
                 # 异常路径也必须归还许可（防许可泄漏），并记录结果驱动动态调整
                 if _m32_mgr is not None and _m32_slot:
                     try:

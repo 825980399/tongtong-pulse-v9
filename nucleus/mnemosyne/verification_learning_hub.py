@@ -31,6 +31,14 @@ from nucleus.proc_gen import proc_gen_str as _m335_pg
 #   ≤0 表示禁用采样（回退为改造前的全量打印）。
 _VL_MISMATCH_LOG_EVERY = 100
 
+# ★493.33 刀4：主账落盘条目上限。此前只在 record() 里截断 self._entries，
+#   但 _save() 的合并写会把磁盘上「本实例内存没有」的条目**全部重新 append**，
+#   于是被截掉的 3~4 千条下一次保存即全量复活 ⇒ 文件只增不减（实测 5899 条）。
+#   现把上限施加在 _save() 合并后的最终写出集合（唯一落盘路径）。
+_MAX_ENTRIES = 2000
+_RECOVERY_LINKS_REL = os.path.join("data", "self_index",
+                                   "ledger_recovery_links.json")
+
 
 
 # ===== ★335批刀5（小林拍板②）：absorb 结果**持久化** =====
@@ -150,6 +158,67 @@ class VerificationLearningHub:
             print(f"[WARNING] verification_learning_hub.py:71: {type(e).__name__}: {e}")
             self._entries = []
 
+    def _pinned_ids(self, entries: list[dict]) -> set[str]:
+        """493.33 刀4：截断时必须保留的 id —— 全部 applied=True 条目 +
+        sidecar（ledger_recovery_links.json）引用的 vl_id。
+
+        否则按时间保留最新 2000 条会删掉 493.31 启动自愈写入的 3 条老 applied
+        条目，使 sidecar 悬空、``diagnose()`` 判 dangling、两套账锚点再红。
+        """
+        _ids = {e.get("id") for e in entries
+                if isinstance(e, dict) and e.get("applied") is True and e.get("id")}
+        try:
+            _rec = safe_read_json(_RECOVERY_LINKS_REL, default={})
+            if isinstance(_rec, dict):
+                for _c in (_rec.get("chains") or {}).values():
+                    if isinstance(_c, dict) and _c.get("vl_id"):
+                        _ids.add(_c["vl_id"])
+        except Exception as _e:
+            silent_exc(_e, where="VerificationLearningHub._pinned_ids",
+                       level="debug")
+        return _ids
+
+    def _cap_entries(self, entries: list[dict]) -> list[dict]:
+        """493.33 刀4：把**最终写出集合**截到 _MAX_ENTRIES 条。
+
+        要点：
+        - 按 ``timestamp`` 选最新（磁盘数组顺序并非按时间，裸 ``[-2000:]``
+          实测会丢掉 17:34 的最新条目）；
+        - 先 pin 住 applied / sidecar 引用条目，再补最新的普通条目；
+        - 输出按时间升序，使 record() 里的 ``[-2000:]`` 与此处口径一致；
+        - 按 id 去重，避免合并写把同一条重复带进多份。
+        """
+        _uniq: list[dict] = []
+        _pos: dict[str, int] = {}
+        for _e in entries:
+            if not isinstance(_e, dict):
+                continue
+            _k = str(_e.get("id") or "")
+            if not _k:
+                _uniq.append(_e)
+                continue
+            if _k not in _pos:
+                _pos[_k] = len(_uniq)
+                _uniq.append(_e)
+                continue
+            # ★493.33 刀4：合并写可能出现同 id 两份（内存版 / 磁盘版）。
+            #   若磁盘版带 applied=True 而内存版不带，必须保住 applied 版，
+            #   否则 sidecar 的 vl_id 会因去重而悬空、两套账锚点再红。
+            _i = _pos[_k]
+            if _e.get("applied") is True and _uniq[_i].get("applied") is not True:
+                _uniq[_i] = _e
+        if len(_uniq) <= _MAX_ENTRIES:
+            return _uniq
+        _ts = lambda _e: float(_e.get("timestamp") or 0)  # noqa: E731
+        _pinned = self._pinned_ids(_uniq)
+        _keep = [e for e in _uniq if e.get("id") in _pinned]
+        _rest = [e for e in _uniq if e.get("id") not in _pinned]
+        _rest.sort(key=_ts, reverse=True)
+        _need = max(0, _MAX_ENTRIES - len(_keep))
+        _out = _keep[:_MAX_ENTRIES] + _rest[:_need]
+        _out.sort(key=_ts)
+        return _out
+
     def _save(self):
         try:
             os.makedirs(os.path.dirname(self._file_path), exist_ok=True)
@@ -185,6 +254,10 @@ class VerificationLearningHub:
                     _e["applied"] = bool(_e.get("remediation_triggered", False))
                 if "absorb_trace_id" not in _e:
                     _e["absorb_trace_id"] = None
+            # ★493.33 刀4：截断施加在合并后的最终集合（此前只在 record() 截断
+            #   self._entries，被合并写复活 ⇒ 文件只增不减，实测 5899 条）。
+            _merged = self._cap_entries(_merged)
+            self._entries = list(_merged)
             snapshot = {
                 "version": "v1.0",
                 "updated_at": time.time(),

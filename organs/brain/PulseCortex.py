@@ -894,9 +894,11 @@ class PulseCortex(BasePulseOrgan):
         except Exception as _e492:
             self._log_ignored_exception(_e492, "492-4 开关读取")
             _m492_on = False
-        _m492_origin = ("synthetic" if _m492_on and (
-            bool(payload.get("is_synthetic"))
-            or str(payload.get("source_organ") or "") == "acc") else "user")
+        # 493.33 刀3：把真实事件侧的 is_synthetic 原样透传到影子行（此前只在此处
+        #   算 _m492_origin，writer 完全收不到 ⇒ 影子文件 0 行带该字段）。
+        _m49333_is_synthetic = (bool(payload.get("is_synthetic"))
+                                or str(payload.get("source_organ") or "") == "acc")
+        _m492_origin = ("synthetic" if _m492_on and _m49333_is_synthetic else "user")
 
         # ===== 新增：文件拦截——图片和PDF文件直接发送给视觉皮层，不经过推理 =====
         if file_paths:
@@ -993,13 +995,15 @@ class PulseCortex(BasePulseOrgan):
                         record_self_query_shadow(
                             content, {"answer": None, "skipped_by_guard": True},
                             session_id=session_id, source_path="cortex",
-                            guard_reason="m4937_guard")
+                            guard_reason="m4937_guard",
+                            is_synthetic=_m49333_is_synthetic)
                 else:
                     _explain = self_query_fastpath_explain(content)
                     if _shadow_on:
                         record_self_query_shadow(
                             content, _explain, session_id=session_id,
-                            source_path="cortex")
+                            source_path="cortex",
+                            is_synthetic=_m49333_is_synthetic)
                     if _fp_on and _explain.get("answer"):
                         self._emit(MouthEvent.SPEAK, {
                             "content": _explain["answer"],

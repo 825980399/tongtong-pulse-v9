@@ -269,7 +269,8 @@ def offline_layered_answer(query: str, survival_fn=None,
                 record_self_query_shadow(
                     _q, _ex, source_path="offline_local",
                     session_id=(session_id or _m49318_session_fallback()),
-                    error_reason=None if _a else "L0_no_match")
+                    error_reason=None if _a else "L0_no_match",
+                    is_synthetic=False)  # 493.33 刀3：断网真实用户问句
             if _a and _conf is not None and float(_conf) >= 0.7:
                 _out.update(answer=TAG_INDEX + " " + str(_a), layer="L0",
                             tag=TAG_INDEX)

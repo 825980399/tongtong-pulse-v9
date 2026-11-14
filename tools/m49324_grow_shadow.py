@@ -97,7 +97,8 @@ def main():
         # 日增统计（shadow_reinit.daily_growth）据此排除，绝不冒充生产影子。
         record_self_query_shadow(_q, _explain, session_id=_sid,
                                  source_path="cortex",
-                                 origin="synthetic")
+                                 origin="synthetic",
+                                 is_synthetic=True)  # 493.33 刀3
         _added += 1
     print(f"新增 {_added} 条（多轮 {len(_MULTI_TURN) * 2} 条 / 6 会话），"
           f"当前总数={_current_count()}")

@@ -227,7 +227,11 @@ def test_dao3_daily_review_creates_dated_file(tmp_path):
     assert os.path.basename(_r["path"]) == "eval_review_20261113.jsonl"
     _rows = dr._load_review(_r["path"])
     assert all(r["review_date"] == "20261113" for r in _rows)
-    assert all(r["reviewed"] for r in _rows)
+    # 493.33 刀1：抽样脚本只留空，不得自动填人工标签 / 不得自报已复核。
+    assert all(r["human_label"] == "" for r in _rows)
+    assert all(r["reviewed"] is False for r in _rows)
+    assert all("m49331" not in str(r.get("reviewed_by", "")) for r in _rows)
+    assert len({str(r["id"]) for r in _rows}) >= 10
     # 幂等：再跑一次零新增
     _r2 = dr.create_daily("20261113", 10, str(tmp_path), _eval)
     assert _r2["added"] == 0 and _r2["after"] == _r["after"]

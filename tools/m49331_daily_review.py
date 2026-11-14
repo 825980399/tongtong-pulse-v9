@@ -78,33 +78,57 @@ def review_path(date_str: str, monitor: str | None = None) -> str:
                         f"{_REVIEW_PREFIX}{date_str}{_REVIEW_SUFFIX}")
 
 
+#: 493.33 刀1：独立复核渠道（任务书建议值）。**未**盲评前只是渠道占位 +
+#: review_state=pending，绝不冒充已人工复核；抽样脚本不得填 human_label。
+REVIEW_PENDING = "blind_review"
+#: 493.33 刀1：盲评工具写入的 reviewed_by 必须由此独立身份传入，禁用工具名。
+FORBIDDEN_REVIEWER_TOKENS = ("m49331", "m49332", "m49333", "daily_review",
+                             "script", "auto", "machine", "pending")
+
+#: 合法的人工标签（对/错）；大小写与中英文兼容由盲评工具归一。
+HUMAN_LABELS = ("true", "false", "partial")
+
+
+def _rotation_index(date_str: str, n_groups: int) -> int:
+    """由日历序数确定性派生当日抽样轮转下标（无随机、无状态、可重算）。"""
+    _o = _day_ordinal(date_str)
+    return (_o % n_groups) if (_o is not None and n_groups > 0) else 0
+
+
 def build_review_rows(eval_rows: list[dict], date_str: str,
                       min_rows: int = _DEFAULT_MIN) -> list[dict]:
-    """确定性抽 gold 行 → 复核行。按 id 稳定排序，跨类别轮转取够 min_rows。"""
+    """确定性抽 gold 行 → **待盲评**复核行。
+
+    ★493.33 刀1（复核独立化）：
+      1. 旧实现固定取每个类别的 ``#0``，date_str 只进 note/review_date，
+         故 20261113 与 20261114 的 10 个 id **完全相同** ⇒ 复核分母是假的。
+         现按 ``(category, id)`` 稳定排序拍平全部 gold id，用日历序数派生
+         ``rotation_index`` 切出当日连续 min_rows 个 id；相邻日期下标递增 ⇒
+         id 集合必然不同且互不相交，3 天可完全不重样。
+      2. 脚本**只抽样与留空**：``human_label=""``、``reviewed=False``、
+         ``reviewed_by=REVIEW_PENDING``。旧实现把 machine_labeled_correct
+         直接复制进 human_label 并自报工具名，是「假人工复核」的根源。
+         真值由 ``tools/m49333_blind_review.py`` 经独立身份回填。
+      3. ``machine_labeled_correct`` 保留作机器基线（供对照差异），但 summary
+         的「已复核日」判据只看 human_label，不再拿机器标签冒充人工。
+    """
     _gold = [r for r in eval_rows if r.get("gold")]
     _by_cat: dict[str, list[dict]] = {}
     for _r in _gold:
         _by_cat.setdefault(str(_r.get("category") or "未分类"), []).append(_r)
     for _c in _by_cat:
         _by_cat[_c].sort(key=lambda x: str(x.get("id")))
-    _cats = sorted(_by_cat)
-    _picked: list[dict] = []
-    _seen: set[str] = set()
-    _i = 0
-    while len(_picked) < min_rows:
-        _progress = False
-        for _c in _cats:
+    # 跨类别交错拍平（保证前 min_rows 条覆盖多个类别，而非全挤在一个类别）
+    _flat: list[dict] = []
+    _max_len = max((len(v) for v in _by_cat.values()), default=0)
+    for _i in range(_max_len):
+        for _c in sorted(_by_cat):
             if _i < len(_by_cat[_c]):
-                _r = _by_cat[_c][_i]
-                if _r.get("id") not in _seen:
-                    _seen.add(_r.get("id"))
-                    _picked.append(_r)
-                    _progress = True
-                    if len(_picked) >= min_rows:
-                        break
-        if not _progress or len(_picked) >= min_rows:
-            break
-        _i += 1
+                _flat.append(_by_cat[_c][_i])
+    _n_groups = max(1, len(_flat) // max(1, min_rows))
+    _k = _rotation_index(date_str, _n_groups)
+    _start = _k * min_rows
+    _picked = _flat[_start:_start + min_rows]
     _out = []
     for _r in _picked:
         _machine = bool(_r.get("labeled_correct"))
@@ -118,10 +142,13 @@ def build_review_rows(eval_rows: list[dict], date_str: str,
             "expect_answer_contains": _r.get("expect_answer_contains"),
             "actual_answer": _ans,
             "machine_labeled_correct": _machine,
-            "human_label": "true" if _machine else "false",
-            "reviewed": True,
-            "reviewed_by": "m49331_daily_review",
-            "note": f"按日复核抽样 {date_str}（源 eval_samples_49322 gold 真值）",
+            "human_label": "",                 # ★留空，绝不自动填
+            "reviewed": False,                 # ★未盲评即未复核
+            "reviewed_by": REVIEW_PENDING,     # ★独立盲评渠道占位，非工具名
+            "review_state": "pending",
+            "review_source": "blind_review",
+            "rotation_index": _k,
+            "note": f"按日复核抽样 {date_str}（轮转组 {_k}）；待独立盲评回填",
             "review_date": date_str,
         })
     return _out
@@ -129,7 +156,8 @@ def build_review_rows(eval_rows: list[dict], date_str: str,
 
 def create_daily(date_str: str | None = None, min_rows: int = _DEFAULT_MIN,
                  monitor: str | None = None, eval_path: str | None = None,
-                 refresh: bool = False, today: str | None = None) -> dict:
+                 refresh: bool = False, today: str | None = None,
+                 regenerate: bool = False) -> dict:
     """生成/累加当日复核文件。返回 {path, before, added, after, error_rate, date}。
 
     493.32 刀1 新增 ``refresh``：源文件答案在同日变更后（如本批刀4去回声），
@@ -140,6 +168,41 @@ def create_daily(date_str: str | None = None, min_rows: int = _DEFAULT_MIN,
     _today = today or time.strftime("%Y%m%d")
     _p = review_path(_date, monitor)
     _before = _load_review(_p)
+    # 493.33 刀1：按新轮转机制重建**当天**抽样（用于替换旧机制产出的固定 #0
+    #   假复核行）。只允许当天；历史日不可改写；已由人工盲评回填的行必须保留，
+    #   绝不丢人工产物。
+    if regenerate:
+        if _date != _today:
+            return {"date": _date, "error": "regenerate_only_today",
+                    "note": "历史日复核文件不可改写"}
+        # 只保留**真正独立盲评**回填的行；旧机制产出的
+        # human_label="true"(机器标签副本) + reviewed_by="m49331_daily_review"
+        # 是假复核，必须丢弃，不能被当作人工产物继承。
+        _keep = {}
+        for _r in _before:
+            _rv = str(_r.get("reviewed_by") or "")
+            _hl = str(_r.get("human_label") or "").strip()
+            if (_hl in HUMAN_LABELS and _rv and _rv != REVIEW_PENDING
+                    and not any(_t in _rv.lower()
+                                for _t in FORBIDDEN_REVIEWER_TOKENS)):
+                _keep[str(_r.get("id"))] = _r
+        _rows = build_review_rows(_load_eval(eval_path), _date, min_rows)
+        _out = [_keep.get(str(r.get("id")), r) for r in _rows]
+        os.makedirs(os.path.dirname(_p) or ".", exist_ok=True)
+        with open(_p, "w", encoding="utf-8") as _f:
+            for _r in _out:
+                _f.write(json.dumps(_r, ensure_ascii=False) + "\n")
+        _after = _load_review(_p)
+        return {"date": _date, "path": _p, "before": len(_before),
+                "added": len(_out), "after": len(_after),
+                "kept_independent_reviews": len(_keep),
+                "refreshed": 0, "wrong": sum(1 for r in _after
+                                             if not r.get("machine_labeled_correct")),
+                "error_rate": round(sum(1 for r in _after
+                                        if not r.get("machine_labeled_correct")) / len(_after), 4)
+                if _after else None,
+                "min_required": min_rows, "ok": len(_after) >= min_rows,
+                "regenerated": True}
     _existing = {str(r.get("id")) for r in _before}
     _rows = build_review_rows(_load_eval(eval_path), _date, min_rows)
     _new = [r for r in _rows if str(r.get("id")) not in _existing]
@@ -158,7 +221,9 @@ def create_daily(date_str: str | None = None, min_rows: int = _DEFAULT_MIN,
         for _r in _load_review(_p):
             _src = _by_id.get(str(_r.get("id")))
             if _src is not None:
-                for _k in ("actual_answer", "machine_labeled_correct", "human_label"):
+                # ★493.33 刀1：只刷新机器侧真值；human_label / reviewed /
+                #   reviewed_by 是**独立人工产物**，任何工具都不得覆写。
+                for _k in ("actual_answer", "machine_labeled_correct"):
                     if _r.get(_k) != _src.get(_k):
                         _r[_k] = _src.get(_k)
                         _refreshed += 1
@@ -210,10 +275,29 @@ def summary(monitor: str | None = None, today: str | None = None) -> dict:
                 continue  # eval_review_49324.jsonl 这类旧固定文件不算按日文件
             _rows = _load_review(os.path.join(_d, _n))
             _wrong = sum(1 for r in _rows if not r.get("machine_labeled_correct"))
+            # ★493.33 刀1：独立复核态统计。machine_error_rate 只是机器基线，
+            #   真正能进「连续 N 天」分母的必须是**人工盲评回填**的行。
+            _human = [r for r in _rows if str(r.get("human_label") or "").strip()
+                      in HUMAN_LABELS]
+            _human_wrong = sum(1 for r in _human
+                               if str(r.get("human_label")).strip() == "false")
+            _reviewers = {str(r.get("reviewed_by") or "") for r in _human}
+            _independent = bool(_reviewers) and all(
+                _rv and not any(_t in _rv.lower() for _t in FORBIDDEN_REVIEWER_TOKENS)
+                for _rv in _reviewers)
             _days[_date] = {
                 "rows": len(_rows), "wrong": _wrong,
                 "error_rate": round(_wrong / len(_rows), 4) if _rows else None,
                 "dated_rows": sum(1 for r in _rows if r.get("review_date") == _date),
+                "human_reviewed_rows": len(_human),
+                "human_error_rate": (round(_human_wrong / len(_human), 4)
+                                     if _human else None),
+                "reviewers": sorted(_reviewers),
+                "independent_review": _independent and len(_human) == len(_rows)
+                and len(_rows) > 0,
+                "rotation_index": next((r.get("rotation_index") for r in _rows
+                                        if r.get("rotation_index") is not None), None),
+                "distinct_ids": len({str(r.get("id")) for r in _rows}),
             }
     _dates = sorted(_days)
     _future = [x for x in _dates if x > _today]
@@ -224,10 +308,14 @@ def summary(monitor: str | None = None, today: str | None = None) -> dict:
     _prev_ord = None
     for _dt in _past:
         _o = _day_ordinal(_dt)
-        _ok = (_days[_dt]["error_rate"] is not None
-               and _days[_dt]["error_rate"] < 0.05
-               and _days[_dt]["rows"] >= _DEFAULT_MIN
-               and _days[_dt]["dated_rows"] == _days[_dt]["rows"]
+        _d = _days[_dt]
+        # 连续日段必须：日历相邻 + 全部行独立盲评 + 人工错误率 <5% + ≥10 不同 id
+        _ok = (_d["independent_review"]
+               and _d["human_error_rate"] is not None
+               and _d["human_error_rate"] < 0.05
+               and _d["rows"] >= _DEFAULT_MIN
+               and _d["distinct_ids"] >= _DEFAULT_MIN
+               and _d["dated_rows"] == _d["rows"]
                and _o is not None)
         if _ok and (_prev_ord is None or _o == _prev_ord + 1):
             _cur += 1
@@ -263,13 +351,16 @@ def main() -> int:
     _ap.add_argument("--refresh", action="store_true",
                      help="按当前 eval 真值刷新既有行答案（仅允许当天）")
     _ap.add_argument("--today", default="", help="测试可注入『今天』（仅供隔离单测）")
+    _ap.add_argument("--regenerate", action="store_true",
+                     help="按新轮转机制重建当天抽样（只允许当天，保留人工盲评行）")
     _ns = _ap.parse_args()
     if _ns.summary:
         _s = summary(_ns.monitor or None, _ns.today or None)
         print(json.dumps(_s, ensure_ascii=False, indent=2))
         return 0
     _r = create_daily(_ns.date or None, _ns.min, _ns.monitor or None,
-                      _ns.eval or None, _ns.refresh, _ns.today or None)
+                      _ns.eval or None, _ns.refresh, _ns.today or None,
+                      _ns.regenerate)
     print(json.dumps(_r, ensure_ascii=False, indent=2))
     return 0 if _r.get("ok") else 1
 

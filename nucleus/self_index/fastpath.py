@@ -275,7 +275,7 @@ def record_self_query_shadow(content, explain, *, session_id=None,
                              error_reason=None, group=None,
                              variant_id=None, answer_a=None, answer_b=None,
                              winner=None, answer_source=None,
-                             origin="live") -> None:
+                             origin="live", is_synthetic=None) -> None:
     """493.7-4 影子日志：fastpath 照常计算但不答、不 emit，仅落盘 self_query_shadow.jsonl。
 
     493.11-5 新增字段：session_id / proc_gen / source_path / guard_reason /
@@ -371,6 +371,11 @@ def record_self_query_shadow(content, explain, *, session_id=None,
                 "proc_gen_ts": _pg,
                 "origin": origin,
                 "source_path": source_path,
+                # 493.33 刀3：真实事件侧 is_synthetic（False=真实 Web/控制台对话，
+                #   True=acc 测试桩/合成流量/启动探针）。由调用方按 payload 透传，
+                #   writer 绝不自行推断；老行无此键，按 classify_origin 诚实归类。
+                "is_synthetic": (bool(is_synthetic) if is_synthetic is not None
+                                 else None),
                 "guard_reason": _gr,
                 "error_reason": _er,
                 "expect_organ": None,       # 人工标注留空

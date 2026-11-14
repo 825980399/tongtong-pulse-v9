@@ -2517,6 +2517,19 @@ class PulseFramework:
                       f"origin={_sr.get('origin')}")
         except Exception as _sr_e:
             silent_exc(_sr_e, where="main.py:start 影子流启动恢复（不阻断启动）", level="debug")
+        # ★493.33 刀4：主账截断在启动期真跑一次。_save() 已把上限施加在合并写
+        #   后的最终集合（此前只在 record() 截断、被合并写复活 ⇒ 实测 6015 条）。
+        #   此处用活体单例触发一次落盘，保证重启后主账立即 ≤2000 条；
+        #   applied / sidecar vl_id 由 _cap_entries 的 pin 逻辑保住。失败不阻断启动。
+        try:
+            from nucleus.mnemosyne.verification_learning_hub import (
+                get_verification_learning_hub)
+            _vh = get_verification_learning_hub()
+            _vh._save()
+            self._log(LogLevel.INFO,
+                      f"主账启动截断: 落盘 {len(_vh._entries)} 条（上限 2000）")
+        except Exception as _cap_e:
+            silent_exc(_cap_e, where="main.py:start 主账截断（不阻断启动）", level="debug")
         # ===== 新增: 恢复生命连续性状态 =====
         extra_state = self.snapshot.get_extra_state()
         if extra_state:
