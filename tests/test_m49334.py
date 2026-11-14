@@ -165,3 +165,130 @@ def test_dao2_gate_does_not_touch_info_field():
     # 仅校验「代码本体」不触碰派发核心（docstring 里以「不动」措辞说明属正常）。
     for _kw in ("self.info_field", "self.pulse_core", "publish(", "emit("):
         assert _kw not in _src, f"闸门不得调用 {_kw!r}（InfoField 派发核心硬守卫）"
+
+
+# ───────────────────── 刀3 A/B 真值升级 ─────────────────────
+def test_dao3_mark_legacy(tmp_path):
+    """刀3：mark_legacy 把非双渠道真对比的存量行标注 legacy=true（不计入真值）。"""
+    import json
+    import tools.m49334_ab_upgrade as ab
+    _p = tmp_path / "shadow_rule_compare.jsonl"
+    _rows = [
+        {"winner": "b", "source": None},                       # 病态假样本
+        {"winner": None, "source": None},                       # 早期待评估
+        {"query": "q", "source": "dual_channel_ab",
+         "answer_a": "x", "answer_b": "y", "winner": None},     # 真对比
+    ]
+    _p.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in _rows) + "\n",
+                  encoding="utf-8")
+    _n = ab.mark_legacy(str(_p))
+    assert _n == 2  # 前两行被标注
+    _back = [json.loads(l) for l in _p.read_text(encoding="utf-8").splitlines() if l.strip()]
+    assert _back[0]["legacy"] is True
+    assert "legacy" not in _back[2]  # 真对比行不动
+
+
+def test_dao3_call_channel_parse(monkeypatch):
+    """刀3：call_channel 正确解析 OpenAI 风格响应；失败分支返回 (None, err)。"""
+    import tools.m49334_ab_upgrade as ab
+
+    def _fake_ok(url, **kw):
+        return True, {"choices": [{"message": {"content": "  答: OK  "}}]}
+    monkeypatch.setattr(ab.sg, "safe_http_json", _fake_ok)
+    _ans, _err = ab.call_channel("zhipu-glm-47", "什么事？")
+    assert _ans == "答: OK"  # 已 strip
+    assert _err is None
+
+    def _fake_fail(url, **kw):
+        return False, "http 500"
+    monkeypatch.setattr(ab.sg, "safe_http_json", _fake_fail)
+    _ans, _err = ab.call_channel("zhipu-glm-47", "什么事？")
+    assert _ans is None and _err is not None
+
+
+def test_dao3_build_rows_mock(monkeypatch, tmp_path):
+    """刀3：用 mock 的 safe_http_json 生成双渠道真对比行——
+    全部 winner=None、来源非离线、双答案非空、≥10 行。"""
+    import json
+    import tools.m49334_ab_upgrade as ab
+
+    _q = [f"query-{i}" for i in range(12)]
+    _call = {"n": 0}
+
+    def _fake(url, **kw):
+        _call["n"] += 1
+        return True, {"choices": [{"message": {"content": f"ans#{_call['n']}"}}]}
+    monkeypatch.setattr(ab.sg, "safe_http_json", _fake)
+
+    _out = tmp_path / "out.jsonl"
+    _w = ab.build_ab_rows(_q, "zhipu-glm-47", "modelscope-qwen-plus",
+                          str(_out), limit=12)
+    assert _w >= 10
+    _rows = [json.loads(l) for l in _out.read_text(encoding="utf-8").splitlines() if l.strip()]
+    for _r in _rows:
+        assert _r["source"] == "dual_channel_ab"
+        assert _r["winner"] is None
+        assert _r["answer_a"] and _r["answer_b"]
+        assert "offline_local_fallback" not in _r["source"]
+
+
+def test_dao3_real_file_if_present():
+    """刀3（验收）：若本机已跑过 m49334_ab_upgrade，则 A/B 表真实双渠道行 ≥10、
+    来源非离线兜底、winner 分布不全是 b。CI 无数据时跳过。"""
+    import json
+    import os
+    import tools.m49334_ab_upgrade as ab
+    if not os.path.isfile(ab._COMPARE_REL):
+        import pytest
+        pytest.skip("本机未生成 A/B 数据，跳过（属运维/调度产物）")
+    _rows = [json.loads(l) for l in open(ab._COMPARE_REL, encoding="utf-8") if l.strip()]
+    _real = [r for r in _rows if r.get("source") == "dual_channel_ab"]
+    assert len(_real) >= 10, f"真实双渠道 A/B 行仅 {len(_real)}（需 ≥10）"
+    assert all(r.get("winner") is None for r in _real), "真对比行 winner 应待盲评(=None)"
+    assert not any(r.get("source") == "offline_local_fallback" for r in _rows)
+
+
+# ───────────────────── 刀4 每日重建 ─────────────────────
+def test_dao4_effects_cards(tmp_path):
+    """刀4：effects_cards 从 _ANATOMY_FACTS 派生，generated_at 为当天。"""
+    import datetime
+    import json
+    import tools.daily_rebuild as dr
+    _p = tmp_path / "effects_cards.json"
+    dr.build_effects_cards(str(_p))
+    _d = json.loads(_p.read_text(encoding="utf-8"))
+    assert _d["generated_at"][:10] == datetime.date.today().isoformat()
+    assert _d["card_count"] > 0
+    assert all(c.get("organ") for c in _d["cards"])
+
+
+def test_dao4_intent_map(tmp_path):
+    """刀4：intent_map 导出，generated_at 为当天、结构完整。"""
+    import datetime
+    import json
+    import tools.daily_rebuild as dr
+    _p = tmp_path / "intent_map.json"
+    dr.build_intent_map(str(_p))
+    _d = json.loads(_p.read_text(encoding="utf-8"))
+    assert _d["generated_at"][:10] == datetime.date.today().isoformat()
+    assert isinstance(_d.get("intent_count"), int)
+    assert isinstance(_d.get("intents"), list)
+
+
+def test_dao4_register_schedule_no_crash():
+    """刀4：注册函数可被每日调度器挂载而不崩（传入假调度器验证挂接签名）。"""
+    import types
+    import tools.daily_rebuild as dr
+
+    _hooks = {}
+
+    class _FakeSched:
+        def add_daily_hook(self, name, fn):
+            _hooks[name] = fn
+            return name
+    _s = dr.register_daily_rebuild_schedule(_FakeSched())
+    assert _s is not None
+    assert dr.DAILY_REBUILD_HOOK in _hooks
+    # 钩子可无参调用，返回含三份产物路径的 dict
+    _r = _hooks[dr.DAILY_REBUILD_HOOK]()
+    assert set(_r) >= {"self_index", "intent_map", "effects_cards"}
