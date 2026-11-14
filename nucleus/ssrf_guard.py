@@ -210,6 +210,60 @@ def _m360_finish_safe(rid: str, ok: bool, usage=None, error: str = "") -> None:
         silent_exc(_m360fe, where="ssrf_guard::_m360_finish_safe", level="debug")
 
 
+# ───────────── 493.34 刀5：safe_http_json 直连 LLM 调用统一记账 ─────────────
+# 根因（493.33 刀9 已定位）：ssrf_guard 直连的付费 LLM 调用只进 paid_api_trace
+# 日志层，从不进 call_recorder 账本（daily_tokens by_channel）⇒ 付费占比恒为 0。
+# 修复：在 safe_http_json 成功/失败分支统一调 note_direct_llm_call，并移除散落在
+# pulse_inner_world_knowledge / PulseInnerWorld / SafeEvolutionExecutor 的 6 处手动调用。
+_M363_LLM_ENDPOINTS_CACHE = None
+
+
+def _m363_is_llm_endpoint(url: str) -> bool:
+    """URL 是否命中已知远程 LLM 渠道 endpoint（用于直连记账判定，避免污染非 LLM 出站台账）。
+
+    ★493.34 刀5 修正：config.REMOTE_API_CHANNELS 是嵌套结构（``default_channels``
+    为渠道列表），须深入列表反查 api_url，不可直接遍历顶层 .values()。
+    """
+    global _M363_LLM_ENDPOINTS_CACHE
+    if not url:
+        return False
+    if _M363_LLM_ENDPOINTS_CACHE is None:
+        try:
+            import config as _c
+            _s = set()
+            _rac = getattr(_c, "REMOTE_API_CHANNELS", {}) or {}
+            _chs = []
+            if isinstance(_rac, dict):
+                _dc = _rac.get("default_channels")
+                if isinstance(_dc, list):
+                    _chs = _dc
+                else:
+                    _chs = [v for v in _rac.values() if isinstance(v, dict)]
+            for _ch in _chs:
+                if isinstance(_ch, dict) and _ch.get("api_url"):
+                    _s.add(str(_ch.get("api_url")))
+            _M363_LLM_ENDPOINTS_CACHE = _s
+        except Exception as _e:
+            silent_exc(_e, where="nucleus.ssrf_guard::_m363_is_llm_endpoint 缓存", level="debug")
+            _M363_LLM_ENDPOINTS_CACHE = set()
+    _u = str(url)
+    return any(_e in _u for _e in _M363_LLM_ENDPOINTS_CACHE)
+
+
+def _m363_ledger_call(url: str, model: str, usage, ok: bool, error: str = "") -> None:
+    """★493.34 刀5：统一记账直连 LLM 调用。仅对命中已知渠道 endpoint 的请求生效。"""
+    if not _m363_is_llm_endpoint(url):
+        return
+    try:
+        from nucleus.llm.call_recorder import note_direct_llm_call as _m363_note
+        _m363_note(url=str(url or ""), model=str(model or ""),
+                   usage=usage if isinstance(usage, dict) else None,
+                   caller="ssrf_guard.safe_http_json", ok=bool(ok),
+                   error=str(error or "")[:200])
+    except Exception as _e:
+        silent_exc(_e, where="nucleus.ssrf_guard::safe_http_json 直连记账", level="debug")
+
+
 def safe_http_json(
     url: str,
     *,
@@ -268,6 +322,10 @@ def safe_http_json(
                              _parsed.get("usage") if isinstance(_parsed, dict) else None)
             except Exception as _m360e:
                 silent_exc(_m360e, where="nucleus.ssrf_guard::safe_http_json 埋点 finish", level="debug")
+        # ★493.34 刀5：直连 LLM 调用统一记账（仅命中已知渠道 endpoint 时）
+        _m363_ledger_call(url, _m360_model,
+                          _parsed.get("usage") if isinstance(_parsed, dict) else None,
+                          True)
         return True, _parsed
     except urllib.error.HTTPError as _e:
         # ★465刀1：HTTPError 是 URLError 的**子类**，原先被下面那条宽分支接走，
@@ -304,6 +362,7 @@ def safe_http_json(
             _m465_body = ""
         _m465_txt = " ".join(str(_m465_body).split())[:400] or str(_e.reason)
         silent_exc(_e, where="nucleus.ssrf_guard::safe_http_json HTTP错误", level="debug")
+        _m363_ledger_call(url, _m360_model, None, False, error=f"HTTP {_e.code}")
         return False, f"HTTP {_e.code}: {_m465_txt}"
     except urllib.error.URLError as _e:
         if _m360_rid:
@@ -312,6 +371,7 @@ def safe_http_json(
                 _m360_finish(_m360_rid, False, error="URLError")
             except Exception as _m360e:
                 silent_exc(_m360e, where="nucleus.ssrf_guard::safe_http_json 埋点 finish", level="debug")
+        _m363_ledger_call(url, _m360_model, None, False, error="URLError")
         return False, f"请求失败: {_e}"
     except (ValueError, json.JSONDecodeError) as _e:
         if _m360_rid:
@@ -320,6 +380,7 @@ def safe_http_json(
                 _m360_finish(_m360_rid, False, error="响应解析失败")
             except Exception as _m360e:
                 silent_exc(_m360e, where="nucleus.ssrf_guard::safe_http_json 埋点 finish", level="debug")
+        _m363_ledger_call(url, _m360_model, None, False, error="响应解析失败")
         return False, f"响应解析失败: {_e}"
     except TimeoutError as _e:
         # ★473刀10：读超时（socket 级）此前**没有任何分支接**。
@@ -340,6 +401,7 @@ def safe_http_json(
             raise  # 灰度关闭 ⇒ 恢复旧的冒泡行为（逐字回滚）
         silent_exc(_e, where="ssrf_guard::safe_http_json 读超时", level="debug")
         _m360_finish_safe(_m360_rid, False, error="TimeoutError")
+        _m363_ledger_call(url, _m360_model, None, False, error="TimeoutError")
         return False, f"请求失败: 读超时: {_e}"
 
 

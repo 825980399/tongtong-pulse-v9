@@ -1031,10 +1031,18 @@ def note_direct_llm_call(url: str = "", model: str = "", usage: dict | None = No
         _ch = ""
         try:
             import config as _cfg363
-            for _name, _c in (getattr(_cfg363, "REMOTE_API_CHANNELS", {}) or {}).items():
+            _rac = getattr(_cfg363, "REMOTE_API_CHANNELS", {}) or {}
+            _chs = []
+            if isinstance(_rac, dict):
+                _dc = _rac.get("default_channels")
+                if isinstance(_dc, list):
+                    _chs = _dc
+                else:
+                    _chs = [v for v in _rac.values() if isinstance(v, dict)]
+            for _c in _chs:
                 if isinstance(_c, dict) and _c.get("api_url") \
                         and str(_c.get("api_url")) in str(url or ""):
-                    _ch = str(_name)
+                    _ch = str(_c.get("name") or "")
                     break
         except Exception as _ce:
             silent_exc(_ce, where="call_recorder::note_direct_llm_call 渠道反查",
