@@ -2642,8 +2642,14 @@ class PulseLiver(BasePulseOrgan):
                 self._log(LogLevel.INFO,
                          f"融合跳过恢复: {len(_recovered)}个路径冷却期满，恢复重试")
         fuse_cooldown = self._get_fuse_cooldown()
-        if now - self._last_fuse_time < fuse_cooldown:
-            return
+        # ★493.35 刀2（融合竞态修复）：原实现「先判 now-_last_fuse_time<cooldown 再 return，
+        # 最后在融合循环后才写 _last_fuse_time」——检查与写不是原子的，并发两次进入
+        # _fuse_l2_to_l3 都会看到旧的 _last_fuse_time 而双双通过，造成「双融合」把同组
+        # L2 节点二次抽象。这里在 self._lock 下「检查+写入」合一，进入即占位，杜绝竞态。
+        with self._lock:
+            if now - self._last_fuse_time < fuse_cooldown:
+                return
+            self._last_fuse_time = now
 
         # ===== 新增：自适应融合独立冷却 =====
         if not hasattr(self, '_last_adaptive_fuse_time'):
