@@ -313,11 +313,18 @@ def summary(monitor: str | None = None, today: str | None = None) -> dict:
             _independent = bool(_reviewers) and all(
                 _rv and not any(_t in _rv.lower() for _t in FORBIDDEN_REVIEWER_TOKENS)
                 for _rv in _reviewers)
+            # ★493.42 刀1：错误类型分类统计（human_label=false 的行按 error_type 分组）
+            _error_types = {}
+            for _r in _human:
+                if str(_r.get("human_label") or "").strip() == "false":
+                    _et = str(_r.get("error_type") or "其他")
+                    _error_types[_et] = _error_types.get(_et, 0) + 1
             _days[_date] = {
                 "void": _void,
                 "invalid_reason": next((r.get("invalid_reason") for r in _rows
                                         if r.get("invalid_reason")), None),
                 "rows": len(_rows), "wrong": _wrong,
+                "error_types": _error_types,
                 "error_rate": round(_wrong / len(_rows), 4) if _rows else None,
                 "dated_rows": sum(1 for r in _rows if r.get("review_date") == _date),
                 "human_reviewed_rows": len(_human),
