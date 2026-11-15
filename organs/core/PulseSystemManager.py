@@ -542,9 +542,15 @@ class PulseSystemManager(BasePulseOrgan):
     def _schedule_health_check(self):
         if not self._running:
             return
-        self._health_timer = threading.Timer(300, self._auto_health_check)
-        self._health_timer.daemon = True
-        self._health_timer.start()
+        if getattr(self, '_health_check_in_progress', False):
+            return
+        self._health_check_in_progress = True
+        try:
+            self._health_timer = threading.Timer(300, self._auto_health_check)
+            self._health_timer.daemon = True
+            self._health_timer.start()
+        finally:
+            self._health_check_in_progress = False
 
     def _auto_health_check(self):
         if not self._running:

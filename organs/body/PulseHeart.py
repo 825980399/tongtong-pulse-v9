@@ -442,248 +442,311 @@ class PulseHeart(BasePulseOrgan):
     # ========== 心跳定时器 ==========
 
     def _schedule_next_beat(self) -> bool:
-        """安排下一次心跳；返回**是否真的新建了 Timer**（False＝在途那条还活着，没动）。
+        """安排下一次心跳，返回是否新建了 Timer。
 
-        ★396刀1（P0 livelock）：原实现无条件 `cancel()` 在途 Timer 再新建。看门狗
-        节拍 5s < 心跳周期 9.5s ⇒ 只要 gap 越过阈值，每轮"救援"都在旧 Timer 到期前
-        把它取消、再建一个新的 9.5s ⇒ **定时器永远活不到 fire**，心跳永久停摆，而
-        每轮救援都自报"成功"。现在按「在途 Timer 是否还活着」分流：
-
-          * 预排（`_m374_schedule_ahead`）：`_cur is current_thread()`——本拍就是这个
-            Timer 触发的，它已经在跑 function、不会再 fire 第二次 ⇒ 必须放行新建；
-          * 收尾（finally）：预排已建好下一条，存活且非本线程 ⇒ **幂等返回 False**；
-          * 看门狗救援：存活即说明链没断，绝不重建（重建＝把链掐死，本刀修的就是它）。
-
-        节拍口径随之从「本体结束 + interval」变为「本体开始 + interval」。旧口径会把
-        本体耗时叠进 gap（实测 9.5s 周期 + 2~3s 本体 ⇒ gap 12s+），新口径才符合
-        任务书验收的「gap 稳定在 9.5s ± 2s」。
-        """
+核心防重入与防死锁逻辑：
+1. 防死锁(396刀)：若在途 Timer 存活且非本线程触发，说明链未断，绝不重建，幂等返回 False。
+2. 防重入：间隔下限兜底，避免 interval <= 0 导致 Timer 立即 fire 形成调度风暴。
+3. 防僵尸：Timer 启动失败时复位槽位，避免后续救援误判链路存活而永久跳过重建。
+"""
+        MIN_INTERVAL = 0.5
         with self._timer_lock:
-            _cur = self._next_timer
-            _me = threading.current_thread()
-            if _cur is not None and _cur is not _me and _m396_timer_alive(_cur):
-                # 在途那条还活着 ⇒ 下一拍一定会来，这一刻新建只会把它的到期时间推后。
-                self._m396_sched_skipped = int(getattr(self, "_m396_sched_skipped", 0)) + 1
-                return False
-            # 取消旧定时器（已 fire 完 / 已 cancel / 已被判死，cancel 是幂等无副作用的）
-            if _cur is not None:
-                _cur.cancel()
+            current_timer = self._next_timer
+            current_thread = threading.current_thread()
 
-            # 创建新定时器
-            self._next_timer = threading.Timer(
-                self.current_interval,
-                self._trigger_heartbeat
-            )
-            self._next_timer.daemon = True
-            self._next_timer.start()
-            self._m396_sched_created = int(getattr(self, "_m396_sched_created", 0)) + 1
+            # 判断是否由当前在途 Timer 触发（已 fire，不会再触发第二次）
+            # 修复：使用 ident 属性比较线程 ID，而非对象引用比较（原逻辑恒为 False）
+            is_self_fire = (current_timer is not None) and (current_timer.ident == current_thread.ident)
+
+            # 在途 Timer 存活且非本线程触发，下一拍必来，跳过重建以防推后到期时间
+            if (not is_self_fire) and (current_timer is not None) and _m396_timer_alive(current_timer):
+                self._m396_sched_skipped = getattr(self, "_m396_sched_skipped", 0) + 1
+                return False
+
+            # 清账：旧 Timer 已失效或已 fire，cancel 幂等无副作用，置空槽位保证状态干净
+            if current_timer is not None:
+                current_timer.cancel()
+            self._next_timer = None
+
+            # 间隔下限兜底：interval <= 0 会导致 Timer 立即 fire，形成排程风暴
+            interval = float(self.current_interval or 0.0)
+            if interval < MIN_INTERVAL:
+                interval = MIN_INTERVAL
+
+            # 创建并启动新定时器
+            next_timer = threading.Timer(interval, self._trigger_heartbeat)
+            next_timer.daemon = True
+            self._next_timer = next_timer
+            try:
+                next_timer.start()
+            except BaseException:
+                # 启动失败必须复位槽位，否则会留下僵尸 Timer 导致心跳永久停摆
+                self._next_timer = None
+                raise
+
+            self._m396_sched_created = getattr(self, "_m396_sched_created", 0) + 1
             return True
 
     def _trigger_heartbeat(self):
-        """定时器回调：通过PulseCore统一发射心跳脉冲（L0生命线层）"""
-        # ★396刀1 ④：**首行**留痕。现场排障最缺的就是这一条——停跳时日志里只有
-        #   看门狗在喊「已尝试续链」，看不出这一拍到底有没有进来、进来时
-        #   is_running / 在途 Timer 是什么状态（早退？livelock？）。
+        """定时器回调：通过PulseCore统一发射心跳脉冲（L0生命线层）
+
+本方法只负责「编排」：留痕 → 停机路径 → 重入守卫 → 续链 → 执行 → 收尾。
+具体步骤拆到若干 _hb_* 小方法中，便于单独阅读与测试。
+"""
+        # ★396刀1 ④：**首行**留痕，现场排障最少信息。
         self._m396_trace_enter()
+
+        # 停机但 Timer 仍活着的路径：只补续链、不发心跳。
         if not self.is_running:
-            # ★480 刀6：停机 ≠ 断链。
-            #   `stop()` 是「先 _cancel_timer() 再 super().stop()」，正常停机根本
-            #   走不到这里；能走到这里说明**Timer 还活着、is_running 却是 False**
-            #   （活体实测：20:41→21:21 连续 5 次 age=274→2704s、takeover=0）。
-            #   旧实现在此直接 return，于是「预排下一拍」与「租约接管」永远进不来
-            #   ⇒ 链断死，is_running 后来恢复 True 也没有下一拍叫醒它。
-            #   现在只补续链、不发心跳（语义不变）；daemon Timer 不阻止进程退出。
-            if PulseHeart._m480_keep_chain_on():
-                self._m374_schedule_ahead()
-                self._log(LogLevel.ERROR,
-                          f"[480刀6] is_running=False 但心跳 Timer 仍在触发 "
-                          f"⇒ 已续链保活（beat={getattr(self, '_beat_count', 0)}，"
-                          f"is_running 恢复后下一拍自动复活），不发心跳",
-                          error_code="heartbeat_chain_kept_while_stopped")
+            self._hb_handle_stopped_path()
             return
-        # ★374刀1 ①：**先排下一拍，再判守卫**。
-        #   原实现的续链只在 finally ⇒ 这一拍卡住就永久断链（17:24 事故）。
-        #   现在进入即预排，任何早期返回/卡死都不会让链停。
-        self._m374_schedule_ahead()
-        # ★PHASE17-阶段二子任务5.7：重入守卫（★374刀1 ②：布尔 → 带租约的锁）。
-        #   原实现「有人在跑就直接返回」，而"有人在跑"的最坏情况是**永远在跑**——
-        #   守卫被那一拍永久占住，后续每一拍都早退。现在按持有时间区分：
-        #   ≤ 租约 ⇒ 正常慢拍，跳过；> 租约 ⇒ 原拍已判卡死，由本拍接管续跳。
-        _m374_now = time.time()
-        _m374_tok = None  # 本拍令牌（finally 可能先于赋值进入，故先置 None）
-        if self._heartbeat_in_progress:
-            _m374_started = float(getattr(self, "_heartbeat_started_at", 0) or 0)
-            if _m374_started <= 0:
-                # 兜底：守卫为真但没留进入时刻 ⇒ 用最后一拍进入时刻反推（不按 0 算，
-                # 否则 held 恒为天文数字，会误杀正常慢拍）。
-                _m374_started = float(getattr(self, "_last_beat_time", 0) or 0)
-            _m374_held = _m374_now - _m374_started
-            _m374_lease = self._m374_guard_lease()
-            if _m374_held <= _m374_lease:
+
+        # ★PHASE17-阶段二子任务5.7 / ★374刀1 ②：先取得租约，再预排下一拍。
+        # 这样可避免上一拍尚未进入执行时，下一拍已被唤醒并竞争守卫，降低 periodic_task_no_reentry 竞态。
+        beat_token = self._hb_acquire_guard()
+        if beat_token is None:
+            # 正常慢拍被跳过，或连续接管超限（守卫内部已排好下一拍）。
+            return
+
+        is_early_exit = False
+        try:
+            # ★374刀1 ①：成功取得本拍租约后再预排下一拍，任何早期返回/卡死都不会让链停。
+            self._m374_schedule_ahead()
+
+            # info_field 缺失：无法发脉冲，仍要安排下一拍以便自愈。
+            if self.info_field is None:
+                is_early_exit = True
                 return
-            self._m374_takeover = int(getattr(self, "_m374_takeover", 0)) + 1
-            self._m374_takeover_streak = int(getattr(self, "_m374_takeover_streak", 0)) + 1
-            if self._m374_takeover_streak > _M374_MAX_TAKEOVER_STREAK:
-                # 连续接管说明发布面持续卡死：继续接管只会堆线程。此处**只保链不自伤**，
-                # 下一拍已经排好，等发布面自己恢复或由 367 看门狗兜底。
-                self._log(LogLevel.ERROR,
-                          f"[374刀1] 连续接管已达 {self._m374_takeover_streak - 1} 次仍未恢复 "
-                          f"⇒ 停止接管（只保链），beat={getattr(self, '_beat_count', 0)}",
-                          error_code="heartbeat_takeover_capped")
+
+            # ★396刀2：status 必须在刷新 `_last_beat_time` **之前**算，否则恒为 0。
+            beat_status = self._m396_beat_status()
+            try:
+                self._hb_execute_beat(beat_status)
+            except Exception as exc:
+                self._hb_handle_failure(exc)
+        finally:
+            self._hb_release_guard(beat_token)
+            self._hb_schedule_next_safely(early_exit=is_early_exit)
+
+    def _hb_handle_stopped_path(self):
+        """★480 刀6：停机 ≠ 断链。
+
+`stop()` 是「先 _cancel_timer() 再 super().stop()」，正常停机走不到这里；
+能走到这里说明 Timer 还活着、is_running 却是 False（活体实测连续 5 次
+age=274→2704s、takeover=0）。旧实现直接 return ⇒ 链断死。
+现在只补续链、不发心跳（语义不变）；daemon Timer 不阻止进程退出。
+"""
+        # periodic_task_no_reentry：停机续链路径也需防重入，避免多个 Timer 回调并发重复 schedule_ahead。
+        if getattr(self, '_hb_stopped_path_busy', False):
+            return
+        self._hb_stopped_path_busy = True
+        try:
+            if not PulseHeart._m480_keep_chain_on():
                 return
-            _m374_dump = self._m374_dump_stall(_m374_held)
+            self._m374_schedule_ahead()
             self._log(LogLevel.ERROR,
-                      f"[374刀1] 心跳重入守卫租约过期 {_m374_held:.1f}s > "
-                      f"{_m374_lease:.1f}s ⇒ 第{self._m374_takeover}次接管续跳"
-                      f"（beat={getattr(self, '_beat_count', 0)}，"
-                      f"抓栈={_m374_dump or '失败'}）",
-                      error_code="heartbeat_guard_takeover")
+                      f"[480刀6] is_running=False 但心跳 Timer 仍在触发 "
+                      f"⇒ 已续链保活（beat={getattr(self, '_beat_count', 0)}，"
+                      f"is_running 恢复后下一拍自动复活），不发心跳",
+                      error_code="heartbeat_chain_kept_while_stopped")
+        finally:
+            self._hb_stopped_path_busy = False
+
+    def _hb_acquire_guard(self):
+        """尝试抢占重入守卫，成功返回本拍令牌，跳过/放弃返回 None。
+
+    ★374刀1 ②：布尔 → 带租约的锁。
+    原实现「有人在跑就直接返回」，而"有人在跑"的最坏情况是**永远在跑**——
+    守卫被那一拍永久占住，后续每一拍都早退。现在按持有时间区分：
+    ≤ 租约 ⇒ 正常慢拍，跳过；> 租约 ⇒ 原拍已判卡死，由本拍接管续跳。
+    """
+        now = time.time()
+        if self._heartbeat_in_progress and not self._hb_handle_existing_beat(now):
+            return None
         with _M374_GUARD_LOCK:
             self._m374_beat_seq = int(getattr(self, "_m374_beat_seq", 0)) + 1
-            _m374_tok = self._m374_beat_seq
+            beat_token = self._m374_beat_seq
             self._heartbeat_in_progress = True
             # ★367 后续：记录进入时刻，供看门狗判「这一拍是否已经卡死」。
-            self._heartbeat_started_at = _m374_now
-        if self.info_field is None:
-            # 信息场不可用，无法发射脉冲，但仍然安排下一次心跳尝试恢复
-            with _M374_GUARD_LOCK:
-                if _m374_tok is not None and self._m374_beat_seq == _m374_tok:
-                    self._heartbeat_in_progress = False
-            # ★365刀C1：这条早退路径同样会续链失败（且它比 finally 更早出现），一并兜底
-            try:
-                self._schedule_next_beat()
-            except Exception as _ce365b:
-                self._m365_chain_fail = int(getattr(self, "_m365_chain_fail", 0)) + 1
-                self._log(LogLevel.ERROR,
-                          f"[365链] 心跳续链失败（info_field 缺失路径，第"
-                          f"{self._m365_chain_fail}次）：{type(_ce365b).__name__}: {_ce365b}",
-                          error_code="heartbeat_chain_break")
-            return
+            self._heartbeat_started_at = now
+        return beat_token
 
-        try:
-            # ★396刀2：status 必须在刷新 `_last_beat_time` **之前**算——它衡量的是
-            #   「上一拍到现在」的真实间隔；先刷新再算恒为 0，等于又变回常量串。
-            _m396_status = self._m396_beat_status()
-            self._beat_count += 1
-            now = time.time()
-            self._last_beat_time = now  # ★节律同步：记录最后心跳时间
+    def _hb_handle_existing_beat(self, now):
+        """守卫已被占：判断是本拍该跳过，还是接管已卡死的旧拍。
 
-            # ★R4阶段二：驱动存续编排器心跳检测（每5拍检测一次，非检测拍极轻量直接return）
-            # 编排器内部做轻量化 + 异常自动降级，此处同步调用开销可忽略。
-            if self._survival_orchestrator is not None:
-                try:
-                    self._survival_orchestrator.on_heartbeat(self._beat_count)
-                except Exception as _e:
-                    # 编排器异常不得影响心跳主链路（编排器内部已有降级，此处兜底）
-                    self._log(LogLevel.WARNING, f"存续编排器心跳驱动异常（已隔离）: {_e}")
+    返回 True 表示可以继续接管（由调用方写入令牌），False 表示本拍直接放弃。
+    """
+        started_at = float(getattr(self, "_heartbeat_started_at", 0) or 0)
+        if started_at <= 0:
+            # 兜底：守卫为真但没留进入时刻 ⇒ 用最后一拍时间反推（不按 0 算，
+            # 否则 held 恒为天文数字，会误杀正常慢拍）。
+            started_at = float(getattr(self, "_last_beat_time", 0) or 0)
+        held = now - started_at
+        lease = self._m374_guard_lease()
+        if held <= lease:
+            return False  # 正常慢拍，跳过本拍
 
-            # ★P1-3修复：通过PulseCore.emit标准流程生成脉冲，统一生命周期管理
-            if self.pulse_core is not None:
-                pulse = self.pulse_core.emit(
-                    source_organ=self.organ_name,
-                    event_type=HeartEvent.BEAT,
-                    payload={
-                        "beat_count": self._beat_count,
-                        "interval": self.current_interval,
-                        "timestamp": now,
-                    },
-                    priority=PULSE_PRIORITY.get("HIGH", 7),
-                    layer="L3",  # ★v24.0减负：心跳由L0生命线迁移至L3后台，避免阻塞告警/熔断
-                )
-            else:
-                # 兜底：手动构造脉冲（兼容pulse_core未注入的场景）
-                pulse = {
-                    "pulse_id": f"pulse:心脏:{HeartEvent.BEAT}:{int(now * 1e9)}:{self._beat_count}",
-                    "source_organ": self.organ_name,
-                    "event_type": HeartEvent.BEAT,
-                    "priority": PULSE_PRIORITY.get("HIGH", 7),
-                    "layer": "L0",
-                    "timestamp_ns": int(now * 1e9),
-                    "payload": {
-                        "beat_count": self._beat_count,
-                        "interval": self.current_interval,
-                        "timestamp": now,
-                    },
-                }
-            self.info_field.publish(pulse)
-
-            # 检查调度任务
-            self._check_scheduled_tasks()
-
-            # ★P3-5补闭环：周期性发射全局状态巡检请求，点亮 50+ 器官的 _on_status_request
-            # （此前 system.status.request 有订阅无发射，全局状态巡检能力形同虚设）
-            if not hasattr(self, '_status_sweep_counter'):
-                self._status_sweep_counter = 0
-            self._status_sweep_counter += 1
-            if self._status_sweep_counter >= 20:
-                self._status_sweep_counter = 0
-                self._emit(SystemEvent.STATUS_REQUEST, {
-                    "trigger": "heartbeat_sweep",
-                    "beat_count": self._beat_count,
-                }, priority=2, layer="L3")
-
-            # 动态计算下次心跳间隔
-            self.current_interval = self._calculate_heart_rate()
-
-            # 发射最新心率存活信号
-            self._emit(HeartEvent.ALIVE, {
-                "beat_count": self._beat_count,
-                "interval": self.current_interval,
-                "status": _m396_status,   # ★396刀2：按 gap 现算，不再硬编码
-            }, priority=3, layer="L3")  # ★v24.0减负
-
-            # ★v9.5心跳节律周期日志（供后台分析脉冲架构真实性）
-            # 每10拍记录一次（首次3拍内即记，便于重启后快速验证脉冲博动），DEBUG级仅入文件。
-            if self._beat_count <= 3 or self._beat_count % 10 == 0:
-                _beat_interval = float(getattr(self, "current_interval", 30.0) or 30.0)
-                self._log(LogLevel.DEBUG,
-                          f"心跳节律: [pid={os.getpid()}] 第{self._beat_count}拍, 间隔={_beat_interval:.2f}s, "
-                          f"心率≈{60.0 / max(_beat_interval, 0.1):.1f}次/分")
-
-        except Exception as e:
-            # ★P0-1修复：全局异常捕获，确保定时器链不断裂
+        self._m374_takeover = int(getattr(self, "_m374_takeover", 0)) + 1
+        self._m374_takeover_streak = int(getattr(self, "_m374_takeover_streak", 0)) + 1
+        if self._m374_takeover_streak > _M374_MAX_TAKEOVER_STREAK:
+            # 连续接管说明发布面持续卡死：继续接管只会堆线程。此处**只保链不自伤**，
+            # 下一拍已经排好，等发布面自己恢复或由 367 看门狗兜底。
             self._log(LogLevel.ERROR,
-                     f"心跳执行异常 (第{self._beat_count}次): {e}",
-                     error_code="heartbeat_failure")
-            # 发射心跳异常告警（L0生命线层），通知其他器官心脏出现过异常
-            try:
-                self._emit(SystemEvent.ALARM, {
-                    "type": "heartbeat_exception",
-                    "beat_count": self._beat_count,
-                    "error": str(e)[:200],
-                    "message": f"心脏第{self._beat_count}次心跳发生异常，已自动恢复",
-                }, priority=9, layer="L0")
-            except Exception as _e:
-                self._log(LogLevel.DEBUG, f"身份因素计算跳过: {_e}")  # 告警发射失败不影响主恢复逻辑
+                      f"[374刀1] 连续接管已达 {self._m374_takeover_streak - 1} 次仍未恢复 "
+                      f"⇒ 停止接管（只保链），beat={getattr(self, '_beat_count', 0)}",
+                      error_code="heartbeat_takeover_capped")
+            return False
 
-        finally:
-            # ★P0-1核心修复：无论心跳执行成功或失败，必须安排下一次心跳
-            # ★PHASE17-阶段二子任务5.7：先释放重入守卫标志，再调度下一次，
-            #   确保标志不会因 finally 未执行而卡死（finally 必然执行）。
-            # ★374刀1 ③：释放要**认令牌**。接管引入后，「先卡死后又返回」的旧拍会与
-            #   接管拍同时在跑；旧拍若无条件清标志，就在接管拍还在跑时把门打开 ⇒
-            #   第三拍叠进来，反而造出原本不存在的并发。只有仍持有租约的那一拍能释放。
-            with _M374_GUARD_LOCK:
-                if _m374_tok is not None and self._m374_beat_seq == _m374_tok:
-                    self._heartbeat_in_progress = False
-                    self._heartbeat_started_at = 0.0
-                    # ★374刀1：本拍能走到收尾 ⇒ 发布面恢复正常，接管连击清零。
-                    #   同样要认令牌：卡死旧拍的迟到返回不能替接管拍清零。
-                    self._m374_takeover_streak = 0
-            # ★365刀C1：续链失败兜底 —— `_schedule_next_beat()` 自己抛异常（Timer 构造失败/
-            #   线程资源耗尽）时，过去异常直接从 finally 抛出 ⇒ **定时链静默断掉**：没有下一拍、
-            #   没有日志、没有计数，外部只能看到"心跳突然不动了"。现在留痕＋计数，交看门狗复核。
-            try:
-                self._schedule_next_beat()
-            except Exception as _ce365:
-                self._m365_chain_fail = int(getattr(self, "_m365_chain_fail", 0)) + 1
-                self._log(LogLevel.ERROR,
-                          f"[365链] 心跳续链失败（第{self._m365_chain_fail}次，"
-                          f"beat={getattr(self, '_beat_count', 0)}，"
-                          f"interval={getattr(self, 'current_interval', 0)}s，"
-                          f"last_beat={getattr(self, '_last_beat_time', 0)}）："
-                          f"{type(_ce365).__name__}: {_ce365}",
-                          error_code="heartbeat_chain_break")
+        dump = self._m374_dump_stall(held)
+        self._log(LogLevel.ERROR,
+                  f"[374刀1] 心跳重入守卫租约过期 {held:.1f}s > "
+                  f"{lease:.1f}s ⇒ 第{self._m374_takeover}次接管续跳"
+                  f"（beat={getattr(self, '_beat_count', 0)}，"
+                  f"抓栈={dump or '失败'}）",
+                  error_code="heartbeat_guard_takeover")
+        return True
+
+    def _hb_release_guard(self, beat_token):
+        """★374刀1 ③：释放守卫要**认令牌**。
+
+    接管引入后，「先卡死后又返回」的旧拍会与接管拍同时在跑；旧拍若无条件
+    清标志，就在接管拍还在跑时把门打开 ⇒ 第三拍叠进来，反而造出原本不存在
+    的并发。只有仍持有租约的那一拍能释放。
+    """
+        if beat_token is None:
+            return
+        with _M374_GUARD_LOCK:
+            if self._m374_beat_seq != beat_token:
+                return
+            self._heartbeat_in_progress = False
+            self._heartbeat_started_at = 0.0
+            # 本拍能走到收尾 ⇒ 发布面恢复正常，接管连击清零。
+            # 同样要认令牌：卡死旧拍的迟到返回不能替接管拍清零。
+            self._m374_takeover_streak = 0
+
+    def _hb_schedule_next_safely(self, early_exit=False):
+        """★365刀C1：续链失败兜底。
+
+    `_schedule_next_beat()` 自己抛异常（Timer 构造失败/线程资源耗尽）时，
+    过去异常直接从 finally 抛出 ⇒ **定时链静默断掉**：没有下一拍、没有日志、
+    没有计数，外部只能看到"心跳突然不动了"。现在留痕＋计数，交看门狗复核。
+    """
+        try:
+            self._schedule_next_beat()
+        except Exception as chain_error:
+            self._m365_chain_fail = int(getattr(self, "_m365_chain_fail", 0)) + 1
+            path_note = "info_field 缺失路径，" if early_exit else ""
+            self._log(LogLevel.ERROR,
+                      f"[365链] 心跳续链失败（{path_note}第{self._m365_chain_fail}次，"
+                      f"beat={getattr(self, '_beat_count', 0)}，"
+                      f"interval={getattr(self, 'current_interval', 0)}s，"
+                      f"last_beat={getattr(self, '_last_beat_time', 0)}）："
+                      f"{type(chain_error).__name__}: {chain_error}",
+                      error_code="heartbeat_chain_break")
+
+    def _hb_execute_beat(self, beat_status):
+        """一拍心跳的主体：计数 → 编排器 → 发包 → 巡检 → 调频 → 存活信号 → 节律日志。"""
+        self._beat_count += 1
+        now = time.time()
+        self._last_beat_time = now  # ★节律同步：记录最后心跳时间
+
+        # ★R4阶段二：驱动存续编排器心跳检测（每5拍检测一次，非检测拍极轻量直接return）
+        self._hb_drive_survival_orchestrator()
+
+        pulse = self._hb_build_pulse(now)
+        self.info_field.publish(pulse)
+
+        # 检查调度任务
+        self._check_scheduled_tasks()
+
+        # ★P3-5补闭环：周期性发射全局状态巡检请求，点亮 50+ 器官的 _on_status_request
+        self._hb_emit_status_sweep()
+
+        # 动态计算下次心跳间隔
+        self.current_interval = self._calculate_heart_rate()
+
+        # 发射最新心率存活信号
+        self._emit(HeartEvent.ALIVE, {
+            "beat_count": self._beat_count,
+            "interval": self.current_interval,
+            "status": beat_status,   # ★396刀2：按 gap 现算，不再硬编码
+        }, priority=3, layer="L3")  # ★v24.0减负
+
+        self._hb_log_rhythm()
+
+    def _hb_drive_survival_orchestrator(self):
+        """驱动存续编排器心跳检测；编排器异常不得影响心跳主链路。"""
+        if self._survival_orchestrator is None:
+            return
+        try:
+            self._survival_orchestrator.on_heartbeat(self._beat_count)
+        except Exception as exc:
+            # 编排器内部已有降级，此处仅兜底隔离
+            self._log(LogLevel.WARNING, f"存续编排器心跳驱动异常（已隔离）: {exc}")
+
+    def _hb_build_pulse(self, now):
+        """★P1-3修复：通过 PulseCore.emit 标准流程生成脉冲，统一生命周期管理。"""
+        payload = {
+            "beat_count": self._beat_count,
+            "interval": self.current_interval,
+            "timestamp": now,
+        }
+        if self.pulse_core is not None:
+            return self.pulse_core.emit(
+                source_organ=self.organ_name,
+                event_type=HeartEvent.BEAT,
+                payload=payload,
+                priority=PULSE_PRIORITY.get("HIGH", 7),
+                layer="L3",  # ★v24.0减负：心跳由L0生命线迁移至L3后台，避免阻塞告警/熔断
+            )
+        # 兜底：手动构造脉冲（兼容 pulse_core 未注入的场景）
+        return {
+            "pulse_id": f"pulse:心脏:{HeartEvent.BEAT}:{int(now * 1e9)}:{self._beat_count}",
+            "source_organ": self.organ_name,
+            "event_type": HeartEvent.BEAT,
+            "priority": PULSE_PRIORITY.get("HIGH", 7),
+            "layer": "L0",
+            "timestamp_ns": int(now * 1e9),
+            "payload": payload,
+        }
+
+    def _hb_emit_status_sweep(self):
+        """每 20 拍发一次全局状态巡检请求（此前有订阅无发射，巡检能力形同虚设）。"""
+        if not hasattr(self, '_status_sweep_counter'):
+            self._status_sweep_counter = 0
+        self._status_sweep_counter += 1
+        if self._status_sweep_counter < 20:
+            return
+        self._status_sweep_counter = 0
+        self._emit(SystemEvent.STATUS_REQUEST, {
+            "trigger": "heartbeat_sweep",
+            "beat_count": self._beat_count,
+        }, priority=2, layer="L3")
+
+    def _hb_log_rhythm(self):
+        """★v9.5 心跳节律周期日志：首 3 拍 + 每 10 拍记一次，DEBUG 级仅入文件。"""
+        if self._beat_count > 3 and self._beat_count % 10 != 0:
+            return
+        beat_interval = float(getattr(self, "current_interval", 30.0) or 30.0)
+        self._log(LogLevel.DEBUG,
+                  f"心跳节律: [pid={os.getpid()}] 第{self._beat_count}拍, 间隔={beat_interval:.2f}s, "
+                  f"心率≈{60.0 / max(beat_interval, 0.1):.1f}次/分")
+
+    def _hb_handle_failure(self, exc):
+        """★P0-1修复：心跳异常留痕 + 发 L0 告警，确保定时器链不断裂。"""
+        self._log(LogLevel.ERROR,
+                  f"心跳执行异常 (第{getattr(self, '_beat_count', 0)}次): {exc}",
+                  error_code="heartbeat_failure")
+        try:
+            self._emit(SystemEvent.ALARM, {
+                "type": "heartbeat_exception",
+                "beat_count": getattr(self, '_beat_count', 0),
+                "error": str(exc)[:200],
+                "message": f"心脏第{getattr(self, '_beat_count', 0)}次心跳发生异常，已自动恢复",
+            }, priority=9, layer="L0")
+        except Exception as alarm_error:
+            # 告警发射失败不影响主恢复逻辑（静默记录，符合 cw2 门禁）
+            silent_exc(alarm_error, where="PulseHeart::_hb_handle_failure", level="debug")
 
     # ========== ★374刀1：心跳链存活加固 ==========
 

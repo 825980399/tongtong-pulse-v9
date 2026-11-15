@@ -583,35 +583,72 @@ class PulseProprioception(BasePulseOrgan):
         self._log(LogLevel.INFO, f"  在线器官: {report['total_organs']} 个")
         self._log(LogLevel.INFO, "-" * 70)
         self._log(LogLevel.INFO, "  【五维本体画像】")
-        print(f"  1. 躯体 (硬件): CPU={self._get_hw_summary('cpu')} | "
-              f"内存={self._get_hw_summary('memory')} | GPU={self._get_hw_summary('gpu')}")
-        self._log(LogLevel.INFO, f"  2. 心智 (器官): {', '.join(list(self._organs_status.keys())[:8])}...")
+
+        # 所有输出统一走 self._log，避免 print 绕过日志级别与输出重定向
+        self._log(LogLevel.INFO, self._format_body_dimension())
+        organ_names = ", ".join(list(self._organs_status.keys())[:8])
+        self._log(LogLevel.INFO, f"  2. 心智 (器官): {organ_names}...")
+
         # 感知维度——严格区分视觉感知和视觉计算
+        self._log(LogLevel.INFO, "  3. 感知 (传感器):")
+        for line in self._format_sensing_dimension(caps):
+            self._log(LogLevel.INFO, line)
+
+        self._log(LogLevel.INFO, self._format_motion_dimension(caps))
+        self._log(LogLevel.INFO, f"  5. 扩展 (未来): {len(self._upgrade_path)} 条建议升级路径")
+        self._log(LogLevel.INFO, "-" * 70)
+
+        if self._upgrade_path:
+            self._log(LogLevel.INFO, "  【建议升级路径】")
+            for idx, path in enumerate(self._upgrade_path, 1):
+                self._log(
+                    LogLevel.INFO,
+                    f"  {idx}. {path['capability']}: {path['current']} → {path['target']} "
+                    f"(难度:{path['effort']}, 影响:{path['impact']})",
+                )
+        self._log(LogLevel.INFO, "=" * 70 + "\n")
+
+    def _format_body_dimension(self) -> str:
+        """组装躯体维度描述行，供控制台报告复用。"""
+        return (
+            f"  1. 躯体 (硬件): CPU={self._get_hw_summary('cpu')} | "
+            f"内存={self._get_hw_summary('memory')} | GPU={self._get_hw_summary('gpu')}"
+        )
+
+    def _format_sensing_dimension(self, caps: dict[str, Any]) -> list[str]:
+        """组装感知维度各行，严格区分视觉感知与视觉计算。"""
         visual_sensing = caps.get("visual_sensing", {})
         visual_compute = caps.get("visual_compute", {})
         auditory_input = caps.get("auditory_input", {})
         auditory_output = caps.get("auditory_output", {})
 
-        self._log(LogLevel.INFO, "  3. 感知 (传感器):")
-        print(f"     视觉感知={'✅' if visual_sensing.get('available') else '❌'} "
-              f"({' + '.join(visual_sensing.get('devices', [])) if visual_sensing.get('devices') else '未检测到摄像头'})")
-        print(f"     视觉计算={'✅' if visual_compute.get('available') else '❌'} "
-              f"({' + '.join(visual_compute.get('devices', [])) if visual_compute.get('devices') else '无加速硬件'})")
-        print(f"     音频输入={'✅' if auditory_input.get('available') else '❌'} "
-              f"({' + '.join(auditory_input.get('devices', [])[:2]) if auditory_input.get('devices') else '未检测到麦克风'})")
-        print(f"     音频输出={'✅' if auditory_output.get('available') else '❌'} "
-              f"({' + '.join(auditory_output.get('devices', [])[:2]) if auditory_output.get('devices') else '未检测到扬声器'})")
+        return [
+            self._format_capability_line("视觉感知", visual_sensing, "未检测到摄像头"),
+            self._format_capability_line("视觉计算", visual_compute, "无加速硬件"),
+            self._format_capability_line("音频输入", auditory_input, "未检测到麦克风", 2),
+            self._format_capability_line("音频输出", auditory_output, "未检测到扬声器", 2),
+        ]
 
-        print(f"  4. 运动 (执行器): 运动={'✅' if caps.get('locomotion', {}).get('available') else '❌'} | "
-              f"操作={'✅' if caps.get('manipulation', {}).get('available') else '❌'}")
-        self._log(LogLevel.INFO, f"  5. 扩展 (未来): {len(self._upgrade_path)} 条建议升级路径")
-        self._log(LogLevel.INFO, "-" * 70)
-        if self._upgrade_path:
-            self._log(LogLevel.INFO, "  【建议升级路径】")
-            for idx, path in enumerate(self._upgrade_path, 1):
-                print(f"  {idx}. {path['capability']}: {path['current']} → {path['target']} "
-                      f"(难度:{path['effort']}, 影响:{path['impact']})")
-        self._log(LogLevel.INFO, "=" * 70 + "\n")
+    def _format_capability_line(
+        self,
+        label: str,
+        capability: dict[str, Any],
+        empty_hint: str,
+        max_devices: int | None = None,
+    ) -> str:
+        """把单个硬件能力字典格式化为一行带状态图标的描述。"""
+        devices = capability.get("devices") or []
+        if max_devices is not None:
+            devices = devices[:max_devices]
+        detail = " + ".join(devices) if devices else empty_hint
+        icon = "✅" if capability.get("available") else "❌"
+        return f"     {label}={icon} ({detail})"
+
+    def _format_motion_dimension(self, caps: dict[str, Any]) -> str:
+        """组装运动维度描述行。"""
+        locomotion_icon = "✅" if caps.get("locomotion", {}).get("available") else "❌"
+        manipulation_icon = "✅" if caps.get("manipulation", {}).get("available") else "❌"
+        return f"  4. 运动 (执行器): 运动={locomotion_icon} | 操作={manipulation_icon}"
 
     def _get_hw_summary(self, hw_type: str) -> str:
         if not self.touch:
