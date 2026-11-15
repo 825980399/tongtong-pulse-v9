@@ -85,6 +85,18 @@ def build_effects_cards(out_path: str = EFFECTS_CARDS_REL) -> str | None:
 
 def run_daily_rebuild() -> dict:
     """跑一轮三份文件重建 + A/B 真值每日扩容。单项失败不影响其它项（兜底 silent_exc）。"""
+    # ★曈曈自主补丁自动收口：先收口曈曈未提交改动，再跑数据重建（best-effort）。
+    # 防止长期运行后工作区堆积曈曈补丁改动（见 tools/evolution/auto_commit_own_patches.py）。
+    try:
+        import subprocess as _sp
+        _sp.run(
+            [sys.executable,
+             os.path.join(_ROOT, "tools", "evolution", "auto_commit_own_patches.py")],
+            cwd=_ROOT, capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
+        )
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="daily_rebuild.own_patch_commit", level="warning")
     _a = _b = _c = None
     try:
         _a = build_self_index()
