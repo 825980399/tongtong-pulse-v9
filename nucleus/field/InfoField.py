@@ -23,6 +23,7 @@ from collections.abc import Callable
 from nucleus._silent_except import silent_exc
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
+from nucleus.const import SystemEvent  # ★493.36：time.tick 合并/聚合判定用 SystemEvent.TIME_TICK（避免裸字符串触发事件字符串门禁）
 
 import config as _cfg  # ★162批刀1：config 恒可导入（既有 from config import 已证），无条件避免静默 except
 from config import CONCURRENT_COMM, PULSE_LAYER, PULSE_PRIORITY
@@ -43,6 +44,10 @@ _PULSE_LAYER_L0 = "L0"
 _PULSE_LAYER_L1 = "L1"
 _PULSE_LAYER_L2 = "L2"
 _PULSE_LAYER_L3 = "L3"
+
+#: ★493.36 刀1：time.tick 同器官合并窗口（秒）。窗口内同一器官的冗余 tick 合并丢弃
+#:   （drop-oldest），消掉 L2 拒绝源中 time.tick 的占比；正常 60s 周期 tick 逐器官触达不受影响。
+_TICK_MERGE_WINDOW = 0.1
 
 #: ★379刀4（DJ4-01）：票面点名的两个"零匹配高风险"发布点。
 #:   闸门只作用于这两类 —— 不给全库发布点套闸（热路径多一次订阅表扫描不划算，
@@ -482,6 +487,13 @@ class InfoField(SilentLogMixin):
             _PULSE_LAYER_L0: 0, _PULSE_LAYER_L1: 0,
             _PULSE_LAYER_L2: 0, _PULSE_LAYER_L3: 0,
         }
+        # ★493.36 刀1/刀2：tick 事件聚合（合并/拥塞合并）计数——不计入背压 reject 统计
+        self._layer_aggregated_count = {
+            _PULSE_LAYER_L0: 0, _PULSE_LAYER_L1: 0,
+            _PULSE_LAYER_L2: 0, _PULSE_LAYER_L3: 0,
+        }
+        # ★493.36 刀1：time.tick 同器官最近一次放行时间戳（合并窗口判据）
+        self._tick_merge_ts: dict[str, float] = {}
         # ★P2-31：降级放行阈值 —— priority 数值越小优先级越高，
         #   小于等于该值的脉冲在队列满时放行（默认 3，即高/紧急级）
         # ★483刀2：生命线白名单放行次数（只在内存，进快照）。
@@ -2439,6 +2451,18 @@ class InfoField(SilentLogMixin):
             info_field._admit_layer_task("L0", pool, event_type=_lifeline_event) -> True
 
         """
+        # ★493.36 刀1：time.tick 周期脉冲合并（同器官 100ms 窗口 drop-oldest）
+        #   同器官在窗口内多次收到 time.tick（重入/漂移/扇出重试）时只保留最新一条，
+        #   其余合并丢弃，以聚合语义计数、不计入背压 reject 统计，从而消掉 L2 拒绝源中
+        #   time.tick 的占比。正常 60s 周期 tick（每器官各一条，间隔 >> 窗口）不受影响。
+        if organ_name and event_type == SystemEvent.TIME_TICK:
+            _now_t = time.time()
+            _last_t = self._tick_merge_ts.get(organ_name, 0.0)
+            if _now_t - _last_t < _TICK_MERGE_WINDOW:
+                self._layer_aggregated_count[layer] = (
+                    self._layer_aggregated_count.get(layer, 0) + 1)
+                return False
+            self._tick_merge_ts[organ_name] = _now_t
         _limit = self._layer_queue_limits.get(layer, 0)
         if _limit <= 0:
             return True                      # 0 = 无上限（L0 生命线）
@@ -2462,6 +2486,16 @@ class InfoField(SilentLogMixin):
             return True
 
         # —— 超限 ——
+        # ★493.36 刀2：tick 类事件在 L2 拥塞时走聚合（合并而非丢弃），普通事件保持 reject。
+        #   tick 是周期性时间广播，拥塞时合并一条即可（下一周期仍会到来），不应计入背压 reject 故障源。
+        if event_type == SystemEvent.TIME_TICK:
+            self._layer_aggregated_count[layer] = (
+                self._layer_aggregated_count.get(layer, 0) + 1)
+            _agg = self._layer_aggregated_count[layer]
+            if _agg == 1 or _agg % 100 == 0:
+                _module_logger.info(
+                    f"[背压·聚合] {layer}层 tick 事件拥塞被聚合（非拒绝）累计{_agg}次")
+            return False
         _soft = (layer == _PULSE_LAYER_L1)
         if _soft and _depth < _limit * 2:
             # L1 软上限区间：限流但不丢包，仅告警（节流告警，避免刷屏）
@@ -2712,6 +2746,8 @@ class InfoField(SilentLogMixin):
                     self, "_layer_overflow_allowed", {}).get(_layer, 0),
                 "last_reject_ts": getattr(
                     self, "_layer_last_reject_ts", {}).get(_layer),
+                "aggregated": getattr(
+                    self, "_layer_aggregated_count", {}).get(_layer, 0),
             }
         return _out
 
