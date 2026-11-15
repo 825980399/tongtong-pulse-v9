@@ -128,9 +128,11 @@ def test_dao1_real_today_review_file(tmp_path):
     _rows = dr._load_review(_p)
     assert len(_rows) >= 10
     assert all(r.get("review_date") == _s["today"] for r in _rows)
-    assert all(r.get("human_label") == "" for r in _rows)
+    # ★493.42：1115 已回填真人判定（human_label=false），不再强制 pending/空标签。
+    assert all(str(r.get("human_label") or "") in ("", "false", "true", "partial")
+               for r in _rows)
     assert all("m49331" not in str(r.get("reviewed_by", "")) for r in _rows)
-    assert all(r.get("review_state") == "pending" for r in _rows)
+    assert all(r.get("review_state") in ("pending", "reviewed") for r in _rows)
     _er = _s["days"][_s["today"]]["error_rate"]
     # ★493.38：非gold 抽样后，machine error_rate 反映「非gold 待标注」而非真错误率
     #   （非gold 行 labeled_correct 未置 True ⇒ 机器基线可为 1.0）；此处只校验可计算，
