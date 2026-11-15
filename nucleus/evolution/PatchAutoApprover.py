@@ -529,6 +529,8 @@ class EvolutionEffectivenessMonitor:
 
     LOW_RATE_THRESHOLD = 0.10   # 修复率 < 10% 视为低
     LOW_RATE_STREAK = 3         # 连续 3 轮低修复率 → WARNING
+    # ★493.40 刀3（Q7）：连续 20 轮 fix_rate=0 → 自动降频（频率减半），只影响调度频率。
+    ZERO_FIX_STREAK_THRESHOLD = 20
     DEFAULT_FILE = "evolution_effectiveness.json"
 
     def __init__(self, base_dir: str | None = None):
@@ -545,6 +547,10 @@ class EvolutionEffectivenessMonitor:
         self._save_path = os.path.join(self._base_dir, self.DEFAULT_FILE)
         self._rounds: list[dict[str, Any]] = []
         self._low_streak = 0
+        # ★493.40 刀3（Q7）：连续零修复计数 / 已降频标志 / 累计触发次数
+        self._zero_streak = 0
+        self._degraded = False
+        self._degrade_count = 0
         self._load()
 
     def record_round(self, found: int, fixed: int, extra: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -569,6 +575,21 @@ class EvolutionEffectivenessMonitor:
             else:
                 self._low_streak = 0
             _streak = self._low_streak
+            # ★493.40 刀3（Q7）：连续零修复计数；达阈值触发降频，有真实修复即解除。
+            #   只影响调度频率（dispatch_on_tick 隔日派单），不影响答案生成路径。
+            if _found > 0 and _rate == 0.0:
+                self._zero_streak += 1
+            else:
+                self._zero_streak = 0
+                if _rate > 0.0:
+                    self._degraded = False
+            if (self._zero_streak >= self.ZERO_FIX_STREAK_THRESHOLD
+                    and not self._degraded):
+                self._degraded = True
+                self._degrade_count += 1
+                _logger.warning(
+                    f"[493.40刀3][Q7降频] 连续 {self._zero_streak} 轮 fix_rate=0 "
+                    f"⇒ 触发降频（频率减半），累计触发 {self._degrade_count} 次")
         self._save()
         _logger.info(
             f"[进化效能] 发现 {_found} 个 / 修复 {_fixed} 个 / 修复率 {_rate:.1%}")
@@ -586,9 +607,18 @@ class EvolutionEffectivenessMonitor:
                 "rounds": _n,
                 "avg_fix_rate": _avg,
                 "low_streak": self._low_streak,
+                # ★493.40 刀3（Q7）：连续零修复 / 降频状态（持久化，供派单降频）
+                "zero_streak": self._zero_streak,
+                "degraded": self._degraded,
+                "degrade_count": self._degrade_count,
                 "last": self._rounds[-1] if self._rounds else None,
                 "history": list(self._rounds[-50:]),
             }
+
+    def is_degraded(self) -> bool:
+        """★493.40 刀3（Q7）：是否因连续零修复触发降频（只影响调度频率，不影响答案）。"""
+        with self._lock:
+            return bool(self._degraded)
 
     def _load(self) -> None:
         if not os.path.exists(self._save_path):
@@ -598,6 +628,9 @@ class EvolutionEffectivenessMonitor:
             if isinstance(_d, dict):
                 self._rounds = list(_d.get("history", []) or [])
                 self._low_streak = int(_d.get("low_streak", 0) or 0)
+                self._zero_streak = int(_d.get("zero_streak", 0) or 0)
+                self._degraded = bool(_d.get("degraded", False))
+                self._degrade_count = int(_d.get("degrade_count", 0) or 0)
         except Exception as e:
             _logger.debug(f"修复率指标加载异常已忽略: {type(e).__name__}: {e}")
 

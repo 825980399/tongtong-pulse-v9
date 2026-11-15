@@ -553,6 +553,21 @@ def dispatch_on_tick(now: float | None = None) -> dict[str, Any]:
         return {"status": "skipped_not_due", "elapsed_sec": round(_elapsed, 1),
                 "interval_sec": _iv}
     _last_dispatch_ts = _now
+    # ★493.40 刀3（Q7）：连续 20 轮 fix_rate=0 ⇒ 降频（隔日派单，频率减半）。
+    #   只跳过派单，不影响其它；答案生成路径零改动。
+    try:
+        from nucleus.evolution.PatchAutoApprover import get_evolution_monitor
+        if get_evolution_monitor().is_degraded():
+            _day = time.localtime(_now).tm_yday
+            if _day % 2 == 1:
+                _module_logger.warning(
+                    "[493.40刀3][Q7降频] 连续零修复已触发降频 ⇒ 本拍隔日跳过派单"
+                    "（频率减半）；proc_gen=%s", _m335_pg())
+                return {"status": "degraded_skip",
+                        "reason": "zero_fix_streak>=20", "interval_sec": _iv}
+    except Exception as _deg_e:
+        silent_exc(_deg_e, where="patch_execution_dispatch.dispatch_on_tick 493.40Q7",
+                   level="warning")
     # ★335批刀1：**同节拍先消费开闸结论**（入池是"派单的前置料"，不是派单本身）。
     #   放在派单之前：本拍新入池的条目下一拍才可能被选中，语义清晰、不互相顶。
     try:
