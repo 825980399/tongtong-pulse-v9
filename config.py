@@ -9571,6 +9571,12 @@ M49344_ACTION_SPLIT_FLAG = True      # 刀2：动作选择按问法分流（stat
 
 # ── 493.45 批 实质回答率 + 深水区 + 灰度 ──
 M49345_FASTPATH_GRAY_PERCENT = 1     # 刀6：fastpath 灰度比例（shadow→1% 真实流量；指标见 m49341 日报）
+
+# ── 493.46 批 四条断线修复（每条独立回滚开关；关 → 逐字回旧行为）──
+M49346_SILENT_RECOVERY_FLAG = True   # 刀1：静默器官（organ.silent）→ 触发恢复尝试
+M49346_ACTION_AUDIT_REPORT_FLAG = True   # 刀2：日报加动作审计统计段
+M49346_SELF_POLLUTION_DOWNWEIGHT_FLAG = True   # 刀3：origin=self 节点检索降权
+M49346_ORPHAN_CLEANUP_FLAG = True    # 刀4：孤儿事件核对/清理
 ENABLE_M4939_READ_ACTION_FIX = True           # 刀5：read 动作生产口径修复（描述符 + executor 兜底）
 ENABLE_M4939_OFFLINE_LAYER_ORDER = True       # 刀6：断网兜底 L0→L1→L2→L3 分层顺序与让位
 ENABLE_M4939_ANAPHORA_RESOLVE = True          # 刀7：上下文指代最小消解（它/那个 绑定上轮器官）

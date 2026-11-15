@@ -80,10 +80,31 @@ class PulseEmergencyHandler(BasePulseOrgan):
                   f"收到沉默器官告警 (心跳#{beat}): {', '.join(silent_organs)}，"
                   f"共{len(silent_organs)}个器官无响应")
 
+        # ★493.46 刀1：静默器官 → 触发恢复（此前只记录不恢复，四段链路断在恢复段）。
+        #   开关关 → 逐字回旧行为（只记录）。organ_failure 策略无 orchestrator 句柄，
+        #   会如实记失败并 emit RECOVERY_ATTEMPT（触发留痕，需人工介入）。
+        _recovery = None
+        try:
+            import config as _cfg46
+            if bool(getattr(_cfg46, "M49346_SILENT_RECOVERY_FLAG", True)):
+                self._recovery_attempts += 1
+                _ok = self._attempt_recovery("organ_failure")
+                if _ok:
+                    self._successful_recoveries += 1
+                self._emit(SystemEvent.RECOVERY_ATTEMPT, {
+                    "alarm_type": "organ_failure",
+                    "success": _ok,
+                    "attempt": self._recovery_attempts,
+                    "silent_organs": silent_organs,
+                }, priority=9, layer="L3")
+                _recovery = {"attempted": True, "success": bool(_ok)}
+        except Exception as _e46:
+            silent_exc(_e46, "PulseEmergencyHandler::_on_silent_organ 恢复", level="warning")
         return {
             "status": "alert_recorded",
             "silent_organs": silent_organs,
             "silence_count": len(silent_organs),
+            "recovery": _recovery,
         }
 
     def _on_heartbeat_recover(self) -> dict[str, Any]:
