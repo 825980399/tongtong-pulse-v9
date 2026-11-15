@@ -600,10 +600,10 @@ class PulseInnerWorld(
         # 确保后续调度循环中检测器能正确使用这些变量
         guidance = None
         if self.self_awareness is not None:
-            try:
-                guidance = self._call_provider(self._reply_guidance_provider, user_name, default=None)
-            except Exception:
-                guidance = None
+            # ★493.36 刀3：guidance 渠道 LLM 调用（可达15s）移出 on_pulse 同步路径，
+            #   避免占用器官串行槽/阻塞 L2 worker。当次降级为 None（与原异常降级一致），
+            #   异步补充缓存供后续请求命中。
+            guidance = self._get_guidance_async(user_name)
         _memory_context = self._build_memory_context(question, user_name, guidance)
         _question_complexity = self._assess_question_complexity(question)
         _emotion_modulation = self._get_emotion_reasoning_modulation()
@@ -632,6 +632,42 @@ class PulseInnerWorld(
         _ctx.contemplative_answer = contemplative_answer
         _ctx._meta_state = _meta_state
         return _ctx
+
+    # ========== ★493.36 刀3：guidance 渠道 LLM 异步化（移出 on_pulse 同步路径） ==========
+    def _get_guidance_async(self, user_name: str):
+        """guidance 渠道 LLM（可达15s）异步化：移出 on_pulse 同步路径。
+
+        优先命中进程内缓存；未命中时同步返回 None（不阻塞 on_pulse），并异步补充缓存，
+        供后续请求命中。guidance=None 与原 _call_provider 异常降级路径等价，安全。
+        """
+        from nucleus._silent_except import silent_exc
+        _cache = getattr(self, "_guidance_cache", None)
+        if _cache is None:
+            _cache = {}
+            self._guidance_cache = _cache
+        _cached = _cache.get(user_name)
+        if _cached is not None:
+            return _cached
+        try:
+            from concurrent.futures import ThreadPoolExecutor
+            _pool = getattr(self, "_guidance_pool", None)
+            if _pool is None:
+                _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="gw_guidance")
+                self._guidance_pool = _pool
+
+            def _fetch():
+                try:
+                    _g = self._call_provider(self._reply_guidance_provider, user_name, default=None)
+                    if _g:
+                        with self._conversation_memory_lock:
+                            self._guidance_cache[user_name] = _g
+                except Exception as _ge:
+                    silent_exc(_ge, where="PulseInnerWorld::_get_guidance_async:fetch", level="debug")
+
+            _pool.submit(_fetch)
+        except Exception as _pe:
+            silent_exc(_pe, where="PulseInnerWorld::_get_guidance_async", level="debug")
+        return None
 
     def _ir_try_explicit_search(self, ctx: "PulseInnerWorld.InferenceContext") -> dict:
         # ★v26.0修复：用户明确要求搜索时，优先触发搜索（不经过内部推理）
