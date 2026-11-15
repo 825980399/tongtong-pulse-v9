@@ -89,7 +89,49 @@ def _m49344_fastpath_quality():
             "top_actions": []}
 
 
-def render_md(r, warnings, seven, l3, peak, qual=None):
+def _m49346_action_audit():
+    """★493.46 刀2：动作审计统计（执行次数/成功率/最近动作；读 action_audit.jsonl）。"""
+    try:
+        import config as _c
+        if not bool(getattr(_c, "M49346_ACTION_AUDIT_REPORT_FLAG", True)):
+            return {}
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49341_monitor.audit.flag", level="debug")
+    _p = os.path.join(_ROOT, "data", "monitor", "action_audit.jsonl")
+    if not os.path.isfile(_p):
+        return {"total": 0, "ok": 0, "fail": 0, "success_rate": 0.0, "recent": []}
+    _rows = []
+    try:
+        with open(_p, encoding="utf-8") as _f:
+            for _line in _f:
+                _line = _line.strip()
+                if not _line:
+                    continue
+                try:
+                    _rows.append(json.loads(_line))
+                except Exception as _e:  # noqa: BLE001
+                    silent_exc(_e, where="m49341_monitor.audit.parse", level="debug")
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49341_monitor.audit.read", level="warning")
+        return {}
+    try:
+        from nucleus.proc_gen import proc_gen_str
+        _pg = proc_gen_str()
+        _cur = [r for r in _rows if not r.get("proc_gen") or r.get("proc_gen") == _pg]
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49341_monitor.audit.pg", level="debug")
+        _cur = _rows
+    _total = len(_cur)
+    _ok = sum(1 for r in _cur if r.get("ok"))
+    _recent = [{"ts": r.get("ts"), "action_id": r.get("action_id"),
+                "ok": r.get("ok"), "organ": r.get("organ")}
+               for r in _cur[-5:]]
+    return {"total": _total, "ok": _ok, "fail": _total - _ok,
+            "success_rate": round(_ok / _total * 100, 1) if _total else 0.0,
+            "recent": _recent}
+
+
+def render_md(r, warnings, seven, l3, peak, qual=None, audit=None):
     _h = r.get("health") or {}
     _ab = r.get("ab") or {}
     _flag = "⚠️ 有预警" if warnings else "✅ 无预警"
@@ -156,6 +198,14 @@ def render_md(r, warnings, seven, l3, peak, qual=None):
             f"- **substantive（实质回答）：{qual.get('substantive')} 条 → 实质率 {qual.get('substantive_rate')}%**（目标 >30%）",
             "",
         ]
+    if audit:
+        _lines += [
+            "## 7. 动作审计（493.46）",
+            f"- 执行次数：{audit.get('total')}（成功 {audit.get('ok')} / 失败 {audit.get('fail')}）",
+            f"- **成功率：{audit.get('success_rate')}%**",
+            f"- 最近动作：{audit.get('recent')}",
+            "",
+        ]
     return "\n".join(_lines)
 
 
@@ -191,7 +241,12 @@ def main() -> int:
     except Exception as _e:  # noqa: BLE001
         silent_exc(_e, where="m49341_monitor.fastpath_quality", level="warning")
         _qual = {}
-    _md = render_md(_r, _w, _seven, _l3, _peak, _qual)
+    try:
+        _audit = _m49346_action_audit()
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49341_monitor.action_audit", level="warning")
+        _audit = {}
+    _md = render_md(_r, _w, _seven, _l3, _peak, _qual, _audit)
     _out = os.path.join(_ROOT, _REPORT_DIR, f"observation_7d_daily_report_{_date}.md")
     os.makedirs(os.path.dirname(_out), exist_ok=True)
     with open(_out, "w", encoding="utf-8") as _f:

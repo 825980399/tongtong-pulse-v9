@@ -185,6 +185,16 @@ class KnowledgeAccessLayer:
                 _out.append(_n)
                 if len(_out) >= int(top_k or 100):
                     break
+        # ★493.46 刀3：origin=self 自产节点检索降权（排到后面，等价权重下调；
+        #   接通「打标签 → 检索降权」闭环，不再让自产旧答案抢前排）。
+        try:
+            import config as _c46
+            if bool(getattr(_c46, "M49346_SELF_POLLUTION_DOWNWEIGHT_FLAG", True)):
+                _out.sort(key=lambda _n: (
+                    1 if "origin=self" in (getattr(_n, "keywords", None) or []) else 0))
+        except Exception as _e46:  # noqa: BLE001
+            silent_exc(_e46, where="knowledge_access_layer.search_by_keywords.downweight",
+                       level="debug")
         return _out
 
     def search_by_path(self, path_prefix: str) -> list[Any]:

@@ -398,6 +398,36 @@ class PulseEyes(BasePulseOrgan):
                        level="debug")
             return 30
 
+    def _m49346_has_stream_consumer(self) -> bool:
+        """★493.46 刀4：STREAM_FRAME 是否有订阅者（视觉皮层在位）。
+
+        无订阅者 → 返回 False，推流循环据此跳过发射（降孤儿发射量）。
+        开关 M49346_ORPHAN_CLEANUP_FLAG 关 → 恒 True（旧行为，不拦截）。
+        结构未知/读不到 → 保守返回 True（不新增丢帧风险）。
+        """
+        try:
+            import config as _c46
+            if not bool(getattr(_c46, "M49346_ORPHAN_CLEANUP_FLAG", True)):
+                return True
+        except Exception as _e46:
+            silent_exc(_e46, where="PulseEyes::_m49346_has_stream_consumer:flag",
+                       level="debug")
+            return True
+        try:
+            _if = self.info_field
+            if _if is None:
+                return True
+            for _attr in ("_event_handlers", "_subscribers", "_event_subscribers"):
+                _h = getattr(_if, _attr, None)
+                if isinstance(_h, dict):
+                    _got = _h.get(EyeEvent.STREAM_FRAME) or _h.get("stream_frame")
+                    return bool(_got)
+            return True
+        except Exception as _e46b:
+            silent_exc(_e46b, where="PulseEyes::_m49346_has_stream_consumer",
+                       level="debug")
+            return True
+
     def _stream_loop(self):
         """后台推流线程：持续采集摄像头帧，定向发射给视觉皮层"""
         empty_count = 0  # 连续空帧计数
@@ -459,6 +489,9 @@ class PulseEyes(BasePulseOrgan):
                             # 仅**不发脉冲** ⇒ 不占 L3 队列。视觉皮层有 `_last_processed_seq`
                             # 判过期帧，跳帧不会导致错序；代价是它收到的帧变稀。
                             if not self._m386_should_emit_pulse():
+                                _publish_skipped += 1
+                            elif not self._m49346_has_stream_consumer():
+                                # ★493.46 刀4：无视觉皮层订阅者 → 跳过发射（非真孤儿的浪费）
                                 _publish_skipped += 1
                             else:
                                 self.info_field.publish(self.pulse_core.emit(
