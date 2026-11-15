@@ -9,7 +9,7 @@
 #       同挂点（重启后每日自动跑），两路互不依赖，构成双保险。
 param(
     [string]$Time = "09:00",
-    [string]$TaskName = "TongTong_DailyReview_49337",
+    [string]$TaskName = "PulseDailyReview",
     [string]$Python = "python"
 )
 $Root = Split-Path -Parent $PSScriptRoot
