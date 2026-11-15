@@ -70,7 +70,38 @@ def _update_peak(date_str, l2_depth, l3_depth):
     return _d.get("l2_peak"), _d.get("l3_peak"), _d.get("samples")
 
 
-def render_md(r, warnings, seven, l3, peak):
+def _m49344_fastpath_quality():
+    """★493.44 刀5：fastpath 质量（None率 / 问题代码路径率 / 动作分布）。"""
+    import re as _re
+    from nucleus.self_index.fastpath import self_query_fastpath_explain
+    _p = os.path.join(_ROOT, "data", "monitor", "eval_samples_49322.jsonl")
+    if not os.path.isfile(_p):
+        return {}
+    _CODE = _re.compile(r"organs/|nucleus/|\.py\b|Pulse\w+\.py")
+    _rows = [json.loads(l) for l in open(_p, encoding="utf-8") if l.strip()]
+    _ng = [r for r in _rows if not r.get("gold")]
+    _n = len(_ng) or 1
+    _none = _bad = 0
+    _acts = {}
+    for _r in _ng:
+        _ex = self_query_fastpath_explain(str(_r.get("query") or ""))
+        _a = _ex.get("answer")
+        _cat = str(_r.get("category"))
+        if not _a:
+            _none += 1
+        elif (_CODE.search(str(_a)) and "模块图" not in str(_a)
+              and "条连接" not in str(_a)
+              and _cat not in ("08_模块位置", "10_代码指称")):
+            _bad += 1
+        _aid = _ex.get("action_id") or "none"
+        _acts[_aid] = _acts.get(_aid, 0) + 1
+    return {"total": len(_ng), "none_rate": round(_none / _n * 100, 1),
+            "code_path_rate": round(_bad / _n * 100, 1),
+            "ok_rate": round((len(_ng) - _none - _bad) / _n * 100, 1),
+            "top_actions": sorted(_acts.items(), key=lambda x: -x[1])[:6]}
+
+
+def render_md(r, warnings, seven, l3, peak, qual=None):
     _h = r.get("health") or {}
     _ab = r.get("ab") or {}
     _flag = "⚠️ 有预警" if warnings else "✅ 无预警"
@@ -127,6 +158,16 @@ def render_md(r, warnings, seven, l3, peak):
         f"- real_winners={_ab.get('real_winners')}",
         "",
     ]
+    if qual:
+        _lines += [
+            "## 6. fastpath 质量（493.44）",
+            f"- 总条数：{qual.get('total')}",
+            f"- **None 率：{qual.get('none_rate')}%**（目标 <40%）",
+            f"- **问题代码路径率：{qual.get('code_path_rate')}%**（目标 <10%）",
+            f"- 正常答案率：{qual.get('ok_rate')}%（目标 >45%）",
+            f"- 动作分布 Top：{qual.get('top_actions')}",
+            "",
+        ]
     return "\n".join(_lines)
 
 
@@ -157,7 +198,12 @@ def main() -> int:
     _depth3 = _l3.get("l3_queue_depth") or 0
     if _limit3 and _depth3 >= max(1, int(_limit3 * 0.8)):
         _w.append(f"L3 队列深度 {_depth3} 逼近上限 {_limit3}（>=80%）")
-    _md = render_md(_r, _w, _seven, _l3, _peak)
+    try:
+        _qual = _m49344_fastpath_quality()
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49341_monitor.fastpath_quality", level="warning")
+        _qual = {}
+    _md = render_md(_r, _w, _seven, _l3, _peak, _qual)
     _out = os.path.join(_ROOT, _REPORT_DIR, f"observation_7d_daily_report_{_date}.md")
     os.makedirs(os.path.dirname(_out), exist_ok=True)
     with open(_out, "w", encoding="utf-8") as _f:
