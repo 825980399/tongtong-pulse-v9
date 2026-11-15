@@ -286,20 +286,70 @@ class PulseLiver(BasePulseOrgan):
             return
         self._log(LogLevel.DEBUG,
                   f"[第98批T-98b] 肝吸收 digest.knowledge: {str(_content)[:50]}")
+        # ★493.39 刀2：Q8 自我污染旁路标签——自产内容打 origin=self（只加标签+审计，
+        #   不改答案生成路径/检索排序；盲评期间答案必须可比）。
+        _src_organ = str((payload or {}).get("source_organ", ""))
+        _self_origin = self._m49339_is_self_origin(str(_content), _src_organ)
+        _keywords = [Event.DIGEST_KNOWLEDGE, _src_organ or "代码学习"]
+        if _self_origin:
+            _keywords.append("origin=self")
         try:
             if self.node_pool is not None:
                 _node = PulseNode(
                     value=str(_content)[:500],
-                    keywords=[Event.DIGEST_KNOWLEDGE,
-                              str((payload or {}).get("source_organ", "代码学习"))],
+                    keywords=_keywords,
                     source_organ=self.organ_name,
                     evol_level=PulseNode.EVOL_L1,
                     space_path="/自我理解/消化知识",
                 )
                 self._kal.add_node(_node)
+                if _self_origin:
+                    self._m49339_audit_self_origin(str(_content), _src_organ, _node)
         except Exception as _e:
             self._log(LogLevel.DEBUG,
                       f"[第98批T-98b] 知识沉淀失败(已忽略): {type(_e).__name__}: {_e}")
+
+    #: ★493.39 刀2：自产内容特征标记（曈曈自我强化产物）。
+    _M49339_SELF_MARKERS = ("【种子记忆】", "自我理解")
+
+    def _m49339_is_self_origin(self, content: str, source_organ: str) -> bool:
+        """判定是否「自产」内容：含种子记忆/自我理解标记，或来源属自我认知链路。
+
+        纯读判定，不改答案生成路径/检索排序。
+        """
+        if any(_m in (content or "") for _m in self._M49339_SELF_MARKERS):
+            return True
+        return source_organ in ("PulseSelfAwareness", "PulseNarrativeSelf",
+                                "PulseSubconscious", "自我认知", "叙事自我")
+
+    def _m49339_audit_self_origin(self, content: str, source_organ: str, node) -> None:
+        """★493.39 刀2：旁路审计——记录自产内容被吸收（只写日志，不改答案/排序）。"""
+        import hashlib
+        import json
+        import os
+        import time
+        from nucleus._silent_except import silent_exc as _sexc
+        try:
+            _rec = {
+                "ts": round(time.time(), 3),
+                "content_sha16": hashlib.sha256(
+                    str(content).encode("utf-8")).hexdigest()[:16],
+                "content_preview": str(content)[:120],
+                "source_organ": source_organ,
+                "origin": "self",
+                "action": "absorb",
+                "node_id": getattr(node, "node_id", ""),
+                "weight_policy": "0.5(record_only; 盲评期间不改排序/答案)",
+                "retrieved_count": getattr(node, "activation_count", 0),
+            }
+            _p = os.path.join("data", "monitor", "self_origin_audit.jsonl")
+            _d = os.path.dirname(_p)
+            if _d:
+                os.makedirs(_d, exist_ok=True)
+            with open(_p, "a", encoding="utf-8") as _f:
+                _f.write(json.dumps(_rec, ensure_ascii=False) + "\n")
+        except Exception as _e:
+            _sexc(_e, where="PulseLiver::_m49339_audit_self_origin", level="debug")
 
     #: ★380刀3（T-380-肝吸收去重）：去重表上限（超了按先入先出淘汰；只防内存无限涨，不影响正确性）。
     _M380_DIGEST_SEEN_MAX = 4096
