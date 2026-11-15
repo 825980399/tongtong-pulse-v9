@@ -9563,6 +9563,11 @@ ENABLE_M4939_FASTPATH_DEFENSIVE = True        # 刀1：数据加载逐项容错�
 ENABLE_M4939_CANNED_CLASSIFY = True           # 刀2：分类型 canned 话术（无法分类 → 回落原常量）
 ENABLE_M4939_LOCAL_TEMPLATE = True            # 刀3：rule_reason 本地模板（仅离线态生效，不抢联网对话）
 ENABLE_M4939_ORGAN_ROUTE = True               # 刀4：QICA organ_disambiguation → Cortex self_index 路由
+
+# ── 493.44 批 fastpath 语义覆盖补全 + 动作选择修复（6 刀大批次）──
+# 纪律：每刀独立开关；关 → 逐字回旧行为（None 率 73.3% / 代码路径率 20%）。
+M49344_FASTPATH_EXTEND_FLAG = True   # 刀1：8 个全 None 类补处理器（05/12/13/14/16/17/18/20）
+M49344_ACTION_SPLIT_FLAG = True      # 刀2：动作选择按问法分流（status/effect/subscribe/offline）
 ENABLE_M4939_READ_ACTION_FIX = True           # 刀5：read 动作生产口径修复（描述符 + executor 兜底）
 ENABLE_M4939_OFFLINE_LAYER_ORDER = True       # 刀6：断网兜底 L0→L1→L2→L3 分层顺序与让位
 ENABLE_M4939_ANAPHORA_RESOLVE = True          # 刀7：上下文指代最小消解（它/那个 绑定上轮器官）

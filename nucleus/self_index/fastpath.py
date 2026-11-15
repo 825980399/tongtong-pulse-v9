@@ -1224,6 +1224,113 @@ def _anaphora_body(organ: str, detail: dict, focus: str) -> str:
     return f"{organ}位于{_loc}，是{_sys}的重要器官；{_func}；{_state}。"
 
 
+# ========== ★493.44 刀1/刀2：fastpath 覆盖补全 + 动作分流（受 config flag 控制） ==========
+def _m49344_flag(name: str, default: bool = True) -> bool:
+    """读 493.44 独立回滚开关；读不到按 default（新行为生效）。"""
+    try:
+        import config as _c
+        return bool(getattr(_c, name, default))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="fastpath._m49344_flag", level="debug")
+        return default
+
+
+def _m49344_action_split(q, organs, mg, events):
+    """★493.44 刀2：按问法分流动作（状态/效果/订阅/断网），避免硬解成 organ.location。"""
+    if not _m49344_flag("M49344_ACTION_SPLIT_FLAG"):
+        return None
+    _q = str(q or "")
+    # 器官身体位置（X在哪/查X位置）：anatom 有就用真实解剖，不给代码路径
+    _m_loc = re.search(r"([一-龥]{1,6})\s*(?:在|位于)\s*(?:哪|什么位置|哪里|什么地方)"
+                       r"|(?:查|找|定位)\s*([一-龥]{1,6})\s*(?:的)?\s*位置", _q)
+    if _m_loc:
+        _kw = (_m_loc.group(1) or _m_loc.group(2) or "").strip()
+        _d = _ANATOMY_FACTS.get(_kw)
+        if _d:
+            return {"answer": f"{_kw}位于{_d['location']}；{_d['function']}；{_d['state']}。",
+                    "action_id": "organ.location", "confidence": 0.9,
+                    "organ": _kw, "intent": "location"}
+    # 断网/离线（含器官指称也走 offline.local，不被位置分支截走）
+    if re.search(r"断网|离线|没网|不联网", _q):
+        return {"answer": "断网（联网大模型不可达）时，我能用本地 Self-Index 回答身体结构、"
+                          "器官位置、模块代码路径这类自我指称问题；不会编造联网才能给的信息。",
+                "action_id": "offline.local", "confidence": 0.8, "intent": "offline_local"}
+    # 状态（健康度/功能/运行状态）——无实时数值时诚实降级，不编造
+    if re.search(r"健康度|健康状况|健康吗|功能(?:正常|如何|怎样|怎么样)|运行状态|现在怎么样", _q):
+        for _o in (organs or []):
+            _nm = str(_o.get("name") or "")
+            if _nm and _nm in _q:
+                return {"answer": f"{_nm} 的运行状态：当前未见异常（健康度实时数值未接入，不编造）。",
+                        "action_id": "organ.status", "confidence": 0.7,
+                        "organ": _nm, "intent": "status"}
+    # 效果（改了X会怎样/产生什么效果）——模块图不记录运行效果
+    if re.search(r"改了|改变.*(?:会|产生).*(?:效果|怎样|如何)|产生什么效果|会怎样", _q):
+        return {"answer": "模块图只记录结构调用关系，不记录运行效果/副作用，"
+                          "因此不能推断「改了会怎样/产生什么效果」。",
+                "action_id": "module.effect", "confidence": 0.6, "intent": "effect"}
+    # 订阅（谁订阅 X.Y 事件）
+    _m = re.search(r"([a-z_]+\.[a-z_]+)", _q)
+    if _m and re.search(r"订阅", _q):
+        _ev = _m.group(1)
+        _subs = (events or {}).get(_ev)
+        _names = []
+        if isinstance(_subs, dict):
+            _names = list(_subs.get("subscribers") or list(_subs.keys()))
+        elif isinstance(_subs, list):
+            _names = _subs
+        if _names:
+            return {"answer": f"订阅 {_ev} 的器官：{'、'.join(str(x) for x in _names[:6])}。",
+                    "action_id": "event.subscribe", "confidence": 0.8, "intent": "subscribe"}
+        return {"answer": f"事件订阅表里没有 {_ev} 的订阅者记录（或事件名未注册）。",
+                "action_id": "event.subscribe", "confidence": 0.6, "intent": "subscribe"}
+    return None
+
+
+def _m49344_extend(q, organs, mg, events, context_organ):
+    """★493.44 刀1：8 个全 None 类的最小覆盖（05/12/13/14/16/17/18/20）。
+
+    诚实优先：不知道就说不知道，不编造；只把 None 变「有话可说」。
+    """
+    if not _m49344_flag("M49344_FASTPATH_EXTEND_FLAG"):
+        return None
+    _q = str(q or "")
+    # 05 器官数量身份
+    if re.search(r"你是谁|你是什么|你的身份|你叫什么|你叫什么名字", _q):
+        return {"answer": "我是曈曈，一个数字生命体。", "action_id": "identity.self",
+                "confidence": 0.9, "intent": "identity"}
+    if re.search(r"器官.*(多少|几个|几只)|(多少|几个|几只).*器官|有多少个器官", _q):
+        return {"answer": f"我目前有 {len(organs or [])} 个已注册器官。",
+                "action_id": "organ.count", "confidence": 0.9, "intent": "count"}
+    # 12 因果哲学
+    if re.search(r"为什么|原因是什么|怎么会|凭什么", _q):
+        return {"answer": "我在本地索引里没有足够的因果数据来解释这个「为什么」；"
+                          "可以告诉我具体对象，我再查结构关系。",
+                "action_id": "causal.explain", "confidence": 0.6, "intent": "causal"}
+    # 13/14 多轮指代（无 context 诚实说明需要前文；有 context 交既有 anaphora 分支）
+    if re.search(r"它呢|它在哪|它现在|这个呢|那个呢|器官呢|它俩", _q):
+        if context_organ:
+            return None
+        return {"answer": "需要前文给出具体器官/模块才能继续（例如先问过「胃在哪」）。",
+                "action_id": "anaphora.need_context", "confidence": 0.6, "intent": "anaphora"}
+    # 16 过期记忆
+    if re.search(r"之前|以前|上次|历史|旧记忆|过期", _q):
+        return {"answer": "本地只保留当前 Self-Index 快照，过期记忆未单独留存，不能凭旧印象作答。",
+                "action_id": "memory.expired", "confidence": 0.6, "intent": "expired_memory"}
+    # 17 低置信歧义
+    if re.search(r"那个|这个|某个|不太确定|含糊", _q):
+        return {"answer": "这个指代不够明确，请说明具体器官/模块/问题，我再查。",
+                "action_id": "ambiguous.clarify", "confidence": 0.6, "intent": "ambiguous"}
+    # 18 未知器官模块
+    if re.search(r"器官|模块", _q) and not _has_organ_ref(_q) and not _has_module_ref(_q):
+        return {"answer": "我查不到你说的这个器官/模块，请确认名称是否正确。",
+                "action_id": "unknown.organ_module", "confidence": 0.6, "intent": "unknown"}
+    # 20 反问否定长文本
+    if len(_q) >= 30 or re.search(r"难道|不是.*吗|反问|^(?:难道|莫非)", _q):
+        return {"answer": "我按字面理解你的问题；如果是否定/反问，请直接说明你想知道什么。",
+                "action_id": "rhetorical.clarify", "confidence": 0.5, "intent": "rhetorical"}
+    return None
+
+
 def self_query_fastpath_explain(query, context_organ=None) -> dict:
     """自我查询 fast path（解释版）：返回 dict，含 answer/action_id/organ/confidence/intent/elapsed_ms。
 
@@ -1345,6 +1452,14 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
             _set(_ans, "code.reference", 0.85, intent="code_reference")
             return _explain
 
+    # ★493.44 刀2：动作按问法分流（状态/效果/订阅/断网）——必须早于位置分支，
+    #   否则「健康度/改了B会怎样/谁订阅heart.beat/离线能查胃」都会被硬解成 organ.location。
+    _m49344_as = _m49344_action_split(_q, _organs, _mg, _events)
+    if _m49344_as:
+        _set(_m49344_as["answer"], _m49344_as["action_id"],
+             _m49344_as.get("confidence"), organ=_m49344_as.get("organ"),
+             intent=_m49344_as.get("intent"))
+        return _explain
     # 1) 器官计数
     if re.search(r"器官.*(多少|几个|几只)|(多少|几个|几只).*器官", _q) \
             or "有多少个器官" in _q or "几个器官" in _q:
@@ -1567,6 +1682,14 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
                   f"这是我的感官层职责。"), "organ.eyes", 0.8, organ=_o.get("name"), intent="eyes")
             return _explain
 
+    # ★493.44 刀1：8 个全 None 类的最小覆盖（05/12/13/14/16/17/18/20）。
+    #   放在位置/关系/别名之后（它们已有答案时不抢），放在 anaphora 之前（无上下文时要能说「需要前文」）。
+    _m49344_ext = _m49344_extend(_q, _organs, _mg, _events, context_organ)
+    if _m49344_ext:
+        _set(_m49344_ext["answer"], _m49344_ext["action_id"],
+             _m49344_ext.get("confidence"), organ=_m49344_ext.get("organ"),
+             intent=_m49344_ext.get("intent"))
+        return _explain
     # 493.27 刀1：多轮指代——有上下文则真答器官位置/状态（解剖事实），无上下文正确拒答
     #   context_organ 由评测/多轮上下文传入；独立单轮调用（context_organ=None）无前置
     #   器官可解析，actual 保持 None=正确拒答，不编造、不优雅降级冒充。

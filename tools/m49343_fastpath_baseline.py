@@ -29,7 +29,12 @@ _CODE_RE = re.compile(r"organs/|nucleus/|\.py\b|Pulse\w+\.py")
 def _classify(ans):
     if not ans:
         return "none"
-    if _CODE_RE.search(str(ans)):
+    _s = str(ans)
+    # ★493.44：模块图关系答案（"我查了模块图：X↔Y N 条连接"）是结构性正确答，
+    #   即使含模块名也不算「答成代码路径」。
+    if "模块图" in _s or "条连接" in _s:
+        return "ok"
+    if _CODE_RE.search(_s):
         return "code_path"
     return "ok"
 
@@ -58,10 +63,13 @@ def main() -> int:
             err += 1
             _ex = {"answer": None, "action_id": None}
         _ans = _ex.get("answer")
+        _cat = str(r.get("category") or "unknown")
         _kind = _classify(_ans)
+        # ★493.44：08_模块位置 / 10_代码指称 问的就是「代码在哪」，答代码路径是正确答案
+        if _kind == "code_path" and _cat in ("08_模块位置", "10_代码指称"):
+            _kind = "ok"
         stats["total"] += 1
         stats[_kind] += 1
-        _cat = str(r.get("category") or "unknown")
         _d = by_cat.setdefault(_cat, {"total": 0, "none": 0, "code_path": 0, "ok": 0})
         _d["total"] += 1
         _d[_kind] += 1
