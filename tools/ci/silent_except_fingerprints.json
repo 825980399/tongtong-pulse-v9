@@ -59,21 +59,7 @@
   "scope": "prod",
   "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）"
  },
- {
-  "path": "organs/brain/PulseInnerWorld.py",
-  "qualname": "_ir_build_context",
-  "nth": 0,
-  "sha16": "6ce1f6546c222372",
-  "tname": "Exception",
-  "kind": "assign",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 569,
-  "legacy_lineno": 565,
-  "match": "migrated(A5五元组)",
-  "scope": "prod",
-  "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）"
- },
+
  {
   "path": "organs/brain/pulse_inner_world_knowledge.py",
   "qualname": "_knowledge_retrieve",
