@@ -81,6 +81,10 @@ def review_path(date_str: str, monitor: str | None = None) -> str:
 #: 493.33 刀1：独立复核渠道（任务书建议值）。**未**盲评前只是渠道占位 +
 #: review_state=pending，绝不冒充已人工复核；抽样脚本不得填 human_label。
 REVIEW_PENDING = "blind_review"
+#: ★493.37 刀2：gold 里这两类是「问位置却答模块路径」的污染 gold（被误标 gold=True，
+#:   如 01_器官位置 13 条、02_器官别名 7 条）。抽样（尤其 gold 对照组）时自动跳过，
+#:   绝不进盲评分母。源行若已带 ``gold_polluted=true`` 亦跳过。
+_GOLD_POLLUTED_CATEGORIES = ("01_器官位置", "02_器官别名")
 #: 493.33 刀1：盲评工具写入的 reviewed_by 必须由此独立身份传入，禁用工具名。
 FORBIDDEN_REVIEWER_TOKENS = ("m49331", "m49332", "m49333", "daily_review",
                              "script", "auto", "machine", "pending")
@@ -118,8 +122,13 @@ def build_review_rows(eval_rows: list[dict], date_str: str,
       min_rows>=5 时返回结果至少 5 条来自非 gold。
     """
     # ★493.34 刀1：抽样框 = 非 gold（生产候选）；gold 仅作可选对照。
+    # ★493.37 刀2：gold 里 01/02 两类是「问位置却答模块路径」的污染 gold（误标 gold=True），
+    #   抽样时自动跳过（源行 gold_polluted=true 亦跳过），绝不进盲评分母。
     _nongold = [r for r in eval_rows if not r.get("gold")]
-    _gold = [r for r in eval_rows if r.get("gold")]
+    _gold = [r for r in eval_rows
+             if r.get("gold")
+             and not r.get("gold_polluted")
+             and str(r.get("category") or "") not in _GOLD_POLLUTED_CATEGORIES]
 
     def _strat(pool: list[dict], n: int) -> tuple[list[dict], int]:
         _by_cat: dict[str, list[dict]] = {}
@@ -370,10 +379,27 @@ def main() -> int:
     _ap.add_argument("--today", default="", help="测试可注入『今天』（仅供隔离单测）")
     _ap.add_argument("--regenerate", action="store_true",
                      help="按新轮转机制重建当天抽样（只允许当天，保留人工盲评行）")
+    _ap.add_argument("--dry-run", action="store_true",
+                     help="只打印抽样池统计（non-gold/gold/gold_polluted），不写文件")
     _ns = _ap.parse_args()
     if _ns.summary:
         _s = summary(_ns.monitor or None, _ns.today or None)
         print(json.dumps(_s, ensure_ascii=False, indent=2))
+        return 0
+    if _ns.dry_run:
+        # ★493.37 刀2：抽样池自检——确认非 gold 为主、01/02 污染 gold 被单独隔离。
+        _eval = _load_eval(_ns.eval or None)
+        _nongold = [r for r in _eval if not r.get("gold")]
+        _gold = [r for r in _eval if r.get("gold")]
+        _polluted = [r for r in _gold if r.get("gold_polluted")
+                     or str(r.get("category") or "") in _GOLD_POLLUTED_CATEGORIES]
+        _clean_gold = [r for r in _gold if r not in _polluted]
+        print(json.dumps({
+            "total": len(_eval), "nongold": len(_nongold),
+            "gold": len(_gold), "gold_polluted": len(_polluted),
+            "gold_clean": len(_clean_gold),
+            "sample_pool": "nongold", "dry_run": True,
+        }, ensure_ascii=False, indent=2))
         return 0
     _r = create_daily(_ns.date or None, _ns.min, _ns.monitor or None,
                       _ns.eval or None, _ns.refresh, _ns.today or None,

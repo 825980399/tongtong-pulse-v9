@@ -214,10 +214,12 @@ def test_dao3_daily_review_creates_dated_file(tmp_path):
     import tools.m49331_daily_review as dr
     _eval = str(tmp_path / "eval.jsonl")
     with open(_eval, "w", encoding="utf-8") as _f:
+        # ★493.37 刀2：抽样池已是「非 gold 优先」（493.34 刀1），测试数据须含非 gold，
+        #   否则全 gold 池抽不出复核行（旧数据在全 gold 时代成立，非本批 bug）。
         for _i in range(20):
             _f.write(json.dumps({
-                "id": f"g{_i}", "query": f"问{_i}",
-                "category": f"cat{_i % 5}", "gold": True,
+                "id": f"n{_i}", "query": f"问{_i}",
+                "category": f"cat{_i % 5}", "gold": _i >= 10,
                 "expected_organ": "胃", "expected_action": "organ.location",
                 "expect_answer_contains": None, "actual_answer": "胃在左上腹",
                 "labeled_correct": True}, ensure_ascii=False) + "\n")
@@ -226,6 +228,10 @@ def test_dao3_daily_review_creates_dated_file(tmp_path):
     assert _r["error_rate"] == 0.0
     assert os.path.basename(_r["path"]) == "eval_review_20261113.jsonl"
     _rows = dr._load_review(_r["path"])
+    # ★493.37 刀2：非 gold 占主体（≥7/10），且不抽 01/02 类 gold 污染
+    assert sum(1 for r in _rows if not r.get("gold")) >= 7, "非 gold 应占主体"
+    assert all(str(r.get("category") or "") not in ("01_器官位置", "02_器官别名")
+               or not r.get("gold") for r in _rows), "不应抽到 01/02 类 gold 污染"
     assert all(r["review_date"] == "20261113" for r in _rows)
     # 493.33 刀1：抽样脚本只留空，不得自动填人工标签 / 不得自报已复核。
     assert all(r["human_label"] == "" for r in _rows)
