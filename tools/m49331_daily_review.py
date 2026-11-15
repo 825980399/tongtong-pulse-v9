@@ -370,7 +370,11 @@ def summary(monitor: str | None = None, today: str | None = None) -> dict:
             "streak_dates": _best_dates,
             "next_expected_date": _next,
             "consecutive_under_5pct": _best,
-            "three_day_ok": _best >= 3}
+            "three_day_ok": _best >= 3,
+            # ★493.41 刀1：连续 7 天达标判定，且窗口从 D4（20261118）起算，不复用 D1-D3。
+            "seven_day_ok": (_best >= 7 and bool(_best_dates)
+                             and _best_dates[0] >= "20261118"),
+            "seven_day_window_start": "20261118"}
 
 
 def main() -> int:
