@@ -123,13 +123,63 @@ def mark_legacy(path):
                 silent_exc(_e, where="m49334_ab_upgrade.mark_legacy:json", level="debug")
                 _rows.append(_line)
                 continue
-            if _r.get("source") != "dual_channel_ab" and not _r.get("legacy"):
-                _r["legacy"] = True
-                _n += 1
+            # ★493.37 刀3：A/B legacy 精确定义 —— 只有「非双渠道真对比、且 winner=b /
+            #   来源 offline_local_fallback」的早期假样本才算 A/B legacy（剔除真值统计）；
+            #   semantic_lesson 等其它存量行只标 legacy_type，不计入 A/B legacy 分母。
+            if _r.get("source") == "dual_channel_ab":
+                pass  # 真实双渠道，不动
+            elif (_r.get("winner") == "b"
+                  or _r.get("provenance") == "offline_local_fallback"):
+                if not _r.get("legacy"):
+                    _r["legacy"] = True
+                    _n += 1
+            elif _r.get("ts") is not None and _r.get("winner") is None:
+                # 带 ts 的 winner=None 影子记录（semantic_lesson 等旧格式）不属 A/B 假样本，
+                # 只标 legacy_type，不进 A/B legacy 分母。
+                _r.setdefault("legacy_type", "semantic_lesson")
+            else:
+                # 无 ts 的早期存量（A/B 无真答案）仍属 A/B legacy，剔除真值统计。
+                if not _r.get("legacy"):
+                    _r["legacy"] = True
+                    _n += 1
             _rows.append(json.dumps(_r, ensure_ascii=False))
     with open(path, "w", encoding="utf-8") as _f:
         _f.write("\n".join(_rows) + "\n")
     return _n
+
+
+def summarize_ab(path):
+    """★493.37 刀3：A/B 真值统计（自动排除 legacy=true 的行）。
+
+    返回 {total, legacy, real, real_winners, dual_channel_rows, all_real_winner_none}。
+    ``real`` = not legacy（真实分母）；``dual_channel_rows`` = 其中 source=dual_channel_ab。
+    """
+    _rows = []
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as _f:
+            for _line in _f:
+                _line = _line.strip()
+                if not _line:
+                    continue
+                try:
+                    _rows.append(json.loads(_line))
+                except Exception as _e:
+                    silent_exc(_e, where="m49334_ab_upgrade.summarize_ab:json", level="debug")
+    _legacy = [r for r in _rows if r.get("legacy")]
+    _real = [r for r in _rows if not r.get("legacy")]
+    _winners = {}
+    for _r in _real:
+        _w = str(_r.get("winner"))
+        _winners[_w] = _winners.get(_w, 0) + 1
+    _dual = [r for r in _real if r.get("source") == "dual_channel_ab"]
+    return {
+        "total": len(_rows),
+        "legacy": len(_legacy),
+        "real": len(_real),
+        "real_winners": _winners,
+        "dual_channel_rows": len(_dual),
+        "all_real_winner_none": all(r.get("winner") is None for r in _real),
+    }
 
 
 def build_ab_rows(queries, ch_a, ch_b, out_path, limit=12):
@@ -172,7 +222,13 @@ def main():
     _ap.add_argument("--ch-b", default=_DEFAULT_B)
     _ap.add_argument("--limit", type=int, default=12)
     _ap.add_argument("--queries", nargs="*", default=None)
+    _ap.add_argument("--summarize", action="store_true",
+                     help="只统计 A/B 真值（自动排除 legacy 行）")
     _args = _ap.parse_args()
+
+    if _args.summarize:
+        print(json.dumps(summarize_ab(_COMPARE_REL), ensure_ascii=False, indent=2))
+        return 0
 
     _legacy = mark_legacy(_COMPARE_REL)
     sys.stderr.write(f"legacy 标注: {_legacy} 行\n")
