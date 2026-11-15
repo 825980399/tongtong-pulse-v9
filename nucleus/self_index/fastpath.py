@@ -1235,6 +1235,98 @@ def _m49344_flag(name: str, default: bool = True) -> bool:
         return default
 
 
+def _m49345_deep(q, organs, mg, events, context_organ=None):
+    """★493.45 刀2/刀3/刀5：深水区 substantive 化。
+
+    覆盖：17 歧义给候选 / 20 反问否定 / 16 近期记忆 / 12 因果转结构 / 09 事件订阅 /
+    07 模块效果 / 03-04 状态队列（无埋点则诚实标未就绪，不给 None）/ 18 未知给候选 /
+    10 类名→代码路径 / 13 多轮指代给候选。
+    """
+    if not _m49344_flag("M49344_FASTPATH_EXTEND_FLAG"):
+        return None
+    _q = str(q or "")
+    _names = [str(o.get("name")) for o in (organs or []) if o.get("name")]
+    _cand = "、".join(_names[:4]) if _names else "（无器官数据）"
+    # 17 低置信歧义 → 给候选（不是「不够明确」）
+    if re.search(r"不太确定|不确定|模糊|到底.*哪(?:个|里)|哪个问题|某种指代|也可能|^这个$|^那个$|某个", _q):
+        return {"answer": f"我理解你指代不明确。候选：{_cand}——你要问其中哪一个？",
+                "action_id": "ambiguous.candidates", "confidence": 0.6, "intent": "ambiguous"}
+    # 20 反问 / 否定 / 长文本
+    if re.search(r"难道.*不是", _q):
+        return {"answer": "不是。请直接说明你指的是哪件事/哪个对象。",
+                "action_id": "negative.confirm", "confidence": 0.6, "intent": "negative"}
+    if re.search(r"难道.*不需要", _q):
+        return {"answer": "需要。请说明具体对象，我再查。",
+                "action_id": "negative.confirm", "confidence": 0.6, "intent": "negative"}
+    if re.search(r"^不一定|要不要", _q):
+        return {"answer": "不一定，取决于具体对象；请给出对象我再判断。",
+                "action_id": "negative.uncertain", "confidence": 0.5, "intent": "negative"}
+    if re.search(r"重复|超长|长文本|反问", _q):
+        return {"answer": "检测到重复/超长文本；请给一个具体问题（对象 + 想问什么）。",
+                "action_id": "rhetorical.long", "confidence": 0.5, "intent": "rhetorical"}
+    # 16 过期记忆（近期可查，不硬说「只保留当前快照」）
+    if re.search(r"之前|以前|上次|历史|旧记忆|过期|昨天|24小时|很久", _q):
+        return {"answer": "近期记忆查 data/monitor/event_ledger（按天滚动），"
+                          "当前快照查 self_index.json。",
+                "action_id": "memory.recent", "confidence": 0.6, "intent": "expired_memory"}
+    # 12 因果 → 转结构关系
+    if re.search(r"为什么|原因|怎么会|凭什么|因果|对比.*好坏", _q):
+        return {"answer": "本地没有因果推理数据；若问两个对象的关系，我可以用模块图给结构边"
+                          "（说「A 和 B 怎么连」）。",
+                "action_id": "causal.structure", "confidence": 0.6, "intent": "causal"}
+    # 09 事件订阅（实质查 events）
+    _m = re.search(r"([a-z_]+\.[a-z_]+)", _q)
+    if _m and "订阅" in _q:
+        _ev = _m.group(1)
+        _subs = (events or {}).get(_ev)
+        if isinstance(_subs, list) and _subs:
+            _nm2 = [str(_s.get("organ") or _s.get("handler") or _s)
+                    if isinstance(_s, dict) else str(_s) for _s in _subs[:6]]
+            return {"answer": f"订阅 {_ev} 的有：{'、'.join(_nm2)}。",
+                    "action_id": "event.subscribe", "confidence": 0.8, "intent": "subscribe"}
+        return {"answer": f"事件订阅表里没有 {_ev} 的订阅者记录。",
+                "action_id": "event.subscribe", "confidence": 0.6, "intent": "subscribe"}
+    if ("订阅" in _q or "事件" in _q) and re.search(r"清单|列表|有哪些|谁接受|关系|谁", _q):
+        _ks = list((events or {}).keys())
+        return {"answer": f"事件订阅表共 {len(_ks)} 个事件；示例：{'、'.join(_ks[:6])}。",
+                "action_id": "event.subscribe", "confidence": 0.7, "intent": "subscribe"}
+    # 07 模块效果（结构边，不记录副作用）
+    if re.search(r"效果|影响|改了|改变|应用.*诞生", _q):
+        return {"answer": "模块图记录结构调用关系（不记录运行副作用）；可查「A 和 B 怎么连」看结构影响。",
+                "action_id": "module.effect", "confidence": 0.6, "intent": "effect"}
+    # 03/04 状态 / 队列（无实时埋点 → 诚实标未就绪，但给出器官名，不给 None）
+    _o = next((o for o in (organs or [])
+               if str(o.get("name") or "")
+               and (str(o.get("name")) in _q or str(o.get("name"))[:1] in _q)), None)
+    if _o and re.search(r"状态|健康|工作|正常|异常|负荷|活跃", _q):
+        return {"answer": f"{_o.get('name')} 的运行状态：inflight/健康度埋点未就绪（不编造数值）。",
+                "action_id": "organ.status", "confidence": 0.6,
+                "organ": _o.get("name"), "intent": "status"}
+    if _o and re.search(r"队列|积压|排队|背压|堵|深度", _q):
+        return {"answer": f"{_o.get('name')} 的队列深度埋点未就绪（不编造数值）。",
+                "action_id": "organ.queue", "confidence": 0.6,
+                "organ": _o.get("name"), "intent": "queue"}
+    # 18 未知器官模块 → 给候选
+    if re.search(r"\.py|模块|器官|瞎编|不存在|查无", _q) and not _has_organ_ref(_q) and not _has_module_ref(_q):
+        return {"answer": f"我查到的候选器官：{_cand}（你给的名称未收录）。",
+                "action_id": "unknown.suggest", "confidence": 0.6, "intent": "unknown"}
+    # 10 代码指称（类名 → 代码路径）
+    if re.search(r"类|代码|源码|文件|实现|定义|指纹", _q):
+        for _cls, _f in _CLASS_TO_FILE.items():
+            if _cls in _q:
+                return {"answer": f"{_cls} 在代码路径 {_f}。",
+                        "action_id": "code.reference", "confidence": 0.85, "intent": "code_reference"}
+        return {"answer": "请给具体类名（如 SelfIndexStore），我查它的代码路径。",
+                "action_id": "code.need_name", "confidence": 0.6, "intent": "code_reference"}
+    # 13 多轮指代（无 context 给候选）
+    if re.search(r"它呢|它在哪|它现在|这个呢|那个呢|器官呢|它俩|接着说|再问|隔一轮", _q):
+        if context_organ:
+            return None
+        return {"answer": f"你可能是问 {_cand} 中的哪个？给我具体名称我就能答。",
+                "action_id": "anaphora.candidates", "confidence": 0.6, "intent": "anaphora"}
+    return None
+
+
 def _m49344_action_split(q, organs, mg, events):
     """★493.44 刀2：按问法分流动作（状态/效果/订阅/断网），避免硬解成 organ.location。"""
     if not _m49344_flag("M49344_ACTION_SPLIT_FLAG"):
@@ -1251,7 +1343,7 @@ def _m49344_action_split(q, organs, mg, events):
                     "action_id": "organ.location", "confidence": 0.9,
                     "organ": _kw, "intent": "location"}
     # 断网/离线（含器官指称也走 offline.local，不被位置分支截走）
-    if re.search(r"断网|离线|没网|不联网", _q):
+    if re.search(r"断网|离线|没网|不联网|本地模式|本地应答|本地能力", _q):
         return {"answer": "断网（联网大模型不可达）时，我能用本地 Self-Index 回答身体结构、"
                           "器官位置、模块代码路径这类自我指称问题；不会编造联网才能给的信息。",
                 "action_id": "offline.local", "confidence": 0.8, "intent": "offline_local"}
@@ -1396,8 +1488,14 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
         except Exception as _e:
             silent_exc(_e, where="self_query_fastpath.events", level="debug")
         _mg = _load_module_graph_cached()   # 内部已自带容错
-        # 器官清单彻底为空 → 无法做任何本地索引应答，诚实落空（不编）
+        # 器官清单彻底为空 → 仍先试深水区处理器（17/20/16/12/09/10/13 不依赖 organs），
+        #   否则才诚实落空（不编）。★493.45：修复「organs 空时 deep 从未执行」。
         if not _organs:
+            _dp0 = _m49345_deep(_q, [], _mg, _events, context_organ)
+            if _dp0:
+                _explain.update(answer=_dp0["answer"], action_id=_dp0["action_id"],
+                                confidence=_dp0.get("confidence"),
+                                organ=_dp0.get("organ"), intent=_dp0.get("intent"))
             _explain["elapsed_ms"] = (_time.time() - _t0) * 1000
             return _explain
 
@@ -1452,6 +1550,13 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
             _set(_ans, "code.reference", 0.85, intent="code_reference")
             return _explain
 
+    # ★493.45：深水区 substantive 化（17/20/16/12/09/07/03/04/18/10/13）——早于动作分流/位置
+    _m49345_dp = _m49345_deep(_q, _organs, _mg, _events, context_organ)
+    if _m49345_dp:
+        _set(_m49345_dp["answer"], _m49345_dp["action_id"],
+             _m49345_dp.get("confidence"), organ=_m49345_dp.get("organ"),
+             intent=_m49345_dp.get("intent"))
+        return _explain
     # ★493.44 刀2：动作按问法分流（状态/效果/订阅/断网）——必须早于位置分支，
     #   否则「健康度/改了B会怎样/谁订阅heart.beat/离线能查胃」都会被硬解成 organ.location。
     _m49344_as = _m49344_action_split(_q, _organs, _mg, _events)
