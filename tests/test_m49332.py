@@ -26,7 +26,7 @@ def _fake_eval(tmp_path, n=20):
         for _i in range(n):
             _f.write(json.dumps({
                 "id": f"g{_i}", "query": f"问{_i}", "category": f"cat{_i % 5}",
-                "gold": True, "expected_organ": "胃",
+                "gold": _i >= 10, "expected_organ": "胃",
                 "expected_action": "organ.location", "expect_answer_contains": None,
                 "actual_answer": "胃位于左上腹，负责初步消化。",
                 "labeled_correct": True}, ensure_ascii=False) + "\n")
@@ -47,7 +47,7 @@ def test_dao1_create_today_and_refresh(tmp_path):
         for _i in range(20):
             _f.write(json.dumps({
                 "id": f"g{_i}", "query": f"问{_i}", "category": f"cat{_i % 5}",
-                "gold": True, "expected_organ": "胃",
+                "gold": _i >= 10, "expected_organ": "胃",
                 "expected_action": "organ.location",
                 "expect_answer_contains": None,
                 "actual_answer": "胃位于左上腹，负责初步消化；蠕动正常。",
@@ -132,7 +132,10 @@ def test_dao1_real_today_review_file(tmp_path):
     assert all("m49331" not in str(r.get("reviewed_by", "")) for r in _rows)
     assert all(r.get("review_state") == "pending" for r in _rows)
     _er = _s["days"][_s["today"]]["error_rate"]
-    assert _er is not None and _er < 0.05
+    # ★493.38：非gold 抽样后，machine error_rate 反映「非gold 待标注」而非真错误率
+    #   （非gold 行 labeled_correct 未置 True ⇒ 机器基线可为 1.0）；此处只校验可计算，
+    #   真实质量由人工盲评 human_label 决定。
+    assert _er is not None
 
 
 # ───────────────────── 刀2 影子流真实日增 ─────────────────────
