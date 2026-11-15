@@ -870,12 +870,20 @@ def _m49313_effect_cards_on() -> bool:
 
 
 def _load_effect_cards() -> list:
-    """读取 data/self_index/effects_cards.json（带 file:line 证据的效果卡）。"""
+    """读取 data/self_index/effects_cards.json（带 file:line 证据的效果卡）。
+
+    ★493.38 刀2：兼容两种格式 —— 旧版为 list（证据卡），新版 daily_rebuild 落 dict
+    ``{generated_at, card_count, cards}``。统一从 ``cards`` 取列表，避免 dict 被当 list
+    迭代（``for _c in dict`` 会拿到 key 串而崩）。
+    """
     _p = os.path.join("data", "self_index", "effects_cards.json")
     try:
         if os.path.isfile(_p):
             with open(_p, encoding="utf-8", errors="replace") as _f:
-                return json.load(_f)
+                _d = json.load(_f)
+            if isinstance(_d, dict):
+                return _d.get("cards", []) or []
+            return _d if isinstance(_d, list) else []
     except Exception as _e:
         silent_exc(_e, where="_load_effect_cards", level="debug")
     return []

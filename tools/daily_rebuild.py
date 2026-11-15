@@ -27,9 +27,10 @@ if _ROOT not in sys.path:
 import config  # noqa: E402
 from nucleus._silent_except import silent_exc  # noqa: E402
 
+# ★493.38 刀2：三份产物统一落 data/self_index/（与消费端 fastpath/store 的 DEFAULT_ROOT 对齐）。
 SELF_INDEX_REL = os.path.join("data", "self_index", "self_index.json")
-INTENT_MAP_REL = os.path.join("data", "intent_map.json")
-EFFECTS_CARDS_REL = os.path.join("data", "effects_cards.json")
+INTENT_MAP_REL = os.path.join("data", "self_index", "intent_map.json")
+EFFECTS_CARDS_REL = os.path.join("data", "self_index", "effects_cards.json")
 
 DAILY_REBUILD_HOOK = "m49334_daily_rebuild"
 
@@ -82,9 +83,24 @@ def build_intent_map(out_path: str = INTENT_MAP_REL) -> str | None:
 
 
 def build_effects_cards(out_path: str = EFFECTS_CARDS_REL) -> str | None:
-    """从 self_index/fastpath._ANATOMY_FACTS 派生身体效应卡，落盘 effects_cards.json。"""
+    """从 _ANATOMY_FACTS 派生器官卡，并**保留**已有证据卡（from/to/event）。
+
+    ★493.38 刀2：统一落 data/self_index/（消费端 fastpath 读此处）；写入前读取同路径旧文件，
+    保留其中带 from/to 的「证据卡」（493.13/493.16 生成的 file:line 效果卡），避免路径统一
+    后把旧证据卡覆盖丢失。新器官卡（organ/system/location/function/state）追加在后。
+    """
     from nucleus.self_index.fastpath import _ANATOMY_FACTS
-    _cards = []
+    _existing = []
+    if os.path.isfile(out_path):
+        try:
+            with open(out_path, encoding="utf-8") as _f:
+                _old = json.load(_f)
+            _existing = _old.get("cards", []) if isinstance(_old, dict) else _old
+            _existing = [c for c in _existing
+                         if isinstance(c, dict) and c.get("from") and c.get("to")]
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="daily_rebuild.effects_cards.read_old", level="debug")
+    _cards = list(_existing)
     for _organ, _v in _ANATOMY_FACTS.items():
         _cards.append({
             "organ": _organ,
