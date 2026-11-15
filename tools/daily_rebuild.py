@@ -38,6 +38,30 @@ def _now_str():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+DAILY_REVIEW_LOG_REL = os.path.join("data", "monitor", "daily_review_run_log.jsonl")
+
+
+def _log_daily_review(result) -> None:
+    """★493.37 刀1：记录每日复核生成的日期/条数/路径，可追溯（数据文件，gitignored）。"""
+    _path = os.path.join(_ROOT, DAILY_REVIEW_LOG_REL)
+    _dir = os.path.dirname(_path)
+    if _dir:
+        os.makedirs(_dir, exist_ok=True)
+    _rec = {
+        "ts": _now_str(),
+        "date": (result or {}).get("date"),
+        "path": (result or {}).get("path"),
+        "added": (result or {}).get("added"),
+        "after": (result or {}).get("after"),
+        "ok": (result or {}).get("ok"),
+    }
+    try:
+        with open(_path, "a", encoding="utf-8") as _f:
+            _f.write(json.dumps(_rec, ensure_ascii=False) + "\n")
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="daily_rebuild.log_daily_review", level="debug")
+
+
 def build_self_index(root: str | None = None) -> str | None:
     """重建并落盘 Self-Index（store.build() 自带 generated_at）。"""
     from nucleus.self_index.store import SelfIndexStore
@@ -117,11 +141,21 @@ def run_daily_rebuild() -> dict:
         _ab = expand_daily(limit=5)
     except Exception as _e:  # noqa: BLE001
         silent_exc(_e, where="daily_rebuild.ab_expand", level="warning")
+    # ★493.37 刀1：每日复核文件生成（每日自动化做真；活体 DailyScheduler 每日钩子调用）。
+    #   幂等：create_daily 按 id 去重、只增不改历史日；_log_daily_review 留痕可追溯。
+    _review = None
+    try:
+        from tools.m49331_daily_review import create_daily as _create_daily
+        _review = _create_daily()
+        _log_daily_review(_review)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="daily_rebuild.daily_review", level="warning")
     return {
         "self_index": _a,
         "intent_map": _b,
         "effects_cards": _c,
         "ab_expand": _ab,
+        "daily_review": _review,
         "generated_at": _now_str(),
     }
 
