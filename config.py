@@ -5603,6 +5603,11 @@ CODE_QUALITY_CONFIG = {
 # 红线：全部为静态分析，不触发任何运行时保存/加载；启动时只初始化、**不自动分析**。
 ENABLE_SELF_AWARENESS_ENGINE = True          # 引擎总开关（关闭时 run_all_analyses 直接返回）
 SELF_AWARENESS_TIMEOUT_SEC = 30              # 单个分析器超时（秒），超时打 WARNING 并跳过
+# ★493.40 刀2/刀4（Q4/Q3 收口·方案A）：SelfAwarenessProfile 是**诊断产物、不进决策**。
+#   全仓实测无生产消费者（organs/ 与 main.py 0 命中，仅 self_awareness 自身 + 测试引用）。
+#   Q4：不指定假消费点，明确标注 + 开关默认 False；
+#   Q3：「自我模型参与决策」判据删除（SelfIndex 是只读问答设计，无决策消费点）。
+SELF_AWARENESS_PRODUCTION_CONSUMER = False
 
 # ★第405批 刀1：分析器超时分级 / 分片 / 缓存 / 异步 =========================
 # 背景（烛微406 实测）：5 个分析器此前**串行 + 统一 30s 超时**。call_graph 单跑
