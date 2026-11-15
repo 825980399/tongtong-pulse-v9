@@ -300,6 +300,8 @@ def summary(monitor: str | None = None, today: str | None = None) -> dict:
             if not (_date.isdigit() and len(_date) == 8):
                 continue  # eval_review_49324.jsonl 这类旧固定文件不算按日文件
             _rows = _load_review(os.path.join(_d, _n))
+            # ★493.38 刀1：整文件 void（如 gold 污染作废的 1114）不计入连续天数，仅留档可追溯。
+            _void = bool(_rows) and all(bool(r.get("void")) for r in _rows)
             _wrong = sum(1 for r in _rows if not r.get("machine_labeled_correct"))
             # ★493.33 刀1：独立复核态统计。machine_error_rate 只是机器基线，
             #   真正能进「连续 N 天」分母的必须是**人工盲评回填**的行。
@@ -312,6 +314,9 @@ def summary(monitor: str | None = None, today: str | None = None) -> dict:
                 _rv and not any(_t in _rv.lower() for _t in FORBIDDEN_REVIEWER_TOKENS)
                 for _rv in _reviewers)
             _days[_date] = {
+                "void": _void,
+                "invalid_reason": next((r.get("invalid_reason") for r in _rows
+                                        if r.get("invalid_reason")), None),
                 "rows": len(_rows), "wrong": _wrong,
                 "error_rate": round(_wrong / len(_rows), 4) if _rows else None,
                 "dated_rows": sum(1 for r in _rows if r.get("review_date") == _date),
@@ -336,7 +341,8 @@ def summary(monitor: str | None = None, today: str | None = None) -> dict:
         _o = _day_ordinal(_dt)
         _d = _days[_dt]
         # 连续日段必须：日历相邻 + 全部行独立盲评 + 人工错误率 <5% + ≥10 不同 id
-        _ok = (_d["independent_review"]
+        _ok = (not _d["void"]
+               and _d["independent_review"]
                and _d["human_error_rate"] is not None
                and _d["human_error_rate"] < 0.05
                and _d["rows"] >= _DEFAULT_MIN
