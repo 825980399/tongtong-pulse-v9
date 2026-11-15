@@ -9568,6 +9568,9 @@ ENABLE_M4939_ORGAN_ROUTE = True               # 刀4：QICA organ_disambiguation
 # 纪律：每刀独立开关；关 → 逐字回旧行为（None 率 73.3% / 代码路径率 20%）。
 M49344_FASTPATH_EXTEND_FLAG = True   # 刀1：8 个全 None 类补处理器（05/12/13/14/16/17/18/20）
 M49344_ACTION_SPLIT_FLAG = True      # 刀2：动作选择按问法分流（status/effect/subscribe/offline）
+
+# ── 493.45 批 实质回答率 + 深水区 + 灰度 ──
+M49345_FASTPATH_GRAY_PERCENT = 1     # 刀6：fastpath 灰度比例（shadow→1% 真实流量；指标见 m49341 日报）
 ENABLE_M4939_READ_ACTION_FIX = True           # 刀5：read 动作生产口径修复（描述符 + executor 兜底）
 ENABLE_M4939_OFFLINE_LAYER_ORDER = True       # 刀6：断网兜底 L0→L1→L2→L3 分层顺序与让位
 ENABLE_M4939_ANAPHORA_RESOLVE = True          # 刀7：上下文指代最小消解（它/那个 绑定上轮器官）

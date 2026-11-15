@@ -31,8 +31,30 @@ from nucleus.self_index.fastpath import self_query_fastpath_explain  # noqa: E40
 
 _REVIEW = os.path.join(_ROOT, "data", "monitor", "eval_review_20261115.jsonl")
 #: ★493.43：中性 prompt（**非**医学助手），避免重演 493.35 的口径污染。
-_SYSTEM = ("你是曈曈，一个数字生命体。用一句简洁中文回答用户的问题；"
-           "如果不确定就直说不知道，不要编造。")
+_SYSTEM_BASE = (
+    "【身份与边界】你是曈曈，一个数字生命体（框架 PulseNet）。"
+    "能答：自身器官结构/状态、模块关系/位置、事件订阅、离线本地能力。"
+    "不能答：没有的运行效果/因果推理/实时健康数值。\n"
+    "【自我快照】{snapshot}\n"
+    "【答题规则】问位置给代码路径；问状态给运行态；问关系给模块图边；"
+    "找不到就说「没有这个模块」；不确定就说不知道，不编造。"
+)
+
+
+def _build_snapshot():
+    """★493.45 刀4：从 self_index/organs_runtime 结构化生成自我快照（不手写）。"""
+    try:
+        from nucleus.self_index.store import SelfIndexStore
+        _o = SelfIndexStore().organs_runtime() or {}
+        _orgs = [str(x.get("name")) for x in (_o.get("organs") or []) if x.get("name")]
+        return f"器官数 {len(_orgs)}；前10：{'、'.join(_orgs[:10])}。"
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49343_reanswer.snapshot", level="debug")
+        return "器官数据暂不可用。"
+
+
+def _system() -> str:
+    return _SYSTEM_BASE.format(snapshot=_build_snapshot())
 _CH = "zhipu"
 _BACKUP = ["zhipu-glm-47", "modelscope-qwen-plus", "zhipu-47-flash", "modelscope"]
 
@@ -54,7 +76,7 @@ def _call_llm(query: str, name: str):
     _body = json.dumps({
         "model": _model,
         "messages": [
-            {"role": "system", "content": _SYSTEM},
+            {"role": "system", "content": _system()},
             {"role": "user", "content": query},
         ],
         "max_tokens": 200,
