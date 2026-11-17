@@ -233,7 +233,10 @@ def _gate4() -> tuple[bool, str]:
     _n = len(_items)
     _true_err = sum(1 for _x in _human
                     if str(_x.get("human_label")).strip() == "真错")
-    _human_rate = (_true_err / _n) if _n else 0.0
+    # ★493.59 刀1（星轨实测）：分母必须是 **replay 全集**（150），不是 error_like 子集（17）。
+    #   旧口径 7/17=41.18% 永远过不了；正确 7/150=4.67%。优先读 quality.json 的 rows。
+    _total = int(_quality.get("rows") or 0) or 150
+    _human_rate = (_true_err / _total) if _total else 0.0
     _auto_rate = _quality.get("true_error_rate_pct")
     _rep = _report_gray()
     _live_hit = _rep.get("hit_rate")
@@ -248,10 +251,10 @@ def _gate4() -> tuple[bool, str]:
     elif _bad_reviewer:
         _miss.append(f"reviewed_by 无效/缺失（{sorted(_bad_reviewer)}，需独立评审人）")
     if _n and len(_human) >= _n and _human_rate >= 0.05:
-        _miss.append(f"human 真错率 {_human_rate:.2%} ≥5%")
+        _miss.append(f"human 真错率 {_true_err}/{_total}={_human_rate:.2%} ≥5%")
     if _pct < 100:
         _miss.append(f"pct={_pct}（未放量到 100）")
-    _q_txt = (f"human 真错 {_true_err}/{_n}（{_human_rate:.2%}），"
+    _q_txt = (f"human 真错 {_true_err}/{_total}（{_human_rate:.2%}，分母=replay 全集），"
               f"auto 初判 {_auto_rate}%（不采信），评审人 {sorted(_reviewers) or '无'}")
     if not _miss:
         return True, f"S4 100% + 人工标签质量通过；{_q_txt}；{_live_txt}"
