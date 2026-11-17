@@ -116,6 +116,14 @@ def observe(limit: int = 2000) -> dict:
                    and isinstance(r.get("elapsed_ms"), (int, float))
                    and r.get("would_answer") is not None]
 
+    # ★493.56 刀3-2（烛微 E10）：当日样本数 + 达标判据（1% 下太稀，一眼看出够不够）
+    import time as _t
+    _today_start = _t.mktime(_t.strptime(_t.strftime("%Y-%m-%d"), "%Y-%m-%d"))
+    _today_rows = sum(1 for r in _rows
+                      if isinstance(r.get("ts"), (int, float))
+                      and float(r["ts"]) >= _today_start)
+    _gate_n = 30
+
     _issues: list[str] = []
     if _pct > 0 and _expose_rate is not None and _expose_rate > max(2.0, _pct * 2):
         _issues.append(f"暴露率 {_expose_rate}% 超 2×pct({_pct}%)")
@@ -129,10 +137,14 @@ def observe(limit: int = 2000) -> dict:
         "gray_review_rows": len(_rev), "gray_error_rate": _err,
         "gray_latency_p95_ms": _p95(_lat),
         "shadow_latency_p95_ms": _p95(_shadow_lat),
+        "today_rows": _today_rows,
+        "today_gate_threshold": _gate_n,
+        "today_gate": ("够（≥30）" if _today_rows >= _gate_n
+                       else f"不够（{_today_rows}/{_gate_n}，还差 {_gate_n - _today_rows} 条）"),
         "status": "ok" if _ok else ("no_traffic" if _pct <= 0 or not _gray else "issue"),
         "issues": _issues,
         "note": ("pair 级为理论暴露（同 session 同 query 稳定）；request 级按每次请求重算，"
-                 "更接近真实暴露率"),
+                 "更接近真实暴露率；样本不够时用 tools/m49356_replay_eval.py 出离线基线"),
     }
 
 
