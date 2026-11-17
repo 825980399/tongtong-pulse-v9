@@ -37,9 +37,12 @@ def test_m49355_knife1_gate3_filters_fake_rows(tmp_path, monkeypatch):
     _write_jsonl(os.path.join(_m, "eval_review_20261114.jsonl"),
                  [{"human_label": "true", "reviewed_by": "xiaolin", "void": True}] * 10)
     # ④ 真正有效：1116 的 7 true + 3 partial
+    #    ★493.57 刀2：新口径要求「来源真实 + 时间可追溯」，故补 answer_source/review_date
+    _base = {"reviewed_by": "xiaolin", "answer_source": "live",
+             "review_date": "20261116"}
     _write_jsonl(os.path.join(_m, "eval_review_20261116.jsonl"),
-                 [{"human_label": "true", "reviewed_by": "xiaolin"}] * 7
-                 + [{"human_label": "partial", "reviewed_by": "xiaolin"}] * 3)
+                 [{**_base, "human_label": "true"}] * 7
+                 + [{**_base, "human_label": "partial"}] * 3)
     monkeypatch.setattr(gate, "_DATA", str(tmp_path))
     _ok, _detail = gate._gate3()
     assert _ok is False, "10/90 不应达标"
@@ -52,7 +55,8 @@ def test_m49355_knife1_gate3_filters_fake_rows(tmp_path, monkeypatch):
 def test_m49355_knife1_gate3_accepts_real_rows(tmp_path, monkeypatch):
     _m = _mon(tmp_path)
     _write_jsonl(os.path.join(_m, "eval_review_20261116.jsonl"),
-                 [{"human_label": "true", "reviewed_by": "xiaolin"}] * 10)
+                 [{"human_label": "true", "reviewed_by": "xiaolin",
+                   "answer_source": "live", "review_date": "20261116"}] * 10)
     monkeypatch.setattr(gate, "_DATA", str(tmp_path))
     _ok, _detail = gate._gate3()
     assert "样本 10/90" in _detail and "0.0%" in _detail
@@ -89,13 +93,16 @@ def test_m49355_knife2_gate6_no_zero_anymore(tmp_path, monkeypatch):
 # ── 刀3：gate5 影子基线 ──
 
 def test_m49355_knife3_gate5_ratio_ok(tmp_path, monkeypatch):
+    """★493.57 口径：基线 = replay p95；live-only = origin=live 的行。"""
     _m = _mon(tmp_path)
-    _rows = ([{"answer_source": "local_gray", "elapsed_ms": 100,
-               "would_answer": {}}] * 10
-             + [{"answer_source": None, "elapsed_ms": 100,
-                 "would_answer": {}}] * 10)
+    with open(os.path.join(str(tmp_path), "m49356_replay_eval.json"), "w",
+              encoding="utf-8") as _f:
+        json.dump({"latency_p95_ms": 100.0}, _f)
+    _rows = [{"origin": "live", "elapsed_ms": 100, "answer_source": None}
+             for _ in range(10)]
     _write_jsonl(os.path.join(_m, "self_query_shadow.jsonl"), _rows)
     monkeypatch.setattr(gate, "_DATA", str(tmp_path))
+    monkeypatch.setattr(gate, "_TMP", str(tmp_path))
     _ok, _detail = gate._gate5()
     assert _ok is True, _detail
     assert "1.00×" in _detail
@@ -103,12 +110,14 @@ def test_m49355_knife3_gate5_ratio_ok(tmp_path, monkeypatch):
 
 def test_m49355_knife3_gate5_ratio_fail(tmp_path, monkeypatch):
     _m = _mon(tmp_path)
-    _rows = ([{"answer_source": "local_gray", "elapsed_ms": 300,
-               "would_answer": {}}] * 10
-             + [{"answer_source": None, "elapsed_ms": 100,
-                 "would_answer": {}}] * 10)
+    with open(os.path.join(str(tmp_path), "m49356_replay_eval.json"), "w",
+              encoding="utf-8") as _f:
+        json.dump({"latency_p95_ms": 100.0}, _f)
+    _rows = [{"origin": "live", "elapsed_ms": 300, "answer_source": None}
+             for _ in range(10)]
     _write_jsonl(os.path.join(_m, "self_query_shadow.jsonl"), _rows)
     monkeypatch.setattr(gate, "_DATA", str(tmp_path))
+    monkeypatch.setattr(gate, "_TMP", str(tmp_path))
     _ok, _detail = gate._gate5()
     assert _ok is False, "3.00× 应 FAIL"
     assert "3.00×" in _detail
@@ -118,6 +127,7 @@ def test_m49355_knife3_gate5_missing_baseline(tmp_path, monkeypatch):
     _m = _mon(tmp_path)
     _write_jsonl(os.path.join(_m, "self_query_shadow.jsonl"), [])
     monkeypatch.setattr(gate, "_DATA", str(tmp_path))
+    monkeypatch.setattr(gate, "_TMP", str(tmp_path))
     _ok, _detail = gate._gate5()
     assert _ok is False
-    assert "基线缺失" in _detail and "self_query_shadow.jsonl" in _detail
+    assert "replay 基线缺失" in _detail

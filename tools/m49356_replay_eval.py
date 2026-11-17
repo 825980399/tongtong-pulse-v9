@@ -107,13 +107,112 @@ def replay(source: str | None = None, limit: int = 150) -> dict:
     }
 
 
+# ══════════════════════════════════════════════════════════════════
+# 493.57 刀1：error_like（none+code_path）逐条拆分 + 三分类 + 质量线重判
+# ══════════════════════════════════════════════════════════════════
+
+def _split_label(row: dict, cls: str, guard_reason) -> tuple[str, str]:
+    """三分类：合理拒答 / 真错 / 口径错（规则可解释，人工可覆盖）。
+
+    规则（保守：宁可算「真错」，不把真错洗成合理）：
+      1. **口径错**：答 `code_path` 但 category 本身就在问代码路径（08_模块位置/10_代码指称）
+         —— 是分类器把「正确答代码路径」判成了 bad；
+      2. **合理拒答**：`_guard_reason == no_self_reference`——本来就不该 fastpath 答；
+      3. 其余 → **真错**（该答却没答对）。
+    """
+    _cat = str(row.get("category") or "")
+    if cls == "code_path" and _cat.startswith(("08_", "10_")):
+        return "口径错", "问的就是代码路径，分类器把正确答判成 code_path"
+    if guard_reason == "no_self_reference":
+        return "合理拒答", "无自我指涉，fastpath 本就不该答"
+    if cls == "none":
+        return "真错", "自我指涉问法但 fastpath 未给出答案"
+    return "真错", "答了代码路径但不是问代码路径的类"
+
+
+def split_17(source: str | None = None, limit: int = 150,
+             out_dir: str | None = None) -> dict:
+    """把 error_like（none+code_path）导出成可人工标注清单 + 质量线重判。
+
+    质量线（任务书刀1）：`真错 / 总样本 < 5%` 才判「replay 质量通过」。
+    """
+    from nucleus.self_index.fastpath import _guard_reason, self_query_fastpath_explain
+    from tools.m49345_fourway import classify
+
+    _src = source or next((p for p in _SOURCES if os.path.isfile(p)), "")
+    if not _src or not os.path.isfile(_src):
+        return {"error": "no_source"}
+    _rows = _load(_src, limit)
+    _items: list[dict] = []
+    for _r in _rows:
+        _q = str(_r.get("query") or "")
+        try:
+            _ex = self_query_fastpath_explain(_q) or {}
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="m49357_split.explain", level="debug")
+            _ex = {}
+        _ans = str(_ex.get("answer") or "")
+        _cls = classify(_ans, _r.get("category"))
+        if _cls not in ("none", "code_path"):
+            continue
+        _guard = None
+        try:
+            _guard = _guard_reason(_q)
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="m49357_split.guard", level="debug")
+        _label, _why = _split_label(_r, _cls, _guard)
+        _items.append({
+            "id": _r.get("id"), "query": _q, "category": _r.get("category"),
+            "answer_class": _cls, "answer": _ans[:300],
+            "guard_reason": _guard,
+            "auto_label": _label, "auto_reason": _why,
+            "human_label": "", "review_note": "",
+        })
+
+    _n = len(_rows) or 1
+    _cnt = {"合理拒答": 0, "真错": 0, "口径错": 0}
+    for _x in _items:
+        _cnt[_x["auto_label"]] = _cnt.get(_x["auto_label"], 0) + 1
+    _true_err_rate = _cnt["真错"] / _n
+    _ok = _true_err_rate < 0.05
+    _out = out_dir or _OUT_DIR
+    os.makedirs(_out, exist_ok=True)
+    _split_p = os.path.join(_out, "m49357_replay_17_split.jsonl")
+    with open(_split_p, "w", encoding="utf-8") as _f:
+        for _x in _items:
+            _f.write(json.dumps(_x, ensure_ascii=False) + "\n")
+    return {
+        "source": os.path.relpath(_src, _ROOT), "rows": len(_rows),
+        "error_like_rows": len(_items), "split_counts": _cnt,
+        "true_error_rate_pct": round(_true_err_rate * 100, 2),
+        "quality_line_pct": 5.0, "passed": bool(_ok),
+        "split_path": _split_p,
+        "detail": (f"error_like {len(_items)} 条：合理拒答 {_cnt['合理拒答']} / "
+                   f"真错 {_cnt['真错']} / 口径错 {_cnt['口径错']}；"
+                   f"真错率 {_true_err_rate:.2%}（<5% 才通过）"),
+        "note": "auto_label 为规则初判，human_label 留空供人工复核（路灯不代填）",
+    }
+
+
 def main() -> int:
-    _ap = argparse.ArgumentParser(description="493.56 离线 replay 质量基线（只读）")
+    _ap = argparse.ArgumentParser(description="493.56/493.57 离线 replay 质量基线 + 17 条拆分")
     _ap.add_argument("--source", default="", help="eval jsonl 路径（缺省自动选）")
     _ap.add_argument("--limit", type=int, default=150)
+    _ap.add_argument("--split-17", action="store_true",
+                     help="★493.57 刀1：导出 error_like 逐条清单 + 三分类 + 质量线重判")
     _ap.add_argument("--out-dir", default="")
     _ns = _ap.parse_args()
     try:
+        if _ns.split_17:
+            _sp = split_17(_ns.source or None, _ns.limit, _ns.out_dir or None)
+            print(json.dumps(_sp, ensure_ascii=False, indent=2))
+            if _sp.get("error"):
+                return 1
+            _qp = os.path.join(_ns.out_dir or _OUT_DIR, "m49357_replay_quality.json")
+            with open(_qp, "w", encoding="utf-8") as _f:
+                json.dump(_sp, _f, ensure_ascii=False, indent=2)
+            print(f"\n[m49357] {'PASS' if _sp['passed'] else 'FAIL'}；清单 {_sp['split_path']}；判定 {_qp}")
+            return 0
         _r = replay(_ns.source or None, _ns.limit)
     except Exception as _e:  # noqa: BLE001
         silent_exc(_e, where="m49356_replay_eval.main", level="warning")
