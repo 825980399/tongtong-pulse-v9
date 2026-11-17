@@ -449,30 +449,27 @@ class PulseHeart(BasePulseOrgan):
     def _schedule_next_beat(self) -> bool:
         """安排下一次心跳，返回是否新建了 Timer。
 
-核心防重入与防死锁逻辑：
-1. 防死锁(396刀)：若在途 Timer 存活且非本线程触发，说明链未断，绝不重建，幂等返回 False。
-2. 防重入：间隔下限兜底，避免 interval <= 0 导致 Timer 立即 fire 形成调度风暴。
-3. 防僵尸：Timer 启动失败时复位槽位，避免后续救援误判链路存活而永久跳过重建。
+核心防重入与防死锁逻辑（periodic_task_no_reentry）：
+1. 防死锁(396刀)：若在途 Timer 存活且非本拍自触发，说明链未断，绝不重建，幂等返回 False。
+2. 防重入：正在跑的这一拍本身就是那个 Timer（对象同一性判定），允许续排；
+   同时 interval 有下限兜底，避免 interval <= 0 导致 Timer 立即 fire 形成调度风暴。
+3. 防僵尸：Timer 启动失败时先 cancel 再复位槽位，避免残留半启动线程让后续救援误判链路存活。
 """
         MIN_INTERVAL = 0.5
+
         with self._timer_lock:
             current_timer = self._next_timer
             current_thread = threading.current_thread()
 
-            # 判断是否由当前在途 Timer 触发（已 fire，不会再触发第二次）
             # ★493.54 刀1（P0，烛微 E8-E11）：`Timer.run()` 每拍在**新建线程**里执行，
-            #   而 `_trigger_thread_ident` 是**创建 Timer 时**的 ident（见下方 :504），
-            #   两者永远不相等 ⇒ 旧判定恒 False；此时 `current_timer.is_alive()` 仍 True，
-            #   于是 :486 拒绝续排，链只能靠看门狗 15-20s 重建，节拍被拖到 33-47s
-            #   （本该 ~11s 一跳）。正解：正在跑的这一拍**本身就是那个 Timer**，
-            #   用对象同一性判断（Timer 继承 Thread，回调内 current_thread() 即该 Timer）。
-            is_self_fire = (
-                current_timer is not None
-                and current_timer is current_thread
-            )
+            #   创建 Timer 时记录的 ident 与执行时的 ident 必然不同，用 ident 比较恒为 False，
+            #   在途 Timer 存活时会拒绝续排，节拍被看门狗拖到 33-47s（本该 ~11s 一跳）。
+            #   正解：正在跑的这一拍**本身就是那个 Timer**（Timer 继承 Thread，
+            #   回调内 current_thread() 即该 Timer 对象），故用对象同一性判断。
+            is_self_fire = current_timer is not None and current_timer is current_thread
 
-            # 在途 Timer 存活且非本线程触发，下一拍必来，跳过重建以防推后到期时间
-            if (not is_self_fire) and (current_timer is not None) \
+            # 在途 Timer 存活且非本拍自触发 ⇒ 下一拍必来，跳过重建以防推后到期时间
+            if not is_self_fire and current_timer is not None \
                     and _m396_timer_alive(current_timer, _me=current_thread):
                 self._m396_sched_skipped = getattr(self, "_m396_sched_skipped", 0) + 1
                 return False
@@ -482,22 +479,25 @@ class PulseHeart(BasePulseOrgan):
                 current_timer.cancel()
             self._next_timer = None
 
-            # 间隔下限兜底：interval <= 0 会导致 Timer 立即 fire，形成排程风暴
+            # 间隔下限兜底：interval <= 0 会让 Timer 立即 fire，形成排程风暴；
+            # NaN 对任何比较都返回 False，会绕过下限兜底，故用自比较单独拦一道。
             interval = float(self.current_interval or 0.0)
-            if interval < MIN_INTERVAL:
+            if interval != interval or interval < MIN_INTERVAL:
                 interval = MIN_INTERVAL
 
-            # 创建并启动新定时器
+            # 创建并启动新定时器：先入槽再 start，避免回调早于槽位赋值时链路断档
             next_timer = threading.Timer(interval, self._trigger_heartbeat)
             next_timer.daemon = True
-            # 记录触发线程 ID 用于后续防重入判断
+            # 仅作诊断：记录「创建该 Timer」的线程 ident，切勿用于自触发判定（见上方刀1）
             next_timer._trigger_thread_ident = current_thread.ident
             self._next_timer = next_timer
             try:
                 next_timer.start()
             except BaseException:
-                # 启动失败必须复位槽位，否则会留下僵尸 Timer 导致心跳永久停摆
-                self._next_timer = None
+                # 启动失败必须 cancel 并复位槽位，否则残留僵尸 Timer 让心跳永久停摆
+                next_timer.cancel()
+                if self._next_timer is next_timer:
+                    self._next_timer = None
                 raise
 
             self._m396_sched_created = getattr(self, "_m396_sched_created", 0) + 1
