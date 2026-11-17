@@ -161,8 +161,11 @@ def test_m49351_knife6_o3_removed_and_audited():
     if not os.path.isfile(_PATCHES):
         pytest.skip("pending_patches.json 缺失（data gitignored）")
     _rows = json.load(open(_PATCHES, encoding="utf-8"))
-    assert not any(str(r.get("id", "")).startswith("o3_") for r in _rows), \
-        "o3 死代码候选应已从补丁池删除"
+    # ★493.55 收窄：只断言「493.51 裁定的那条」已删。
+    #   活体运行中 o3 开闸会**持续产生新的**死代码候选（如 15:17 的
+    #   o3_8e68d1dee8982068），拿「无任何 o3_」当回归会被活体动态数据打挂。
+    assert not any(str(r.get("id", "")) == "o3_26fcf0a3c2e49964" for r in _rows), \
+        "o3_26fcf0a3c2e49964（493.51 裁定删除）不应再出现"
     _a = os.path.join(_ROOT, "data", "patches", "o3_audit_49351.json")
     assert os.path.isfile(_a), "四项审核证据必须落账"
     _d = json.load(open(_a, encoding="utf-8"))
