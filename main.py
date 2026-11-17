@@ -2541,6 +2541,7 @@ class PulseFramework:
         #   崩溃前 WAL 里的新状态被永久覆盖（数据丢失）。
         _recovery = None
         _recovered_state = None
+        _readonly_gate = False
         try:
             from nucleus.state.recovery import RecoveryManager
             from nucleus.state_committer import get_state_committer
@@ -2549,11 +2550,20 @@ class PulseFramework:
             _life_r = (_recovery.get("states") or {}).get("life_state") or {}
             if _life_r.get("recovered"):
                 _recovered_state = (_sc.read() or {}).get("state")
+            # ★493.53 刀1（E8）：readonly 硬闸——global_readonly 时**跳过** set_life_state，
+            #   否则旧快照会以更高版本抹掉「manifest 领先（可能丢数据）」的证据。
+            _readonly_gate = bool(_recovery.get("global_readonly"))
+            # ★493.53 刀3：startup_step=1（recovery）必须早于 set_life_state 的 startup_step=2
             self._log(LogLevel.INFO,
-                      f"recovery: status={_recovery.get('status')} "
+                      f"recovery: startup_step=1 status={_recovery.get('status')} "
                       f"life_state={_life_r.get('reason')} "
                       f"version={_life_r.get('version')} "
                       f"readonly={_recovery.get('readonly')}")
+            if _readonly_gate:
+                self._log(LogLevel.ERROR,
+                          f"recovery: 状态只读（{_recovery.get('readonly')}）→ "
+                          f"跳过 life_state 快照加载，避免旧快照以更高版本抹掉崩溃证据；"
+                          f"需人工介入")
         except Exception as _rec_e:
             silent_exc(_rec_e, where="main.py:start 状态恢复（不阻断启动）", level="warning")
         # ===== 新增: 恢复生命连续性状态 =====
@@ -2569,10 +2579,14 @@ class PulseFramework:
             narrative_count = extra_state.get("narrative_count")
             saved_values = extra_state.get("values")
 
-            if life_state_info and hasattr(self, 'organs'):
+            # ★493.53 刀1：readonly 硬闸 —— 只读时**不执行** set_life_state（不写状态）
+            if life_state_info and hasattr(self, 'organs') and not _readonly_gate:
                 subcon = self.organs.get("潜意识")
                 if subcon and hasattr(subcon, 'set_life_state'):
                     subcon.set_life_state(life_state_info)
+            elif _readonly_gate:
+                self._log(LogLevel.WARNING,
+                          "recovery: 只读闸生效，已跳过 set_life_state（状态文件版本保持不变）")
 
             if emotion_state_info and hasattr(self, 'organs'):
                 hormones = self.organs.get("激素")

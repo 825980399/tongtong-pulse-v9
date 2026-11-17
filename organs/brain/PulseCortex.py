@@ -1003,16 +1003,22 @@ class PulseCortex(BasePulseOrgan):
                     #   pct=1 约 1%）。_fp_on 是「无灰度全量」旧总开关；灰度命中时即使
                     #   _fp_on=False 也只对命中部分正式回答，未命中继续原 LLM/器官链路。
                     _pct = int(getattr(_c493, "M49345_FASTPATH_GRAY_PERCENT", 0) or 0)
-                    _hit = fastpath_gray_hit(session_id, content, _pct)
+                    # ★493.53 刀4（E14）：请求级分桶——correlation_id 每次对话不同，
+                    #   同一 query 重复请求可进不同桶（pair 级默认参数仍保留）。
+                    _hit = fastpath_gray_hit(session_id, content, _pct,
+                                             request_id=correlation_id)
+                    # ★493.53 刀4（E13）：S4 全量也要有标记（旧实现 _fp_on=True 时丢标）
+                    _gray_src = None
+                    if _fp_on:
+                        _gray_src = "local_full"
+                    elif _hit:
+                        _gray_src = "local_full" if _pct >= 100 else "local_gray"
                     if _shadow_on:
                         record_self_query_shadow(
                             content, _explain, session_id=session_id,
                             source_path="cortex",
                             is_synthetic=_m49333_is_synthetic,
-                            # ★493.49 刀5：灰度命中且非全量 → 影子行标 local_gray，
-                            #   供日报统计「灰度命中率」。
-                            answer_source=("local_gray"
-                                           if (_hit and not _fp_on) else None))
+                            answer_source=_gray_src)
                     if (_fp_on or _hit) and _explain.get("answer"):
                         self._emit(MouthEvent.SPEAK, {
                             "content": _explain["answer"],

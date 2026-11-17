@@ -52,6 +52,17 @@ class RecoveryManager:
                 _errors[_name] = f"{type(_e).__name__}: {_e}"
         _global_readonly = bool(_readonly)
         if _global_readonly:
+            # ★493.53 刀1（E8）：把只读闸落到 committer 自身——此前只汇总成返回值，
+            #   调用方仍可继续 commit（假保护）。置位后 commit 一律拒绝。
+            for _name in _readonly:
+                _c = self._committers.get(_name)
+                _mk = getattr(_c, "mark_readonly", None)
+                if callable(_mk):
+                    _mk("recover_readonly")
+                else:
+                    silent_exc(RuntimeError(f"{_name} 无 mark_readonly"),
+                               where="RecoveryManager::recover_all:no_marker",
+                               level="warning")
             # 只读必须显式告警（error 级），不静默降级
             silent_exc(RuntimeError(f"状态只读: {_readonly}"),
                        where="RecoveryManager::recover_all:readonly", level="error")

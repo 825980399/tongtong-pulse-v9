@@ -106,14 +106,19 @@ _M396_STALL_FACTOR = 3.0           # 观测面判「停搏」：gap ≥ 3×inter
 _M396_STALL_SNAPSHOT_EVERY_SEC = 60.0  # 停搏快照落盘节流（心跳已死，1 分钟一条足够）
 
 
-def _m396_timer_alive(timer) -> bool:
+def _m396_timer_alive(timer, _me=None) -> bool:
     """在途 Timer 是否还活着（best-effort：判不了就按"死"处理，退回旧的 cancel+新建）。
 
     为什么不用 `finished` 事件：`threading.Timer.run()` 在**调用 function 期间**
     `finished` 尚未 set，而 `is_alive()` 此时为 True——两者都区分不了"正在执行本拍"
     与"还在等下一次到期"。真正的区分靠调用方传 `_me`（当前线程）：
     正在跑的那一拍本身就是那个 Timer，`_cur is current_thread()` 会让它放行。
+
+    ★493.54 刀2：把 docstring 里的正确做法**真正实现**——`_me is timer` 时直接放行，
+    避免「正在跑的那一拍」被误判为「在途 Timer 仍活」而拒绝续排（与刀1 双保险）。
     """
+    if _me is not None and timer is _me:
+        return True
     _alive = getattr(timer, "is_alive", None)
     if not callable(_alive):
         return False
@@ -455,15 +460,20 @@ class PulseHeart(BasePulseOrgan):
             current_thread = threading.current_thread()
 
             # 判断是否由当前在途 Timer 触发（已 fire，不会再触发第二次）
-            # 修复：通过自定义属性记录触发线程 ID，避免依赖不存在的 ident 属性
+            # ★493.54 刀1（P0，烛微 E8-E11）：`Timer.run()` 每拍在**新建线程**里执行，
+            #   而 `_trigger_thread_ident` 是**创建 Timer 时**的 ident（见下方 :504），
+            #   两者永远不相等 ⇒ 旧判定恒 False；此时 `current_timer.is_alive()` 仍 True，
+            #   于是 :486 拒绝续排，链只能靠看门狗 15-20s 重建，节拍被拖到 33-47s
+            #   （本该 ~11s 一跳）。正解：正在跑的这一拍**本身就是那个 Timer**，
+            #   用对象同一性判断（Timer 继承 Thread，回调内 current_thread() 即该 Timer）。
             is_self_fire = (
-                current_timer is not None 
-                and hasattr(current_timer, '_trigger_thread_ident') 
-                and current_timer._trigger_thread_ident == current_thread.ident
+                current_timer is not None
+                and current_timer is current_thread
             )
 
             # 在途 Timer 存活且非本线程触发，下一拍必来，跳过重建以防推后到期时间
-            if (not is_self_fire) and (current_timer is not None) and _m396_timer_alive(current_timer):
+            if (not is_self_fire) and (current_timer is not None) \
+                    and _m396_timer_alive(current_timer, _me=current_thread):
                 self._m396_sched_skipped = getattr(self, "_m396_sched_skipped", 0) + 1
                 return False
 
@@ -651,7 +661,12 @@ age=274→2704s、takeover=0）。旧实现直接 return ⇒ 链断死。
                       error_code="heartbeat_chain_break")
 
     def _hb_execute_beat(self, beat_status):
-        """一拍心跳的主体：计数 → 编排器 → 发包 → 巡检 → 调频 → 存活信号 → 节律日志。"""
+        """一拍心跳的主体：计数 → 编排器 → 发包 → 巡检 → 调频 → 存活信号 → 节律日志。
+
+        ★493.54 刀2：加 5 段耗时埋点（publish/status/rate/emit/log），debug 级输出，
+        用于定位「哪一段把 beat 拖长」以及修 is_self_fire 后的节拍回归观测。
+        """
+        _t0 = time.perf_counter()
         self._beat_count += 1
         now = time.time()
         self._last_beat_time = now  # ★节律同步：记录最后心跳时间
@@ -661,15 +676,18 @@ age=274→2704s、takeover=0）。旧实现直接 return ⇒ 链断死。
 
         pulse = self._hb_build_pulse(now)
         self.info_field.publish(pulse)
+        _t1 = time.perf_counter()          # publish 段
 
         # 检查调度任务
         self._check_scheduled_tasks()
 
         # ★P3-5补闭环：周期性发射全局状态巡检请求，点亮 50+ 器官的 _on_status_request
         self._hb_emit_status_sweep()
+        _t2 = time.perf_counter()          # status 段
 
         # 动态计算下次心跳间隔
         self.current_interval = self._calculate_heart_rate()
+        _t3 = time.perf_counter()          # rate 段
 
         # 发射最新心率存活信号
         self._emit(HeartEvent.ALIVE, {
@@ -677,8 +695,16 @@ age=274→2704s、takeover=0）。旧实现直接 return ⇒ 链断死。
             "interval": self.current_interval,
             "status": beat_status,   # ★396刀2：按 gap 现算，不再硬编码
         }, priority=3, layer="L3")  # ★v24.0减负
+        _t4 = time.perf_counter()          # emit 段
 
         self._hb_log_rhythm()
+        _t5 = time.perf_counter()          # log 段
+
+        self._log(LogLevel.DEBUG,
+                  f"[493.54] beat 分段耗时(ms): publish={(_t1 - _t0) * 1000:.1f} "
+                  f"status={(_t2 - _t1) * 1000:.1f} rate={(_t3 - _t2) * 1000:.1f} "
+                  f"emit={(_t4 - _t3) * 1000:.1f} log={(_t5 - _t4) * 1000:.1f} "
+                  f"total={(_t5 - _t0) * 1000:.1f}")
 
     def _hb_drive_survival_orchestrator(self):
         """驱动存续编排器心跳检测；编排器异常不得影响心跳主链路。"""

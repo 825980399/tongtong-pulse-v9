@@ -251,12 +251,17 @@ def _m49349_gray_metrics():
     if _err_rows > 0:
         _reasons.append(f"灰度行异常 {_err_rows} 条（error_reason/无答案，任一非零新增）")
 
+    # ★493.53 刀4：样本门槛二选一——gray 已盲评 ≥10 或 shadow 全量 ≥30
+    #   （1% 灰度下每日 gray 太稀，shadow 全量做反事实质量样本）
+    _sample_gate = ("gray>=10" if len(_gray_rev) >= 10
+                    else ("shadow>=30" if len(_rows) >= 30 else "insufficient"))
     return {"gray_percent": _pct, "shadow_rows": len(_rows),
             "gray_rows": len(_gray), "gray_hit_rate": _gray_rate,
             "gray_review_rows": len(_gray_rev), "gray_error_rate": _gray_err,
             "graceful_rate": _grace_rate, "latency_p95_ms": _p95,
             "gray_error_rows": _err_rows, "error_rate": _err_rate,
             "shadow_error_rows": _shadow_err_rows,
+            "sample_gate": _sample_gate,
             "rollback_reasons": _reasons, "rolled_back": bool(_reasons)}
 
 

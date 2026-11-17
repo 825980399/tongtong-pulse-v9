@@ -1568,13 +1568,17 @@ def _m49348_flag(name: str, default: bool = True) -> bool:
         return default
 
 
-def fastpath_gray_hit(session_id, content, pct) -> bool:
-    """493.49 刀4：fastpath 灰度命中（`sha256(session_id|归一化query) % 100 < pct`）。
+def fastpath_gray_hit(session_id, content, pct, request_id=None, now=None) -> bool:
+    """fastpath 灰度命中（493.49 刀4 + 493.53 刀4 请求级分桶）。
 
-    * ``pct <= 0`` → 恒 False（纯影子，行为与 493.48 完全一致）；
-    * ``pct >= 100`` → 恒 True（全量正式回答）；
-    * 同 session + 同 query **稳定命中**（sha256 跨进程稳定，不用内置 hash 的随机盐）；
-    * 分桶口径沿用 493.7-2 方案：确定性 hash 按 session 稳定分桶。
+    分桶口径（两种，供双指标统计）：
+      * **pair 级**（`request_id=None and now=None`）：
+        `sha256(session|query) % 100 < pct` —— 同会话同 query 稳定命中；
+      * **request 级**（传 `request_id`，或传 `now` 走 5 分钟时间桶）：
+        分桶键追加 `rid:<request_id>` 或 `tb:<now//300>` —— 同一 query 重复请求
+        可进不同桶，反映**真实暴露率**（E14：旧口径只有 pair 级，1% 放量被高估）。
+
+    * ``pct <= 0`` → 恒 False；``pct >= 100`` → 恒 True。
     """
     try:
         _p = int(pct or 0)
@@ -1588,8 +1592,30 @@ def fastpath_gray_hit(session_id, content, pct) -> bool:
     import hashlib
     _q = re.sub(r"\s+", " ", str(content or "").strip().lower())
     _seed = f"{session_id or ''}|{_q}"
+    if request_id is not None:
+        _seed += f"|rid:{request_id}"
+    elif now is not None:
+        _seed += f"|tb:{int(now // 300)}"
     _h = int(hashlib.sha256(_seed.encode("utf-8")).hexdigest()[:8], 16)
     return (_h % 100) < _p
+
+
+def gray_hit_rates(pairs, pct) -> dict:
+    """493.53 刀4：双指标——pair 命中率 + request 命中率（真实暴露）。
+
+    ``pairs`` 为 ``[(session_id, query), ...]``；request 级用序号当 request_id，
+    保证「同一 query 重复」也能进不同桶（pair 级则恒同桶）。
+    """
+    _pair = _req = 0
+    for _i, (_sid, _q) in enumerate(pairs or []):
+        if fastpath_gray_hit(_sid, _q, pct):
+            _pair += 1
+        if fastpath_gray_hit(_sid, _q, pct, request_id=f"r{_i}"):
+            _req += 1
+    _n = len(pairs or [])
+    return {"n": _n,
+            "pair_hit_rate": round(_pair / _n * 100, 2) if _n else 0.0,
+            "request_hit_rate": round(_req / _n * 100, 2) if _n else 0.0}
 
 
 def _load_runtime_snapshot() -> dict:

@@ -1329,7 +1329,8 @@ class PulseSubconscious(BasePulseOrgan):
                 self._explore_interval = state_cfg.get("explore_interval", self._explore_interval)
                 self._dream_interval = state_cfg.get("dream_interval", self._dream_interval)
                 self._current_interval = self._explore_interval
-            self._log(LogLevel.INFO, f"生命状态已恢复: {state}")
+            # ★493.53 刀3：startup_step=2（必须晚于 main.py 的 recovery: startup_step=1）
+            self._log(LogLevel.INFO, f"生命状态已恢复: {state} startup_step=2")
 
     def _m49350_commit_life_state(self, source, old_state=None, new_state=None):
         """★493.50 刀4（K3）：life_state **唯一持久化写口**（版本号 + 原子写）。

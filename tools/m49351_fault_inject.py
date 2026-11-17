@@ -148,23 +148,35 @@ def _scenario_cpu_spike(tmp: str, observe: float, workers: int = 4) -> dict:
     _t0 = time.time()
     _ok = False
     _err = None
+    _lat: list[float] = []
     try:
         _c = _sc.StateCommitter(os.path.join(tmp, "cpu.json"),
                                 wal_path=os.path.join(tmp, "cpu.wal"),
                                 manifest_path=os.path.join(tmp, "cpu_manifest.json"))
         _r = _c.commit({"scenario": "cpu_spike"}, source="fault-inject")
         _ok = int(_r.get("version") or 0) >= 1
+        # 493.53 刀5：观察窗内持续提交，采集延迟分布（p95 而非单次耗时）
+        _w0 = time.time()
+        while observe > 0 and (time.time() - _w0) < observe:
+            _s = time.time()
+            _c.commit({"i": len(_lat)}, source="fault-inject-load")
+            _lat.append((time.time() - _s) * 1000)
+            time.sleep(0.1)
     except Exception as _e:  # noqa: BLE001
         silent_exc(_e, where="m49351_fault_inject.cpu_spike", level="warning")
         _err = type(_e).__name__
     _elapsed = round(time.time() - _t0, 3)
-    _observe(observe)
     _stop.set()
     [_t.join(timeout=2) for _t in _ts]
-    return {"passed": _ok,
-            "detail": ("高并发下 commit 仍成功" if _ok
+    _p95 = (sorted(_lat)[min(len(_lat) - 1, int(len(_lat) * 0.95))]
+            if _lat else 0.0)
+    return {"passed": _ok and bool(_lat),
+            "detail": ("高并发下 commit 仍成功（含 p95 延迟）" if _ok
                        else f"commit 失败: {_err}"),
-            "metrics": {"workers": workers, "commit_elapsed_ms": _elapsed * 1000}}
+            "metrics": {"workers": workers, "commit_elapsed_ms": _elapsed * 1000,
+                        "samples": len(_lat),
+                        "latency_p95_ms": round(_p95, 2),
+                        "latency_max_ms": round(max(_lat), 2) if _lat else 0.0}}
 
 
 def _scenario_organ_death(tmp: str, observe: float) -> dict:
@@ -205,11 +217,24 @@ def _scenario_organ_death(tmp: str, observe: float) -> dict:
                 del _piw.PulseInnerWorld._instance
             except Exception as _e:  # noqa: BLE001
                 silent_exc(_e, where="m49351_fault_inject.organ.cleanup", level="debug")
-    _observe(observe)
-    _ok = bool(_soft) and _crashed is False
+    # 493.53 刀5：观察窗内每 10s 补一次心跳（证明「软恢复后心跳可继续」而非只补一次）
+    from nucleus.const import HeartEvent
+    _hb = len(_organ.heartbeats)
+    _w0 = time.time()
+    while observe > 0 and (time.time() - _w0) < observe:
+        time.sleep(min(10.0, max(0.01, observe - (time.time() - _w0))))
+        try:
+            _organ.on_pulse({"event_type": str(HeartEvent.BEAT),
+                             "payload": {"beat": _hb}, "priority": 1, "layer": "L0"})
+            _hb += 1
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="m49351_fault_inject.organ_death.hb", level="debug")
+    # observe>0（默认 60s）要求观察窗内心跳持续 >1；observe=0 快速自检只要求补过 1 次
+    _hb_ok = (_hb > 1) if observe > 0 else (_hb >= 1)
+    _ok = bool(_soft) and _crashed is False and _hb_ok
     return {"passed": _ok,
-            "detail": ("假死软恢复 True 且崩溃诚实 False" if _ok
-                       else f"soft={_soft} crashed={_crashed}"),
+            "detail": ("假死软恢复 True、崩溃诚实 False、观察窗内心跳持续" if _ok
+                       else f"soft={_soft} crashed={_crashed} heartbeats={_hb}"),
             "metrics": {"soft_recover": bool(_soft), "heartbeats": _hb,
                         "crashed_honest_false": _crashed is False}}
 
@@ -581,8 +606,9 @@ def main() -> int:
                      help="493.52 刀7：崩溃循环次数（20）")
     _ap.add_argument("--scenario", default="",
                      help=f"单场景（{'/'.join(_SCENARIOS)}），缺省全部")
-    _ap.add_argument("--observe-sec", type=float, default=5.0,
-                     help="每场景观察窗秒数（生产演练用 60）")
+    # 493.53 刀5（E6）：默认 60s——1s 观察窗证明不了「30s 告警」，快速自检用 --observe-sec 1
+    _ap.add_argument("--observe-sec", type=float, default=60.0,
+                     help="每场景观察窗秒数（默认 60；快速自检用 1）")
     _ap.add_argument("--allow-production", action="store_true",
                      help="允许在活体装配态注入（危险，仅维护窗）")
     _ap.add_argument("--out-dir", default="", help="报告输出目录（缺省 tmp/）")

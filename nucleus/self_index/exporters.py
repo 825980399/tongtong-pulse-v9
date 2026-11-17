@@ -206,6 +206,15 @@ def export_event_subscribers(m488_ledger_path: str | None = None) -> dict:
                 "source": "event_graph(m186)",
             })
             _seen.add((_sub, _ev))
+        # ★493.54 刀4（D1 残留 / 烛微 E21）：M488 是**账本回填源**，不是器官级订阅方。
+        #   旧实现把它排在列表最前，导致「哪个器官订阅 heart.beat」首答是
+        #   `InfoField.event_ledger(M488)` 而非真实订阅者（血管等）→ 盲评判「部分」。
+        #   这里只排序（不删数据）：真实订阅者在前，M488 垫底。
+        for _ev in _events:
+            _events[_ev].sort(key=lambda _e: (
+                1 if str(_e.get("source") or "") == "InfoField.event_ledger(M488)" else 0,
+                str(_e.get("organ") or ""),
+            ))
     except Exception as _e:
         silent_exc(_e, where="exporters.export_event_subscribers", level="debug")
     return {

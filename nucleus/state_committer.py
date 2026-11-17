@@ -16,6 +16,10 @@
   * 截断：保留最近 100 条；单文件 10MB 滚动，保留 2 代。
 
 能力边界：只扩 ``life_state``，**不扩 emotion_state**（烛微50 明确不建议）。
+
+manifest 多状态 schema（``state_manifest/2``）已定稿见
+``docs/路灯与星轨对话/设计/状态manifest_v2_schema定稿_20261117.md``
+（493.53 刀6 **只定稿不实现**，当前 `_write_manifest` 仍写 v1）。
 """
 from __future__ import annotations
 
@@ -117,6 +121,10 @@ class StateCommitter:
         # 493.52 刀6（D8）：缓存 WAL 最大版本，避免每次 commit 全量重扫
         self._wal_max_cached = 0
         self._wal_scanned = False
+        # ★493.53 刀1（E8）：进程级只读闸——recover 判 readonly 后由 RecoveryManager 置位，
+        #   置位后 commit 一律拒绝（只打日志不拦写＝假保护）。
+        self._readonly = False
+        self._readonly_reason = "global_readonly"
 
     # ── 读状态 / 读 manifest ──
     def _read_json(self, path: str) -> dict:
@@ -144,6 +152,16 @@ class StateCommitter:
 
     def read_manifest(self) -> dict:
         return self._read_json(self._manifest_path)
+
+    # ── 只读闸（493.53 刀1） ──
+    def mark_readonly(self, reason: str = "global_readonly") -> None:
+        """置进程级只读闸：此后 `commit()` 一律拒绝，不写 WAL/状态/manifest。"""
+        self._readonly = True
+        self._readonly_reason = str(reason or "global_readonly")
+
+    @property
+    def readonly(self) -> bool:
+        return bool(self._readonly)
 
     # ── 原子写状态 ──
     def _write_state(self, payload: dict) -> None:
@@ -400,6 +418,9 @@ class StateCommitter:
                            level="error")
                 self._wal_max_cached = max(int(self._wal_max_cached or 0), _actual_v)
                 self._wal_scanned = True
+                # ★493.53 刀1：自身也置只读闸（RecoveryManager 会对汇总 readonly 再置一次）
+                self._readonly = True
+                self._readonly_reason = "manifest_ahead_readonly"
                 return {"recovered": False, "version": _actual_v,
                         "reason": "manifest_ahead_readonly", "readonly": True,
                         "bad_wal_lines": _scan["bad_lines"],
@@ -445,6 +466,13 @@ class StateCommitter:
         破坏「版本号严格递增、无丢失更新」的契约。
         """
         with self._lock:
+            # ★493.53 刀1（E8）：readonly 硬闸——置位后不写 WAL/状态/manifest，
+            #   避免旧快照以更高版本抹掉「manifest 领先（可能丢数据）」的证据。
+            if self._readonly:
+                return {"object": self._object, "version": None, "state": {},
+                        "source": str(source or "unknown"),
+                        "ts": round(time.time(), 3), "readonly": True,
+                        "reason": self._readonly_reason}
             os.makedirs(os.path.dirname(self._path) or ".", exist_ok=True)
             # 锁获取失败 → 只读拒绝；写失败（WAL/状态/manifest IO 错）→ 向上抛，
             # 由调用方决定（不把「写失败」伪装成「锁不可得」）。
