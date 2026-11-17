@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -111,19 +112,36 @@ def replay(source: str | None = None, limit: int = 150) -> dict:
 # 493.57 刀1：error_like（none+code_path）逐条拆分 + 三分类 + 质量线重判
 # ══════════════════════════════════════════════════════════════════
 
-def _split_label(row: dict, cls: str, guard_reason) -> tuple[str, str]:
-    """三分类：合理拒答 / 真错 / 口径错（规则可解释，人工可覆盖）。
+# ★493.58 刀1（烛微 E5-E8）：事件订阅语义（guard 假阴性的高风险区）
+_SUBSCRIBE_HINT = re.compile(r"订阅|监听|谁听|事件|publish|emit")
 
-    规则（保守：宁可算「真错」，不把真错洗成合理）：
-      1. **口径错**：答 `code_path` 但 category 本身就在问代码路径（08_模块位置/10_代码指称）
-         —— 是分类器把「正确答代码路径」判成了 bad；
-      2. **合理拒答**：`_guard_reason == no_self_reference`——本来就不该 fastpath 答；
-      3. 其余 → **真错**（该答却没答对）。
+
+def _split_label(row: dict, cls: str, guard_reason) -> tuple[str, str]:
+    """四分类：合理拒答 / 真错 / 口径错 / 待人工复核（规则可解释，人工可覆盖）。
+
+    ★493.58 刀1 修正 493.57 的两个方向性错误：
+      1. **因果题**（`guard=causal_or_judgment_word`）被误判「真错」——guard 的本意就是
+         跳过这类问法，fastpath 不答属设计行为，应算「口径错」；
+      2. **事件订阅题**（`谁监听mouth`/`订阅了哪些事件`）被洗成「合理拒答」——这类题
+         本是 self-index 该答的（`_has_organ_ref` 判不到模块名 → guard 假阴性），
+         必须标「待人工复核」，**不得一刀切放行**。
+
+    规则顺序：
+      A. 答 code_path 但问的就是代码路径（08_/10_）→ 口径错；
+      B. guard=causal_or_judgment_word → 口径错（guard 主动跳过，非 fastpath 答错）；
+      C. guard=no_self_reference 且含订阅语义 → **待人工复核**（guard 假阴性）；
+      D. guard=no_self_reference 其余 → 合理拒答；
+      E. 其余 → 真错。
     """
     _cat = str(row.get("category") or "")
+    _q = str(row.get("query") or "")
     if cls == "code_path" and _cat.startswith(("08_", "10_")):
         return "口径错", "问的就是代码路径，分类器把正确答判成 code_path"
+    if guard_reason == "causal_or_judgment_word":
+        return "口径错", "因果/判断词触发 guard 主动跳过，不算 fastpath 答错"
     if guard_reason == "no_self_reference":
+        if _SUBSCRIBE_HINT.search(_q):
+            return "待人工复核", "事件订阅语义被 no_self_reference 挡（guard 假阴性）"
         return "合理拒答", "无自我指涉，fastpath 本就不该答"
     if cls == "none":
         return "真错", "自我指涉问法但 fastpath 未给出答案"
@@ -167,13 +185,22 @@ def split_17(source: str | None = None, limit: int = 150,
             "guard_reason": _guard,
             "auto_label": _label, "auto_reason": _why,
             "human_label": "", "review_note": "",
+            # ★493.58 刀2：复核者字段（人工填；路灯不代填，gate4 校验非实现者）
+            "reviewed_by": "",
+            "proc_gen": str(_r.get("proc_gen") or ""),
+            "answer_source": str(_r.get("answer_source") or ""),
         })
 
     _n = len(_rows) or 1
-    _cnt = {"合理拒答": 0, "真错": 0, "口径错": 0}
+    _cnt = {"合理拒答": 0, "真错": 0, "口径错": 0, "待人工复核": 0}
     for _x in _items:
         _cnt[_x["auto_label"]] = _cnt.get(_x["auto_label"], 0) + 1
     _true_err_rate = _cnt["真错"] / _n
+    # ★493.58 刀1：auto 初判**不得作为最终结论**；human_label 覆盖 <17/17 时
+    #   只报 auto 值，`human_verdict="pending"`，门禁不得据此放行。
+    _human_n = sum(1 for _x in _items
+                   if str(_x.get("human_label") or "").strip() in
+                   ("合理拒答", "真错", "口径错", "待人工复核"))
     _ok = _true_err_rate < 0.05
     _out = out_dir or _OUT_DIR
     os.makedirs(_out, exist_ok=True)
@@ -186,11 +213,18 @@ def split_17(source: str | None = None, limit: int = 150,
         "error_like_rows": len(_items), "split_counts": _cnt,
         "true_error_rate_pct": round(_true_err_rate * 100, 2),
         "quality_line_pct": 5.0, "passed": bool(_ok),
+        # ★493.58 刀1：auto 是「初判」，human 覆盖 17/17 才算定论（门禁禁用 auto passed）
+        "human_labeled": _human_n, "human_total": len(_items),
+        "human_verdict": ("decided" if _items and _human_n >= len(_items)
+                          else "pending"),
         "split_path": _split_p,
         "detail": (f"error_like {len(_items)} 条：合理拒答 {_cnt['合理拒答']} / "
-                   f"真错 {_cnt['真错']} / 口径错 {_cnt['口径错']}；"
-                   f"真错率 {_true_err_rate:.2%}（<5% 才通过）"),
-        "note": "auto_label 为规则初判，human_label 留空供人工复核（路灯不代填）",
+                   f"真错 {_cnt['真错']} / 口径错 {_cnt['口径错']} / "
+                   f"待人工复核 {_cnt['待人工复核']}；"
+                   f"auto 真错率 {_true_err_rate:.2%}（<5% 才通过，**非最终结论**）；"
+                   f"human 已标 {_human_n}/{len(_items)}"),
+        "note": ("auto_label 为规则初判（493.58 已修因果题/订阅题），"
+                 "human_label 留空供人工复核（路灯不代填）；gate4 只认 human"),
     }
 
 

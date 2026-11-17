@@ -38,8 +38,9 @@ def test_m49355_knife1_gate3_filters_fake_rows(tmp_path, monkeypatch):
                  [{"human_label": "true", "reviewed_by": "xiaolin", "void": True}] * 10)
     # ④ 真正有效：1116 的 7 true + 3 partial
     #    ★493.57 刀2：新口径要求「来源真实 + 时间可追溯」，故补 answer_source/review_date
+    #    ★493.58 刀6：还必须带 ts/proc_gen（review_date 不算），否则算静态快照
     _base = {"reviewed_by": "xiaolin", "answer_source": "live",
-             "review_date": "20261116"}
+             "review_date": "20261116", "ts": 1794899000.0}
     _write_jsonl(os.path.join(_m, "eval_review_20261116.jsonl"),
                  [{**_base, "human_label": "true"}] * 7
                  + [{**_base, "human_label": "partial"}] * 3)
@@ -56,7 +57,8 @@ def test_m49355_knife1_gate3_accepts_real_rows(tmp_path, monkeypatch):
     _m = _mon(tmp_path)
     _write_jsonl(os.path.join(_m, "eval_review_20261116.jsonl"),
                  [{"human_label": "true", "reviewed_by": "xiaolin",
-                   "answer_source": "live", "review_date": "20261116"}] * 10)
+                   "answer_source": "live", "review_date": "20261116",
+                   "ts": 1794899000.0}] * 10)
     monkeypatch.setattr(gate, "_DATA", str(tmp_path))
     _ok, _detail = gate._gate3()
     assert "样本 10/90" in _detail and "0.0%" in _detail
@@ -98,8 +100,8 @@ def test_m49355_knife3_gate5_ratio_ok(tmp_path, monkeypatch):
     with open(os.path.join(str(tmp_path), "m49356_replay_eval.json"), "w",
               encoding="utf-8") as _f:
         json.dump({"latency_p95_ms": 100.0}, _f)
-    _rows = [{"origin": "live", "elapsed_ms": 100, "answer_source": None}
-             for _ in range(10)]
+    _rows = [{"origin": "live", "source_path": "cortex",
+              "elapsed_ms": 100, "answer_source": None} for _ in range(10)]
     _write_jsonl(os.path.join(_m, "self_query_shadow.jsonl"), _rows)
     monkeypatch.setattr(gate, "_DATA", str(tmp_path))
     monkeypatch.setattr(gate, "_TMP", str(tmp_path))
@@ -113,8 +115,8 @@ def test_m49355_knife3_gate5_ratio_fail(tmp_path, monkeypatch):
     with open(os.path.join(str(tmp_path), "m49356_replay_eval.json"), "w",
               encoding="utf-8") as _f:
         json.dump({"latency_p95_ms": 100.0}, _f)
-    _rows = [{"origin": "live", "elapsed_ms": 300, "answer_source": None}
-             for _ in range(10)]
+    _rows = [{"origin": "live", "source_path": "cortex",
+              "elapsed_ms": 300, "answer_source": None} for _ in range(10)]
     _write_jsonl(os.path.join(_m, "self_query_shadow.jsonl"), _rows)
     monkeypatch.setattr(gate, "_DATA", str(tmp_path))
     monkeypatch.setattr(gate, "_TMP", str(tmp_path))

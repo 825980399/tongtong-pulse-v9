@@ -46,17 +46,21 @@ def test_m49357_knife1_split_17_real():
 # ── 刀2：gate4/gate5 新口径 ──
 
 def test_m49357_knife2_gate4_replay_quality_pass(tmp_path, monkeypatch):
+    """★493.58 刀2：gate4 只认 human 17/17 + 独立评审人。"""
     import config
     monkeypatch.setattr(gate, "_TMP", str(tmp_path))
     monkeypatch.setattr(gate, "_DATA", str(tmp_path))
     monkeypatch.setattr(config, "M49345_FASTPATH_GRAY_PERCENT", 100)
+    _split = os.path.join(str(tmp_path), "m49357_replay_17_split.jsonl")
+    _write_jsonl(_split, [{"human_label": "合理拒答", "reviewed_by": "xiaolin"}
+                          for _ in range(17)])
     with open(os.path.join(str(tmp_path), "m49357_replay_quality.json"),
               "w", encoding="utf-8") as _f:
-        json.dump({"passed": True, "true_error_rate_pct": 2.67,
-                   "split_counts": {"合理拒答": 13, "真错": 4, "口径错": 0}}, _f)
+        json.dump({"passed": True, "split_path": _split,
+                   "true_error_rate_pct": 1.33}, _f)
     _ok, _detail = gate._gate4()
     assert _ok is True, _detail
-    assert "replay 质量通过" in _detail and "2.67" in _detail
+    assert "人工标签质量通过" in _detail
 
 
 def test_m49357_knife2_gate4_no_quality_fail(tmp_path, monkeypatch):
@@ -66,7 +70,7 @@ def test_m49357_knife2_gate4_no_quality_fail(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "M49345_FASTPATH_GRAY_PERCENT", 100)
     _ok, _detail = gate._gate4()
     assert _ok is False
-    assert "replay 质量未通过" in _detail
+    assert "缺 17 条拆分清单" in _detail
 
 
 def test_m49357_knife2_gate5_replay_baseline(tmp_path, monkeypatch):
@@ -77,8 +81,8 @@ def test_m49357_knife2_gate5_replay_baseline(tmp_path, monkeypatch):
         json.dump({"latency_p95_ms": 33.1}, _f)
     _now = time.time()
     _write_jsonl(os.path.join(_mon, "self_query_shadow.jsonl"),
-                 [{"ts": _now, "origin": "live", "elapsed_ms": 30,
-                   "query": f"q{i}"} for i in range(10)])
+                 [{"ts": _now, "origin": "live", "source_path": "cortex",
+                   "elapsed_ms": 30, "query": f"q{i}"} for i in range(10)])
     monkeypatch.setattr(gate, "_TMP", str(tmp_path))
     monkeypatch.setattr(gate, "_DATA", str(tmp_path))
     _ok, _detail = gate._gate5()
@@ -94,10 +98,12 @@ def test_m49357_knife2_gate5_excludes_startup(tmp_path, monkeypatch):
               "w", encoding="utf-8") as _f:
         json.dump({"latency_p95_ms": 33.1}, _f)
     _now = time.time()
-    _rows = [{"ts": _now, "origin": "live", "elapsed_ms": 30, "query": f"q{i}"}
-             for i in range(8)]
-    _rows += [{"ts": _now, "origin": "startup", "elapsed_ms": 4000, "query": "探针"},
-              {"ts": _now, "is_synthetic": True, "elapsed_ms": 4000, "query": "合成"}]
+    _rows = [{"ts": _now, "origin": "live", "source_path": "cortex",
+              "elapsed_ms": 30, "query": f"q{i}"} for i in range(8)]
+    _rows += [{"ts": _now, "origin": "startup", "source_path": "startup_reinit",
+               "elapsed_ms": 4000, "query": "探针"},
+              {"ts": _now, "is_synthetic": True, "source_path": "cortex",
+               "elapsed_ms": 4000, "query": "合成"}]
     _write_jsonl(os.path.join(_mon, "self_query_shadow.jsonl"), _rows)
     monkeypatch.setattr(gate, "_TMP", str(tmp_path))
     monkeypatch.setattr(gate, "_DATA", str(tmp_path))

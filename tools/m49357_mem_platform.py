@@ -41,6 +41,8 @@ _STEADY_LIMIT = 10.0
 _STEP_LIMIT_MB = 1024.0
 _WINDOW_MIN = 120.0
 _SAMPLE_SEC = 300.0
+# ★493.58 刀4：2h 窗口内每 5 分钟 1 点 → 理论 24 点；要求 ≥12 个**有效 steady** 点
+_STEADY_MIN_SAMPLES = 12
 
 
 def _read_json(path: str):
@@ -101,19 +103,26 @@ def sample_once() -> dict:
 
 
 def attribution() -> dict:
-    """归因：top_types 类型分布 + RSS/堆差额方向（不硬指器官）。"""
+    """★493.58 刀5（烛微 E20-E22）：用**真 Python heap（gc 统计）**归因。
+
+    493.57 的错误：把 `memory.heap_mb`（定义 = `rss − image`，是「可释放靶面」）
+    当成「Python heap」，于是 `rss_minus_heap` 恒等于 image，得出「差额主体是 heap
+    内未 tracked」——那份数据证明不了这件事。
+
+    本版三块拆分（口径钉死，不再硬归因）：
+      * **python_heap_gc_mb** = `top_types.gc_bytes_total`（活体进程内 `gc.get_objects()`
+        类型字节和，**这才是真 Python heap**）；
+      * **image_mb** = `top_types.image_mb`（解释器镜像，恒定 ~168MB，不随业务增长）；
+      * **native_undetermined_mb** = `RSS − python_heap_gc − image`（native/allocator/
+        未 tracked/碎片，**现有数据无法再拆，明确写「归属未定」**）。
+    """
     _ps = sorted(glob.glob(_TOP_TYPES))
     _latest = _read_json(_ps[-1]) if _ps else None
     _sample = sample_once()
-    _heap = _sample.get("heap_mb")
-    _rss = _sample.get("rss_mb")
-    _diff = None
-    if isinstance(_heap, (int, float)) and isinstance(_rss, (int, float)):
-        _diff = round(float(_rss) - float(_heap), 1)
-    # GC tracked 总量 vs heap 的差额：这才是「5.5-6.2GB 去哪了」的主体
+    _rss = float(_sample.get("rss_mb") or 0)
     _gc_total = float((_latest or {}).get("gc_bytes_total") or 0) / 1048576
-    _heap_minus_gc = (round(float(_heap) - _gc_total, 1)
-                      if isinstance(_heap, (int, float)) else None)
+    _image = float((_latest or {}).get("image_mb") or 0)
+    _native = (round(_rss - _gc_total - _image, 1) if _rss else None)
     _top20 = (_latest or {}).get("top20") or []
     _top = [{"type": x.get("type"), "count": x.get("count"),
              "mb": round(float(x.get("bytes") or 0) / 1048576, 1)}
@@ -125,22 +134,34 @@ def attribution() -> dict:
         "top20": _top,
         "gc_bytes_kind": (_latest or {}).get("gc_bytes_kind"),
         "gc_bytes_shallow_mb": round(float((_latest or {}).get("gc_bytes_shallow") or 0) / 1048576, 1),
-        "gc_bytes_total_mb": round(float((_latest or {}).get("gc_bytes_total") or 0) / 1048576, 1),
-        "rss_minus_heap_mb": _diff,
-        "heap_minus_gc_mb": _heap_minus_gc,
+        # 三块拆分（真 heap / image / native-未定）
+        "python_heap_gc_mb": round(_gc_total, 1),
+        "image_mb": round(_image, 1),
+        "rss_mb": round(_rss, 1),
+        "native_undetermined_mb": _native,
         "directions": [
-            (f"heap 内未 tracked 部分 ≈{_heap_minus_gc}MB：`gc_bytes_total` 只算 tracked 对象，"
-             f"dict 的 hash table、字符串 intern、容器预分配都不在内（top1 dict 已 208 万个）"
-             if _heap_minus_gc is not None else "heap 内未 tracked 部分（gc_bytes_total 只算 tracked）"),
-            f"RSS 高于 heap ≈{_diff}MB：native/allocator（pyarrow / numpy / C 扩展）+ 内存池未返还",
-            "未 tracked 对象 / 碎片（GC 看不到的 C 层结构）",
+            f"真 Python heap（gc tracked）≈{_gc_total:.0f}MB：dict/tuple/list/PulseNode 等类型字节和",
+            f"解释器镜像 {_image:.0f}MB：恒定，不随业务增长",
+            (f"native/未 tracked/碎片 ≈{_native}MB：**归属未定**（现有数据无法再拆，"
+             f"需 tracemalloc 常驻或 /proc 级采样）" if _native is not None
+             else "native/未 tracked/碎片：数据不足，归属未定"),
         ],
-        "note": ("不用 memory_by_organ 定器官：覆盖率 0.1%、basis=organ_object_graph 非 RSS"
-                 "（493.56 已记录为观测缺口）"),
+        "note": ("`memory.heap_mb` 的语义是 **rss − image（可释放靶面）**，不是 Python heap；"
+                 "493.57 拿它当 heap 归因是错的，本版已改用 gc_bytes_total；"
+                 "不用 memory_by_organ 定器官（覆盖率 0.1%、basis 非 RSS）"),
     }
 
 
 def judge(samples: list[dict]) -> dict:
+    """2h 平台判定（★493.58 刀4：修「steady=None 假 PASS」）。
+
+    493.57 的漏洞：`steady=None` 时 `_max_steady=0.0`，会被当成「steady=0 达标」
+    → 1 个 ramp 期采样点也判 PASS。现在必须：
+      * 窗口 ≥108 分钟，**且**
+      * **有效 steady 采样点 ≥12**（21:15 重启后长时间 ramp，不能让 0/1 个点冒充 steady），**且**
+      * max RSS<8GB、max steady<10、max step<1GB。
+    任一条不满足：`status=sampling|invalid_steady`，`passed=False`（不假 PASS）。
+    """
     _rss = [float(x["rss_mb"]) for x in samples if isinstance(x.get("rss_mb"), (int, float))]
     _steady = [float(x["steady_growth_mb_per_min"]) for x in samples
                if isinstance(x.get("steady_growth_mb_per_min"), (int, float))]
@@ -150,24 +171,33 @@ def judge(samples: list[dict]) -> dict:
     _max_steady = max(_steady) if _steady else 0.0
     _max_step = max(_steps) if _steps else 0.0
     _enough = _span >= (_WINDOW_MIN * 0.9)
-    _ok = bool(_enough and _max_rss < _RSS_LIMIT_MB and _max_steady < _STEADY_LIMIT
-               and _max_step < _STEP_LIMIT_MB)
+    _steady_ok = len(_steady) >= _STEADY_MIN_SAMPLES
+    _metric_ok = (_max_rss < _RSS_LIMIT_MB and _max_steady < _STEADY_LIMIT
+                  and _max_step < _STEP_LIMIT_MB)
+    _ok = bool(_enough and _steady_ok and _metric_ok)
     if not _enough:
         _status = "sampling"
         _detail = (f"已采 {len(samples)} 点 / {_span:.0f} 分钟（需 ≥{_WINDOW_MIN * 0.9:.0f}）；"
-                   f"当前 max RSS={_max_rss:.0f}MB、max steady={_max_steady:.1f}MB/min、"
-                   f"max step={_max_step:.0f}MB")
+                   f"有效 steady 点 {len(_steady)}（需 ≥{_STEADY_MIN_SAMPLES}）；"
+                   f"当前 max RSS={_max_rss:.0f}MB、max steady={_max_steady:.1f}MB/min")
+    elif not _steady_ok:
+        _status = "invalid_steady"
+        _detail = (f"窗口 {_span:.0f} 分钟够，但有效 steady 点只有 {len(_steady)}"
+                   f"（需 ≥{_STEADY_MIN_SAMPLES}）——ramp/重启期不能当 steady 判达标")
     else:
         _status = "pass" if _ok else "fail"
-        _detail = (f"窗口 {_span:.0f} 分钟：max RSS={_max_rss:.0f}MB（<{_RSS_LIMIT_MB}）、"
+        _detail = (f"窗口 {_span:.0f} 分钟、steady 点 {len(_steady)}："
+                   f"max RSS={_max_rss:.0f}MB（<{_RSS_LIMIT_MB}）、"
                    f"max steady={_max_steady:.1f}（<{_STEADY_LIMIT}）、"
                    f"max step={_max_step:.0f}MB（<{_STEP_LIMIT_MB:.0f}）")
-    return {"status": _status, "passed": bool(_ok and _enough),
+    return {"status": _status, "passed": bool(_ok),
             "span_min": round(_span, 1), "samples": len(samples),
+            "steady_samples": len(_steady),
             "max_rss_mb": round(_max_rss, 1), "max_steady": round(_max_steady, 2),
             "max_step_mb": round(_max_step, 1),
             "limits": {"rss_mb": _RSS_LIMIT_MB, "steady": _STEADY_LIMIT,
-                       "step_mb": _STEP_LIMIT_MB, "window_min": _WINDOW_MIN},
+                       "step_mb": _STEP_LIMIT_MB, "window_min": _WINDOW_MIN,
+                       "steady_min_samples": _STEADY_MIN_SAMPLES},
             "detail": _detail}
 
 

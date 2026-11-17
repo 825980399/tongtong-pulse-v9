@@ -141,7 +141,7 @@ _KNOWN_SOURCES = frozenset({"live", "replay", "local", "local_gray", "local_full
 def _gate3() -> tuple[bool, str]:
     _rows = []
     _skip = {"filename": 0, "tool": 0, "void": 0, "no_label": 0,
-             "no_source": 0, "no_ts": 0}
+             "no_source": 0, "no_ts": 0, "static_eval": 0}
     for _p in glob.glob(os.path.join(_DATA, "monitor", "eval_review_*.jsonl")):
         if not _REVIEW_FILE_RE.match(os.path.basename(_p)):
             _skip["filename"] += 1          # 49324 旧固定文件、*_recheck 等
@@ -164,11 +164,18 @@ def _gate3() -> tuple[bool, str]:
                         _skip["tool"] += 1      # 1113 工具代填的旧假复核
                         continue
                     # ★493.57：来源必须真实（live/replay/local…），空 = 静态快照伪标签
-                    if str(_r.get("answer_source") or "").strip() not in _KNOWN_SOURCES:
+                    _src = str(_r.get("answer_source") or "").strip()
+                    if _src not in _KNOWN_SOURCES:
                         _skip["no_source"] += 1
                         continue
-                    # ★493.57：必须可追溯时间（行级 ts 或 review_date 至少一个）
-                    if _r.get("ts") is None and _r.get("review_date") is None:
+                    # ★493.58 刀6（烛微 E10/E29）：`local` + 无 ts + 无 proc_gen
+                    #   = 11-15 静态样本（1116），不是 live，禁止进 gate3 分母。
+                    if (_src == "local" and _r.get("ts") is None
+                            and not _r.get("proc_gen")):
+                        _skip["static_eval"] += 1
+                        continue
+                    # ★493.58 刀6：只认「有 ts 或 proc_gen」的真实样本（review_date 不算）
+                    if _r.get("ts") is None and not _r.get("proc_gen"):
                         _skip["no_ts"] += 1
                         continue
                     if str(_r.get("human_label") or "").strip() not in ("true", "false", "partial"):
@@ -180,7 +187,8 @@ def _gate3() -> tuple[bool, str]:
     _n = len(_rows)
     _excl = (f"；已排除 文件名×{_skip['filename']} / 工具代填×{_skip['tool']} / "
              f"void×{_skip['void']} / 无来源×{_skip['no_source']} / "
-             f"无时间×{_skip['no_ts']} / 空标签×{_skip['no_label']}")
+             f"静态快照×{_skip['static_eval']} / 无时间×{_skip['no_ts']} / "
+             f"空标签×{_skip['no_label']}")
     if _n == 0:
         return False, "盲评样本 0 条（需 ≥90）" + _excl
     _false = sum(1 for _r in _rows if str(_r.get("human_label")).strip() == "false")
@@ -195,12 +203,16 @@ def _gate3() -> tuple[bool, str]:
                  f"{'' if _ok else ' —— 样本不足或超阈'}" + _excl)
 
 
-# ── 4 灰度 S4（★493.57 刀2：小林裁决——质量门槛走 replay，live 只记录） ──
+# ── 4 灰度 S4（★493.58 刀2：只认人工标签，不读 auto passed） ──
 def _gate4() -> tuple[bool, str]:
-    """按小林 2026-11-17 裁决：质量门槛用 replay 拆分结果，live 只记录不卡门槛。
+    """按小林裁决：质量门槛用 replay + **人工抽检**，live 只记录。
 
-    不再用「≥1000 请求 / 连续 7 天」卡死（1% 灰度下要 333 天才能凑满，
-    等于把切主笔永久卡死）。S4 的实质要求是「放量到 100% + 质量已验」。
+    ★493.58 刀2（烛微 E9）修 493.57 的纸面通过：493.57 只读 auto 的 `passed`，
+    一旦 pct 调到 100、17 条 human_label 全空，也会 PASS。现在必须：
+      1. 17 条 human_label **全覆盖**（合理拒答/真错/口径错/待人工复核）；
+      2. `reviewed_by` 存在且**不是实现者**（路灯/ludeng/bot 视为无效复核）；
+      3. human 重算的真错率 <5%（不读 auto 的 true_error_rate）；
+      4. pct>=100；live 仅记录。
     """
     try:
         import config as _c
@@ -209,21 +221,40 @@ def _gate4() -> tuple[bool, str]:
         silent_exc(_e, where="m49353_cutover_gate.gray_cfg", level="debug")
         _pct = 0
     _quality = _read_json(os.path.join(_TMP, "m49357_replay_quality.json")) or {}
+    _split_p = str(_quality.get("split_path")
+                   or os.path.join(_TMP, "m49357_replay_17_split.jsonl"))
+    _items = _read_jsonl(_split_p)
+    _labels = ("合理拒答", "真错", "口径错", "待人工复核")
+    _human = [_x for _x in _items
+              if str(_x.get("human_label") or "").strip() in _labels]
+    _reviewers = {str(_x.get("reviewed_by") or "").strip() for _x in _human}
+    _bad_reviewer = {_r for _r in _reviewers
+                     if _r.lower() in ("", "ludeng", "路灯", "bot", "ai", "auto")}
+    _n = len(_items)
+    _true_err = sum(1 for _x in _human
+                    if str(_x.get("human_label")).strip() == "真错")
+    _human_rate = (_true_err / _n) if _n else 0.0
+    _auto_rate = _quality.get("true_error_rate_pct")
     _rep = _report_gray()
     _live_hit = _rep.get("hit_rate")
     _live_txt = (f"live 命中率 {_live_hit}%（仅记录，不卡）"
                  if _live_hit is not None else "live 无记录（仅记录，不卡）")
+
     _miss = []
-    if not (_quality and _quality.get("passed")):
-        _miss.append("replay 质量未通过（跑 m49356_replay_eval.py --split-17，真错<5%）")
+    if _n == 0:
+        _miss.append("缺 17 条拆分清单（先跑 m49356_replay_eval.py --split-17）")
+    elif len(_human) < _n:
+        _miss.append(f"human_label 未覆盖 {len(_human)}/{_n}（auto 不得放行）")
+    elif _bad_reviewer:
+        _miss.append(f"reviewed_by 无效/缺失（{sorted(_bad_reviewer)}，需独立评审人）")
+    if _n and len(_human) >= _n and _human_rate >= 0.05:
+        _miss.append(f"human 真错率 {_human_rate:.2%} ≥5%")
     if _pct < 100:
-        _miss.append(f"pct={_pct}（切主笔尚未放量到 100）")
-    _q_txt = (f"replay 真错 {_quality.get('true_error_rate_pct')}%"
-              f"（合理拒答 {(_quality.get('split_counts') or {}).get('合理拒答', 0)} / "
-              f"真错 {(_quality.get('split_counts') or {}).get('真错', 0)} / "
-              f"口径错 {(_quality.get('split_counts') or {}).get('口径错', 0)}）")
+        _miss.append(f"pct={_pct}（未放量到 100）")
+    _q_txt = (f"human 真错 {_true_err}/{_n}（{_human_rate:.2%}），"
+              f"auto 初判 {_auto_rate}%（不采信），评审人 {sorted(_reviewers) or '无'}")
     if not _miss:
-        return True, f"S4 100% + replay 质量通过；{_q_txt}；{_live_txt}"
+        return True, f"S4 100% + 人工标签质量通过；{_q_txt}；{_live_txt}"
     return False, "；".join(_miss) + f"；{_q_txt}；{_live_txt}"
 
 
@@ -277,21 +308,26 @@ def _gate5() -> tuple[bool, str]:
                        "（产物 tmp/m49356_replay_eval.json 的 latency_p95_ms）")
     _shadow_p = os.path.join(_DATA, "monitor", "self_query_shadow.jsonl")
     _rows = _read_jsonl(_shadow_p)
-    _excl = ("synthetic", "startup", "startup_reinit", "replay")
+    # ★493.58 刀3（烛微 E12-E14）：**严格** live——旧实现 `origin or "live"` 把
+    #   origin=None 的 216 条（含 131 条 offline_local）兜底成 live，2.45× 是混合样本；
+    #   严格口径只认 origin==live 且 source_path==cortex（真实线上链路）。
     _live = sorted(int(r["elapsed_ms"]) for r in _rows
-                   if str(r.get("origin") or "live") not in _excl
+                   if str(r.get("origin") or "") == "live"
+                   and str(r.get("source_path") or "") == "cortex"
                    and not r.get("is_synthetic")
                    and isinstance(r.get("elapsed_ms"), (int, float)))
+    _none_origin = sum(1 for r in _rows if not r.get("origin"))
+    _offline = sum(1 for r in _rows if str(r.get("source_path") or "") == "offline_local")
     if len(_live) < 5:
-        return False, (f"live-only 样本 {len(_live)} 条（需 ≥5，不卡流量硬指标但需能算 p95）；"
-                       f"基线 replay p95={_base:.0f}ms；取数 {os.path.relpath(_shadow_p, _ROOT)}"
-                       f"（排除 origin∈{_excl} 与 is_synthetic）")
+        return False, (f"strict live 样本 {len(_live)} 条（需 ≥5）；"
+                       f"origin=None {_none_origin} 条（不计）/ offline_local {_offline} 条（不计）；"
+                       f"基线 replay p95={_base:.0f}ms；取数 {os.path.relpath(_shadow_p, _ROOT)}")
     _live_p95 = _p95(_live)
     _ratio = _live_p95 / float(_base)
     _ok = _ratio <= 1.2
-    return _ok, (f"live-only p95={_live_p95:.0f}ms / replay p95={_base:.0f}ms"
-                 f" = {_ratio:.2f}×（≤1.2×）；live {len(_live)} 条"
-                 f"（startup/synthetic 已排除）")
+    return _ok, (f"strict live p95={_live_p95:.0f}ms / replay p95={_base:.0f}ms"
+                 f" = {_ratio:.2f}×（≤1.2×）；strict live {len(_live)} 条"
+                 f"（origin=None {_none_origin} / offline_local {_offline} 不计）")
 
 
 # ── 6 稳定 ──
