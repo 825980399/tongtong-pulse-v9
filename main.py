@@ -2535,10 +2535,35 @@ class PulseFramework:
                       f"主账启动截断: 落盘 {len(_vh._entries)} 条（上限 2000）")
         except Exception as _cap_e:
             silent_exc(_cap_e, where="main.py:start 主账截断（不阻断启动）", level="debug")
+        # ===== ★493.52 刀2（D1 P0）：先 recover_all（回放 WAL）再 set_life_state（加载快照）=====
+        #   顺序不能反：若先 set_life_state，随后 commit 会用
+        #   _next_version = max(旧快照 version, WAL 最大 version) + 1 把旧快照写成更高版本，
+        #   崩溃前 WAL 里的新状态被永久覆盖（数据丢失）。
+        _recovery = None
+        _recovered_state = None
+        try:
+            from nucleus.state.recovery import RecoveryManager
+            from nucleus.state_committer import get_state_committer
+            _sc = get_state_committer()
+            _recovery = RecoveryManager({"life_state": _sc}).recover_all()
+            _life_r = (_recovery.get("states") or {}).get("life_state") or {}
+            if _life_r.get("recovered"):
+                _recovered_state = (_sc.read() or {}).get("state")
+            self._log(LogLevel.INFO,
+                      f"recovery: status={_recovery.get('status')} "
+                      f"life_state={_life_r.get('reason')} "
+                      f"version={_life_r.get('version')} "
+                      f"readonly={_recovery.get('readonly')}")
+        except Exception as _rec_e:
+            silent_exc(_rec_e, where="main.py:start 状态恢复（不阻断启动）", level="warning")
         # ===== 新增: 恢复生命连续性状态 =====
         extra_state = self.snapshot.get_extra_state()
         if extra_state:
             life_state_info = extra_state.get("life_state")
+            # ★493.52 刀2（D1）：WAL 回放出了更新状态时，优先用回放结果覆盖旧快照，
+            #   否则随后的 set_life_state(旧快照) 会以更高版本把新状态覆盖回去。
+            if _recovered_state and isinstance(_recovered_state, dict):
+                life_state_info = {**(life_state_info or {}), **_recovered_state}
             emotion_state_info = extra_state.get("emotion_state")
             social_memory_info = extra_state.get("social_memory")
             narrative_count = extra_state.get("narrative_count")

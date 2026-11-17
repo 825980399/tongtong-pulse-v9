@@ -54,9 +54,17 @@ def test_liver_falls_back_to_direct_when_missing(monkeypatch):
 
 
 def test_global_kal_has_no_pool_in_process():
-    """钉住前提：全局 `get_kal()` 的 node_pool 为 None（所以它不能当主通道）。"""
-    assert get_kal()._node_pool is None, (
-        "若哪天全局单例真被注入了 pool，本刀的『self._kal 优先』理由需要重新评估")
+    """钉住前提：未注入时，全局 `get_kal()` 的 node_pool 默认为 None。
+
+    443 刀3 时全仓无 `get_kal(node_pool=...)` 调用 ⇒ 全局单例 `_node_pool` 恒 None，
+    所以它不能当主通道、必须 `self._kal` 优先。444 刀2 起生产装配点（main.py）会
+    注入 pool，且测试 `test_m444_k2_kal_inject` 也会注入，进程内全局单例不再恒 None。
+    故本测试先 refresh 得到干净实例，验证「默认无 pool、需显式注入」这一不变式仍在
+    （self._kal 优先的理由继续成立，不因装配点注入而回潮）。
+    """
+    _kal = get_kal(refresh=True)
+    assert _kal._node_pool is None, (
+        "KAL 默认构造时 node_pool 应为 None（需 main.py/测试显式注入）")
 
 
 def test_liver_has_no_direct_pool_calls():

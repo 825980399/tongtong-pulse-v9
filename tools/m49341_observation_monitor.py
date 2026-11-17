@@ -126,12 +126,141 @@ def _m49346_action_audit():
     _recent = [{"ts": r.get("ts"), "action_id": r.get("action_id"),
                 "ok": r.get("ok"), "organ": r.get("organ")}
                for r in _cur[-5:]]
+    # ★493.50 刀3：按 action 聚合（验收：≥10 个 action_id 有成功记录）。
+    #   区分 drill（演练注入）与真实成功，不把演练冒充生产。
+    _by_action: dict[str, dict] = {}
+    for r in _cur:
+        _aid = str(r.get("action_id") or "")
+        if not _aid:
+            continue
+        _d = _by_action.setdefault(_aid, {"total": 0, "ok": 0, "drill_ok": 0})
+        _d["total"] += 1
+        if r.get("ok"):
+            _d["ok"] += 1
+            if r.get("drill"):
+                _d["drill_ok"] += 1
     return {"total": _total, "ok": _ok, "fail": _total - _ok,
             "success_rate": round(_ok / _total * 100, 1) if _total else 0.0,
-            "recent": _recent}
+            "recent": _recent, "by_action": _by_action,
+            "distinct_actions": len(_by_action),
+            "distinct_ok_actions": sum(1 for v in _by_action.values() if v["ok"] > 0)}
 
 
-def render_md(r, warnings, seven, l3, peak, qual=None, audit=None):
+def _m49349_gray_metrics():
+    """★493.49 刀5：fastpath 灰度期 5 项指标 + 回滚判定（落日报，供生产观测）。
+
+    指标与回滚阈值（任务书刀5）：
+      1. 灰度命中率 = `answer_source=local_gray` 占影子行比例 —— 与 pct 偏差 >2 倍；
+      2. 本地答案错误率 = 盲评 gray 样本单列（partial 按 0.5 错，与刀1 同口径）—— >5%；
+      3. 降级率（graceful）= fourway —— >15%；
+      4. 延迟 p95 = 影子行 elapsed_ms —— 比对照高 20%（本批无对照基线，只记录）；
+      5. 崩溃/异常 = 影子行 error_reason/无答案计数 —— 任一非零新增。
+    回滚动作：`M49345_FASTPATH_GRAY_PERCENT=0`（本函数标 rolled_back 并给出原因）。
+    """
+    import glob
+
+    import config as _c
+    try:
+        _pct = int(getattr(_c, "M49345_FASTPATH_GRAY_PERCENT", 0) or 0)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49349_gray.pct", level="debug")
+        _pct = 0
+
+    _shadow = os.path.join(_ROOT, "data", "monitor", "self_query_shadow.jsonl")
+    _rows: list[dict] = []
+    if os.path.isfile(_shadow):
+        try:
+            with open(_shadow, encoding="utf-8") as _f:
+                for _line in _f:
+                    _line = _line.strip()
+                    if not _line:
+                        continue
+                    try:
+                        _rows.append(json.loads(_line))
+                    except Exception as _e:  # noqa: BLE001
+                        silent_exc(_e, where="m49349_gray.shadow.parse", level="debug")
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="m49349_gray.shadow.read", level="warning")
+
+    _gray = [r for r in _rows if str(r.get("answer_source") or "") == "local_gray"]
+    _n = len(_rows) or 1
+    _gray_rate = round(len(_gray) / _n * 100, 2) if _rows else None
+
+    # 2) 本地答案错误率：盲评复核文件里 answer_source=local_gray 的已回填行
+    _gray_rev: list[dict] = []
+    for _p in glob.glob(os.path.join(_ROOT, "data", "monitor", "eval_review_*.jsonl")):
+        try:
+            with open(_p, encoding="utf-8") as _f:
+                for _line in _f:
+                    _line = _line.strip()
+                    if not _line:
+                        continue
+                    try:
+                        _r = json.loads(_line)
+                    except Exception as _e:  # noqa: BLE001
+                        silent_exc(_e, where="m49349_gray.review.parse", level="debug")
+                        continue
+                    if (str(_r.get("answer_source") or "") == "local_gray"
+                            and str(_r.get("human_label") or "").strip()
+                            in ("true", "false", "partial")):
+                        _gray_rev.append(_r)
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="m49349_gray.review.read", level="debug")
+    _gr_false = sum(1 for r in _gray_rev
+                    if str(r.get("human_label")).strip() == "false")
+    _gr_partial = sum(1 for r in _gray_rev
+                      if str(r.get("human_label")).strip() == "partial")
+    _gray_err = (round((_gr_false + 0.5 * _gr_partial) / len(_gray_rev), 4)
+                 if _gray_rev else None)
+
+    # 3) 降级率（graceful）：fourway 全量
+    _grace_rate = None
+    try:
+        from tools.m49345_fourway import fourway
+        _fw = fourway()
+        _den = max(1, _fw["total"] - _fw.get("out_of_scope", 0))
+        _grace_rate = round(_fw.get("graceful", 0) / _den * 100, 1)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49349_gray.fourway", level="warning")
+
+    # 4) 延迟 p95（影子行 elapsed_ms）
+    _lat = sorted(int(r.get("elapsed_ms")) for r in _rows
+                  if r.get("elapsed_ms") is not None)
+    _p95 = _lat[min(len(_lat) - 1, int(len(_lat) * 0.95))] if _lat else None
+
+    # 5) 崩溃/异常：只统计**灰度行**（local_gray）的 error_reason/无答案。
+    #    灰度未上线（gray_rows=0）记 0 —— 拿历史影子行（本就大量 no_match）算会误报回滚。
+    _err_rows = sum(
+        1 for r in _gray
+        if r.get("error_reason")
+        or (r.get("would_answer") is None and not r.get("skipped_by_guard")))
+    _err_rate = round(_err_rows / len(_gray) * 100, 2) if _gray else None
+    # 参考：全量影子行异常率（不参与回滚判定）
+    _shadow_err_rows = sum(
+        1 for r in _rows
+        if r.get("error_reason")
+        or (r.get("would_answer") is None and not r.get("skipped_by_guard")))
+
+    _reasons: list[str] = []
+    if _pct > 0 and _gray_rate is not None and _gray_rate > max(2.0, _pct * 2):
+        _reasons.append(f"灰度命中率 {_gray_rate}% 超 2×pct({_pct}%)")
+    if _gray_err is not None and _gray_err > 0.05:
+        _reasons.append(f"gray 盲评错误率 {_gray_err:.1%} >5%")
+    if _grace_rate is not None and _grace_rate > 15:
+        _reasons.append(f"graceful 降级率 {_grace_rate}% >15%")
+    if _err_rows > 0:
+        _reasons.append(f"灰度行异常 {_err_rows} 条（error_reason/无答案，任一非零新增）")
+
+    return {"gray_percent": _pct, "shadow_rows": len(_rows),
+            "gray_rows": len(_gray), "gray_hit_rate": _gray_rate,
+            "gray_review_rows": len(_gray_rev), "gray_error_rate": _gray_err,
+            "graceful_rate": _grace_rate, "latency_p95_ms": _p95,
+            "gray_error_rows": _err_rows, "error_rate": _err_rate,
+            "shadow_error_rows": _shadow_err_rows,
+            "rollback_reasons": _reasons, "rolled_back": bool(_reasons)}
+
+
+def render_md(r, warnings, seven, l3, peak, qual=None, audit=None, gray=None):
     _h = r.get("health") or {}
     _ab = r.get("ab") or {}
     _flag = "⚠️ 有预警" if warnings else "✅ 无预警"
@@ -203,7 +332,30 @@ def render_md(r, warnings, seven, l3, peak, qual=None, audit=None):
             "## 7. 动作审计（493.46）",
             f"- 执行次数：{audit.get('total')}（成功 {audit.get('ok')} / 失败 {audit.get('fail')}）",
             f"- **成功率：{audit.get('success_rate')}%**",
+            f"- **按 action 聚合：{audit.get('distinct_actions')} 个 action_id，"
+            f"其中 {audit.get('distinct_ok_actions')} 个有成功记录**（493.50 刀3）",
             f"- 最近动作：{audit.get('recent')}",
+            "",
+        ]
+    if gray:
+        _rb = gray.get("rollback_reasons") or []
+        _lines += [
+            "## 8. fastpath 灰度监控（493.49）",
+            f"- 灰度比例：`M49345_FASTPATH_GRAY_PERCENT={gray.get('gray_percent')}`",
+            f"- **灰度命中率：{gray.get('gray_hit_rate')}%**"
+            f"（{gray.get('gray_rows')}/{gray.get('shadow_rows')} 影子行；"
+            f"与 pct 偏差 >2 倍 → 回滚）",
+            f"- **本地答案错误率（gray 盲评单列）：{gray.get('gray_error_rate')}**"
+            f"（{gray.get('gray_review_rows')} 条已盲评；>5% → 回滚）",
+            f"- **降级率（graceful）：{gray.get('graceful_rate')}%**（>15% → 回滚）",
+            f"- 延迟 p95：{gray.get('latency_p95_ms')} ms（比对照高 20% → 回滚；"
+            f"本批无对照基线，仅记录）",
+            f"- 崩溃/异常：{gray.get('gray_error_rows')} 条灰度行"
+            f"（error_reason/无答案；全量影子异常参考 {gray.get('shadow_error_rows')} 条；"
+            f"`pulse_errors` 未落 health_snapshot，以灰度行为代理）",
+            f"- **回滚判定：{'⚠️ 需回滚' if gray.get('rolled_back') else '✅ 正常'}**"
+            + (f"（{'；'.join(_rb)}）" if _rb else ""),
+            "- 回滚动作：`M49345_FASTPATH_GRAY_PERCENT=0` 并标 `rolled_back`",
             "",
         ]
     return "\n".join(_lines)
@@ -246,7 +398,12 @@ def main() -> int:
     except Exception as _e:  # noqa: BLE001
         silent_exc(_e, where="m49341_monitor.action_audit", level="warning")
         _audit = {}
-    _md = render_md(_r, _w, _seven, _l3, _peak, _qual, _audit)
+    try:
+        _gray = _m49349_gray_metrics()
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49341_monitor.gray", level="warning")
+        _gray = {}
+    _md = render_md(_r, _w, _seven, _l3, _peak, _qual, _audit, _gray)
     _out = os.path.join(_ROOT, _REPORT_DIR, f"observation_7d_daily_report_{_date}.md")
     os.makedirs(os.path.dirname(_out), exist_ok=True)
     with open(_out, "w", encoding="utf-8") as _f:

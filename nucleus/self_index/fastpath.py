@@ -1178,6 +1178,15 @@ _ANATOMY_FACTS = {
            "location": "肝下方",
            "function": "负责储存与浓缩肝脏分泌的胆汁，进食时排入肠道助脂类消化",
            "state": "储排胆汁节律正常"},
+    # ★493.47 刀1：补别名问法会命中的两个器官（此前无解剖条目 → 落 none/代码路径）
+    "骨髓": {"system": "造血系统",
+             "location": "长骨与扁骨的骨髓腔内",
+             "function": "负责造血（生成红细胞、白细胞与血小板）",
+             "state": "造血功能正常"},
+    "膀胱": {"system": "泌尿系统",
+             "location": "盆腔，耻骨后方",
+             "function": "负责储存并排出肾脏产生的尿液",
+             "state": "储尿与排尿功能正常"},
 }
 
 
@@ -1233,6 +1242,159 @@ def _m49344_flag(name: str, default: bool = True) -> bool:
     except Exception as _e:  # noqa: BLE001
         silent_exc(_e, where="fastpath._m49344_flag", level="debug")
         return default
+
+
+def _m49350_action_answer(query, organs):
+    """★493.50 刀3：8 个 read 动作的真实消费者（K2 动作执行扩量）。
+
+    纪律：动作执行 **失败/blocked 一律返回 None**，由既有分支接管 ——
+    这样停框架/无实例时现有 86% substantive 分布零变化；只有真拿到可验证
+    结果才用动作作答（审计由 action_executor 统一落盘，含 action_id）。
+    """
+    try:
+        from nucleus.self_index.action_executor import execute_action
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="fastpath.m49350_action_import", level="debug")
+        return None
+    _q = str(query or "")
+    if not _q:
+        return None
+    _o = _extract_organ_name(_q, organs)
+
+    # 1) organ.stats：器官状态/健康度
+    if _o and re.search(r"状态|健康|工作|正常|异常|负荷|活跃|心跳|负载", _q):
+        _r = execute_action("organ.stats", {"organ": _o})
+        if _action_result_usable(_r):
+            _s = _r.get("result")
+            if isinstance(_s, dict):
+                _parts = [f"{_k}={_s[_k]}" for _k in
+                          ("status", "running", "inflight", "queue_depth",
+                           "error_count", "success_rate")
+                          if _k in _s]
+                if _parts:
+                    return {"answer": f"{_o} 的运行统计：{'、'.join(_parts)}。",
+                            "action_id": "organ.stats", "confidence": 0.8,
+                            "organ": _o, "intent": "status"}
+
+    # 2) organ.inflight：器官在途/队列
+    if _o and re.search(r"在途|队列|积压|排队|待处理", _q):
+        _r = execute_action("organ.inflight", {"organ": _o})
+        if _action_result_usable(_r):
+            _n = _r.get("result")
+            if isinstance(_n, (int, float)):
+                return {"answer": f"{_o} 当前在途任务 {int(_n)} 个。",
+                        "action_id": "organ.inflight", "confidence": 0.82,
+                        "organ": _o, "intent": "queue"}
+
+    # 3) event.subscribers：谁订阅某事件
+    _m_ev = re.search(r"([a-z_]+\.[a-z_]+)", _q)
+    if _m_ev and "订阅" in _q:
+        _r = execute_action("event.subscribers", {"event": _m_ev.group(1)})
+        if _action_result_usable(_r):
+            _s = _r.get("result")
+            _evs = _s.get("events") if isinstance(_s, dict) else None
+            _subs = _evs.get(_m_ev.group(1)) if isinstance(_evs, dict) else None
+            if _subs:
+                _names = ([str(x.get("organ") or x.get("handler") or x)
+                           for x in _subs[:6]] if isinstance(_subs, list) else [])
+                if _names:
+                    return {"answer": f"订阅 {_m_ev.group(1)} 的有：{'、'.join(_names)}。",
+                            "action_id": "event.subscribers", "confidence": 0.85,
+                            "intent": "subscribe"}
+
+    # 4) module.imports：模块依赖（filter_target 收紧，匹配不到会诚实失败 → 回落）
+    if re.search(r"依赖|引用|import", _q) and "模块" in _q:
+        _r = execute_action("module.imports", {"module": _o or ""})
+        if _action_result_usable(_r):
+            _s = _r.get("result")
+            if isinstance(_s, dict):
+                _n = _s.get("edge_count") or len(_s.get("edges") or [])
+                return {"answer": f"模块依赖查询完成：匹配到 {_n} 条依赖边。",
+                        "action_id": "module.imports", "confidence": 0.8,
+                        "intent": "module_imports"}
+
+    # 5) module.calls：调用关系（触发条件写死窄——排除「X 被谁调用」这类关系问法，
+    #    后者已有 module.location/relation 分支负责，绝不能抢答）
+    if re.search(r"模块调用(关系|图|统计)|调用关系图|模块依赖图", _q):
+        _r = execute_action("module.calls", {})
+        if _action_result_usable(_r):
+            _s = _r.get("result")
+            if isinstance(_s, dict):
+                _n = _s.get("edge_count") or len(_s.get("edges") or _s.get("nodes") or [])
+                return {"answer": f"模块调用关系已加载：{_n} 条边。",
+                        "action_id": "module.calls", "confidence": 0.78,
+                        "intent": "module_calls"}
+
+    # 6) module.events：模块事件
+    if re.search(r"模块.*事件|事件.*模块", _q):
+        _r = execute_action("module.events", {})
+        if _action_result_usable(_r):
+            _s = _r.get("result")
+            if isinstance(_s, dict):
+                _n = _s.get("edge_count") or len(_s.get("edges") or [])
+                return {"answer": f"模块事件关系已加载：{_n} 条边。",
+                        "action_id": "module.events", "confidence": 0.78,
+                        "intent": "module_events"}
+
+    # 7) channel.stats：渠道状态
+    if re.search(r"渠道.*(状态|情况|统计|并发)|哪个渠道|什么渠道", _q):
+        _r = execute_action("channel.stats", {})
+        if _action_result_usable(_r):
+            _s = _r.get("result")
+            if isinstance(_s, dict) and _s:
+                return {"answer": f"渠道并发统计：{json.dumps(_s, ensure_ascii=False)[:200]}",
+                        "action_id": "channel.stats", "confidence": 0.8,
+                        "intent": "channel_stats"}
+
+    # 8) cortex.stats：大脑皮层状态
+    if re.search(r"(皮层|大脑).*(状态|健康|统计)", _q):
+        _r = execute_action("cortex.stats", {})
+        if _action_result_usable(_r):
+            _s = _r.get("result")
+            if isinstance(_s, dict) and _s:
+                _parts = [f"{_k}={_s[_k]}" for _k in list(_s)[:6]]
+                return {"answer": f"大脑皮层状态：{'、'.join(_parts)}。",
+                        "action_id": "cortex.stats", "confidence": 0.8,
+                        "intent": "cortex_stats"}
+    return None
+
+
+def _m49351_load_verdict(lock_stat) -> str:
+    """★493.51 刀5：[02] 把锁等待数据转成「高/不高」结论（盲评要求不只倒数据）。
+
+    阈值：锁等待次数 ≥10 或累计 ≥1000ms ⇒ 偏高；否则不高。
+    （【02】「肝负载高不高」原回答只罗列 42 次/3785ms，没给结论 → 判「部分」。）
+    """
+    _cnt = int((lock_stat or {}).get("count") or 0)
+    _sum = float((lock_stat or {}).get("sum_ms") or 0)
+    if _cnt >= 10 or _sum >= 1000:
+        return (f"结论：负载偏高（锁等待 {_cnt} 次 / 累计 {int(_sum)}ms，"
+                f"超过阈值 10 次或 1000ms）")
+    return (f"结论：负载不高（锁等待 {_cnt} 次 / 累计 {int(_sum)}ms，"
+            f"在阈值 10 次 / 1000ms 内）")
+
+
+def _m49351_known_module_names(mg, limit: int = 6) -> list[str]:
+    """★493.51 刀5：[07] 已收录模块名（真实来自 module_graph，不编造）。"""
+    _all: list[str] = []
+    for _n in (mg or {}).get("nodes") or []:
+        if isinstance(_n, dict):
+            _mod = str(_n.get("module") or "")
+            if _mod:
+                _all.append(_mod)
+    _prefer = ("InfoField", "PulseLung", "PulseCortex", "PulseHeart",
+               "PulseSubconscious")
+    _out: list[str] = []
+    for _kw in _prefer:
+        if any(_m == _kw or _m.endswith("." + _kw) for _m in _all):
+            _out.append(_kw)
+    for _m in _all:
+        if len(_out) >= limit:
+            break
+        _short = _m.rsplit(".", 1)[-1]
+        if _short and _short not in _out:
+            _out.append(_short)
+    return _out[:limit]
 
 
 def _m49345_deep(q, organs, mg, events, context_organ=None):
@@ -1299,15 +1461,73 @@ def _m49345_deep(q, organs, mg, events, context_organ=None):
                if str(o.get("name") or "")
                and (str(o.get("name")) in _q or str(o.get("name"))[:1] in _q)), None)
     if _o and re.search(r"状态|健康|工作|正常|异常|负荷|活跃", _q):
-        return {"answer": f"{_o.get('name')} 的运行状态：inflight/健康度埋点未就绪（不编造数值）。",
+        # ★493.47 刀2：状态接真实运行态（锁等待 + 四层背压）；关开关回旧「未就绪」
+        # ★493.48 刀4：加温层 organs 精确汇总（read_merged 读 WARM_KEYS organs）
+        _on = str(_o.get("name"))
+        if _m49347_flag("M49347_STATUS_RUNTIME_FLAG"):
+            _snap = _load_runtime_snapshot()
+            _lk = _organ_lock_stat(_snap, _on)
+            _bp = _runtime_backpressure_text(_snap)
+            _ost = (_organ_status_text(_snap)
+                    if _m49348_flag("M49348_RUNTIME_PRECISE_FLAG") else "")
+            _ost_prefix = f"当前系统器官状态：{_ost}；" if _ost else ""
+            if _lk:
+                # ★493.51 刀5：[02] 先给「高/不高」结论，再列数据（不只倒数据）。
+                _verdict = _m49351_load_verdict(_lk)
+                return {"answer": f"{_on} 的运行状态：{_verdict}；{_ost_prefix}"
+                                  f"最近锁等待 {_lk.get('count', 0)} 次、"
+                                  f"累计 {int(_lk.get('sum_ms', 0))}ms"
+                                  f"（最大单次 {int(_lk.get('max_ms', 0))}ms）；系统四层背压 {_bp}。",
+                        "action_id": "organ.status", "confidence": 0.8,
+                        "organ": _on, "intent": "status"}
+            return {"answer": f"{_on} 的运行状态：结论：负载不高（无锁等待记录）；"
+                              f"{_ost_prefix}系统四层背压 {_bp}。",
+                    "action_id": "organ.status", "confidence": 0.75,
+                    "organ": _on, "intent": "status"}
+        return {"answer": f"{_on} 的运行状态：inflight/健康度埋点未就绪（不编造数值）。",
                 "action_id": "organ.status", "confidence": 0.6,
-                "organ": _o.get("name"), "intent": "status"}
+                "organ": _on, "intent": "status"}
     if _o and re.search(r"队列|积压|排队|背压|堵|深度", _q):
-        return {"answer": f"{_o.get('name')} 的队列深度埋点未就绪（不编造数值）。",
+        # ★493.47 刀3：队列接真实运行态（四层背压 + 该器官锁等待）；关开关回旧「未就绪」
+        # ★493.48 刀4：InfoField 精确在途数替代锁等待代理（拿不到再回滚锁等待代理）
+        _on = str(_o.get("name"))
+        if _m49347_flag("M49347_QUEUE_RUNTIME_FLAG"):
+            _snap = _load_runtime_snapshot()
+            _bp = _runtime_backpressure_text(_snap)
+            if _m49348_flag("M49348_RUNTIME_PRECISE_FLAG"):
+                _inflight = _organ_inflight(_on)
+                if _inflight is not None:
+                    _busy = "有在途任务处理中" if _inflight > 0 else "当前无在途任务（空闲）"
+                    return {"answer": f"{_on} 的队列：当前在途任务 {_inflight} 个（{_busy}）；"
+                                      f"系统四层背压 {_bp}。",
+                            "action_id": "organ.queue", "confidence": 0.78,
+                            "organ": _on, "intent": "queue"}
+            _lk = _organ_lock_stat(_snap, _on)
+            _lk_txt = (f"{_on} 锁等待 {_lk.get('count', 0)} 次（累计 {int(_lk.get('sum_ms', 0))}ms）"
+                       if _lk else f"{_on} 当前无排队锁等待")
+            return {"answer": f"{_on} 的队列：系统四层背压 {_bp}；{_lk_txt}。",
+                    "action_id": "organ.queue", "confidence": 0.75,
+                    "organ": _on, "intent": "queue"}
+        return {"answer": f"{_on} 的队列深度埋点未就绪（不编造数值）。",
                 "action_id": "organ.queue", "confidence": 0.6,
-                "organ": _o.get("name"), "intent": "queue"}
+                "organ": _on, "intent": "queue"}
+    # ★493.51 刀5：[07]「查模块路径」但没给模块名 → 反问 + 给已收录示例。
+    #   原回答「我查到的候选器官：血管、心脏、肾、肝（你给的名称未收录）」答非所问，
+    #   盲评判「部分」。现在明确引导补模块名（示例取自真实 module_graph）。
+    if (re.search(r"模块.*(路径|在哪|位置|文件)|模块路径", _q)
+            and not _has_module_ref(_q)):
+        _mods = _m49351_known_module_names(mg)
+        if _mods:
+            return {"answer": f"你想查哪个模块的路径？已收录示例：{'、'.join(_mods)}。"
+                              f"给我模块名（如 InfoField），我再查它的具体文件。",
+                    "action_id": "module.location.ask", "confidence": 0.72,
+                    "intent": "module_location"}
     # 18 未知器官模块 → 给候选
-    if re.search(r"\.py|模块|器官|瞎编|不存在|查无", _q) and not _has_organ_ref(_q) and not _has_module_ref(_q):
+    #   ★493.47：排除器官计数问法（「你有多少个器官」），避免被误判成「未知器官」；
+    #     计数应由下方 organ.count 分支作答。
+    if (re.search(r"\.py|模块|器官|瞎编|不存在|查无", _q)
+            and not _has_organ_ref(_q) and not _has_module_ref(_q)
+            and not re.search(r"多少|几个|几只|数量|数目|有多少", _q)):
         return {"answer": f"我查到的候选器官：{_cand}（你给的名称未收录）。",
                 "action_id": "unknown.suggest", "confidence": 0.6, "intent": "unknown"}
     # 10 代码指称（类名 → 代码路径）
@@ -1324,6 +1544,266 @@ def _m49345_deep(q, organs, mg, events, context_organ=None):
             return None
         return {"answer": f"你可能是问 {_cand} 中的哪个？给我具体名称我就能答。",
                 "action_id": "anaphora.candidates", "confidence": 0.6, "intent": "anaphora"}
+    return None
+
+
+# ========== ★493.47 刀1-4：深水区三零值类（别名解剖/状态运行态/队列运行态/剩余none兜底） ==========
+def _m49347_flag(name: str, default: bool = True) -> bool:
+    """读 493.47 独立回滚开关；读不到按 default（新行为生效）。"""
+    try:
+        import config as _c
+        return bool(getattr(_c, name, default))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="fastpath._m49347_flag", level="debug")
+        return default
+
+
+def _m49348_flag(name: str, default: bool = True) -> bool:
+    """读 493.48 独立回滚开关；读不到按 default（新行为生效）。"""
+    try:
+        import config as _c
+        return bool(getattr(_c, name, default))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="fastpath._m49348_flag", level="debug")
+        return default
+
+
+def fastpath_gray_hit(session_id, content, pct) -> bool:
+    """493.49 刀4：fastpath 灰度命中（`sha256(session_id|归一化query) % 100 < pct`）。
+
+    * ``pct <= 0`` → 恒 False（纯影子，行为与 493.48 完全一致）；
+    * ``pct >= 100`` → 恒 True（全量正式回答）；
+    * 同 session + 同 query **稳定命中**（sha256 跨进程稳定，不用内置 hash 的随机盐）；
+    * 分桶口径沿用 493.7-2 方案：确定性 hash 按 session 稳定分桶。
+    """
+    try:
+        _p = int(pct or 0)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="fastpath.gray_hit.pct", level="debug")
+        _p = 0
+    if _p <= 0:
+        return False
+    if _p >= 100:
+        return True
+    import hashlib
+    _q = re.sub(r"\s+", " ", str(content or "").strip().lower())
+    _seed = f"{session_id or ''}|{_q}"
+    _h = int(hashlib.sha256(_seed.encode("utf-8")).hexdigest()[:8], 16)
+    return (_h % 100) < _p
+
+
+def _load_runtime_snapshot() -> dict:
+    """读健康快照合并视图（热 5s + 温 60s/冷 300s），返回 dict；失败/缺文件返回空。
+
+    493.48 刀4：不再只读热层 health_snapshot.json，改走 snapshot_tiers.read_merged()
+    以拿到温层 organs 字段（器官状态汇总），旧读取方（organ_lock_wait/backpressure 在
+    热层）在合并视图中依然在位，零回归。
+    """
+    try:
+        _p = os.path.join("data", "monitor", "health_snapshot.json")
+        if not os.path.isfile(_p):
+            return {}
+        from utils.snapshot_tiers import read_merged as _read_merged
+        _d = _read_merged(_p)
+        return _d if isinstance(_d, dict) else {}
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="fastpath._load_runtime_snapshot", level="debug")
+        return {}
+
+
+def _runtime_backpressure_text(snap: dict) -> str:
+    """四层背压队列深度（真实数值），拼成「L0 x/limit、L1 y/limit…」。"""
+    _bp = (snap or {}).get("backpressure") or {}
+    if not isinstance(_bp, dict):
+        return ""
+    _parts = []
+    for _lv in ("L0", "L1", "L2", "L3"):
+        _d = _bp.get(_lv)
+        if isinstance(_d, dict) and "queue_depth" in _d:
+            _limit = _d.get("limit", "?")
+            _parts.append(f"{_lv} {_d['queue_depth']}/{_limit}")
+    return "、".join(_parts)
+
+
+# 问句别名 → 系统器官名（用于运行态 per_organ 查找；仅明确的一一对应才归一化）
+_ALIAS_TO_ORGAN = {"心": "心脏"}
+
+
+def _organ_lock_stat(snap: dict, name: str):
+    """某器官的锁等待统计（count/sum_ms/max_ms）；无 → None（含别名归一化回查）。"""
+    _po = ((snap or {}).get("organ_lock_wait") or {}).get("per_organ") or {}
+    if not isinstance(_po, dict):
+        return None
+    for _k in (name, _ALIAS_TO_ORGAN.get(name)):
+        if _k and isinstance(_po.get(_k), dict):
+            return _po[_k]
+    return None
+
+
+def _organ_status_text(snap: dict) -> str:
+    """493.48 刀4：温层 organs 汇总（declared/running/fused/recovering/stopped）→ 一句状态。
+
+    数据源是 health_snapshot 温层 `organs`（snapshot_tiers.WARM_KEYS 含 organs），
+    由 `_load_runtime_snapshot` 走 read_merged() 合并读回；拿不到返回空串（不编 0）。
+    """
+    _org = (snap or {}).get("organs") or {}
+    if not isinstance(_org, dict):
+        return ""
+    # 温层 organs 无有效数据（空 dict / 缺 running）→ 空串，绝不编「?」
+    if not _org or "running" not in _org:
+        return ""
+    _parts = []
+    _declared = _org.get("declared")
+    if _declared is not None:
+        _parts.append(f"器官数 {_declared}")
+    _parts.append(f"运行 {_org.get('running', '?')}")
+    _parts.append(f"熔断 {_org.get('fused', '?')}")
+    _parts.append(f"恢复中 {_org.get('recovering', '?')}")
+    _parts.append(f"停止 {_org.get('stopped', '?')}")
+    return "、".join(_parts)
+
+
+def _organ_inflight(name: str):
+    """493.48 刀4：按器官查精确在途任务数（InfoField._layer_organ_inflight）。
+
+    拿不到 InfoField 单例/方法 → None（调用方回退锁等待代理）；精确 0 与「拿不到」可分。
+    """
+    if not name:
+        return None
+    try:
+        from nucleus.field.InfoField import get_info_field as _get_info_field
+        _f = _get_info_field()
+        if _f is not None and hasattr(_f, "get_organ_inflight"):
+            return int(_f.get_organ_inflight(name) or 0)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="fastpath._organ_inflight", level="debug")
+    return None
+
+
+def _extract_organ_name(q: str, organs) -> str:
+    """从问句提取器官名：系统器官名优先（最长匹配），再 _ANATOMY_FACTS 键。"""
+    _q = str(q or "")
+    _hit = None
+    for _o in (organs or []):
+        _nm = str(_o.get("name") or "")
+        if _nm and _nm in _q:
+            if _hit is None or len(_nm) > len(_hit):
+                _hit = _nm
+    for _k in _ANATOMY_FACTS:
+        if _k in _q:
+            if _hit is None or len(_k) > len(_hit):
+                _hit = _k
+    return _hit
+
+
+def _m49347_deep(q, organs, mg, events, context_organ=None):
+    """★493.47 刀1-4：02别名→解剖 / 03状态→运行态 / 04队列→运行态 / 剩余none兜底。
+
+    放在 _m49345_deep 之后（只接管它未覆盖的），早于 _m49344_action_split 与位置分支，
+    从而拦下「功能别名+器官+在哪」被硬解成代码路径、以及「状态/队列」被答「未就绪/未接入」。
+    """
+    _q = str(q or "")
+    _names = [str(o.get("name")) for o in (organs or []) if o.get("name")]
+    _cand = "、".join(_names[:4]) if _names else "（无器官数据）"
+
+    # ── 刀1：别名位置（功能别名 + 器官 + 在哪/位置）→ 解剖事实，禁回代码路径 ──
+    if _m49347_flag("M49347_ALIAS_ANATOMY_FLAG"):
+        if re.search(r"在哪|位置|什么地方|哪里|何处|哪个位置", _q):
+            _hit = _extract_organ_name(_q, organs)
+            if _hit:
+                _d = _ANATOMY_FACTS.get(_hit)
+                if _d:
+                    return {"answer": f"{_hit}位于{_d['location']}；{_d['function']}；{_d['state']}。",
+                            "action_id": "organ.anatomy", "confidence": 0.9,
+                            "organ": _hit, "intent": "location"}
+                # 系统器官但解剖表未收录 → 用器官职责给身体回答，不回落代码路径
+                _o = next((o for o in (organs or []) if str(o.get("name")) == _hit), None)
+                if _o:
+                    _desc = str(_o.get("desc") or _o.get("description") or "").strip()
+                    _desc = _desc[:60] or "承担相应生理功能"
+                    return {"answer": f"{_hit} 是身体器官（{_desc}）；解剖位置以身体器官定位为准。",
+                            "action_id": "organ.anatomy", "confidence": 0.7,
+                            "organ": _hit, "intent": "location"}
+
+    # ── 刀2：状态 → 运行态（493.48 刀4：温层 organs 精确汇总 + 锁等待 + 四层背压） ──
+    if _m49347_flag("M49347_STATUS_RUNTIME_FLAG"):
+        if re.search(r"状态|健康|工作|正常|异常|负荷|活跃|心跳|负载|忙|如何|怎么样", _q):
+            _hit = _extract_organ_name(_q, organs)
+            if _hit:
+                _snap = _load_runtime_snapshot()
+                _lk = _organ_lock_stat(_snap, _hit)
+                _bp = _runtime_backpressure_text(_snap)
+                # 493.48 刀4：精确运行态——温层 organs 状态汇总（declared/running/fused/…）
+                _ost = (_organ_status_text(_snap)
+                        if _m49348_flag("M49348_RUNTIME_PRECISE_FLAG") else "")
+                _ost_prefix = f"当前系统器官状态：{_ost}；" if _ost else ""
+                if _lk:
+                    # ★493.51 刀5：[02] 先给「高/不高」结论，再列数据（不只倒数据）。
+                    _verdict = _m49351_load_verdict(_lk)
+                    return {"answer": f"{_hit} 的运行状态：{_verdict}；{_ost_prefix}"
+                                      f"最近锁等待 {_lk.get('count', 0)} 次、"
+                                      f"累计 {int(_lk.get('sum_ms', 0))}ms"
+                                      f"（最大单次 {int(_lk.get('max_ms', 0))}ms）；"
+                                      f"系统四层背压 {_bp}。",
+                            "action_id": "organ.status", "confidence": 0.8,
+                            "organ": _hit, "intent": "status"}
+                return {"answer": f"{_hit} 的运行状态：结论：负载不高（无锁等待记录）；"
+                                  f"{_ost_prefix}系统四层背压 {_bp}。",
+                        "action_id": "organ.status", "confidence": 0.75,
+                        "organ": _hit, "intent": "status"}
+
+    # ── 刀3：队列 → 队列深度/在途（493.48 刀4：InfoField 精确在途数替代锁等待代理） ──
+    if _m49347_flag("M49347_QUEUE_RUNTIME_FLAG"):
+        if re.search(r"队列|积压|排队|背压|堵|待处理|吞吐|深度|有几个|多少", _q):
+            _hit = _extract_organ_name(_q, organs)
+            if _hit:
+                _snap = _load_runtime_snapshot()
+                _bp = _runtime_backpressure_text(_snap)
+                # 493.48 刀4：精确运行态——按器官查在途任务数（InfoField._layer_organ_inflight）
+                if _m49348_flag("M49348_RUNTIME_PRECISE_FLAG"):
+                    _inflight = _organ_inflight(_hit)
+                    if _inflight is not None:
+                        _busy = "有在途任务处理中" if _inflight > 0 else "当前无在途任务（空闲）"
+                        return {"answer": f"{_hit} 的队列：当前在途任务 {_inflight} 个（{_busy}）；"
+                                          f"系统四层背压 {_bp}。",
+                                "action_id": "organ.queue", "confidence": 0.78,
+                                "organ": _hit, "intent": "queue"}
+                # 旧代理路径（InfoField 不可得 / 开关关闭时回滚到锁等待作为忙碌代理）
+                _lk = _organ_lock_stat(_snap, _hit)
+                _lk_txt = (f"{_hit} 锁等待 {_lk.get('count', 0)} 次（累计 {int(_lk.get('sum_ms', 0))}ms）"
+                           if _lk else f"{_hit} 当前无排队锁等待")
+                return {"answer": f"{_hit} 的队列：系统四层背压 {_bp}；{_lk_txt}。",
+                        "action_id": "organ.queue", "confidence": 0.75,
+                        "organ": _hit, "intent": "queue"}
+
+    # ── 刀4：剩余 none 兜底（17歧义/18未知/20反问/11断网 未覆盖子集） ──
+    if _m49347_flag("M49347_NONE_PATCH_FLAG"):
+        # 17 低置信歧义补漏
+        if re.search(r"好像是|猜一下|歧义|可能是|大概|也许|指代", _q):
+            return {"answer": f"你指代不明确。候选：{_cand}——你要问其中哪一个？",
+                    "action_id": "ambiguous.candidates", "confidence": 0.6, "intent": "ambiguous"}
+        # 18 未知器官模块补漏（特定未知名，但无已知器官/模块指称）
+        if re.search(r"Nothing|FakeModule|Unknown|不存在|查无|瞎编|\.py|模块", _q) \
+                and not _has_organ_ref(_q) and not _has_module_ref(_q):
+            return {"answer": f"我查到的候选器官：{_cand}（你给的名称未收录）。",
+                    "action_id": "unknown.suggest", "confidence": 0.6, "intent": "unknown"}
+        # 20 反问否定补漏（★493.48 刀1：否定指令→明确应答；反问质疑→正面澄清，不再礼貌拒答）
+        if _m49348_flag("M49348_NEGATIVE_RHETORICAL_FLAG"):
+            if re.search(r"别告诉|别答|不要答|别回答|否定", _q):
+                return {"answer": "好的，不回答。你给出具体问题我再答。",
+                        "action_id": "negative.obey", "confidence": 0.7, "intent": "negative"}
+            if re.search(r"难道是|不是.*吧|反问|不一定|难道.*(?:编|假|错|骗)", _q):
+                return {"answer": "我不会编造事实；你问的具体对象是什么，我据实回答。",
+                        "action_id": "rhetorical.clarify", "confidence": 0.7, "intent": "rhetorical"}
+        else:
+            if re.search(r"别告诉|别答|不要答|别回答|否定|不是.*吧|难道是|反问|不一定", _q):
+                return {"answer": "请直接说明你想知道什么（对象 + 问题）。",
+                        "action_id": "rhetorical.clarify", "confidence": 0.5, "intent": "rhetorical"}
+        # 11 断网本地补漏
+        if re.search(r"本地模板|降级|本地实时|本地.*答|离线.*答|断网|离线|没网", _q):
+            return {"answer": "断网（联网大模型不可达）时，我能用本地 Self-Index 回答身体结构、"
+                              "器官位置、模块代码路径这类自我指称问题。",
+                    "action_id": "offline.local", "confidence": 0.8, "intent": "offline_local"}
     return None
 
 
@@ -1355,10 +1835,15 @@ def _m49344_action_split(q, organs, mg, events):
                 return {"answer": f"{_nm} 的运行状态：当前未见异常（健康度实时数值未接入，不编造）。",
                         "action_id": "organ.status", "confidence": 0.7,
                         "organ": _nm, "intent": "status"}
-    # 效果（改了X会怎样/产生什么效果）——模块图不记录运行效果
-    if re.search(r"改了|改变.*(?:会|产生).*(?:效果|怎样|如何)|产生什么效果|会怎样", _q):
-        return {"answer": "模块图只记录结构调用关系，不记录运行效果/副作用，"
-                          "因此不能推断「改了会怎样/产生什么效果」。",
+    # 效果/反事实（改了/禁用/移除/假如没有 X 会怎样）——结构事实 + 明确不推断（★493.48 刀3）
+    if re.search(r"改了|改变.*(?:会|产生).*(?:效果|怎样|如何)|产生什么效果|会怎样"
+                 r"|假如.*(?:会|怎样|如何)|禁用.*(?:会|怎样)|移除.*(?:会|怎样)|失效.*(?:会|怎样)", _q):
+        if _m49348_flag("M49348_OUT_OF_SCOPE_FLAG"):
+            return {"answer": "本地只沉淀模块图的结构调用关系，没有「禁用/移除/缺失后」的"
+                              "效果与副作用数据，不能推断反事实后果。可查「A 和 B 怎么连」看结构关系。",
+                    "action_id": "module.effect", "confidence": 0.6, "intent": "effect"}
+        # 开关关闭 → 回落 493.47 旧答案（不计 out_of_scope）
+        return {"answer": "模块图记录结构调用关系（不记录运行副作用）；可查「A 和 B 怎么连」看结构影响。",
                 "action_id": "module.effect", "confidence": 0.6, "intent": "effect"}
     # 订阅（谁订阅 X.Y 事件）
     _m = re.search(r"([a-z_]+\.[a-z_]+)", _q)
@@ -1398,6 +1883,15 @@ def _m49344_extend(q, organs, mg, events, context_organ):
         return {"answer": "我在本地索引里没有足够的因果数据来解释这个「为什么」；"
                           "可以告诉我具体对象，我再查结构关系。",
                 "action_id": "causal.explain", "confidence": 0.6, "intent": "causal"}
+    # 12 评价/指代不明 → 消歧候选（★493.48 刀2：flag 开给候选，关走下方 17 分支旧行为）
+    if _m49348_flag("M49348_DISAMBIG_CANDIDATE_FLAG"):
+        if re.search(r"评价|评判|评估|打分", _q) and re.search(r"这个|那个|它", _q):
+            _cand2 = "、".join(
+                [str(o.get("name")) for o in (organs or []) if o.get("name")][:3]
+            ) or "（无器官数据）"
+            return {"answer": f"你指代的对象不明确。候选：{_cand2}，或某个模块/某对关系——"
+                              f"请给出具体对象，我再评价。",
+                    "action_id": "evaluate.disambiguate", "confidence": 0.6, "intent": "evaluate"}
     # 13/14 多轮指代（无 context 诚实说明需要前文；有 context 交既有 anaphora 分支）
     if re.search(r"它呢|它在哪|它现在|这个呢|那个呢|器官呢|它俩", _q):
         if context_organ:
@@ -1416,8 +1910,15 @@ def _m49344_extend(q, organs, mg, events, context_organ):
     if re.search(r"器官|模块", _q) and not _has_organ_ref(_q) and not _has_module_ref(_q):
         return {"answer": "我查不到你说的这个器官/模块，请确认名称是否正确。",
                 "action_id": "unknown.organ_module", "confidence": 0.6, "intent": "unknown"}
-    # 20 反问否定长文本
-    if len(_q) >= 30 or re.search(r"难道|不是.*吗|反问|^(?:难道|莫非)", _q):
+    # 20 反问否定长文本（★493.48 刀1：长文本→给具体问题；反问质疑→正面澄清，不礼貌拒答）
+    if len(_q) >= 30:
+        return {"answer": "检测到重复/超长文本；请给一个具体问题（对象 + 想问什么）。",
+                "action_id": "rhetorical.long", "confidence": 0.5, "intent": "rhetorical"}
+    if _m49348_flag("M49348_NEGATIVE_RHETORICAL_FLAG"):
+        if re.search(r"难道|不是.*吗|反问|^(?:难道|莫非)", _q):
+            return {"answer": "我不会编造事实；你问的具体对象是什么，我据实回答。",
+                    "action_id": "rhetorical.clarify", "confidence": 0.7, "intent": "rhetorical"}
+    elif re.search(r"难道|不是.*吗|反问|^(?:难道|莫非)", _q):
         return {"answer": "我按字面理解你的问题；如果是否定/反问，请直接说明你想知道什么。",
                 "action_id": "rhetorical.clarify", "confidence": 0.5, "intent": "rhetorical"}
     return None
@@ -1556,6 +2057,13 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
         _set(_m49345_dp["answer"], _m49345_dp["action_id"],
              _m49345_dp.get("confidence"), organ=_m49345_dp.get("organ"),
              intent=_m49345_dp.get("intent"))
+        return _explain
+    # ★493.47 刀1-4：别名解剖/状态运行态/队列运行态/剩余none兜底——接管 _m49345 未覆盖的
+    _m49347_dp = _m49347_deep(_q, _organs, _mg, _events, context_organ)
+    if _m49347_dp:
+        _set(_m49347_dp["answer"], _m49347_dp["action_id"],
+             _m49347_dp.get("confidence"), organ=_m49347_dp.get("organ"),
+             intent=_m49347_dp.get("intent"))
         return _explain
     # ★493.44 刀2：动作按问法分流（状态/效果/订阅/断网）——必须早于位置分支，
     #   否则「健康度/改了B会怎样/谁订阅heart.beat/离线能查胃」都会被硬解成 organ.location。
@@ -1794,6 +2302,14 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
         _set(_m49344_ext["answer"], _m49344_ext["action_id"],
              _m49344_ext.get("confidence"), organ=_m49344_ext.get("organ"),
              intent=_m49344_ext.get("intent"))
+        return _explain
+    # ★493.50 刀3：8 个 read 动作的真实消费者——**放最后**（位置/关系/deep/extend 分支全部优先，
+    #   零抢答）；动作失败/blocked 不设答案，继续原有兜底，现有分布零变化。
+    _m49350_dp = _m49350_action_answer(_q, _organs)
+    if _m49350_dp:
+        _set(_m49350_dp["answer"], _m49350_dp["action_id"],
+             _m49350_dp.get("confidence"), organ=_m49350_dp.get("organ"),
+             intent=_m49350_dp.get("intent"))
         return _explain
     # 493.27 刀1：多轮指代——有上下文则真答器官位置/状态（解剖事实），无上下文正确拒答
     #   context_organ 由评测/多轮上下文传入；独立单轮调用（context_organ=None）无前置

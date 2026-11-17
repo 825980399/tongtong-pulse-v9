@@ -455,8 +455,12 @@ class PulseHeart(BasePulseOrgan):
             current_thread = threading.current_thread()
 
             # 判断是否由当前在途 Timer 触发（已 fire，不会再触发第二次）
-            # 修复：使用 ident 属性比较线程 ID，而非对象引用比较（原逻辑恒为 False）
-            is_self_fire = (current_timer is not None) and (current_timer.ident == current_thread.ident)
+            # 修复：通过自定义属性记录触发线程 ID，避免依赖不存在的 ident 属性
+            is_self_fire = (
+                current_timer is not None 
+                and hasattr(current_timer, '_trigger_thread_ident') 
+                and current_timer._trigger_thread_ident == current_thread.ident
+            )
 
             # 在途 Timer 存活且非本线程触发，下一拍必来，跳过重建以防推后到期时间
             if (not is_self_fire) and (current_timer is not None) and _m396_timer_alive(current_timer):
@@ -476,6 +480,8 @@ class PulseHeart(BasePulseOrgan):
             # 创建并启动新定时器
             next_timer = threading.Timer(interval, self._trigger_heartbeat)
             next_timer.daemon = True
+            # 记录触发线程 ID 用于后续防重入判断
+            next_timer._trigger_thread_ident = current_thread.ident
             self._next_timer = next_timer
             try:
                 next_timer.start()

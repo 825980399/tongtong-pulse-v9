@@ -7,7 +7,7 @@ PulseEmergencyHandler —— 紧急处理器官 · 器官失联与系统告警�
 日期: 2026年9月9日
 
 职责: 监听 SystemEvent.ALARM、VascularEvent.SILENT_ORGAN 与心跳恢复信号，在器官失联或系统告警时尝试自动恢复，恢复失败则进入安全模式。
-机制: on_pulse 分派 _on_alarm / _on_silent_organ / _on_heartbeat_recover；_on_capability_update 同步最新能力表后，_attempt_recovery 按策略重启或降级目标器官，全过程发 SystemEvent.RECOVERY_ATTEMPT 留痕，仍不可救时发 SystemEvent.SAFE_MODE；set_info_field 注入信息场句柄，_on_status_request 上报状态。
+机制: on_pulse 分派 _on_alarm / _on_silent_organ / _on_heartbeat_recover；_on_capability_update 同步最新能力表后，_attempt_recovery 按策略降级或**软恢复（不重建实例）**；实例不可达（崩溃）时诚实记失败并要求人工介入（不谎称已重启）；全过程发 SystemEvent.RECOVERY_ATTEMPT 留痕，仍不可救时发 SystemEvent.SAFE_MODE；set_info_field 注入信息场句柄，_on_status_request 上报状态。
 定位: 躯体的「免疫应急反应」，是健康链路最后一道兜底，只救火不做日常体检。
 """
 
@@ -88,7 +88,9 @@ class PulseEmergencyHandler(BasePulseOrgan):
             import config as _cfg46
             if bool(getattr(_cfg46, "M49346_SILENT_RECOVERY_FLAG", True)):
                 self._recovery_attempts += 1
-                _ok = self._attempt_recovery("organ_failure")
+                # ★493.50 刀2：静默器官带具体名字 → 软恢复可定位实例。
+                _ok = self._attempt_recovery(
+                    "organ_failure", (silent_organs[0] if silent_organs else None))
                 if _ok:
                     self._successful_recoveries += 1
                 self._emit(SystemEvent.RECOVERY_ATTEMPT, {
@@ -170,7 +172,8 @@ class PulseEmergencyHandler(BasePulseOrgan):
             return {"status": "safe_mode_activated", "alarm_type": alarm_type}
         # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
         self._recovery_attempts += 1
-        success = self._attempt_recovery(alarm_type)
+        # ★493.50 刀2：organ_failure 需器官名才能定位实例做软恢复（无则诚实 False）。
+        success = self._attempt_recovery(alarm_type, payload.get("organ"))
         if success:
             self._successful_recoveries += 1
         # v9.5: 恢复尝试脉冲标记为L3后台自主层
@@ -181,8 +184,8 @@ class PulseEmergencyHandler(BasePulseOrgan):
         }, priority=9, layer="L3")
         return {"status": "recovery_attempted", "success": success}
 
-    def _attempt_recovery(self, alarm_type: str) -> bool:
-        """尝试恢复（★473刀1：返回值改为**真实执行结果**）。
+    def _attempt_recovery(self, alarm_type: str, organ_name: str | None = None) -> bool:
+        """尝试恢复（★473刀1：返回值改为**真实执行结果**；★493.50 刀2：加软恢复）。
 
         根因：原实现只打一行「尝试恢复: xxx」然后 `return True`，四个策略
         一条对应的动作都没有 ⇒ `_successful_recoveries` 恒等于
@@ -190,8 +193,10 @@ class PulseEmergencyHandler(BasePulseOrgan):
         台账上「恢复成功率 100%」是彻底的假账，同时掩盖了
         「organ_failure 这条策略从来没被真正实现过」。
 
-        新口径：
+        新口径（493.50）：
           - 动作真的跑通（无异常抛栈）        ⇒ True
+          - **organ_failure：仅当实例可达才做「软恢复」（不重建实例）**；
+            实例不可达（崩溃）⇒ False + 需人工介入（K1c 认账，绝不谎称已重启）
           - 没有对应动作 / 缺依赖 / 结果不可证 ⇒ False（宁记失败，不记假成功）
 
         灰度：`config.RECOVERY_TRUTHFUL_RESULT = False` 回到旧的恒 True。
@@ -201,10 +206,12 @@ class PulseEmergencyHandler(BasePulseOrgan):
             "energy_critical": "触发知识淘汰释放内存",
             "cpu_high": "降低心跳频率和抓取频率",
             "memory_high": "强制淘汰低价值L1节点",
-            "organ_failure": "尝试重启失败器官",
+            # ★493.50 刀1（K1c）：不再写「尝试重启」——重启器官从未实现，只做软恢复检查。
+            "organ_failure": "检查实例可达性（仅软恢复，不重建实例）",
         }
         strategy = recovery_strategies.get(alarm_type, "通用恢复策略")
-        self._log(LogLevel.INFO, f"尝试恢复: {strategy}")
+        # ★493.50 刀1：日志只报「策略评估」，不暗示动作已执行或器官已重启。
+        self._log(LogLevel.INFO, f"[493.50 刀1] 恢复策略评估: {strategy}")
 
         try:
             import config as _cfg473
@@ -216,18 +223,19 @@ class PulseEmergencyHandler(BasePulseOrgan):
             silent_exc(_e473cfg, "PulseEmergencyHandler::_attempt_recovery 读灰度开关", level="debug")
             return True  # 读不到开关时保持旧行为，不引入新风险
 
-        return self._m473_execute_recovery(alarm_type)
+        return self._m473_execute_recovery(alarm_type, organ_name)
 
-    def _m473_execute_recovery(self, alarm_type: str) -> bool:
-        """★473刀1：真正执行恢复动作，并按可观测结果返回成败。
+    def _m473_execute_recovery(self, alarm_type: str, organ_name: str | None = None) -> bool:
+        """★473刀1 + ★493.50 刀2：真正执行恢复动作，并按可观测结果返回成败。
 
         能力边界（**必须如实**，不许为好看编动作）：
           * energy_critical / memory_high：本器官能做的只有「强制 GC 一轮 + 降并行度」。
             做完即算动作完成，**不保证压力解除** —— 真实效果由后续指标判定，
             此处不虚报「已恢复」。
           * cpu_high：只能降并行度。心跳频率归 PulseHeart 管，本器官不越权改。
-          * organ_failure：重启器官需要 orchestrator 句柄，本器官**从未注入过**
-            ⇒ 这条策略从来就没有实现，一律 False 并明说需要人工介入。
+          * organ_failure：K1a 真重建（restart_organ）**未实现**（需 orchestrator 句柄）。
+            这里只做 K1b **软恢复**：实例可达（假死）→ 重置状态/清队列/补心跳；
+            实例不可达（崩溃）→ 诚实 False + 需人工介入（K1c 认账）。
         """
         if alarm_type in ("energy_critical", "memory_high"):
             _gc_ok = self._m473_force_gc()
@@ -236,13 +244,105 @@ class PulseEmergencyHandler(BasePulseOrgan):
         if alarm_type == "cpu_high":
             return self._m473_downgrade("heavy")
         if alarm_type == "organ_failure":
+            if self._m49350_soft_recover(organ_name):
+                return True
             self._log(LogLevel.WARNING,
-                      "[473刀1] organ_failure 无可用恢复动作（缺 orchestrator 句柄，"
-                      "重启器官从未实现）⇒ 记账为失败，需人工介入")
+                      "[493.50 K1c] organ_failure 软恢复不可行（实例不可达或未带器官名）"
+                      "⇒ 记账为失败，需人工介入（重启器官从未实现，不谎称已恢复）")
             return False
         self._log(LogLevel.WARNING,
                   f"[473刀1] 未知告警类型 {alarm_type} 无对应恢复动作 ⇒ 记账为失败")
         return False
+
+    def _m49350_light_handle(self):
+        """★493.50 刀2（K1b）：轻量句柄——只取 framework.organs（中文名→实例）。
+
+        明确**不取** orchestrator 全量句柄：本批不做 K1a 真重建，只判「实例是否可达」。
+        """
+        try:
+            from organs.brain.PulseInnerWorld import PulseInnerWorld
+            _iw = getattr(PulseInnerWorld, "_instance", None)
+            if _iw is None:
+                return None
+            _ref = getattr(_iw, "_framework_ref", None)
+            if _ref is None:
+                return None
+            return getattr(_ref, "organs", None)
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, "PulseEmergencyHandler::_m49350_light_handle", level="debug")
+            return None
+
+    def _m49350_soft_recover(self, organ_name) -> bool:
+        """★493.50 刀2（K1b）：假死软恢复——**不重建实例**，不动器官生命周期。
+
+        判定与动作：
+          * 实例不可达（framework.organs 里没有）⇒ 崩溃 ⇒ **诚实 False + 需人工**；
+          * 实例可达（假死：状态脏/被熔断/is_running=False/队列塞）⇒ 就地软恢复：
+            重置运行状态标记 + 清空队列 + 补一次心跳 ⇒ True。
+        绝不虚报：拿不到句柄/实例即返回 False，由刀1 K1c 口径认账。
+        """
+        _name = str(organ_name or "").strip()
+        if not _name:
+            self._log(LogLevel.WARNING,
+                      "[493.50 K1b] organ_failure 未带器官名 ⇒ 无法定位实例，软恢复不可行，需人工介入")
+            return False
+        _organs = self._m49350_light_handle()
+        if not isinstance(_organs, dict) or not _organs:
+            self._log(LogLevel.WARNING,
+                      f"[493.50 K1b] {_name} 实例句柄不可得（框架未装配或已崩溃）"
+                      f"⇒ 软恢复不可行，需人工介入")
+            return False
+        _inst = _organs.get(_name)
+        if _inst is None:
+            # 别名容错（如「肝」vs「肝脏」）：唯一包含命中才采用，多义不猜。
+            _cands = [k for k in _organs if k and (k in _name or _name in k)]
+            if len(_cands) == 1:
+                _inst = _organs.get(_cands[0])
+        if _inst is None:
+            self._log(LogLevel.WARNING,
+                      f"[493.50 K1b] {_name} 实例不可达（崩溃）⇒ 软恢复不可行，需人工介入")
+            return False
+        try:
+            # 1) 重置运行状态标记（假死：实例还在但状态脏/被熔断/停了）
+            _inst.is_running = True
+            try:
+                from nucleus.const import OrganStatus
+                _inst.status = OrganStatus.RUNNING
+            except Exception as _e_st:  # noqa: BLE001
+                silent_exc(_e_st, "PulseEmergencyHandler::_m49350_soft_recover 状态", level="debug")
+            if hasattr(_inst, "_error_count"):
+                _inst._error_count = 0
+            if hasattr(_inst, "_fuse_until"):
+                _inst._fuse_until = 0.0
+            # 2) 清空队列（只清既有容器，不新建、不动派发核心）
+            for _attr in ("_queue", "_task_queue", "_pending", "_pending_pulses", "_backlog"):
+                _q = getattr(_inst, _attr, None)
+                if hasattr(_q, "clear"):
+                    try:
+                        _q.clear()
+                    except Exception as _e_q:  # noqa: BLE001
+                        silent_exc(_e_q, "PulseEmergencyHandler::_m49350_soft_recover 清队列",
+                                   level="debug")
+            # 3) 补一次心跳（真实走 on_pulse 心跳路径；失败也让软恢复成立，只记 debug）
+            _now = time.time()
+            _inst._m49350_last_heartbeat = _now
+            _onp = getattr(_inst, "on_pulse", None)
+            if callable(_onp):
+                try:
+                    _onp({"event_type": str(HeartEvent.BEAT),
+                          "payload": {"beat": 0, "recovered": True},
+                          "priority": 1, "layer": "L0"})
+                except Exception as _e_hb:  # noqa: BLE001
+                    silent_exc(_e_hb, "PulseEmergencyHandler::_m49350_soft_recover 心跳",
+                               level="debug")
+            self._log(LogLevel.INFO,
+                      f"[493.50 K1b] {_name} 软恢复完成（重置状态 + 清队列 + 补心跳）")
+            return True
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, "PulseEmergencyHandler::_m49350_soft_recover", level="warning")
+            self._log(LogLevel.WARNING,
+                      f"[493.50 K1b] {_name} 软恢复异常 ⇒ 记失败，需人工介入")
+            return False
 
     def _m473_force_gc(self) -> bool:
         """强制一轮 GC，返回是否真的执行成功。"""

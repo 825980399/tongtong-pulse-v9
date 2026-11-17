@@ -187,12 +187,6 @@ class ContextFreshener:
 
     # ========== 查询 ==========
 
-    def get_refresh_report(self) -> dict[str, Any] | None:
-        with self._lock:
-            if not self._last_analysis:
-                return None
-            return {k: v for k, v in self._last_analysis.items() if k != "_data"}
-
     def get_stats(self) -> dict[str, Any]:
         with self._lock:
             return {

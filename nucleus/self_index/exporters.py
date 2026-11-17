@@ -109,6 +109,24 @@ def _read_latest_m488_events(m488_ledger_path: str | None = None) -> dict:
     return _res
 
 
+_M49351_EVENT_EDGES_CACHE = None
+
+
+def _m49351_event_graph_edges() -> list[dict]:
+    """★493.51 刀5：[08] 器官级订阅静态真值（AST 事件图，纯离线、带缓存）。"""
+    global _M49351_EVENT_EDGES_CACHE
+    if _M49351_EVENT_EDGES_CACHE is not None:
+        return _M49351_EVENT_EDGES_CACHE
+    try:
+        from tools.export_event_graph import export_event_graph
+        _p = export_event_graph()
+        _M49351_EVENT_EDGES_CACHE = list((_p or {}).get("edges") or [])
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="exporters.m49351_event_graph_edges", level="debug")
+        _M49351_EVENT_EDGES_CACHE = []
+    return _M49351_EVENT_EDGES_CACHE
+
+
 def export_event_subscribers(m488_ledger_path: str | None = None) -> dict:
     """从 InfoField 条件表 + 事件账本导出每个事件的完整订阅者列表。
 
@@ -170,6 +188,24 @@ def export_event_subscribers(m488_ledger_path: str | None = None) -> dict:
                     "ts": _meta.get("ts"),
                     "source": _meta.get("source"),
                 }]
+        # ★493.51 刀5：[08] 并入**器官级订阅**静态真值（AST 事件图）。
+        #   否则 InfoField 单例不可用（活体停止/无装配）时，heart.beat 只显示
+        #   InfoField.event_ledger 账本，漏掉 PulseBloodVessel（血管）这类真实订阅者。
+        _seen = {(str(_e.get("organ")), _k) for _k, _v in _events.items()
+                 for _e in (_v or [])}
+        for _edge in _m49351_event_graph_edges():
+            _ev = str(_edge.get("event_type") or "")
+            _sub = str(_edge.get("subscriber") or "")
+            if not _ev or not _sub or (_sub, _ev) in _seen:
+                continue
+            _events.setdefault(_ev, []).append({
+                "organ": _sub,
+                "handler": None,
+                "avg_latency_ms": None,
+                "ts": None,
+                "source": "event_graph(m186)",
+            })
+            _seen.add((_sub, _ev))
     except Exception as _e:
         silent_exc(_e, where="exporters.export_event_subscribers", level="debug")
     return {

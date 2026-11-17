@@ -987,7 +987,7 @@ class PulseCortex(BasePulseOrgan):
             if _fp_on or _shadow_on:
                 from nucleus.self_index.fastpath import (
                     self_query_fastpath_explain, fastpath_should_skip,
-                    record_self_query_shadow)
+                    record_self_query_shadow, fastpath_gray_hit)
                 # 493.7-1 误答前置闸门：命中任一排除规则 → 跳过（不计算、不答）
                 _skipped = bool(_guard_on) and fastpath_should_skip(content)
                 if _skipped:
@@ -999,12 +999,21 @@ class PulseCortex(BasePulseOrgan):
                             is_synthetic=_m49333_is_synthetic)
                 else:
                     _explain = self_query_fastpath_explain(content)
+                    # ★493.49 刀4：fastpath 灰度接线（pct=0 纯影子不变；pct=100 全量；
+                    #   pct=1 约 1%）。_fp_on 是「无灰度全量」旧总开关；灰度命中时即使
+                    #   _fp_on=False 也只对命中部分正式回答，未命中继续原 LLM/器官链路。
+                    _pct = int(getattr(_c493, "M49345_FASTPATH_GRAY_PERCENT", 0) or 0)
+                    _hit = fastpath_gray_hit(session_id, content, _pct)
                     if _shadow_on:
                         record_self_query_shadow(
                             content, _explain, session_id=session_id,
                             source_path="cortex",
-                            is_synthetic=_m49333_is_synthetic)
-                    if _fp_on and _explain.get("answer"):
+                            is_synthetic=_m49333_is_synthetic,
+                            # ★493.49 刀5：灰度命中且非全量 → 影子行标 local_gray，
+                            #   供日报统计「灰度命中率」。
+                            answer_source=("local_gray"
+                                           if (_hit and not _fp_on) else None))
+                    if (_fp_on or _hit) and _explain.get("answer"):
                         self._emit(MouthEvent.SPEAK, {
                             "content": _explain["answer"],
                             "source": "cortex",

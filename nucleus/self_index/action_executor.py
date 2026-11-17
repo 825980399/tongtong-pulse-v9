@@ -64,13 +64,18 @@ def _load_actions():
 def _safe_params(fn, params):
     """按 fn 签名过滤 params，避免 TypeError（支持 **kwargs 全透传）。"""
     try:
+        _p = dict(params or {})
+        # ★493.50 刀3：动作描述符统一用 organ 传参，但 InfoField.get_organ_inflight
+        #   签名是 organ_name ⇒ 补一个别名，否则过滤后为空会 TypeError。
+        if "organ" in _p and "organ_name" not in _p:
+            _p["organ_name"] = _p["organ"]
         _sig = inspect.signature(fn)
         _has_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD
                       for p in _sig.parameters.values())
         if _has_kw:
-            return dict(params)
+            return _p
         _names = set(_sig.parameters.keys())
-        return {k: v for k, v in params.items() if k in _names}
+        return {k: v for k, v in _p.items() if k in _names}
     except Exception:
         return {}
 
@@ -160,17 +165,19 @@ def _resolve_callable(a, params):
     if _type == "method":
         _organs = _get_organs()
         _oname = params.get("organ") or a.get("organ")
-        _inst = _organs.get(_oname) if isinstance(_organs, dict) else None
-        # 493.9-5：InfoField 不进 framework.organs 字典（它是 framework.info_field 属性），
-        #   真实单例入口是 get_info_field()；生产装配后据此拿到真实实例，无头时诚实 blocked。
-        if _inst is None and _m4939_read_fix_on() \
-                and _target.startswith("InfoField."):
+        _inst = None
+        # ★493.50 刀3：InfoField 类动作**优先**走真实单例。
+        #   否则 organ.inflight 传 {"organ": "心脏"} 时会先去 framework.organs 找心脏实例
+        #   （心脏没有 get_organ_inflight），误判 blocked ⇒ 该动作永远不可达。
+        if _m4939_read_fix_on() and _target.startswith("InfoField."):
             try:
                 from nucleus.field.InfoField import get_info_field
                 _inst = get_info_field()
             except Exception as _e:
                 silent_exc(_e, where="_resolve_callable.get_info_field", level="debug")
                 _inst = None
+        if _inst is None:
+            _inst = _organs.get(_oname) if isinstance(_organs, dict) else None
         if _inst is None:
             return None, ("器官实例不可用（framework 未装配）" if _organs is None
                           else f"找不到器官实例: {_oname}")
@@ -543,12 +550,20 @@ def _audit(a, params, verified, ok):
             "verified": verified,
             "params": params,
         }
+        # ★493.50 刀3：演练注入标注——drill=true 表示「非真实运行态实例」，
+        #   供日报/复盘区分，绝不把演练成功冒充生产成功。
+        if isinstance(params, dict) and params.get("__drill__"):
+            _row["drill"] = True
         # 493.10-7：补 pid / proc_gen / assembly，下一轮核验不再猜「生产还是测试样本」。
         # 关总闸 → 不写这三字段（逐字回 493.9 审计格式）。
         if _m49310_honest_on():
             _row["pid"] = os.getpid()
             _row["proc_gen"] = _PROC_GEN
             _row["assembly"] = _assembly_flag()
+        # ★493.50 刀3：演练行不绑进程代次（proc_gen=None）——它是跨窗口演练，
+        #   不应被日报「当期进程」过滤掉；同时 drill=true 明确标注非生产成功。
+        if isinstance(params, dict) and params.get("__drill__"):
+            _row["proc_gen"] = None
         os.makedirs(os.path.dirname(_AUDIT_PATH), exist_ok=True)
         with open(_AUDIT_PATH, "a", encoding="utf-8") as _f:
             _f.write(json.dumps(_row, ensure_ascii=False) + "\n")

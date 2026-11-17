@@ -156,6 +156,14 @@ def build_review_rows(eval_rows: list[dict], date_str: str,
     for _r in _picked:
         _machine = bool(_r.get("labeled_correct"))
         _ans = (_r.get("actual_answer") or "").strip()
+        # ★493.49 刀2：固化「展示给盲评人的那条答案」的五分类 + 来源，供事后追溯。
+        #   旧实现 fourway 是另起进程用 fastpath 重算，与盲评时展示的答案未必一致。
+        try:
+            from tools.m49345_fourway import classify as _classify_ans
+            _ans_class = _classify_ans(_ans, _r.get("category"))
+        except Exception as _e:
+            silent_exc(_e, where="m49331_daily_review.answer_class", level="debug")
+            _ans_class = None
         _out.append({
             "id": _r.get("id"),
             "query": _r.get("query"),
@@ -167,6 +175,8 @@ def build_review_rows(eval_rows: list[dict], date_str: str,
             "expected_action": _r.get("expected_action"),
             "expect_answer_contains": _r.get("expect_answer_contains"),
             "actual_answer": _ans,
+            "answer_class": _ans_class,       # ★493.49 刀2：none/code_path/…/out_of_scope
+            "answer_source": (_r.get("answer_source") or "unknown"),  # ★493.49 刀2
             "machine_labeled_correct": _machine,
             "human_label": "",                 # ★留空，绝不自动填
             "reviewed": False,                 # ★未盲评即未复核
@@ -302,13 +312,24 @@ def summary(monitor: str | None = None, today: str | None = None) -> dict:
             _rows = _load_review(os.path.join(_d, _n))
             # ★493.38 刀1：整文件 void（如 gold 污染作废的 1114）不计入连续天数，仅留档可追溯。
             _void = bool(_rows) and all(bool(r.get("void")) for r in _rows)
-            _wrong = sum(1 for r in _rows if not r.get("machine_labeled_correct"))
+            # ★493.49 刀2/刀3：machine_labeled_correct=None 表示「未带机器标签」
+            #   （如 493.49 统一抽样行），不能当成「机器判错」污染机器错误率。
+            _machine_known = [r for r in _rows
+                              if r.get("machine_labeled_correct") is not None]
+            _wrong = sum(1 for r in _machine_known
+                         if r.get("machine_labeled_correct") is False)
             # ★493.33 刀1：独立复核态统计。machine_error_rate 只是机器基线，
             #   真正能进「连续 N 天」分母的必须是**人工盲评回填**的行。
             _human = [r for r in _rows if str(r.get("human_label") or "").strip()
                       in HUMAN_LABELS]
             _human_wrong = sum(1 for r in _human
                                if str(r.get("human_label")).strip() == "false")
+            # ★493.49 刀1：partial 按 0.5 错计入分子（与 m49333.apply_labels 同口径）。
+            #   旧实现 partial 只进分母不进分子 ⇒ 全填「部分」时错误率 0%，可骗过
+            #   「连续 3 天 <5%」门槛，是无意识软造假漏洞。
+            _human_partial = sum(1 for r in _human
+                                 if str(r.get("human_label")).strip() == "partial")
+            _human_err_num = _human_wrong + 0.5 * _human_partial
             _reviewers = {str(r.get("reviewed_by") or "") for r in _human}
             _independent = bool(_reviewers) and all(
                 _rv and not any(_t in _rv.lower() for _t in FORBIDDEN_REVIEWER_TOKENS)
@@ -325,10 +346,14 @@ def summary(monitor: str | None = None, today: str | None = None) -> dict:
                                         if r.get("invalid_reason")), None),
                 "rows": len(_rows), "wrong": _wrong,
                 "error_types": _error_types,
-                "error_rate": round(_wrong / len(_rows), 4) if _rows else None,
+                "error_rate": (round(_wrong / len(_machine_known), 4)
+                               if _machine_known else None),
                 "dated_rows": sum(1 for r in _rows if r.get("review_date") == _date),
                 "human_reviewed_rows": len(_human),
-                "human_error_rate": (round(_human_wrong / len(_human), 4)
+                "partial_count": _human_partial,
+                "degrade_rate": (round(_human_partial / len(_human), 4)
+                                 if _human else None),
+                "human_error_rate": (round(_human_err_num / len(_human), 4)
                                      if _human else None),
                 "reviewers": sorted(_reviewers),
                 "independent_review": _independent and len(_human) == len(_rows)

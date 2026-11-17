@@ -103,11 +103,18 @@ def apply_labels(rows: list[dict], labels: list[str], reviewer: str,
         _n["reviewed_at"] = _now
         _n["review_source"] = "blind_review"
         _out.append(_n)
-    _wrong = sum(1 for _r in _out if _r["human_label"] == "false")
+    # ★493.49 刀1（烛微漏洞①）：partial 按 0.5 错计入分子。
+    #   旧实现 partial 只进分母、不进分子 ⇒ 全填「部分」时 human_error_rate=0%，
+    #   三天全过，是无意识软造假漏洞。现：error=(false + 0.5*partial)/分母。
+    _false_n = sum(1 for _r in _out if _r["human_label"] == "false")
+    _partial_n = sum(1 for _r in _out if _r["human_label"] == "partial")
+    _wrong = _false_n + 0.5 * _partial_n
     return _out, {
         "date": date_str, "reviewer": _msg, "rows": len(_out),
         "labels": {k: sum(1 for r in _out if r["human_label"] == k)
                    for k in dr.HUMAN_LABELS},
+        "partial_count": _partial_n,
+        "degrade_rate": round(_partial_n / len(_out), 4) if _out else None,
         "human_error_rate": round(_wrong / len(_out), 4) if _out else None,
         "independent_review": True,
         # 人机差异（仅作观察，不覆盖人工判定）

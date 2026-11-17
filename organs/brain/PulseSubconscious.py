@@ -1198,6 +1198,8 @@ class PulseSubconscious(BasePulseOrgan):
         if new_state != old_state:
             self._life_state = new_state
             self._life_state_since = now
+            # ★493.50 刀4（K3）：life_state 持久化只走 StateCommitter 单写口
+            self._m49350_commit_life_state("update_life_state", old_state, new_state)
 
             # 记录状态历史
             self._life_state_history.append({
@@ -1319,6 +1321,8 @@ class PulseSubconscious(BasePulseOrgan):
         if state in self._life_state_config.get("states", {}):
             self._life_state = state
             self._life_state_since = state_info.get("since", time.time())
+            # ★493.50 刀4（K3）：从快照恢复也经同一写口（版本号继续单调递增）
+            self._m49350_commit_life_state("set_life_state", None, state)
             # 恢复对应的间隔设置
             state_cfg = self._life_state_config["states"].get(state, {})
             if state_cfg:
@@ -1326,6 +1330,25 @@ class PulseSubconscious(BasePulseOrgan):
                 self._dream_interval = state_cfg.get("dream_interval", self._dream_interval)
                 self._current_interval = self._explore_interval
             self._log(LogLevel.INFO, f"生命状态已恢复: {state}")
+
+    def _m49350_commit_life_state(self, source, old_state=None, new_state=None):
+        """★493.50 刀4（K3）：life_state **唯一持久化写口**（版本号 + 原子写）。
+
+        纪律：持久化失败只记 debug，不影响器官运行；内存态仍以 self._life_state 为准。
+        """
+        try:
+            from nucleus.state_committer import get_state_committer
+            get_state_committer().commit({
+                "state": self._life_state,
+                "since": self._life_state_since,
+                "user_present": bool(self._user_present),
+                "explore_interval": self._explore_interval,
+                "dream_interval": self._dream_interval,
+                "old_state": old_state,
+                "new_state": new_state,
+            }, source=source)
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, "PulseSubconscious::_m49350_commit_life_state", level="debug")
     # ========== 共享记忆处理 ==========
 
     def _on_interest_changed(self, payload: dict[str, Any]) -> dict[str, Any]:

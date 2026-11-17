@@ -399,9 +399,13 @@ class PulseEyes(BasePulseOrgan):
             return 30
 
     def _m49346_has_stream_consumer(self) -> bool:
-        """★493.46 刀4：STREAM_FRAME 是否有订阅者（视觉皮层在位）。
+        """★493.46 刀4 + 493.47 刀6修正：STREAM_FRAME 是否有订阅者（视觉皮层在位）。
 
-        无订阅者 → 返回 False，推流循环据此跳过发射（降孤儿发射量）。
+        493.46 初版遍历 _event_handlers/_subscribers/_event_subscribers——这三个属性
+        InfoField 里不存在（0 处），守卫恒落 True、100% 不拦截。
+        493.47 刀6 改查真实订阅路由表 `InfoField._conditions`（由各器官
+        get_resonance_conditions → main.register_condition 填充），遍历条件看是否有
+        condition.event_types 含 STREAM_FRAME。
         开关 M49346_ORPHAN_CLEANUP_FLAG 关 → 恒 True（旧行为，不拦截）。
         结构未知/读不到 → 保守返回 True（不新增丢帧风险）。
         """
@@ -414,9 +418,29 @@ class PulseEyes(BasePulseOrgan):
                        level="debug")
             return True
         try:
+            import config as _c47
+            _guard_fix = bool(getattr(_c47, "M49347_GUARD_FIX_FLAG", True))
+        except Exception as _e47:
+            silent_exc(_e47, where="PulseEyes::_m49346_has_stream_consumer:guard_fix",
+                       level="debug")
+            _guard_fix = True
+        try:
             _if = self.info_field
             if _if is None:
                 return True
+            if _guard_fix:
+                # ★493.47 刀6：查真实订阅路由表 _conditions（event_types 含 STREAM_FRAME ⇒ 有消费者）
+                _conds = getattr(_if, "_conditions", None)
+                if isinstance(_conds, dict):
+                    _target = EyeEvent.STREAM_FRAME
+                    for _cd in _conds.values():
+                        if not isinstance(_cd, dict):
+                            continue
+                        _c = _cd.get("condition") or {}
+                        if _target in (_c.get("event_types") or []):
+                            return True
+                    return False
+            # 回退：493.46 旧逻辑（三属性遍历，InfoField 里不存在 → 恒 True）
             for _attr in ("_event_handlers", "_subscribers", "_event_subscribers"):
                 _h = getattr(_if, _attr, None)
                 if isinstance(_h, dict):

@@ -9577,6 +9577,22 @@ M49346_SILENT_RECOVERY_FLAG = True   # 刀1：静默器官（organ.silent）→ 
 M49346_ACTION_AUDIT_REPORT_FLAG = True   # 刀2：日报加动作审计统计段
 M49346_SELF_POLLUTION_DOWNWEIGHT_FLAG = True   # 刀3：origin=self 节点检索降权
 M49346_ORPHAN_CLEANUP_FLAG = True    # 刀4：孤儿事件核对/清理
+
+# ── 493.47 批 深水区三零值类 + 493.46 两处断线修正（每条独立回滚开关；关 → 逐字回旧行为）──
+M49347_ALIAS_ANATOMY_FLAG = True     # 刀1：02器官别名→解剖优先（禁回代码路径）
+M49347_STATUS_RUNTIME_FLAG = True    # 刀2：03器官状态→接运行态（health_snapshot 热层）
+M49347_QUEUE_RUNTIME_FLAG = True     # 刀3：04器官队列→接队列深度/在途（backpressure+锁等待）
+M49347_NONE_PATCH_FLAG = True        # 刀4：剩余none四类兜底（11/17/18/20）
+M49347_DOWNWEIGHT_FIX_FLAG = True    # 刀5：knowledge_access_layer 降权三处修正（三入口/截断前/真权重）
+M49347_GUARD_FIX_FLAG = True         # 刀6：PulseEyes 守卫改查 _conditions（否则删守卫）
+M49347_FOURWAY_EXPECTED_FLAG = True  # 刀7：fourway 五分类（code_path_expected 单列）
+
+# ── 493.48 批 剩余graceful治理 + 盲评预置 + 补丁清理（每条独立回滚开关；关 → 逐字回旧行为）──
+M49348_NEGATIVE_RHETORICAL_FLAG = True   # 刀1：20反问否定 graceful 治理（否定指令→明确应答；反问质疑→正面澄清）
+M49348_DISAMBIG_CANDIDATE_FLAG = True    # 刀2：12因果哲学 消歧候选（指代不明给2-3候选）
+M49348_OUT_OF_SCOPE_FLAG = True          # 刀3：效果/反事实 out_of_scope 单列（不计错误分母）
+M49348_RUNTIME_PRECISE_FLAG = True       # 刀4：03/04 精确运行态（温层 organs + InfoField 在途数）
+
 ENABLE_M4939_READ_ACTION_FIX = True           # 刀5：read 动作生产口径修复（描述符 + executor 兜底）
 ENABLE_M4939_OFFLINE_LAYER_ORDER = True       # 刀6：断网兜底 L0→L1→L2→L3 分层顺序与让位
 ENABLE_M4939_ANAPHORA_RESOLVE = True          # 刀7：上下文指代最小消解（它/那个 绑定上轮器官）

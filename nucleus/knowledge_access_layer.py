@@ -72,6 +72,27 @@ def _cfg_str(name: str, default: str) -> str:
         return default
 
 
+def _self_weight(node: Any) -> float:
+    """★493.47 刀5：自产污染节点权重（origin=self → 0.5，否则 1.0）。"""
+    return 0.5 if "origin=self" in (getattr(node, "keywords", None) or []) else 1.0
+
+
+def _self_pollution_downweight(nodes: list[Any]) -> list[Any]:
+    """★493.47 刀5：origin=self 自产节点降权（真权重×0.5 → 排后）。
+
+    - 替代 493.46 的 0/1 二值排序，改用真实权重（自产 0.5 / 非自产 1.0）；
+    - 稳定排序：同权重节点保持原相对顺序；
+    - flag 关（M49347_DOWNWEIGHT_FIX_FLAG）→ 返回原顺序（回旧行为）。
+    """
+    try:
+        import config as _c
+        if not bool(getattr(_c, "M49347_DOWNWEIGHT_FIX_FLAG", True)):
+            return list(nodes)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="knowledge_access_layer._self_pollution_downweight", level="debug")
+    return sorted(nodes, key=_self_weight, reverse=True)
+
+
 class KnowledgeAccessLayer:
     """统一知识访问层（KAL）——所有知识节点访问的唯一入口。
 
@@ -174,42 +195,40 @@ class KnowledgeAccessLayer:
     # ---------------- 节点查询操作 ----------------
 
     def search_by_keywords(self, keywords: list[str], top_k: int = 100) -> list[Any]:
-        """按关键词搜索节点（匹配 value / keywords 字段）。"""
+        """按关键词搜索节点（匹配 value / keywords 字段）。
+
+        ★493.47 刀5：先全量匹配 → 降权排序（origin=self ×0.5 排后）→ 再截断 top_k。
+        此前先 break 再排序，导致前 top_k 条自产节点全留，降权形同虚设。
+        """
         if not _kal_enabled() or not keywords:
             return []
+        _k = int(top_k or 100)
         _out = []
         for _n in self._all_nodes():
             _hay = "{} {}".format(getattr(_n, "value", "") or "",
                               " ".join(getattr(_n, "keywords", None) or []))
-            if any(str(_k) in _hay for _k in keywords):
+            if any(str(_kw) in _hay for _kw in keywords):
                 _out.append(_n)
-                if len(_out) >= int(top_k or 100):
-                    break
-        # ★493.46 刀3：origin=self 自产节点检索降权（排到后面，等价权重下调；
-        #   接通「打标签 → 检索降权」闭环，不再让自产旧答案抢前排）。
-        try:
-            import config as _c46
-            if bool(getattr(_c46, "M49346_SELF_POLLUTION_DOWNWEIGHT_FLAG", True)):
-                _out.sort(key=lambda _n: (
-                    1 if "origin=self" in (getattr(_n, "keywords", None) or []) else 0))
-        except Exception as _e46:  # noqa: BLE001
-            silent_exc(_e46, where="knowledge_access_layer.search_by_keywords.downweight",
-                       level="debug")
-        return _out
+        _out = _self_pollution_downweight(_out)
+        return _out[:_k]
 
     def search_by_path(self, path_prefix: str) -> list[Any]:
         """按知识路径前缀搜索节点。"""
         if not _kal_enabled() or not path_prefix:
             return []
-        return [_n for _n in self._all_nodes()
+        _out = [_n for _n in self._all_nodes()
                 if str(getattr(_n, "space_path", "") or "").startswith(str(path_prefix))]
+        # ★493.47 刀5：origin=self 自产节点降权（与 search_by_keywords 一致）
+        return _self_pollution_downweight(_out)
 
     def search_by_evol_level(self, evol_level: Any) -> list[Any]:
         """按进化层级搜索节点。"""
         if not _kal_enabled():
             return []
-        return [_n for _n in self._all_nodes()
+        _out = [_n for _n in self._all_nodes()
                 if getattr(_n, "evol_level", None) == evol_level]
+        # ★493.47 刀5：origin=self 自产节点降权（与 search_by_keywords 一致）
+        return _self_pollution_downweight(_out)
 
     def search_by_time_range(self, start_time: Any, end_time: Any) -> list[Any]:
         """按创建时间范围搜索节点（created_at 支持 datetime 或时间戳）。"""
@@ -229,7 +248,8 @@ class KnowledgeAccessLayer:
                 silent_exc(_m369_e, where="nucleus/knowledge_access_layer.py:search_by_time_range", level="debug")
                 continue
             _out.append(_n)
-        return _out
+        # ★493.47 刀5：origin=self 自产节点降权（与 search_by_keywords 一致）
+        return _self_pollution_downweight(_out)
 
     def search_by_source_organ(self, source_organ: str) -> list[Any]:
         """按来源器官搜索节点。"""

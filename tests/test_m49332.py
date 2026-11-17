@@ -134,10 +134,12 @@ def test_dao1_real_today_review_file(tmp_path):
     assert all("m49331" not in str(r.get("reviewed_by", "")) for r in _rows)
     assert all(r.get("review_state") in ("pending", "reviewed") for r in _rows)
     _er = _s["days"][_s["today"]]["error_rate"]
-    # ★493.38：非gold 抽样后，machine error_rate 反映「非gold 待标注」而非真错误率
-    #   （非gold 行 labeled_correct 未置 True ⇒ 机器基线可为 1.0）；此处只校验可计算，
-    #   真实质量由人工盲评 human_label 决定。
-    assert _er is not None
+    # ★493.49 刀1/刀2 口径修正：非 gold 行 labeled_correct=None 表示**未标注**，
+    #   不再被当成「机器判错」（旧口径会算出 100% 错的假基线）。故：
+    #   * 有机器标签 → error_rate 在 [0,1]；
+    #   * 全为未标注 → None（未参与机器基线）。
+    #   真实质量仍由人工盲评 human_label 决定。
+    assert _er is None or 0.0 <= _er <= 1.0
 
 
 # ───────────────────── 刀2 影子流真实日增 ─────────────────────
