@@ -59,7 +59,6 @@
   "scope": "prod",
   "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）"
  },
-
  {
   "path": "organs/brain/pulse_inner_world_knowledge.py",
   "qualname": "_knowledge_retrieve",
@@ -1988,5 +1987,47 @@
   "match": "493.21 新增（去重读取兜底）",
   "scope": "prod",
   "reason": "493.21 刀2 compare 按 query+rule_id 去重：读历史行单条解析失败则 continue 跳过（不阻断去重与写入）"
+ },
+ {
+  "path": "nucleus/state_committer.py",
+  "qualname": "_file_lock",
+  "nth": 0,
+  "sha16": "d74ff0ee8da3b980",
+  "tname": "OSError",
+  "kind": "pass",
+  "has_log": false,
+  "has_reraise": false,
+  "lineno": 43,
+  "match": "493.51 刀1 新增豁免",
+  "scope": "prod",
+  "reason": "文件锁 OSError 竞争为预期内（getmtime/close/remove 失败不影响加锁语义）"
+ },
+ {
+  "path": "nucleus/state_committer.py",
+  "qualname": "_file_lock",
+  "nth": 1,
+  "sha16": "d74ff0ee8da3b980",
+  "tname": "OSError",
+  "kind": "pass",
+  "has_log": false,
+  "has_reraise": false,
+  "lineno": 57,
+  "match": "493.51 刀1 新增豁免",
+  "scope": "prod",
+  "reason": "文件锁 OSError 竞争为预期内（getmtime/close/remove 失败不影响加锁语义）"
+ },
+ {
+  "path": "nucleus/state_committer.py",
+  "qualname": "_file_lock",
+  "nth": 2,
+  "sha16": "d74ff0ee8da3b980",
+  "tname": "OSError",
+  "kind": "pass",
+  "has_log": false,
+  "has_reraise": false,
+  "lineno": 61,
+  "match": "493.51 刀1 新增豁免",
+  "scope": "prod",
+  "reason": "文件锁 OSError 竞争为预期内（getmtime/close/remove 失败不影响加锁语义）"
  }
 ]
