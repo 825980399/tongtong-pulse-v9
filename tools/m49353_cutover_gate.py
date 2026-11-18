@@ -266,6 +266,16 @@ def _gate4() -> tuple[bool, str]:
     return False, "；".join(_miss) + f"；{_q_txt}；{_live_txt}"
 
 
+def _m49365_flag(name: str, default: bool = False) -> bool:
+    """★493.65：本批开关读取（读不到用 default）。"""
+    try:
+        import config as _c
+        return bool(getattr(_c, name, default))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49353_cutover_gate.m49365_flag", level="debug")
+        return default
+
+
 # ── 5 性能 ──
 def _read_jsonl(path: str) -> list[dict]:
     """读 jsonl（坏行跳过，只读）。"""
@@ -344,8 +354,17 @@ def _gate5() -> tuple[bool, str]:
                  f"origin=None {_none_origin} / offline_local {_offline} 不计）")
     _now_txt = (f"当前 replay p95={_now_p95}ms = {_now_ratio}× 离线（{_verdict}）"
                 if _now_p95 is not None else "当前 bench 缺失（先跑 m49359_gate5_bench.py）")
-    _ok = bool(_verdict == "historic_tail" and _today >= 5)
-    _tail = "" if _ok else f"；待当前 live 样本实测（today_live={_today}，需 ≥5）"
+    if _m49365_flag("M49365_D2_GATE5_NO_LIVE_HARD", True):
+        # ★493.65 刀2（烛微 493.63 P1）：去 live 硬卡——当前 replay bench 达标即 PASS，
+        #   today live 只展示不参与判据（小林裁决：真实流量只记录不卡硬指标）。
+        _ok = bool(_verdict in ("historic_tail", "pass")
+                   and isinstance(_now_ratio, (int, float)) and _now_ratio <= 1.2)
+        _tail = ("" if _ok
+                 else "；当前 replay bench 未达标（先跑 tools/m49359_gate5_bench.py）")
+        _tail += f"；today live={_today}（仅记录，不卡）"
+    else:
+        _ok = bool(_verdict == "historic_tail" and _today >= 5)
+        _tail = "" if _ok else f"；待当前 live 样本实测（today_live={_today}，需 ≥5）"
     return _ok, f"{_now_txt} | {_hist_txt}{_tail}"
 
 

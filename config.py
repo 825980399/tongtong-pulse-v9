@@ -9641,3 +9641,7 @@ M49364_D3_ALIAS_TABLE = False      # 刀3：中文事件别名表 + 未知对象
 M49364_D4_TEMPLATE_FIX = False     # 刀4：候选器官模板去掉「你给的名称未收录」
 M49364_D5_PER_ORGAN_COUNT = False  # 刀5：time.tick per-organ matched/dispatch/reject 计数
 M49364_D6_STEP_ATTRIBUTE = False   # 刀6：内存 step 来源归因 + 10min≥3 次升级
+
+# ── 493.65 批 烛微 493.63 遗留 P1/P2 收口（2 个开关） ──
+M49365_D1_GRAY_RAMP = False          # 刀1：gate4 灰度自动爬坡状态机（False=纯手动旋钮，零回归）
+M49365_D2_GATE5_NO_LIVE_HARD = True  # 刀2：gate5 去 live 硬卡（True=当前 replay 达标即 PASS）

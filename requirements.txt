@@ -56,7 +56,11 @@ playwright>=1.40.0,<2.0.0        # 浏览器自动化（控制器）
 # ---- 语义/向量（第162批 刀4 补声明）----
 # 以下均有 try/ImportError 降级保护（缺失时功能降级、不阻断启动），故属可选功能层。
 torch>=2.0.0,<3.0.0              # GPU/设备路由实测（nucleus/device_router.py、nucleus/GPUCore.py）
-fastembed>=0.3.0,<1.0.0          # 本地向量编码（nucleus/semantic/VectorEncoder.py，走 HF/ModelScope 镜像）
+# ── optional：本地向量编码（493.65 刀4） ──
+# fastembed 在 Python 3.14 下不兼容（onnxruntime 门槛），降级走 **3.12 sidecar**
+#   （同一个 bge-small-zh-v1.5）。缺失/不可用时 VectorEncoder 只记录不主答，属可接受降级。
+#   需要本地向量编码时手动安装：pip install "fastembed>=0.3.0,<1.0.0"
+# fastembed>=0.3.0,<1.0.0          # 本地向量编码（nucleus/semantic/VectorEncoder.py，走 HF/ModelScope 镜像）
 
 # ---- 图/时序存储（可选功能，ENABLE_NEO4J / ENABLE_INFLUXDB 默认关闭）----
 # ★第162批 刀4：以下为第70批 T1/T2 封装的驱动依赖；默认未启用，缺失时零副作用。

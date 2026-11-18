@@ -256,7 +256,12 @@ class VectorEncoder:
                 return
             except Exception as _e:
                 last_err = f"{type(_e).__name__}: {_e}"
-                _module_logger.debug(f"[语义内核] 镜像 {mirror} 加载失败: {last_err}")
+                # ★493.65 刀4：镜像失败降噪——首次 info 说明「可接受降级」，后续 debug 静默
+                if not getattr(self, "_m49365_mirror_warned", False):
+                    self._m49365_mirror_warned = True
+                    _module_logger.info(f"[语义内核] 镜像 {mirror} 不可用（依次尝试下一路）: {last_err}")
+                else:
+                    _module_logger.debug(f"[语义内核] 镜像 {mirror} 加载失败: {last_err}")
                 continue
 
         # ★479：全镜像失败 ⇒ 先试语义桥（3.12 sidecar 跑同一个 bge-small-zh-v1.5，

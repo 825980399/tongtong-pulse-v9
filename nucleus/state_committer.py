@@ -54,6 +54,11 @@ def _fsync_dir(dirpath: str) -> None:
     Windows 对目录 fsync 支持弱（`os.open(dir, O_RDONLY)` 常 PermissionError），
     这里「尽力而为」：失败只记 debug，不影响主流程（POSIX 上则真正落盘目录项）。
     """
+    # ★493.65 刀3（烛微 493.63 P2）：Windows 对目录 `os.fsync` 等价无效且必抛
+    #   PermissionError（38 分钟 6 次噪音）。文件 fsync 已在 `_write_state` 先执行，
+    #   目录项持久性由 NTFS 元数据日志保证，这里直接跳过。
+    if os.name == "nt":
+        return
     try:
         _fd = os.open(dirpath or ".", os.O_RDONLY)
         try:
