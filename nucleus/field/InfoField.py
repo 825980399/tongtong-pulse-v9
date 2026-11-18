@@ -485,6 +485,8 @@ class InfoField(SilentLogMixin):
         # ★493.61 刀2（烛微 E10）：L2「补账本之前」的累计拒绝次数——启动时读上一代活体
         #   的 rejected 快照（现网 1002），**不写死 784**（硬编码会少计 218）。
         self._m49361_legacy_rejected = self._m49361_read_legacy_rejected()
+        # ★493.64 刀5：per-organ matched/dispatched/reject 归因（定位 time.tick 幽灵丢失）
+        self._m49364_per_organ: dict[str, dict] = {}
         # ★P2-31：超限后「降级放行」的计数（高优先级脉冲在队列满时仍被放行）
         self._layer_overflow_allowed = {
             _PULSE_LAYER_L0: 0, _PULSE_LAYER_L1: 0,
@@ -1086,9 +1088,23 @@ class InfoField(SilentLogMixin):
                 organ_name = condition.get("organ_name", "unknown")
                 matched_organs.append(organ_name)
                 matched_cond_ids.append(cond_id)  # ★审计：记录触发的条件
+                # ★493.64 刀5：per-organ matched（在 handler/并发检查之前，与实际派发分开计数）
+                _d5 = self._m49364_d5_on()
+                _po = None
+                if _d5:
+                    _po = self._m49364_per_organ.setdefault(
+                        organ_name, {"matched": 0, "dispatched": 0,
+                                     "reject_none": 0, "reject_concurrency": 0})
+                    _po["matched"] += 1
                 if handler is not None:
                     if self._check_organ_concurrency(organ_name):
                         dispatches.append((layer, handler, organ_name, route_mode))
+                        if _d5:
+                            _po["dispatched"] += 1
+                    elif _d5:
+                        _po["reject_concurrency"] += 1
+                elif _d5:
+                    _po["reject_none"] += 1
 
         # ★相关任务：boot 脉冲派发时把「心脏」置顶——抢占 L0 唯一 worker，
         #   先于 L0 看门狗超时重建(cancel_futures)完成起搏，避免心脏 future 被连坐取消。
@@ -2729,6 +2745,39 @@ class InfoField(SilentLogMixin):
                     f"type={type(_e).__name__} err={_e} workers={_cfg.get('workers')}"
                 )
         return _cfg
+
+    @staticmethod
+    def _m49364_d5_on() -> bool:
+        """★493.64 刀5：per-organ 计数开关（默认 False）。"""
+        try:
+            import config as _c
+            return bool(getattr(_c, "M49364_D5_PER_ORGAN_COUNT", False))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="InfoField::_m49364_d5_on", level="debug")
+            return False
+
+    def get_per_organ_attribution(self, top: int = 20) -> dict:
+        """★493.64 刀5：per-organ 归因——「matched 了但没 dispatch」点名到器官。
+
+        `lost = matched - dispatched`：非 0 即幽灵丢失；再看 `reject_none`
+        （handler 为 None）与 `reject_concurrency`（并发检查拒绝）哪个占主。
+        """
+        if not self._m49364_d5_on():
+            return {"enabled": False}
+        _rows = sorted(
+            self._m49364_per_organ.items(),
+            key=lambda kv: -(int(kv[1].get("matched") or 0)
+                             - int(kv[1].get("dispatched") or 0)))[:top]
+        return {
+            "enabled": True,
+            "organs": [{"organ": _k, **_v,
+                        "lost": int(_v.get("matched", 0)) - int(_v.get("dispatched", 0))}
+                       for _k, _v in _rows],
+            "total_matched": sum(int(v.get("matched", 0))
+                                 for v in self._m49364_per_organ.values()),
+            "total_dispatched": sum(int(v.get("dispatched", 0))
+                                    for v in self._m49364_per_organ.values()),
+        }
 
     def _m49361_read_legacy_rejected(self) -> int:
         """★493.61 刀2：启动时读「上一代活体的 L2 rejected 快照」。

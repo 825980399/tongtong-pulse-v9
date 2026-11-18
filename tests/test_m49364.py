@@ -88,3 +88,25 @@ def test_m49364_knife4_sample_no_label_query():
     _labels = {"模块名和器官混问", "未知器官状态"}
     assert not any(str(r.get("query") or "").strip() in _labels for r in _rows), \
         "类别标签仍被当成 query"
+
+
+# ══════════ 刀5：per-organ 归因 ══════════
+
+def test_m49364_knife5_per_organ_attribution(monkeypatch):
+    _on(monkeypatch, "M49364_D5_PER_ORGAN_COUNT")
+    from nucleus.field.InfoField import InfoField
+    _f = InfoField()
+    _f._m49364_per_organ["心脏"] = {"matched": 10, "dispatched": 8,
+                                    "reject_none": 1, "reject_concurrency": 1}
+    _r = _f.get_per_organ_attribution()
+    assert _r["enabled"] is True
+    assert _r["organs"][0]["organ"] == "心脏"
+    assert _r["organs"][0]["lost"] == 2
+    assert _r["total_matched"] == 10 and _r["total_dispatched"] == 8
+
+
+def test_m49364_knife5_off_no_data(monkeypatch):
+    import config
+    monkeypatch.setattr(config, "M49364_D5_PER_ORGAN_COUNT", False)
+    from nucleus.field.InfoField import InfoField
+    assert InfoField().get_per_organ_attribution()["enabled"] is False
