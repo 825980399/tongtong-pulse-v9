@@ -1528,7 +1528,10 @@ def _m49345_deep(q, organs, mg, events, context_organ=None):
     if (re.search(r"\.py|模块|器官|瞎编|不存在|查无", _q)
             and not _has_organ_ref(_q) and not _has_module_ref(_q)
             and not re.search(r"多少|几个|几只|数量|数目|有多少", _q)):
-        return {"answer": f"我查到的候选器官：{_cand}（你给的名称未收录）。",
+        # ★493.64 刀4：同上，用户没给名称时不得说「未收录」
+        return {"answer": (f"候选器官：{_cand}——你问其中哪一个？"
+                           if _m49364_flag("M49364_D4_TEMPLATE_FIX")
+                           else f"我查到的候选器官：{_cand}（你给的名称未收录）。"),
                 "action_id": "unknown.suggest", "confidence": 0.6, "intent": "unknown"}
     # 10 代码指称（类名 → 代码路径）
     if re.search(r"类|代码|源码|文件|实现|定义|指纹", _q):
@@ -1811,7 +1814,11 @@ def _m49347_deep(q, organs, mg, events, context_organ=None):
         # 18 未知器官模块补漏（特定未知名，但无已知器官/模块指称）
         if re.search(r"Nothing|FakeModule|Unknown|不存在|查无|瞎编|\.py|模块", _q) \
                 and not _has_organ_ref(_q) and not _has_module_ref(_q):
-            return {"answer": f"我查到的候选器官：{_cand}（你给的名称未收录）。",
+            # ★493.64 刀4：用户没给名称时不得说「你给的名称未收录」（错误话术）；
+            #   开关打开后改成纯澄清，且不再暗示「未收录」。
+            return {"answer": (f"候选器官：{_cand}——你问其中哪一个？"
+                               if _m49364_flag("M49364_D4_TEMPLATE_FIX")
+                               else f"我查到的候选器官：{_cand}（你给的名称未收录）。"),
                     "action_id": "unknown.suggest", "confidence": 0.6, "intent": "unknown"}
         # 20 反问否定补漏（★493.48 刀1：否定指令→明确应答；反问质疑→正面澄清，不再礼貌拒答）
         if _m49348_flag("M49348_NEGATIVE_RHETORICAL_FLAG"):

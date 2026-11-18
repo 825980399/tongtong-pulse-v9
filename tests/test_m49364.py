@@ -67,3 +67,24 @@ def test_m49364_knife3_alias_and_not_found(monkeypatch):
         assert "未收录" in str(_r.get("answer")), _q
     # 时间滴答必须映射到 time.tick（前缀优先），不能是 self_awareness.tick.200
     assert "time.tick" in str(f("谁在监听时间滴答").get("answer"))
+
+
+# ══════════ 刀4：模板话术收口 + 样本重造 ══════════
+
+def test_m49364_knife4_template_no_unrecorded(monkeypatch):
+    _on(monkeypatch, "M49364_D4_TEMPLATE_FIX")
+    from nucleus.self_index.fastpath import self_query_fastpath_explain as f
+    for _q in ("另外那个器官呢", "也许是那个器官", "刚才那个器官现在怎样"):
+        _a = str(f(_q).get("answer") or "")
+        assert "你给的名称未收录" not in _a, f"{_q}: {_a}"
+        assert "候选器官" in _a or "哪一个" in _a, _a
+
+
+def test_m49364_knife4_sample_no_label_query():
+    _p = os.path.join(_ROOT, "data", "monitor", "eval_review_20261118.jsonl")
+    if not os.path.isfile(_p):
+        pytest.skip("样本缺失")
+    _rows = [json.loads(_l) for _l in open(_p, encoding="utf-8") if _l.strip()]
+    _labels = {"模块名和器官混问", "未知器官状态"}
+    assert not any(str(r.get("query") or "").strip() in _labels for r in _rows), \
+        "类别标签仍被当成 query"
