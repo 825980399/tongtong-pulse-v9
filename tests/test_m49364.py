@@ -110,3 +110,27 @@ def test_m49364_knife5_off_no_data(monkeypatch):
     monkeypatch.setattr(config, "M49364_D5_PER_ORGAN_COUNT", False)
     from nucleus.field.InfoField import InfoField
     assert InfoField().get_per_organ_attribution()["enabled"] is False
+
+
+# ══════════ 刀6：内存 step 归因 + 频次升级 ══════════
+
+def test_m49364_knife6_step_attribution_and_escalate(monkeypatch):
+    _on(monkeypatch, "M49364_D6_STEP_ATTRIBUTE")
+    from organs.core.PulseMetricsCollector import PulseMetricsCollector as C
+    _c = C.__new__(C)
+    assert _c._m49364_d6_step(1000.0) is None, "首次无 prev 不报"
+    _r1 = _c._m49364_d6_step(2500.0)
+    assert _r1 and _r1["step_mb"] == 1500.0 and not _r1["escalated"]
+    _c._m49364_d6_step(3600.0)
+    _r3 = _c._m49364_d6_step(4700.0)
+    assert _r3 and _r3["steps_10min"] == 3 and _r3["escalated"] is True
+    assert _r3["recent_modules"] or _r3["stack"], "必须带来源"
+
+
+def test_m49364_knife6_off_no_attribution(monkeypatch):
+    import config
+    monkeypatch.setattr(config, "M49364_D6_STEP_ATTRIBUTE", False)
+    from organs.core.PulseMetricsCollector import PulseMetricsCollector as C
+    _c = C.__new__(C)
+    assert _c._m49364_d6_step(1000.0) is None
+    assert _c._m49364_d6_step(3000.0) is None

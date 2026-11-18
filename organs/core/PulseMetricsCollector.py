@@ -2338,6 +2338,63 @@ class PulseMetricsCollector(BasePulseOrgan):
                       f"[360付费占比] 心跳取数失败（不静默）: {type(_e360u).__name__}: {_e360u}")
             return {"status": "error", "why": type(_e360u).__name__}
 
+    def _m49364_d6_step(self, rss_mb: float) -> dict[str, Any] | None:
+        """★493.64 刀6：内存 +1GB 阶跃的来源归因 + 10min≥3 次自动升级。
+
+        旧行为（烛微 E）：阶跃日志只写「加载组件，非泄漏」，无组件名/堆栈，
+        tracemalloc 又是 off → 无法归因。这里补：
+          * `recent_modules`：最近加载的 5 个模块（`sys.modules` 尾部）；
+          * `stack`：触发点栈（3 帧）；
+          * `steps_10min` / `escalated`：10 分钟内同组件阶跃次数，≥3 次升级告警。
+        """
+        try:
+            import config as _c
+            if not bool(getattr(_c, "M49364_D6_STEP_ATTRIBUTE", False)):
+                return None
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseMetricsCollector::_m49364_d6_step.flag",
+                       level="debug")
+            return None
+        _now = time.time()
+        _prev = getattr(self, "_m49364_last_rss", None)
+        try:
+            self._m49364_last_rss = float(rss_mb or 0.0)
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseMetricsCollector::_m49364_d6_step.rss",
+                       level="debug")
+        if not isinstance(_prev, (int, float)):
+            return None
+        _step = float(rss_mb or 0.0) - float(_prev)
+        if _step < 1000.0:
+            return None
+        _recent: list[str] = []
+        try:
+            import sys as _sys
+            _recent = [str(x) for x in list(_sys.modules)[-5:]]
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseMetricsCollector::_m49364_d6_step.mods",
+                       level="debug")
+        _stack: list[str] = []
+        try:
+            import traceback as _tb
+            _stack = [f"{os.path.basename(_f.filename)}:{_f.lineno}"
+                      for _f in _tb.extract_stack()[-4:-1]]
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseMetricsCollector::_m49364_d6_step.stack",
+                       level="debug")
+        _steps = [x for x in (getattr(self, "_m49364_steps", []) or [])
+                  if _now - x[0] <= 600.0]
+        _steps.append((_now, round(_step, 1)))
+        self._m49364_steps = _steps
+        _esc = len(_steps) >= 3
+        if _esc:
+            silent_exc(RuntimeError(f"10min 内 {len(_steps)} 次 +1GB 阶跃"),
+                       where="PulseMetricsCollector::_m49364_d6_step.escalate",
+                       level="warning")
+        return {"step_mb": round(_step, 1), "recent_modules": _recent,
+                "stack": _stack, "steps_10min": len(_steps),
+                "escalated": bool(_esc)}
+
     def _m49360_tracemalloc_sample(self) -> dict[str, Any]:
         """★493.60 刀6：tracemalloc 低频常驻采样（60s 一次，top5 分配点）。
 
@@ -2616,6 +2673,10 @@ class PulseMetricsCollector(BasePulseOrgan):
                         "steady_window_sec": _al.get("steady_window_sec"),
                         "uptime_sec": _al.get("uptime_sec"),
                     }
+                    # ★493.64 刀6（烛微 P0）：+1GB 阶跃来源归因（组件/最近 import/堆栈）+ 频次
+                    _d6 = self._m49364_d6_step(_al.get("rss_mb") or 0.0)
+                    if _d6:
+                        _out["growth_alarm"]["step_attribution"] = _d6
                     # ★365刀B1：单轨出口 —— 判据只取告警链返回值，不再有第二套计数
                     _out["gc_triggered"] = bool(_al.get("gc_triggered"))
                 except Exception as _ae:
