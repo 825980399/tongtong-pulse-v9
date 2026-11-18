@@ -75,7 +75,10 @@ def test_m49352_knife2_startup_order():
     _p = os.path.join(_ROOT, "main.py")
     with open(_p, encoding="utf-8") as _f:
         _src = _f.read()
-    _i_rec = _src.find("RecoveryManager({\"life_state\"")
+    # ★493.60：参数从 {"life_state": _sc} 变成 _committers（含 life+emotion）
+    _i_rec = _src.find("RecoveryManager(_committers)")
+    if _i_rec == -1:
+        _i_rec = _src.find("RecoveryManager({")
     _i_set = _src.find("subcon.set_life_state(life_state_info)")
     assert _i_rec != -1, "main.py 未接线 RecoveryManager"
     assert _i_set != -1, "main.py 未找到 set_life_state"
@@ -102,6 +105,11 @@ def test_m49352_knife3_manifest_ahead_readonly(tmp_path):
     _mf = json.load(open(_mf_p, encoding="utf-8"))
     _mf["version"] = 10
     _mf["last_seq"] = 10
+    # ★493.60：v2 的真值在 states.life_state
+    if isinstance(_mf.get("states"), dict):
+        _mf["states"].setdefault("life_state", {})
+        _mf["states"]["life_state"]["version"] = 10
+        _mf["states"]["life_state"]["last_seq"] = 10
     with open(_mf_p, "w", encoding="utf-8") as _f:
         json.dump(_mf, _f)
     _r = _mk(tmp_path).recover()

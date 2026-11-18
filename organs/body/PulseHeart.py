@@ -458,8 +458,8 @@ class PulseHeart(BasePulseOrgan):
         MIN_INTERVAL = 0.5
 
         with self._timer_lock:
-            current_timer = self._next_timer
             current_thread = threading.current_thread()
+            current_timer = self._next_timer
 
             # ★493.54 刀1（P0，烛微 E8-E11）：`Timer.run()` 每拍在**新建线程**里执行，
             #   创建 Timer 时记录的 ident 与执行时的 ident 必然不同，用 ident 比较恒为 False，
@@ -468,9 +468,19 @@ class PulseHeart(BasePulseOrgan):
             #   回调内 current_thread() 即该 Timer 对象），故用对象同一性判断。
             is_self_fire = current_timer is not None and current_timer is current_thread
 
-            # 在途 Timer 存活且非本拍自触发 ⇒ 下一拍必来，跳过重建以防推后到期时间
-            if not is_self_fire and current_timer is not None \
-                    and _m396_timer_alive(current_timer, _me=current_thread):
+            # 在途 Timer 存活且非本拍自触发 ⇒ 下一拍必来，跳过重建以防推后到期时间。
+            # 存活探测本身抛异常时一律按「链路未断」保守处理，避免误杀仍在途的 Timer。
+            timer_alive = False
+            if not is_self_fire and current_timer is not None:
+                try:
+                    timer_alive = _m396_timer_alive(current_timer, _me=current_thread)
+                except Exception as _e:
+                    # 493.60：补观测（不改曈曈补丁的「按链路未断」语义）
+                    silent_exc(_e, where="PulseHeart::_schedule_next_beat.timer_alive",
+                               level="debug")
+                    timer_alive = True
+
+            if timer_alive:
                 self._m396_sched_skipped = getattr(self, "_m396_sched_skipped", 0) + 1
                 return False
 

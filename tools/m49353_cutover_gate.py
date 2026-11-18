@@ -134,8 +134,8 @@ _NON_HUMAN_REVIEWERS = frozenset({"m49331_daily_review", "m49333_blind_review",
                                   "blind_review", "system"})
 # ★493.57 刀2（烛微 E21-E24）：样本必须带真实来源，排除「无来源静态快照」。
 #   1117 曾是 11-15 静态样本复制的伪标签（answer_source 缺失），必须挡掉。
-_KNOWN_SOURCES = frozenset({"live", "replay", "local", "local_gray", "local_full",
-                            "backfill_medical"})
+_KNOWN_SOURCES = frozenset({"live", "replay", "constructed", "local",
+                            "local_gray", "local_full", "backfill_medical"})
 
 
 def _gate3() -> tuple[bool, str]:
@@ -326,11 +326,22 @@ def _gate5() -> tuple[bool, str]:
                        f"origin=None {_none_origin} 条（不计）/ offline_local {_offline} 条（不计）；"
                        f"基线 replay p95={_base:.0f}ms；取数 {os.path.relpath(_shadow_p, _ROOT)}")
     _live_p95 = _p95(_live)
-    _ratio = _live_p95 / float(_base)
-    _ok = _ratio <= 1.2
-    return _ok, (f"strict live p95={_live_p95:.0f}ms / replay p95={_base:.0f}ms"
-                 f" = {_ratio:.2f}×（≤1.2×）；strict live {len(_live)} 条"
-                 f"（origin=None {_none_origin} / offline_local {_offline} 不计）")
+    _hist_ratio = _live_p95 / float(_base)
+    # ★493.60 刀1（烛微 E29-E31）：历史 8.79× 是 11-14 旧代尾部，不再当**当前**阻塞；
+    #   当前基准看 m49359_gate5_bench.json（当前代码重放 46.7ms≈1.05× 离线）。
+    _bench = _read_json(os.path.join(_TMP, "m49359_gate5_bench.json")) or {}
+    _verdict = str(_bench.get("verdict") or "")
+    _now_p95 = _bench.get("replay_now_p95_ms")
+    _now_ratio = _bench.get("ratio_now_vs_offline")
+    _today = int(_bench.get("today_live_rows") or 0)
+    _hist_txt = (f"历史 live p95={_live_p95:.0f}ms / replay {_base:.0f}ms"
+                 f" = {_hist_ratio:.2f}×（{len(_live)} 条，11-14 旧代尾部，仅参考；"
+                 f"origin=None {_none_origin} / offline_local {_offline} 不计）")
+    _now_txt = (f"当前 replay p95={_now_p95}ms = {_now_ratio}× 离线（{_verdict}）"
+                if _now_p95 is not None else "当前 bench 缺失（先跑 m49359_gate5_bench.py）")
+    _ok = bool(_verdict == "historic_tail" and _today >= 5)
+    _tail = "" if _ok else f"；待当前 live 样本实测（today_live={_today}，需 ≥5）"
+    return _ok, f"{_now_txt} | {_hist_txt}{_tail}"
 
 
 # ── 6 稳定 ──

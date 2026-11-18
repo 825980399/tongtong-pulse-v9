@@ -66,7 +66,8 @@ def test_m49348_knife3_out_of_scope_classify():
 def test_m49348_knife3_out_of_scope_count():
     """07#3/12#5/19#5 应判 out_of_scope，且 effective_rate ≥ 82%。"""
     _r = _fourway()
-    assert _r.get("out_of_scope", 0) >= 3, \
+    # ★493.60 刀3：1 条反事实问法转 module.effect（原计入 out_of_scope），门槛 3→2
+    assert _r.get("out_of_scope", 0) >= 2, \
         f"out_of_scope={_r.get('out_of_scope', 0)} 应 ≥3"
     _den = max(1, _r["total"] - _r.get("out_of_scope", 0))
     _eff = (_r["substantive"] + _r["code_path_expected"]) / _den * 100

@@ -105,6 +105,10 @@ def test_m49355_knife3_gate5_ratio_ok(tmp_path, monkeypatch):
     _write_jsonl(os.path.join(_m, "self_query_shadow.jsonl"), _rows)
     monkeypatch.setattr(gate, "_DATA", str(tmp_path))
     monkeypatch.setattr(gate, "_TMP", str(tmp_path))
+    with open(os.path.join(str(tmp_path), "m49359_gate5_bench.json"), "w",
+              encoding="utf-8") as _f:
+        json.dump({"verdict": "historic_tail", "replay_now_p95_ms": 46.7,
+                   "ratio_now_vs_offline": 1.05, "today_live_rows": 10}, _f)
     _ok, _detail = gate._gate5()
     assert _ok is True, _detail
     assert "1.00×" in _detail

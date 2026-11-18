@@ -2338,6 +2338,47 @@ class PulseMetricsCollector(BasePulseOrgan):
                       f"[360付费占比] 心跳取数失败（不静默）: {type(_e360u).__name__}: {_e360u}")
             return {"status": "error", "why": type(_e360u).__name__}
 
+    def _m49360_tracemalloc_sample(self) -> dict[str, Any]:
+        """★493.60 刀6：tracemalloc 低频常驻采样（60s 一次，top5 分配点）。
+
+        目的：把 `native_undetermined`（≈6GB）里**属于 Python 分配点**的部分拆出来，
+        剩下的才是真 native/碎片。开销控制：只 `take_snapshot()` 一次取 top5，
+        不落全量快照、不常驻 `get_traced_memory()` 轮询。
+        """
+        try:
+            import tracemalloc as _tm
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseMetricsCollector::tracemalloc_import", level="debug")
+            return {"enabled": False, "reason": "import_failed"}
+        try:
+            if not _tm.is_tracing():
+                _tm.start(5)          # 5 帧足够定位到调用点
+                self._m49360_tm_last = 0.0
+                self._m49360_tm_started = time.time()
+                return {"enabled": True, "started": True,
+                        "traced_mb": round(_tm.get_traced_memory()[0] / 1048576, 1)}
+            _now = time.time()
+            if _now - float(getattr(self, "_m49360_tm_last", 0.0) or 0.0) < 60.0:
+                return {"enabled": True, "skipped": True,
+                        "traced_mb": round(_tm.get_traced_memory()[0] / 1048576, 1)}
+            self._m49360_tm_last = _now
+            _cur, _peak = _tm.get_traced_memory()
+            _snap = _tm.take_snapshot()
+            _top = _snap.statistics("lineno")[:5]
+            return {
+                "enabled": True, "skipped": False,
+                "traced_mb": round(_cur / 1048576, 1),
+                "peak_mb": round(_peak / 1048576, 1),
+                "top": [{"file": str(getattr(_s.traceback[0], "filename", "")),
+                         "line": int(getattr(_s.traceback[0], "lineno", 0) or 0),
+                         "mb": round(_s.size / 1048576, 2)}
+                        for _s in _top],
+            }
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseMetricsCollector::_m49360_tracemalloc_sample",
+                       level="debug")
+            return {"enabled": False, "reason": type(_e).__name__}
+
     def _collect_memory_pressure(self) -> dict[str, Any]:
         """172刀3：长跑内存采样增强——复用 InfoField 双口径读数。
         175刀1：在已活采集链上接入 RSS 上限自动回收（避免 167 死开关事故——
@@ -2367,6 +2408,9 @@ class PulseMetricsCollector(BasePulseOrgan):
             # ★337批刀4：增长率告警读数（死链挂接后的可见出口）
             "growth_alarm": None,
         }
+        # ★493.60 刀6（烛微 E20-E22）：tracemalloc 低频常驻采样，把
+        #   `native_undetermined` 里能归到 Python 分配点的部分拆出来（60s 一次，top5）。
+        _out["tracemalloc"] = self._m49360_tracemalloc_sample()
         if not self.info_field:
             _out["reason"] = "info_field 未就绪"
             return _out

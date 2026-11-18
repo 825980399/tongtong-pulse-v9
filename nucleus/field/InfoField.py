@@ -2550,6 +2550,10 @@ class InfoField(SilentLogMixin):
         self._layer_rejected_count[layer] = self._layer_rejected_count.get(layer, 0) + 1
         _rejected = self._layer_rejected_count[layer]
         self._m483_note_reject_ts(layer)
+        # ★493.60 刀4（烛微 E15-E18）：普通拒绝也要写事件账本。
+        #   此前只有「硬顶」分支记 `_m488_record_drop`，普通拒绝只加计数 ⇒
+        #   `reject_layer=0`，L2 rejected=784 无法归因到具体 event_type。
+        self._m488_record_drop(event_type, "reject_layer")
         # 节流：每 100 次打一条，避免风暴时日志本身成为负担
         if _rejected == 1 or _rejected % 100 == 0:
             _module_logger.warning(
@@ -2748,6 +2752,11 @@ class InfoField(SilentLogMixin):
                     self, "_layer_last_reject_ts", {}).get(_layer),
                 "aggregated": getattr(
                     self, "_layer_aggregated_count", {}).get(_layer, 0),
+                # ★493.60 刀4：历史 784 次 L2 拒绝发生在「账本补写」之前，无法回填；
+                #   如实暴露为 legacy_unattributed，不伪造历史归因。
+                "legacy_unattributed": (
+                    int(PULSE_LAYER.get("l2_legacy_unattributed", 784))
+                    if _layer == _PULSE_LAYER_L2 else 0),
             }
         return _out
 

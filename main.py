@@ -2546,7 +2546,15 @@ class PulseFramework:
             from nucleus.state.recovery import RecoveryManager
             from nucleus.state_committer import get_state_committer
             _sc = get_state_committer()
-            _recovery = RecoveryManager({"life_state": _sc}).recover_all()
+            # ★493.60 刀5：emotion_state 也纳入恢复（独立 WAL，共用 v2 manifest）
+            _committers = {"life_state": _sc}
+            try:
+                from nucleus.state_committer import get_emotion_committer
+                _committers["emotion_state"] = get_emotion_committer()
+            except Exception as _emo_e:  # noqa: BLE001
+                silent_exc(_emo_e, where="main.py:start emotion committer（不阻断）",
+                           level="debug")
+            _recovery = RecoveryManager(_committers).recover_all()
             _life_r = (_recovery.get("states") or {}).get("life_state") or {}
             if _life_r.get("recovered"):
                 _recovered_state = (_sc.read() or {}).get("state")

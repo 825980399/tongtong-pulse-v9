@@ -441,6 +441,23 @@ class PulseHormones(BasePulseOrgan):
         self._emotion_intensity = emotion_info.get("intensity", 0.0)
         # 不在时间线中追加恢复条目，保持时间线干净
         self._log(LogLevel.INFO, f"情绪状态已恢复: {self._current_emotion}({self._emotion_intensity:.2f})")
+        # ★493.60 刀5：恢复态也经 emotion 单写口（独立 WAL + v2 manifest 的 states.emotion_state）
+        self._m49360_commit_emotion("set_emotion_state")
+
+    def _m49360_commit_emotion(self, source: str) -> None:
+        """★493.60 刀5：emotion_state 唯一持久化写口（独立 WAL，共用 v2 manifest）。
+
+        频率：493.54 刀7 实测 ≈27 次/天，每次 commit 的 WAL 增量很小；
+        失败只记 debug，不影响器官运行（内存态仍以 `_current_emotion` 为准）。
+        """
+        try:
+            from nucleus.state_committer import get_emotion_committer
+            get_emotion_committer().commit({
+                "emotion": str(getattr(self, "_current_emotion", "中性")),
+                "intensity": float(getattr(self, "_emotion_intensity", 0.0) or 0.0),
+            }, source=str(source or "emotion"))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseHormones::_m49360_commit_emotion", level="debug")
     def set_emotion_timeline(self, timeline_data: list[dict[str, Any]]):
         """
         从快照恢复情绪时间线。

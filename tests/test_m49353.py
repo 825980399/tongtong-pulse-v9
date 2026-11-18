@@ -42,6 +42,11 @@ def test_m49353_knife1_manifest_ahead_blocks_write(tmp_path):
     _mf = json.load(open(_mf_p, encoding="utf-8"))
     _mf["version"] = 99
     _mf["last_seq"] = 99
+    # ★493.60：v2 的真值在 states.life_state
+    if isinstance(_mf.get("states"), dict):
+        _mf["states"].setdefault("life_state", {})
+        _mf["states"]["life_state"]["version"] = 99
+        _mf["states"]["life_state"]["last_seq"] = 99
     with open(_mf_p, "w", encoding="utf-8") as _f:
         json.dump(_mf, _f)
     _c2 = _mk(tmp_path)
@@ -59,6 +64,10 @@ def test_m49353_knife1_recovery_manager_marks_committer(tmp_path):
     _mf_p = tmp_path / "manifest.json"
     _mf = json.load(open(_mf_p, encoding="utf-8"))
     _mf["version"] = 99
+    # ★493.60：v2 的真值在 states.life_state
+    if isinstance(_mf.get("states"), dict):
+        _mf["states"].setdefault("life_state", {})
+        _mf["states"]["life_state"]["version"] = 99
     with open(_mf_p, "w", encoding="utf-8") as _f:
         json.dump(_mf, _f)
     _mgr = RecoveryManager({"life_state": _c})
@@ -159,7 +168,7 @@ def test_m49353_knife6_v2_doc_and_v1_kept():
     with open(os.path.join(_ROOT, "nucleus", "state_committer.py"),
               encoding="utf-8") as _f:
         _src = _f.read()
-    assert '"state_manifest/1"' in _src, "本批仍写 v1（不实现 v2）"
+    assert '"state_manifest/2"' in _src, "★493.60 刀5 已实现 v2"
 
 
 # ── 刀7：切主笔门禁 8 项 ──

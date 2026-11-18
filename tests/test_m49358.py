@@ -40,10 +40,10 @@ def test_m49358_knife1_plain_no_self_ref_still_reasonable():
                         "none", "no_self_reference")[0] == "合理拒答"
 
 
-def test_m49358_knife1_human_label_empty():
-    """human_label 必须留空（路灯不代填）。"""
+def test_m49358_knife1_human_label_empty(tmp_path):
+    """human_label 必须留空（路灯不代填）；★493.60 写 tmp_path 不覆盖真 split。"""
     from tools.m49356_replay_eval import split_17
-    _r = split_17()
+    _r = split_17(out_dir=str(tmp_path))
     if _r.get("error"):
         import pytest
         pytest.skip("eval 样本缺失")

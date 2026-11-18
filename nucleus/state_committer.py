@@ -151,7 +151,16 @@ class StateCommitter:
             return dict(self._loaded)
 
     def read_manifest(self) -> dict:
-        return self._read_json(self._manifest_path)
+        """读 manifest；`state_manifest/2` 归一化成本对象的 v1 视图。"""
+        _m = self._read_json(self._manifest_path) or {}
+        if str(_m.get("schema")) == "state_manifest/2":
+            _st = (_m.get("states") or {}).get(self._object) or {}
+            return {**_m, "object": self._object,
+                    "version": _st.get("version"),
+                    "last_seq": _st.get("last_seq"),
+                    "sha256": _st.get("sha256"),
+                    "ts": _st.get("ts")}
+        return _m
 
     # ── 只读闸（493.53 刀1） ──
     def mark_readonly(self, reason: str = "global_readonly") -> None:
@@ -338,13 +347,38 @@ class StateCommitter:
 
     # ── manifest ──
     def _write_manifest(self, row: dict) -> dict:
+        """★493.60 刀5：`state_manifest/2` 多对象（life_state + emotion_state）。
+
+        结构：`{"schema":"state_manifest/2","states":{<object>:{version,last_seq,sha256,ts}}}`；
+        **保留 v1 顶层字段**（object/version/last_seq/sha256/ts）供旧读者，
+        且**不改 WAL 段格式**（每个 object 用独立 WAL，manifest 只做汇总）。
+        """
+        _v = int(row.get("version") or 0)
+        _sha = _checksum(row.get("state"))
+        _ts = round(time.time(), 3)
+        _entry = {"version": _v,
+                  "last_seq": int(row.get("seq") or _v),
+                  "sha256": _sha, "ts": _ts}
+        # 读旧 manifest 合并（v1 → v2 首次迁移：把 v1 单对象塞进 states）
+        _old = self._read_json(self._manifest_path) or {}
+        _states = dict(_old.get("states") or {})
+        if not _states and _old.get("object") and _old.get("version") is not None:
+            _states[str(_old["object"])] = {
+                "version": int(_old.get("version") or 0),
+                "last_seq": int(_old.get("last_seq") or 0),
+                "sha256": _old.get("sha256"), "ts": _old.get("ts"),
+            }
+        _states[self._object] = _entry
         _m = {
-            "schema": "state_manifest/1",
+            "schema": "state_manifest/2",
+            "states": _states,
+            "updated_at": _ts,
+            # v1 兼容字段（旧读者仍能读到本对象）
             "object": self._object,
-            "version": int(row.get("version") or 0),
-            "last_seq": int(row.get("seq") or row.get("version") or 0),
-            "sha256": _checksum(row.get("state")),
-            "ts": round(time.time(), 3),
+            "version": _v,
+            "last_seq": _entry["last_seq"],
+            "sha256": _sha,
+            "ts": _ts,
         }
         os.makedirs(os.path.dirname(self._manifest_path) or ".", exist_ok=True)
         _tmp = f"{self._manifest_path}.tmp.{os.getpid()}"
@@ -538,3 +572,27 @@ def get_state_committer() -> StateCommitter:
         if _COMMITTER is None:
             _COMMITTER = StateCommitter()
         return _COMMITTER
+
+
+_EMOTION_COMMITTER = None
+_EMOTION_LOCK = threading.Lock()
+
+
+def get_emotion_committer() -> StateCommitter:
+    """★493.60 刀5：`emotion_state` 的独立 StateCommitter。
+
+    纪律：
+      * **独立 WAL**（`data/state/emotion_state.wal`），不改 life_state 的 WAL 段格式；
+      * **共用 v2 manifest**（`data/state/manifest.json` 的 `states.emotion_state`）；
+      * 独立状态文件 `data/monitor/emotion_state.json`。
+    """
+    global _EMOTION_COMMITTER
+    with _EMOTION_LOCK:
+        if _EMOTION_COMMITTER is None:
+            _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            _EMOTION_COMMITTER = StateCommitter(
+                path=os.path.join(_root, "data", "monitor", "emotion_state.json"),
+                object_name="emotion_state",
+                wal_path=os.path.join(_root, "data", "state", "emotion_state.wal"),
+                manifest_path=os.path.join(_root, "data", "state", "manifest.json"))
+        return _EMOTION_COMMITTER

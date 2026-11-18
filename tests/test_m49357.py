@@ -32,13 +32,15 @@ def test_m49357_knife1_split_label_rules():
     assert _split_label({"category": "02_器官别名"}, "code_path", None)[0] == "真错"
 
 
-def test_m49357_knife1_split_17_real():
-    _r = split_17()
+def test_m49357_knife1_split_17_real(tmp_path):
+    # ★493.60：写 tmp_path，绝不覆盖 tmp/m49357_replay_17_split.jsonl（星轨人工标签）
+    _r = split_17(out_dir=str(tmp_path))
     if _r.get("error"):
         pytest.skip("eval 样本缺失（data gitignored）")
     assert _r["rows"] == 150
-    assert _r["error_like_rows"] == 17, _r
-    assert sum(_r["split_counts"].values()) == 17
+    # 493.60 刀3 修好 7 条后 error_like 会减少（不再固定 17）
+    assert _r["error_like_rows"] >= 5, _r
+    assert sum(_r["split_counts"].values()) == _r["error_like_rows"]
     assert _r["quality_line_pct"] == 5.0
     assert isinstance(_r["passed"], bool)
 
@@ -85,6 +87,10 @@ def test_m49357_knife2_gate5_replay_baseline(tmp_path, monkeypatch):
                    "elapsed_ms": 30, "query": f"q{i}"} for i in range(10)])
     monkeypatch.setattr(gate, "_TMP", str(tmp_path))
     monkeypatch.setattr(gate, "_DATA", str(tmp_path))
+    with open(os.path.join(str(tmp_path), "m49359_gate5_bench.json"), "w",
+              encoding="utf-8") as _f:
+        json.dump({"verdict": "historic_tail", "replay_now_p95_ms": 46.7,
+                   "ratio_now_vs_offline": 1.05, "today_live_rows": 10}, _f)
     _ok, _detail = gate._gate5()
     assert _ok is True, _detail
     assert "replay p95" in _detail
@@ -107,9 +113,13 @@ def test_m49357_knife2_gate5_excludes_startup(tmp_path, monkeypatch):
     _write_jsonl(os.path.join(_mon, "self_query_shadow.jsonl"), _rows)
     monkeypatch.setattr(gate, "_TMP", str(tmp_path))
     monkeypatch.setattr(gate, "_DATA", str(tmp_path))
+    with open(os.path.join(str(tmp_path), "m49359_gate5_bench.json"), "w",
+              encoding="utf-8") as _f:
+        json.dump({"verdict": "historic_tail", "replay_now_p95_ms": 46.7,
+                   "ratio_now_vs_offline": 1.05, "today_live_rows": 10}, _f)
     _ok, _detail = gate._gate5()
     assert _ok is True, f"4s 探针应被排除：{_detail}"
-    assert "live 8 条" in _detail
+    assert "8 条" in _detail
 
 
 # ── 刀3：内存平台判定 ──

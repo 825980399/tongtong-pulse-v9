@@ -1833,11 +1833,76 @@ def _m49347_deep(q, organs, mg, events, context_organ=None):
     return None
 
 
+def _m49360_intent_route(q, organs, events):
+    """★493.60 刀3：7 类真错的语义路由（身份/订阅/后果/关系/指代）。
+
+    背景（星轨 17 条人工标签实锤）：fastpath 对「关系/后果/订阅/身份/指代」5 类问法
+    落到 `unknown.suggest` 或 code_path 兜底，答了无关代码路径。本函数在
+    `_m49344_action_split` 的**位置分支之前**拦截，命中即答；命中不了返回 None
+    继续原流程（不抢答、不扩大影响面）。
+
+    纪律：解析不出对象就**诚实说不确定/指代不明**，绝不兜底答代码路径。
+    """
+    _q = str(q or "")
+    # 1) 身份（05 类）
+    if re.search(r"叫我什么|叫我啥|你叫什么|你是谁|你是什么|你的名字|介绍.*你自己", _q):
+        return {"answer": "我是曈曈——由多器官组成的脉冲式自我系统。",
+                "action_id": "self.identity", "confidence": 0.85,
+                "intent": "identity"}
+    # 2) 事件订阅（09 类）：没有点分事件名时，给订阅清单/说明无此订阅者
+    _m_ev = re.search(r"([a-z_]+\.[a-z_]+)", _q)
+    if re.search(r"订阅|监听|谁在听|谁来处理", _q) and not _m_ev:
+        _names: list[str] = []
+        if isinstance(events, dict):
+            for _k, _v in events.items():
+                if not _v:
+                    continue
+                if isinstance(_v, list):
+                    for _e in _v[:3]:
+                        _nm = (str(_e.get("organ") or "")
+                               if isinstance(_e, dict) else str(_e))
+                        if _nm and _nm not in _names:
+                            _names.append(_nm)
+        _evs = [str(_k) for _k, _v in (events or {}).items() if _v][:8] \
+            if isinstance(events, dict) else []
+        _sub_txt = ("、".join(_names[:8]) if _names else "（订阅表为空或未加载）")
+        _ev_txt = ("、".join(_evs) if _evs else "（暂无已注册事件）")
+        return {"answer": f"事件订阅表里的订阅者包括：{_sub_txt}；已注册事件：{_ev_txt}。"
+                          f"如果要查某个具体订阅者，请给器官或模块名。",
+                "action_id": "event.subscribe.list", "confidence": 0.7,
+                "intent": "subscribe"}
+    # 3) 后果/反事实（07 类）：本地无因果数据，诚实不推断
+    if (re.search(r"关掉|停掉|禁用|摘除|停用|移除|删掉|失效", _q)
+            and re.search(r"后果|影响|会怎样|怎么样|如何|什么后果", _q)):
+        return {"answer": "本地没有「关闭/移除某个器官后」的因果与副作用数据，不能推断后果。"
+                          "可查「A 和 B 怎么连」看结构关系。",
+                "action_id": "module.effect", "confidence": 0.6,
+                "intent": "effect"}
+    # 4) 结构关系（06/19 类）：解析不出对象就不猜
+    if re.search(r"有关系吗|什么关系|有联系吗|连接吗|连着吗", _q) \
+            or re.search(r"连[一-龥]{1,4}$", _q):
+        return {"answer": "本地只记录模块/器官的结构关系；这条问法里的对象我没能解析成"
+                          "已收录的器官或模块，不能确认关系（不猜）。",
+                "action_id": "module.relation", "confidence": 0.55,
+                "intent": "relation"}
+    # 5) 跨用户指代（15 类）：指代不明，要求给具体对象
+    if re.search(r"用户[ABＣC]?的它|另一个人.{0,6}它|刚才那个|跨用户", _q):
+        return {"answer": "指代不明：你说的「它」没有唯一对象（跨用户/跨轮次），"
+                          "请给出具体器官或模块名。",
+                "action_id": "coref.ambiguous", "confidence": 0.6,
+                "intent": "coref"}
+    return None
+
+
 def _m49344_action_split(q, organs, mg, events):
     """★493.44 刀2：按问法分流动作（状态/效果/订阅/断网），避免硬解成 organ.location。"""
     if not _m49344_flag("M49344_ACTION_SPLIT_FLAG"):
         return None
     _q = str(q or "")
+    # ★493.60 刀3：7 类真错的语义路由（必须在位置分支之前，否则又被 organ.location 抢答）
+    _r49360 = _m49360_intent_route(_q, organs, events)
+    if _r49360:
+        return _r49360
     # 器官身体位置（X在哪/查X位置）：anatom 有就用真实解剖，不给代码路径
     _m_loc = re.search(r"([一-龥]{1,6})\s*(?:在|位于)\s*(?:哪|什么位置|哪里|什么地方)"
                        r"|(?:查|找|定位)\s*([一-龥]{1,6})\s*(?:的)?\s*位置", _q)

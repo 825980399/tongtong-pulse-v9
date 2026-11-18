@@ -95,7 +95,7 @@ def test_m49351_knife3_manifest_sha_and_bak(tmp_path):
     _c.commit({"a": 1})
     _c.commit({"a": 2})          # 第二次提交才产生 .bak
     _mf = json.load(open(tmp_path / "manifest.json", encoding="utf-8"))
-    assert _mf["schema"] == "state_manifest/1"
+    assert _mf["schema"] == "state_manifest/2"   # ★493.60 刀5
     assert _mf["version"] == 2 and _mf["sha256"]
     assert os.path.isfile(tmp_path / "manifest.json.bak")
     os.remove(tmp_path / "manifest.json")
