@@ -38,3 +38,16 @@ def test_m49364_knife1_off_keeps_old_behavior(monkeypatch):
     from nucleus.self_index.fastpath import self_query_fastpath_explain as f
     # 关闭时「禁用胃」仍走旧的状态分支（不回归现状）
     assert f("禁用胃会怎么样").get("action_id") != "module.effect"
+
+
+# ══════════ 刀2：器官清单 / 模块位置 ══════════
+
+def test_m49364_knife2_organ_list_and_module_path(monkeypatch):
+    _on(monkeypatch, "M49364_D2_ROUTE_FIX")
+    from nucleus.self_index.fastpath import self_query_fastpath_explain as f
+    _r = f("你有哪些器官")
+    assert _r.get("action_id") == "organ.list", _r.get("action_id")
+    assert "器官共" in str(_r.get("answer")), _r.get("answer")
+    _r2 = f("哪个文件定义了InfoField")
+    assert _r2.get("action_id") == "module.location", _r2.get("action_id")
+    assert "InfoField.py" in str(_r2.get("answer")), _r2.get("answer")

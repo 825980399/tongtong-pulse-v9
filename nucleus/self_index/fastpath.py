@@ -1987,6 +1987,61 @@ def _m49364_d1_intent(q, organs, events):
     return None
 
 
+def _m49364_module_path(name: str, mg) -> str | None:
+    """从 module_graph 里取模块文件路径（容错 nodes 为 list/dict）。"""
+    _nodes = (mg or {}).get("nodes")
+    if isinstance(_nodes, dict):
+        _items = list(_nodes.values())
+    elif isinstance(_nodes, list):
+        _items = _nodes
+    else:
+        _items = []
+    for _n in _items:
+        if not isinstance(_n, dict):
+            continue
+        _mod = str(_n.get("module") or _n.get("name") or "")
+        if _mod == name or _mod.endswith("." + name):
+            _f = str(_n.get("file") or _n.get("path") or "")
+            if _f:
+                return _f
+    return None
+
+
+def _m49364_d2_route(q, organs, mg):
+    """★493.64 刀2：接对 2 个动作（gate3 盲评 #25 / #48）。
+
+    #25 你有哪些器官      → 器官清单（不再「候选器官 + 未收录」）
+    #48 哪个文件定义了InfoField → 模块位置（已知模块直接给路径，不再反问「请给类名」）
+    """
+    if not _m49364_flag("M49364_D2_ROUTE_FIX"):
+        return None
+    _q = str(q or "")
+    # #25 器官清单
+    if re.search(r"你有哪些器官|你的器官(有|清单|列表)?|有多少个器官|器官有多少|"
+                 r"所有器官|列出器官|器官列表|全部器官", _q):
+        _names = [str(o.get("name")) for o in (organs or []) if o.get("name")]
+        if _names:
+            return {"answer": f"当前装配的器官共 {len(_names)} 个：{'、'.join(_names[:60])}。",
+                    "action_id": "organ.list", "confidence": 0.85,
+                    "intent": "organ_list"}
+        return {"answer": "器官列表当前未装配（活体未就绪），无法列出。",
+                "action_id": "organ.list", "confidence": 0.5, "intent": "organ_list"}
+    # #48 模块位置（已知模块给路径）
+    _m = re.search(r"(?:哪个文件定义了|什么文件定义了|定义在哪个文件|代码路径|文件路径|"
+                   r"在哪个文件|哪个文件里有)\s*([A-Za-z_][A-Za-z_0-9]{2,})", _q)
+    if _m:
+        _name = _m.group(1)
+        _p = _m49364_module_path(_name, mg)
+        if _p:
+            return {"answer": f"{_name} 定义在 {_p}。",
+                    "action_id": "module.location", "confidence": 0.85,
+                    "organ": None, "intent": "module_location"}
+        return {"answer": f"{_name} 未在模块图收录（不是已知模块），无法给出文件路径。",
+                "action_id": "module.not_found", "confidence": 0.6,
+                "intent": "module_location"}
+    return None
+
+
 def _m49360_intent_route(q, organs, events):
     """★493.60 刀3：7 类真错的语义路由（身份/订阅/后果/关系/指代）。
 
@@ -2309,6 +2364,13 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
         _set(_r49364["answer"], _r49364["action_id"],
              _r49364.get("confidence"), organ=_r49364.get("organ"),
              intent=_r49364.get("intent"))
+        return _explain
+    # ★493.64 刀2：器官清单 / 模块位置（同样必须早于深水区）
+    _r49364_d2 = _m49364_d2_route(_q, _organs, _mg)
+    if _r49364_d2:
+        _set(_r49364_d2["answer"], _r49364_d2["action_id"],
+             _r49364_d2.get("confidence"), organ=_r49364_d2.get("organ"),
+             intent=_r49364_d2.get("intent"))
         return _explain
     # ★493.45：深水区 substantive 化（17/20/16/12/09/07/03/04/18/10/13）——早于动作分流/位置
     _m49345_dp = _m49345_deep(_q, _organs, _mg, _events, context_organ)
