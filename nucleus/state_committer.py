@@ -160,6 +160,14 @@ class StateCommitter:
                     "last_seq": _st.get("last_seq"),
                     "sha256": _st.get("sha256"),
                     "ts": _st.get("ts")}
+        # ★493.62 热修：v1 账本是**单对象**（`object` 字段标识归属）。
+        #   当前 committer 的 object 与账本 object 不一致时（典型：`emotion_state`
+        #   读到 `life_state` 的 v1 账本），必须返回「无版本」视图——否则会把
+        #   别人的 version=13 当成自己的，触发 `manifest_ahead` 误判只读。
+        #   一致时（life_state 自己读）行为完全不变，仍返回 v1 原值。
+        if _m.get("object") and str(_m.get("object")) != self._object:
+            return {"schema": _m.get("schema"), "object": self._object,
+                    "version": None, "last_seq": None, "sha256": None, "ts": None}
         return _m
 
     # ── 只读闸（493.53 刀1） ──
