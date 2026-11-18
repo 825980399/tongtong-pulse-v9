@@ -74,7 +74,7 @@ def test_m49360_knife3_seven_classes():
     from nucleus.self_index.fastpath import self_query_fastpath_explain as f
     _expect = {
         "叫我什么": "self.identity",
-        "A跟B有关系吗": "module.relation",
+        "A跟B有关系吗": "out_of_scope",   # ★493.61 刀3：占位符问法明确超边界
         "关掉C有什么后果": "module.effect",
         "谁监听mouth": "event.subscribe.list",
         "订阅了哪些事件": "event.subscribe.list",
@@ -102,7 +102,7 @@ def test_m49360_knife4_l2_reject_records_ledger():
     assert '_m488_record_drop(event_type, "reject_layer")' in _src, \
         "普通拒绝分支必须写事件账本"
     assert "legacy_unattributed" in _src, "历史 784 次必须如实暴露"
-    assert "l2_legacy_unattributed" in _src
+    assert "_m49361_read_legacy_rejected" in _src   # ★493.61 刀2：改读启动快照
 
 
 # ── 刀5：manifest v2 多对象 + emotion ──
@@ -148,4 +148,4 @@ def test_m49360_knife6_tracemalloc_method():
     _src = open(_p, encoding="utf-8").read()
     assert "_m49360_tracemalloc_sample" in _src
     assert "_out[\"tracemalloc\"]" in _src
-    assert "< 60.0" in _src, "必须低频（60s 节流）"
+    assert "600.0" in _src, "★493.61 刀5：降频到 10min"

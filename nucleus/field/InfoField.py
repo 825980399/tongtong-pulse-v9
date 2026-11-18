@@ -482,6 +482,9 @@ class InfoField(SilentLogMixin):
             _PULSE_LAYER_L0: 0, _PULSE_LAYER_L1: 0,
             _PULSE_LAYER_L2: 0, _PULSE_LAYER_L3: 0,
         }
+        # ★493.61 刀2（烛微 E10）：L2「补账本之前」的累计拒绝次数——启动时读上一代活体
+        #   的 rejected 快照（现网 1002），**不写死 784**（硬编码会少计 218）。
+        self._m49361_legacy_rejected = self._m49361_read_legacy_rejected()
         # ★P2-31：超限后「降级放行」的计数（高优先级脉冲在队列满时仍被放行）
         self._layer_overflow_allowed = {
             _PULSE_LAYER_L0: 0, _PULSE_LAYER_L1: 0,
@@ -2727,6 +2730,39 @@ class InfoField(SilentLogMixin):
                 )
         return _cfg
 
+    def _m49361_read_legacy_rejected(self) -> int:
+        """★493.61 刀2：启动时读「上一代活体的 L2 rejected 快照」。
+
+        取值顺序：
+          1. `data/state/legacy_reject_snapshot.json`（重启前由备份清单脚本写入，最准）；
+          2. `data/monitor/health_snapshot.json` 的 `backpressure.L2.rejected`（上一代落盘）；
+          3. 都读不到 → 0（**不猜**，也不回退到旧的硬编码 784）。
+
+        只用于 `legacy_unattributed` 计数，不做 event_type 历史回填。
+        """
+        _root = os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))))
+        _cands = (os.path.join(_root, "data", "state", "legacy_reject_snapshot.json"),
+                  os.path.join(_root, "data", "monitor", "health_snapshot.json"))
+        for _p in _cands:
+            try:
+                if not os.path.isfile(_p):
+                    continue
+                with open(_p, encoding="utf-8", errors="replace") as _f:
+                    _d = json.load(_f)
+                _v = None
+                if isinstance(_d, dict):
+                    _v = _d.get("legacy_rejected")
+                    if _v is None:
+                        _v = ((_d.get("backpressure") or {}).get(
+                            _PULSE_LAYER_L2) or {}).get("rejected")
+                if isinstance(_v, (int, float)) and _v >= 0:
+                    return int(_v)
+            except Exception as _e:  # noqa: BLE001
+                silent_exc(_e, where="InfoField::_m49361_read_legacy_rejected",
+                           level="debug")
+        return 0
+
     def get_backpressure_stats(self) -> dict:
         """★P0-4：背压可观测端点数据（供 health_ui / 埋点消费）。"""
         _out = {}
@@ -2752,10 +2788,11 @@ class InfoField(SilentLogMixin):
                     self, "_layer_last_reject_ts", {}).get(_layer),
                 "aggregated": getattr(
                     self, "_layer_aggregated_count", {}).get(_layer, 0),
-                # ★493.60 刀4：历史 784 次 L2 拒绝发生在「账本补写」之前，无法回填；
-                #   如实暴露为 legacy_unattributed，不伪造历史归因。
+                # ★493.61 刀2（烛微 E10）：不再写死 784（现网 rejected 已 1002，硬编码会少计 218）。
+                #   改为**启动时读上一代活体的 rejected 快照**（`_m49361_legacy_rejected`），
+                #   只记「补账本之前累计了多少次」，不伪造历史 event_type 归因。
                 "legacy_unattributed": (
-                    int(PULSE_LAYER.get("l2_legacy_unattributed", 784))
+                    int(getattr(self, "_m49361_legacy_rejected", 0))
                     if _layer == _PULSE_LAYER_L2 else 0),
             }
         return _out

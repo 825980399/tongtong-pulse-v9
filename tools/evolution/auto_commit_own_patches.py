@@ -75,7 +75,12 @@ def load_applied_basenames():
         if not applied:
             continue
         pid = str(it.get("id") or it.get("patch_id") or "?")
-        files = it.get("files") or it.get("target_files") or it.get("modified_files")
+        # ★493.61 刀6（星轨核对）：补丁记录里常见 **`file`（单数）**，
+        #   旧实现只认 files/target_files/modified_files（复数）→ 靠正则兜底（脆弱）。
+        files = (it.get("files") or it.get("target_files")
+                 or it.get("modified_files") or it.get("file"))
+        if isinstance(files, str):
+            files = [files]
         basenames = set()
         if isinstance(files, list):
             for f in files:
@@ -139,15 +144,64 @@ def save_baseline(b):
     json.dump(b, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 
 
+# ★493.61 刀6：待收口标记（补丁 apply 后立即写，下一轮收口消费，消除最长 1 天空窗）
+_PENDING_MARKER = os.path.join(_ROOT, "data", "state", "pending_commit_marker.json")
+
+
+def mark_pending(files, patch_ids=None) -> dict:
+    """补丁 apply 成功后**立即**调用：写「待收口」标记（幂等累加）。
+
+    这样即使 `daily_rebuild` 钩子还没跑，下一次 `auto_commit_own_patches()` 也会
+    优先处理这些文件，最多等一个主循环周期（≈1 分钟），而不是最长 1 天。
+    """
+    _basenames = set()
+    for _f in (files if isinstance(files, (list, tuple, set)) else [files]):
+        _s = str(_f or "").strip()
+        if _s.endswith(".py"):
+            _basenames.add(os.path.basename(_s))
+    if not _basenames:
+        return {"marked": 0}
+    _cur = {}
+    try:
+        if os.path.isfile(_PENDING_MARKER):
+            _cur = json.load(open(_PENDING_MARKER, encoding="utf-8")) or {}
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="auto_commit_own_patches.marker_read", level="debug")
+    _have = set(_cur.get("basenames") or []) | _basenames
+    _ids = set(_cur.get("patch_ids") or []) | {str(x) for x in (patch_ids or [])}
+    os.makedirs(os.path.dirname(_PENDING_MARKER) or ".", exist_ok=True)
+    with open(_PENDING_MARKER, "w", encoding="utf-8") as _f:
+        json.dump({"basenames": sorted(_have), "patch_ids": sorted(_ids),
+                   "ts": _now()}, _f, ensure_ascii=False, indent=2)
+    return {"marked": len(_basenames), "total": len(_have)}
+
+
+def consume_marker() -> set[str]:
+    """读「待收口」标记并清空（收口后调用）。"""
+    _out: set[str] = set()
+    try:
+        if not os.path.isfile(_PENDING_MARKER):
+            return _out
+        _cur = json.load(open(_PENDING_MARKER, encoding="utf-8")) or {}
+        _out = {str(x) for x in (_cur.get("basenames") or [])}
+        os.remove(_PENDING_MARKER)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="auto_commit_own_patches.marker_consume", level="debug")
+    return _out
+
+
 def auto_commit_own_patches(dry_run: bool = False) -> dict:
     applied_map = load_applied_basenames()
+    # ★493.61 刀6：先消费「待收口标记」，把 apply 后未进 history 的文件也算成自己的
+    _marked = consume_marker() if not dry_run else set()
     modified = get_modified_tracked_files()
     ci_skip = [f for f in modified if is_ci_baseline(f)]
     own, manual = [], []
     for f in modified:
         if f in ci_skip:
             continue
-        if os.path.basename(f) in applied_map:
+        _b = os.path.basename(f)
+        if _b in applied_map or _b in _marked:
             own.append(f)
         else:
             manual.append(f)
@@ -179,6 +233,12 @@ def auto_commit_own_patches(dry_run: bool = False) -> dict:
 
 def main() -> int:
     dry = "--dry-run" in sys.argv
+    if "--mark-pending" in sys.argv:
+        # 供补丁 apply 侧/主循环调用：--mark-pending a.py b.py
+        _i = sys.argv.index("--mark-pending")
+        _files = [a for a in sys.argv[_i + 1:] if a.endswith(".py")]
+        print(json.dumps(mark_pending(_files), ensure_ascii=False))
+        return 0
     r = auto_commit_own_patches(dry_run=dry)
     print(json.dumps(r, ensure_ascii=False, indent=2))
     return 0

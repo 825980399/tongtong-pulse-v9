@@ -1833,6 +1833,93 @@ def _m49347_deep(q, organs, mg, events, context_organ=None):
     return None
 
 
+# ★493.61 刀4：7 类路由首调预热（独立进程首调实测 4420ms，热调 28ms）
+_M49361_WARM_DONE = False
+
+
+def warmup_m49361() -> dict:
+    """★493.61 刀4：启动时预热 7 类路由的懒加载资源。
+
+    冷启动 4.4s 来自首次 `_m49344_action_split` / `export_event_subscribers` /
+    模块图加载；在**启动阶段**跑一次，用户首调就落到热路径（实测 28ms）。
+    幂等：第二次调用直接返回 `already`。
+    """
+    global _M49361_WARM_DONE
+    if _M49361_WARM_DONE:
+        return {"already": True}
+    _t0 = time.perf_counter()
+    _steps: dict[str, float] = {}
+    try:
+        from nucleus.self_index.exporters import export_event_subscribers
+        _s = time.perf_counter()
+        export_event_subscribers()
+        _steps["event_subscribers_ms"] = round((time.perf_counter() - _s) * 1000, 1)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="fastpath::warmup_m49361.events", level="debug")
+    for _q in ("叫我什么", "Cortex连肝", "谁监听mouth"):
+        try:
+            self_query_fastpath_explain(_q)
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="fastpath::warmup_m49361.query", level="debug")
+    _M49361_WARM_DONE = True
+    return {"elapsed_ms": round((time.perf_counter() - _t0) * 1000, 1),
+            "steps": _steps}
+
+
+# ★493.61 刀3：模块英文名/简称 → 标准模块名（关系类真答用）
+_M49361_MODULE_ALIAS = {
+    "pulsecortex": "PulseCortex", "cortex": "PulseCortex",
+    "pulseheart": "PulseHeart", "heart": "PulseHeart",
+    "pulseliver": "PulseLiver", "liver": "PulseLiver",
+    "pulselung": "PulseLung", "lung": "PulseLung",
+    "pulsestomach": "PulseStomach", "stomach": "PulseStomach",
+    "pulsekidney": "PulseKidney", "kidney": "PulseKidney",
+    "infofield": "InfoField",
+}
+_M49361_MODULE_LAYER = {
+    "PulseCortex": "脑层", "PulseHeart": "身体层", "PulseLiver": "身体层",
+    "PulseLung": "身体层", "PulseStomach": "身体层", "PulseKidney": "身体层",
+    "InfoField": "场馆层",
+}
+
+
+def _m49361_resolve_relation(q, organs) -> str | None:
+    """★493.61 刀3：关系类问法**真答**（模块↔器官 / 器官↔器官 / 模块↔模块）。
+
+    只在能解析出两个及以上的确定对象时给结论；解析不出就返回 None，
+    由调用方显式标 `out_of_scope`（禁止用拒答当修好）。
+    """
+    _q = str(q or "")
+    _ql = _q.lower()
+    _mods: list[str] = []
+    for _k in sorted(_M49361_MODULE_ALIAS, key=len, reverse=True):
+        if _k in _ql and _M49361_MODULE_ALIAS[_k] not in _mods:
+            _mods.append(_M49361_MODULE_ALIAS[_k])
+    _orgs: list[str] = []
+    for _o in (organs or []):
+        _nm = str(_o.get("name") or "")
+        if _nm and _nm in _q and _nm not in _orgs:
+            _orgs.append(_nm)
+    # 补常见中文器官（organs 未装配时也能答）
+    for _cn in ("心脏", "肝", "肺", "胃", "肾", "血管", "大脑", "皮肤", "骨髓"):
+        if _cn in _q and _cn not in _orgs:
+            _orgs.append(_cn)
+    _orgs = _orgs[:2]
+    if _mods and _orgs:
+        _m = _mods[0]
+        _l = _M49361_MODULE_LAYER.get(_m, "未知层")
+        return (f"{_m} 是**模块**（{_l}实现），{_orgs[0]} 是**器官**；"
+                f"模块是器官的实现载体，两者的关系是「实现/承载」，"
+                f"**不是**拓扑调用关系。要查调用关系请给两个模块名。")
+    if len(_orgs) >= 2:
+        return (f"{_orgs[0]} 与 {_orgs[1]} 都是器官；本地只记录器官装配与模块实现关系，"
+                f"两个器官之间**没有直接的拓扑调用边**（协同通过事件总线，不是相互调用）。")
+    if len(_mods) >= 2:
+        return (f"{_mods[0]} 与 {_mods[1]} 都是模块；模块间调用关系请用"
+                f"「A 和 B 怎么连」类问法查调用图（这里没有足够信息断言有/无调用边）。")
+    return None
+
+
 def _m49360_intent_route(q, organs, events):
     """★493.60 刀3：7 类真错的语义路由（身份/订阅/后果/关系/指代）。
 
@@ -1878,13 +1965,19 @@ def _m49360_intent_route(q, organs, events):
                           "可查「A 和 B 怎么连」看结构关系。",
                 "action_id": "module.effect", "confidence": 0.6,
                 "intent": "effect"}
-    # 4) 结构关系（06/19 类）：解析不出对象就不猜
+    # 4) 结构关系（06/19 类）：★493.61 刀3——先真答，答不了就**明确 out_of_scope**，
+    #    不再用「没解析成器官」这种含糊话当「修好」。
     if re.search(r"有关系吗|什么关系|有联系吗|连接吗|连着吗", _q) \
             or re.search(r"连[一-龥]{1,4}$", _q):
-        return {"answer": "本地只记录模块/器官的结构关系；这条问法里的对象我没能解析成"
-                          "已收录的器官或模块，不能确认关系（不猜）。",
-                "action_id": "module.relation", "confidence": 0.55,
-                "intent": "relation"}
+        _rel = _m49361_resolve_relation(_q, organs)
+        if _rel:
+            return {"answer": _rel, "action_id": "module.relation",
+                    "confidence": 0.8, "intent": "relation"}
+        return {"answer": "这条关系问法**超出我的本地能力边界**：问法里的对象没有唯一对应的"
+                          "器官或模块（如占位符 A/B/C 或跨用户指代），我无法给出结构关系。"
+                          "请用具体器官名或模块名重问。",
+                "action_id": "out_of_scope", "confidence": 0.5,
+                "intent": "out_of_scope"}
     # 5) 跨用户指代（15 类）：指代不明，要求给具体对象
     if re.search(r"用户[ABＣC]?的它|另一个人.{0,6}它|刚才那个|跨用户", _q):
         return {"answer": "指代不明：你说的「它」没有唯一对象（跨用户/跨轮次），"

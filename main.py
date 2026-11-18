@@ -2562,6 +2562,16 @@ class PulseFramework:
             #   否则旧快照会以更高版本抹掉「manifest 领先（可能丢数据）」的证据。
             _readonly_gate = bool(_recovery.get("global_readonly"))
             # ★493.53 刀3：startup_step=1（recovery）必须早于 set_life_state 的 startup_step=2
+            # ★493.61 刀4：预热 7 类 fastpath 路由（冷启动 4.4s → 启动阶段吃掉，用户首调 ≤1s）
+            try:
+                from nucleus.self_index.fastpath import warmup_m49361
+                _w = warmup_m49361()
+                self._log(LogLevel.INFO,
+                          f"fastpath: warmup={_w.get('elapsed_ms')}ms "
+                          f"steps={_w.get('steps') or {}}")
+            except Exception as _w_e:  # noqa: BLE001
+                silent_exc(_w_e, where="main.py:start fastpath warmup（不阻断）",
+                           level="debug")
             self._log(LogLevel.INFO,
                       f"recovery: startup_step=1 status={_recovery.get('status')} "
                       f"life_state={_life_r.get('reason')} "

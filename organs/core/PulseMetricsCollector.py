@@ -2351,6 +2351,10 @@ class PulseMetricsCollector(BasePulseOrgan):
             silent_exc(_e, where="PulseMetricsCollector::tracemalloc_import", level="debug")
             return {"enabled": False, "reason": "import_failed"}
         try:
+            # ★493.61 刀5（烛微 E14/E15）：A/B 开关——`off` 时完全不采（重启后可对比 steady/RSS/p95）
+            _mode = str(self._m339_cfg_get("M339_TRACEMALLOC_MODE", "resident") or "").lower()
+            if _mode == "off":
+                return {"enabled": False, "reason": "mode_off"}
             if not _tm.is_tracing():
                 _tm.start(5)          # 5 帧足够定位到调用点
                 self._m49360_tm_last = 0.0
@@ -2358,12 +2362,36 @@ class PulseMetricsCollector(BasePulseOrgan):
                 return {"enabled": True, "started": True,
                         "traced_mb": round(_tm.get_traced_memory()[0] / 1048576, 1)}
             _now = time.time()
-            if _now - float(getattr(self, "_m49360_tm_last", 0.0) or 0.0) < 60.0:
-                return {"enabled": True, "skipped": True,
+            # ★493.61 刀5：60s → **600s（10min）**降频（历史单次 take_snapshot 309~1804s +
+            #   MemoryError，60s 一次会把 steady 自己推高，反毁 gate6 的 7 天长跑）
+            _interval = float(self._m339_cfg_get("M49361_TM_INTERVAL_SEC", 600.0) or 600.0)
+            if _now - float(getattr(self, "_m49360_tm_last", 0.0) or 0.0) < _interval:
+                return {"enabled": True, "skipped": True, "reason": "interval",
+                        "interval_sec": _interval,
                         "traced_mb": round(_tm.get_traced_memory()[0] / 1048576, 1)}
+            # ★493.61 刀5：超时护栏——上一轮 take_snapshot 超过 10s → 本轮直接跳过并告警
+            if getattr(self, "_m49361_tm_timeout", False):
+                return {"enabled": True, "skipped": True, "reason": "prev_timeout",
+                        "note": "上轮 take_snapshot >10s，本轮跳过（避免拖垮主循环）"}
+            # ★493.61 刀5：heap 阈值下修 12000 → 9000MB（当前 7.6GB 会触发跳过，保护长跑）
+            _heap_mb = float((self._last_heap_mb if hasattr(self, "_last_heap_mb")
+                              else 0.0) or 0.0)
+            _heap_limit = float(self._m339_cfg_get("M49361_TM_HEAP_SKIP_MB", 9000.0) or 9000.0)
+            if _heap_mb > _heap_limit:
+                return {"enabled": True, "skipped": True, "reason": "heap_too_high",
+                        "heap_mb": round(_heap_mb, 1), "limit_mb": _heap_limit}
             self._m49360_tm_last = _now
             _cur, _peak = _tm.get_traced_memory()
+            _t_snap = time.perf_counter()
             _snap = _tm.take_snapshot()
+            _snap_sec = time.perf_counter() - _t_snap
+            self._m49361_tm_timeout = bool(_snap_sec > 10.0)
+            if self._m49361_tm_timeout:
+                silent_exc(RuntimeError(f"take_snapshot {_snap_sec:.1f}s > 10s"),
+                           where="PulseMetricsCollector::_m49360_tracemalloc_sample",
+                           level="warning")
+                return {"enabled": True, "skipped": True, "reason": "snapshot_timeout",
+                        "snapshot_sec": round(_snap_sec, 1)}
             _top = _snap.statistics("lineno")[:5]
             return {
                 "enabled": True, "skipped": False,
