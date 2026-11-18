@@ -21,7 +21,10 @@ def test_m49361_knife1_answers_filled():
     _empty = [r for r in _rows
               if not (r.get("actual_answer") or {}).get("answer")]
     assert not _empty, f"{len(_empty)} 条答案仍为空"
-    assert all(not str(r.get("human_label") or "").strip() for r in _rows)
+    # ★493.64：星轨已回填 human_label（true/false/partial），这里只校验「无非法标签」；
+    #   刀4-B 重造的 #19/#58 两条 human_label 被清空待复评，属预期。
+    _labels = {"", "true", "false", "partial"}
+    assert all(str(r.get("human_label") or "").strip() in _labels for r in _rows)
     assert all("auto_label" not in r for r in _rows)
     assert {r.get("answer_source") for r in _rows} == {"replay", "constructed"}
 
