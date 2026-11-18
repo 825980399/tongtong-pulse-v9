@@ -1658,54 +1658,123 @@ class PulseLiver(BasePulseOrgan):
         return False
 
     def _compress_group(self, prefix: str, nodes: list[PulseNode]) -> bool:
+        """压缩一组 L1 节点为单个 L2 节点（编排入口，具体步骤见下方小方法）。"""
         # ★相关任务：单次压缩上限 40 条，超出切片逐块处理（每块一个 L2），
         #   杜绝单批吞噬全组导致"一次性删除上千 L1"。
         if len(nodes) > 40:
-            _any_ok = False
-            for _i in range(0, len(nodes), 40):
-                if self._compress_group(prefix, nodes[_i:_i + 40]):
-                    _any_ok = True
-            return _any_ok
+            return self._compress_group_in_chunks(prefix, nodes)
         try:
-            # ===== 阶段1：收集压缩组特征（子任务5.7 抽出 _collect_group_features） =====
-            feats = self._collect_group_features(nodes)
-            all_keywords = feats["all_keywords"]
-            all_values = feats["all_values"]
-            total_abstraction = feats["total_abstraction"]
-            _quality_nodes = feats["quality_nodes"]
-
-            # 使用统一过滤器过滤噪音词，再用智能价值排序选top关键词
-            top_keywords = get_top_valuable_keywords(all_keywords, 10)
-
-            avg_abstraction = total_abstraction / len(nodes) if nodes else 0.0
-            path_name = prefix.split("/")[-1] if prefix else "知识"
-            kw_text = "、".join(top_keywords[:5])
-
-            # 清洗样本内容中的噪音，提取最有信息量的一段作为L2摘要（子任务5.7 抽出 _build_l2_summary）
-            summary = self._build_l2_summary(all_values, nodes, path_name, kw_text)
-
-            l2_node = PulseNode(
-                value=summary,
-                keywords=top_keywords,
-                source_organ=self.organ_name,
-                evol_level=PulseNode.EVOL_L2,
-                importance=PulseNode.IMPORTANCE_A,
-                abstraction=min(avg_abstraction + 0.2, 0.7),
-                space_path=prefix,
-            )
-            # ===== 阶段2：去重合并（子任务5.7 抽出 _try_merge_duplicate_l2） =====
-            if self._try_merge_duplicate_l2(prefix, nodes, top_keywords, all_values, path_name):
+            group_ctx = self._build_compress_context(prefix, nodes)
+            if self._try_merge_duplicate_l2(
+                    prefix, nodes,
+                    group_ctx["top_keywords"], group_ctx["all_values"],
+                    group_ctx["path_name"]):
                 return True
 
-            # ★相关任务：记录本次压缩的成员 node_id，便于溯源与回滚
-            try:
-                l2_node.evidence_chain = [{"node_id": getattr(n, 'node_id', None)} for n in nodes]
-            except Exception as _e:
-                self._log(LogLevel.DEBUG,
-                          f"T-115a: 设置 evidence_chain 失败(已忽略): {type(_e).__name__}: {_e}")
-            # ===== 通用知识纯净框架: 信息密度自检 =====
-            quality_score = self._assess_node_quality(l2_node, nodes)
-            # ===== 【v12.0新增】知识免疫检查：与自我架构知识交叉验证 =====
+            l2_node = group_ctx["l2_node"]
+            self._attach_evidence_chain(l2_node, nodes)
+            self._apply_quality_and_immunity(l2_node, nodes, group_ctx["path_name"])
+            self._apply_view_and_trust(l2_node, nodes)
+
+            # ★v17.0性能优化：批量频率编码（只在节点数≥10时触发），命中即早退
+            if self._try_batch_frequency_encode_and_persist(prefix, nodes, l2_node, group_ctx):
+                return True
+
+            self._apply_compress_overlap_penalty(l2_node, nodes, group_ctx)
+            # 单节点编码（原有逻辑）
+            if self.frequency_codec:
+                self.frequency_codec.encode_node(l2_node)
+
+            if self._skip_by_contradiction_precheck(prefix, nodes, l2_node):
+                return True
+
+            self._persist_l2_and_cleanup(prefix, nodes, l2_node)
+            self._emit_compressed_event(prefix, nodes, l2_node)
+            self._maybe_save_snapshot()
+            return True
+
+        except Exception as e:
+            self._log(LogLevel.ERROR, f"压缩失败 ({prefix}): {e}",
+                    error_code=ErrorCode.EXECUTION_FAILED)
+            return False
+
+    def _compress_group_in_chunks(self, prefix: str, nodes: list[PulseNode]) -> bool:
+        """超出单批上限时按 40 条切片，逐块压缩，任一块成功即视为成功。"""
+        _any_ok = False
+        for _i in range(0, len(nodes), 40):
+            if self._compress_group(prefix, nodes[_i:_i + 40]):
+                _any_ok = True
+        return _any_ok
+
+    def _build_compress_context(self, prefix: str, nodes: list[PulseNode]) -> dict:
+        """收集本组特征并构造待落库的 L2 节点骨架。"""
+        feats = self._collect_group_features(nodes)
+        all_keywords = feats["all_keywords"]
+        all_values = feats["all_values"]
+        total_abstraction = feats["total_abstraction"]
+        _quality_nodes = feats["quality_nodes"]
+
+        # 使用统一过滤器过滤噪音词，再用智能价值排序选top关键词
+        top_keywords = get_top_valuable_keywords(all_keywords, 10)
+
+        avg_abstraction = total_abstraction / len(nodes) if nodes else 0.0
+        path_name = prefix.split("/")[-1] if prefix else "知识"
+        kw_text = "、".join(top_keywords[:5])
+
+        # 清洗样本内容中的噪音，提取最有信息量的一段作为L2摘要
+        summary = self._build_l2_summary(all_values, nodes, path_name, kw_text)
+
+        l2_node = PulseNode(
+            value=summary,
+            keywords=top_keywords,
+            source_organ=self.organ_name,
+            evol_level=PulseNode.EVOL_L2,
+            importance=PulseNode.IMPORTANCE_A,
+            abstraction=min(avg_abstraction + 0.2, 0.7),
+            space_path=prefix,
+        )
+        return {
+            "all_keywords": all_keywords,
+            "all_values": all_values,
+            "quality_nodes": _quality_nodes,
+            "top_keywords": top_keywords,
+            "path_name": path_name,
+            "l2_node": l2_node,
+        }
+
+    def _attach_evidence_chain(self, l2_node: PulseNode, nodes: list[PulseNode]) -> None:
+        """记录本次压缩的成员 node_id，便于溯源与回滚。"""
+        try:
+            l2_node.evidence_chain = [{"node_id": getattr(n, 'node_id', None)} for n in nodes]
+        except Exception as _e:
+            self._log(LogLevel.DEBUG,
+                      f"T-115a: 设置 evidence_chain 失败(已忽略): {type(_e).__name__}: {_e}")
+
+    def _apply_quality_and_immunity(self, l2_node: PulseNode, nodes: list[PulseNode],
+                                    path_name: str) -> None:
+        """信息密度自检 + 知识免疫交叉验证，决定节点是否标记为临时。"""
+        quality_score = self._assess_node_quality(l2_node, nodes)
+        self._apply_self_immunity_check(l2_node)
+
+        if quality_score < 0.3:
+            # 质量太差，标记为临时节点，让时间自然淘汰
+            l2_node.ephemeral = True
+            l2_node.trust_score = max(20.0, l2_node.trust_score - 30.0)
+            self._log(LogLevel.INFO,
+                     f"知识质量自检: '{path_name}' 质量评分={quality_score:.2f}，标记为临时节点")
+        elif quality_score < 0.5:
+            # 质量偏低，也标记为临时节点——让时间验证其真正价值
+            l2_node.ephemeral = True
+            l2_node.trust_score = min(50.0, l2_node.trust_score)
+            self._log(LogLevel.INFO,
+                     f"知识质量自检: '{path_name}' 质量评分={quality_score:.2f}，标记为临时节点(低质量)")
+        else:
+            # 质量达标，正常持久化
+            l2_node.ephemeral = False
+
+    def _apply_self_immunity_check(self, l2_node: PulseNode) -> None:
+        """【v12.0】知识免疫检查：与自我架构知识交叉验证，矛盾则降权并标记临时。"""
+        try:
             from nucleus.knowledge_noise_filter import (
                 check_self_consistency_for_node as _immune_check,
             )
@@ -1713,180 +1782,162 @@ class PulseLiver(BasePulseOrgan):
             _self_l2 = self._kal.query_nodes(evol_level="L2", space_path_prefix="/自我/架构", limit=20)
             _self_nodes = _self_l3 + _self_l2
             _immune_result = _immune_check(str(l2_node.value), l2_node.keywords, _self_nodes)
-            if _immune_result["contradiction_found"] and _immune_result["trust_penalty"] >= 15.0:
-                l2_node.trust_score = max(20.0, l2_node.trust_score - _immune_result["trust_penalty"])
-                l2_node.ephemeral = True
-                self._log(LogLevel.INFO,
-                         f"知识免疫(肝): 新L2节点与自我知识矛盾，标记临时 (信任-{_immune_result['trust_penalty']:.0f})")
-            # ===== 知识免疫检查结束 =====
-            if quality_score < 0.3:
-                # 质量太差，标记为临时节点，让时间自然淘汰
-                l2_node.ephemeral = True
-                l2_node.trust_score = max(20.0, l2_node.trust_score - 30.0)
-                self._log(LogLevel.INFO,
-                         f"知识质量自检: '{path_name}' 质量评分={quality_score:.2f}，标记为临时节点")
-            elif quality_score < 0.5:
-                # 质量偏低，也标记为临时节点——让时间验证其真正价值
-                l2_node.ephemeral = True
-                l2_node.trust_score = min(50.0, l2_node.trust_score)
-                self._log(LogLevel.INFO,
-                         f"知识质量自检: '{path_name}' 质量评分={quality_score:.2f}，标记为临时节点(低质量)")
-            else:
-                # 质量达标，正常持久化
-                l2_node.ephemeral = False
+        except Exception as _e:
+            self._log_ignored_exception(_e)
+            return
+        if _immune_result["contradiction_found"] and _immune_result["trust_penalty"] >= 15.0:
+            l2_node.trust_score = max(20.0, l2_node.trust_score - _immune_result["trust_penalty"])
+            l2_node.ephemeral = True
+            self._log(LogLevel.INFO,
+                     f"知识免疫(肝): 新L2节点与自我知识矛盾，标记临时 "
+                     f"(信任-{_immune_result['trust_penalty']:.0f})")
 
-            # 从被压缩的L1节点中判定视角和可信度（取多数）
-            inner_count = sum(1 for n in nodes if getattr(n, 'view_mode', 'OUTER_VIEW') == 'INNER_VIEW')
-            l2_node.view_mode = "INNER_VIEW" if inner_count > len(nodes) / 2 else "OUTER_VIEW"
-            avg_trust = sum(getattr(n, 'trust_score', 50.0) for n in nodes) / max(1, len(nodes))
-            # 压缩是对知识的提炼和验证，信任分数应综合评估
-            l2_node.trust_score = min(100.0, avg_trust + 8.0)
-            self._log(LogLevel.DEBUG,
-                     f"压缩信任评估: 新L2节点信任={l2_node.trust_score:.0f} (源L1平均={avg_trust:.0f})")
+    def _apply_view_and_trust(self, l2_node: PulseNode, nodes: list[PulseNode]) -> None:
+        """从被压缩的L1节点中判定视角和可信度（取多数）。"""
+        inner_count = sum(1 for n in nodes if getattr(n, 'view_mode', 'OUTER_VIEW') == 'INNER_VIEW')
+        l2_node.view_mode = "INNER_VIEW" if inner_count > len(nodes) / 2 else "OUTER_VIEW"
+        avg_trust = sum(getattr(n, 'trust_score', 50.0) for n in nodes) / max(1, len(nodes))
+        # 压缩是对知识的提炼和验证，信任分数应综合评估
+        l2_node.trust_score = min(100.0, avg_trust + 8.0)
+        self._log(LogLevel.DEBUG,
+                 f"压缩信任评估: 新L2节点信任={l2_node.trust_score:.0f} (源L1平均={avg_trust:.0f})")
 
-            # ★v17.0性能优化：批量频率编码（只在节点数≥10时触发）
-            if self.frequency_codec and hasattr(self, '_reasoning_pool') and self._reasoning_pool and len(nodes) >= 10:
-                try:
-                    _batch_nodes = [n.to_dict() for n in _quality_nodes[:10]] + [l2_node.to_dict()]
-                    _future = self._reasoning_pool.submit("FrequencyCodec.encode_batch", _batch_nodes)
-                    if _future:
-                        _results = _future.result(timeout=TIMEOUT_CONFIG['subprocess_default'])
-                        if _results and len(_results) == len(_batch_nodes):
-                            l2_node.frequency_signature = _results[-1]
-                            for _i, _n in enumerate(_quality_nodes[:10]):
-                                if _i < len(_results) - 1:
-                                    _n.frequency_signature = _results[_i]
-                            self._log(LogLevel.DEBUG, f"批量频率编码(进程池·压缩组): {len(_results)}个节点")
-                            if self.node_pool:
-                                self._kal.add_node(l2_node)
-                            if self.knowledge_tree:
-                                self.knowledge_tree.register_path(prefix)
-                            if self.info_field and self.pulse_core:
-                                _opt_pulse = self.pulse_core.emit(
-                                    source_organ=self.organ_name,
-                                    event_type=KnowledgeEvent.COMPRESSED,
-                                    payload={"from_level": "L1", "to_level": "L2",
-                                             "space_path": prefix, "node_count": len(nodes),
-                                             "result_node_id": l2_node.node_id},
-                                    priority=4, layer="L2")
-                                self.info_field.publish(_opt_pulse)
-                            if self.snapshot:
-                                _now = time.time()
-                                if _now - self._last_snapshot_save_time >= 60.0:
-                                    self.snapshot.save()
-                                    self._last_snapshot_save_time = _now
-                                # ★相关任务：批量频率编码早退分支建了 L2 后必须同步清理源 L1，
-                                #   否则源 L1 残留到下一心跳，被去重误判为"自产自删"。
-                                if self.node_pool:
-                                    _removed_count = 0
-                                    for _n in nodes:
-                                        if hasattr(self.node_pool, 'remove'):
-                                            try:
-                                                self._kal.remove_node(_n.node_id)
-                                                _removed_count += 1
-                                            except Exception as _e2:
-                                                self._log(LogLevel.DEBUG,
-                                                        f"批量编码后源L1移除失败（节点仍占用内存）: "
-                                                        f"{_n.node_id} - {_e2}")
-                                    if _removed_count > 0:
-                                        self._log(LogLevel.DEBUG, f"清理被压缩L1: {_removed_count}条 (批量编码)")
-                                return True
-                except Exception as _e:
-                    self._log(LogLevel.DEBUG, f"批量频率编码失败(压缩组)，回退单节点: {_e}")
-            # ★v22.0优化：压缩质量自检——验证L2节点与源L1节点的关联度
-            _source_kw = {kw.lower() for kw in all_keywords if isinstance(kw, str) and len(kw) >= 2}
-            _l2_kw = {kw.lower() for kw in top_keywords if isinstance(kw, str) and len(kw) >= 2}
-            _compress_overlap = len(_source_kw & _l2_kw) / max(1, len(_source_kw))
-            if _compress_overlap < 0.2 and len(nodes) >= 10:
-                l2_node.trust_score = max(20.0, l2_node.trust_score - 20.0)
-                self._log(LogLevel.DEBUG,
-                         f"压缩质量自检: '{path_name}' L2与源L1关键词重叠率={_compress_overlap:.2f}偏低，降低初始信任")
-            # 单节点编码（原有逻辑）
-            if self.frequency_codec:
-                self.frequency_codec.encode_node(l2_node)
-            # ===== 主线第4批 任务5(P2-32)：写入时矛盾预检 =====
-            # 新L2节点落库前，与同路径已有L2节点做矛盾预检；
-            # 命中且旧陈述按策略胜出则跳过新节点写入，避免新增矛盾对。
-            # 灰度开关，关闭时无影响；任一异常回退正常写入。
-            try:
-                import config as _cfg_pc
-                if getattr(_cfg_pc, "ENABLE_CONTRADICTION_WRITE_PRECHECK", False):
-                    from nucleus.reasoning.ContradictionResolver import ContradictionResolver
-                    _pre_strategy = getattr(_cfg_pc, "CONTRADICTION_RESOLUTION_STRATEGY", "time")
-                    _existing = (self._kal.query_nodes(
-                        evol_level=PulseNode.EVOL_L2, space_path_prefix=prefix, limit=30)
-                        if self.node_pool else [])
-                    _decision = ContradictionResolver.precheck_on_write(
-                        l2_node, _existing, _pre_strategy)
-                    if _decision.get("action") == "skip":
-                        self._log(LogLevel.INFO,
-                                  f"写入预检跳过: 新L2与已有节点矛盾且旧陈述胜出 "
-                                  f"({_decision.get('reason')})")
-                        for _n in nodes:
-                            if hasattr(self.node_pool, 'remove'):
-                                try:
-                                    self._kal.remove_node(_n.node_id)
-                                except Exception as _m42_e:   # _m42_t4 静默修复
-                                    # ★主线第42批 T4：本处原为 `except Exception: pass`
-                                    #   —— 全文件扫描确认的**唯一静默吞异常点**（修复前位于本行）。
-                                    #   与同方法内既有的 `_log_ignored_exception` 口径一致，
-                                    #   改为记 DEBUG（自愈即降级，不产生 WARNING 噪音）。
-                                    self._log(
-                                        LogLevel.DEBUG,
-                                        f"矛盾预检清理节点失败（已忽略）: "
-                                        f"{type(_m42_e).__name__}: {_m42_e}")
-                        return True
-            except Exception as e:
-                self._log_ignored_exception(e)
-            # ===== 写入时矛盾预检结束 =====
-            if self.node_pool:
-                self._kal.add_node(l2_node)
-                # 新L2节点创建成功后，清理被压缩的源L1节点
-                _removed_count = 0
-                for _n in nodes:
-                    if hasattr(self.node_pool, 'remove'):
-                        try:
-                            self._kal.remove_node(_n.node_id)
-                            _removed_count += 1
-                        except Exception as _e2:
-                            # ★PHASE14-P2-1：与前文同类的裸 except，
-                            #   静态扫描只报出了另一处，此处为同类遗漏项。
-                            #   失败同样意味着源 L1 未被回收、内存未释放，应有痕迹。
-                            self._log(LogLevel.DEBUG,
-                                      f"新建L2后源L1移除失败（节点仍占用内存）: "
-                                      f"{_n.node_id} - {_e2}")
-                if _removed_count > 0:
-                    self._log(LogLevel.DEBUG, f"清理被压缩L1: {_removed_count}条 (新建L2)")
-            if self.knowledge_tree:
-                self.knowledge_tree.register_path(prefix)
-
-            if self.info_field and self.pulse_core:
-                optimize_pulse = self.pulse_core.emit(
-                    source_organ=self.organ_name,
-                    event_type=KnowledgeEvent.COMPRESSED,
-                    payload={
-                        "from_level": "L1", "to_level": "L2",
-                        "space_path": prefix, "node_count": len(nodes),
-                        "result_node_id": l2_node.node_id,
-                    },
-                    priority=4,
-                    layer="L2"
-                )
-                self.info_field.publish(optimize_pulse)
-
-            # L2节点创建成功后保存快照（冷却60秒，避免频繁写入）
-            if self.snapshot:
-                now = time.time()
-                if now - self._last_snapshot_save_time >= 60.0:
-                    self.snapshot.save()
-                    self._last_snapshot_save_time = now
-
-            return True
-
-        except Exception as e:
-            self._log(LogLevel.ERROR, f"压缩失败 ({prefix}): {e}",
-                    error_code=ErrorCode.EXECUTION_FAILED)
+    def _try_batch_frequency_encode_and_persist(self, prefix: str, nodes: list[PulseNode],
+                                                l2_node: PulseNode, group_ctx: dict) -> bool:
+        """批量频率编码；成功后立即落库并清理源 L1，返回 True 表示已早退。"""
+        if not (self.frequency_codec and hasattr(self, '_reasoning_pool')
+                and self._reasoning_pool and len(nodes) >= 10):
             return False
+        _quality_nodes = group_ctx["quality_nodes"]
+        try:
+            _batch_nodes = [n.to_dict() for n in _quality_nodes[:10]] + [l2_node.to_dict()]
+            _future = self._reasoning_pool.submit("FrequencyCodec.encode_batch", _batch_nodes)
+            if not _future:
+                return False
+            _results = _future.result(timeout=TIMEOUT_CONFIG['subprocess_default'])
+            if not (_results and len(_results) == len(_batch_nodes)):
+                return False
+        except Exception as _e:
+            self._log(LogLevel.DEBUG, f"批量频率编码失败(压缩组)，回退单节点: {_e}")
+            return False
+
+        l2_node.frequency_signature = _results[-1]
+        for _i, _n in enumerate(_quality_nodes[:10]):
+            if _i < len(_results) - 1:
+                _n.frequency_signature = _results[_i]
+        self._log(LogLevel.DEBUG, f"批量频率编码(进程池·压缩组): {len(_results)}个节点")
+
+        if self.node_pool:
+            self._kal.add_node(l2_node)
+        if self.knowledge_tree:
+            self.knowledge_tree.register_path(prefix)
+        self._emit_compressed_event(prefix, nodes, l2_node)
+        self._maybe_save_snapshot()
+        # ★相关任务：早退分支建了 L2 后必须同步清理源 L1，
+        #   否则源 L1 残留到下一心跳，被去重误判为"自产自删"。
+        self._cleanup_source_l1(nodes, tag="批量编码")
+        return True
+
+    def _apply_compress_overlap_penalty(self, l2_node: PulseNode, nodes: list[PulseNode],
+                                        group_ctx: dict) -> None:
+        """★v22.0优化：压缩质量自检——验证L2节点与源L1节点的关联度。"""
+        _source_kw = {kw.lower() for kw in group_ctx["all_keywords"]
+                      if isinstance(kw, str) and len(kw) >= 2}
+        _l2_kw = {kw.lower() for kw in group_ctx["top_keywords"]
+                  if isinstance(kw, str) and len(kw) >= 2}
+        _compress_overlap = len(_source_kw & _l2_kw) / max(1, len(_source_kw))
+        if _compress_overlap < 0.2 and len(nodes) >= 10:
+            l2_node.trust_score = max(20.0, l2_node.trust_score - 20.0)
+            self._log(LogLevel.DEBUG,
+                     f"压缩质量自检: '{group_ctx['path_name']}' "
+                     f"L2与源L1关键词重叠率={_compress_overlap:.2f}偏低，降低初始信任")
+
+    def _skip_by_contradiction_precheck(self, prefix: str, nodes: list[PulseNode],
+                                       l2_node: PulseNode) -> bool:
+        """主线第4批 任务5(P2-32)：写入时矛盾预检，返回 True 表示应跳过写入。"""
+        # 新L2节点落库前，与同路径已有L2节点做矛盾预检；
+        # 命中且旧陈述按策略胜出则跳过新节点写入，避免新增矛盾对。
+        # 灰度开关，关闭时无影响；任一异常回退正常写入。
+        try:
+            import config as _cfg_pc
+            if not getattr(_cfg_pc, "ENABLE_CONTRADICTION_WRITE_PRECHECK", False):
+                return False
+            from nucleus.reasoning.ContradictionResolver import ContradictionResolver
+            _pre_strategy = getattr(_cfg_pc, "CONTRADICTION_RESOLUTION_STRATEGY", "time")
+            _existing = (self._kal.query_nodes(
+                evol_level=PulseNode.EVOL_L2, space_path_prefix=prefix, limit=30)
+                if self.node_pool else [])
+            _decision = ContradictionResolver.precheck_on_write(
+                l2_node, _existing, _pre_strategy)
+            if _decision.get("action") != "skip":
+                return False
+            self._log(LogLevel.INFO,
+                      f"写入预检跳过: 新L2与已有节点矛盾且旧陈述胜出 "
+                      f"({_decision.get('reason')})")
+            self._cleanup_source_l1(nodes, tag="矛盾预检", quiet=True)
+            return True
+        except Exception as e:
+            self._log_ignored_exception(e)
+            return False
+
+    def _persist_l2_and_cleanup(self, prefix: str, nodes: list[PulseNode],
+                                l2_node: PulseNode) -> None:
+        """新L2节点落库，并清理被压缩的源L1节点。"""
+        if not self.node_pool:
+            return
+        self._kal.add_node(l2_node)
+        self._cleanup_source_l1(nodes, tag="新建L2")
+
+    def _cleanup_source_l1(self, nodes: list[PulseNode], tag: str,
+                          quiet: bool = False) -> int:
+        """移除已被压缩的源 L1 节点，返回成功移除数量。
+
+    quiet=True 用于矛盾预检分支：失败仅记 DEBUG，保持既有日志口径。
+    """
+        if not self.node_pool:
+            return 0
+        _removed_count = 0
+        for _n in nodes:
+            if not hasattr(self.node_pool, 'remove'):
+                continue
+            try:
+                self._kal.remove_node(_n.node_id)
+                _removed_count += 1
+            except Exception as _e2:
+                # 失败意味着源 L1 未被回收、内存未释放，应留痕（DEBUG 级）
+                self._log(LogLevel.DEBUG,
+                          f"{tag}后源L1移除失败（节点仍占用内存）: "
+                          f"{_n.node_id} - {type(_e2).__name__}: {_e2}")
+        if _removed_count > 0 and not quiet:
+            self._log(LogLevel.DEBUG, f"清理被压缩L1: {_removed_count}条 ({tag})")
+        return _removed_count
+
+    def _emit_compressed_event(self, prefix: str, nodes: list[PulseNode],
+                               l2_node: PulseNode) -> None:
+        """广播 L1→L2 压缩完成事件。"""
+        if not (self.info_field and self.pulse_core):
+            return
+        optimize_pulse = self.pulse_core.emit(
+            source_organ=self.organ_name,
+            event_type=KnowledgeEvent.COMPRESSED,
+            payload={
+                "from_level": "L1", "to_level": "L2",
+                "space_path": prefix, "node_count": len(nodes),
+                "result_node_id": l2_node.node_id,
+            },
+            priority=4,
+            layer="L2"
+        )
+        self.info_field.publish(optimize_pulse)
+
+    def _maybe_save_snapshot(self) -> None:
+        """L2节点创建成功后保存快照（冷却60秒，避免频繁写入）。"""
+        if not self.snapshot:
+            return
+        now = time.time()
+        if now - self._last_snapshot_save_time >= 60.0:
+            self.snapshot.save()
+            self._last_snapshot_save_time = now
     def _assess_node_quality(self, node: PulseNode, source_nodes: list[PulseNode] | None = None) -> float:
         """
         通用的知识节点质量评估（0.0-1.0）。
