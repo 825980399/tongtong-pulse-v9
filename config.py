@@ -9633,3 +9633,11 @@ ENABLE_M49313_LONG_CONTEXT = True             # 刀4：get_last_organ + Cortex �
 # ★出厂默认 False（同上，随灰度一并裁决）。False ⇒ A1 内联自动审批与 _m85 本地
 #   低风险放行不查 baseline（逐字回改前；B 通道 _m101 与老化 _m94 早已查，不受影响）。
 ENABLE_M485_BASELINE_GATE = False
+
+# ── 493.64 批 gate3 18 条四维度修复 + 两项 P0 归因（6 个独立开关，默认 False） ──
+M49364_D1_INTENT_RULE = False      # 刀1：4 类意图判别（超时记忆/禁用后果/存活信号/跨用户指代）
+M49364_D2_ROUTE_FIX = False        # 刀2：器官清单 / 模块位置查询 动作路由
+M49364_D3_ALIAS_TABLE = False      # 刀3：中文事件别名表 + 未知对象「未收录」路径
+M49364_D4_TEMPLATE_FIX = False     # 刀4：候选器官模板去掉「你给的名称未收录」
+M49364_D5_PER_ORGAN_COUNT = False  # 刀5：time.tick per-organ matched/dispatch/reject 计数
+M49364_D6_STEP_ATTRIBUTE = False   # 刀6：内存 step 来源归因 + 10min≥3 次升级

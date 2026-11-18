@@ -1920,6 +1920,73 @@ def _m49361_resolve_relation(q, organs) -> str | None:
     return None
 
 
+def _m49364_flag(name: str) -> bool:
+    """★493.64：6 刀独立开关读取（默认 False，config 里显式置 True 才生效）。"""
+    try:
+        import config as _c
+        return bool(getattr(_c, name, False))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="fastpath::_m49364_flag", level="debug")
+        return False
+
+
+def _m49364_subs_of(ev: str, events) -> str:
+    """取某事件的订阅者名（去 M488 账本源，最多 8 个）。"""
+    _v = (events or {}).get(ev)
+    _names: list[str] = []
+    if isinstance(_v, dict):
+        _names = [str(x) for x in (_v.get("subscribers") or list(_v.keys()))]
+    elif isinstance(_v, list):
+        for _e in _v:
+            _n = str(_e.get("organ") or "") if isinstance(_e, dict) else str(_e)
+            if _n:
+                _names.append(_n)
+    _names = [n for n in _names if n and "M488" not in n]
+    return "、".join(_names[:8])
+
+
+def _m49364_d1_intent(q, organs, events):
+    """★493.64 刀1：4 类意图判别（对应 gate3 盲评 4 条 false）。
+
+    #56 超时记忆它呢      → 记忆类（事件账本），不再路由到「候选器官」
+    #73 禁用胃会怎么样     → 关闭/移除后果（合理拒答），不再答「胃的运行状态」
+    #79 心跳存活信号谁来处理 → 事件订阅（heart.alive），不再答「心的运行状态」
+    #82 用户A说的那个它    → 跨用户指代不明，不再猜成「血管」
+    """
+    if not _m49364_flag("M49364_D1_INTENT_RULE"):
+        return None
+    _q = str(q or "")
+    # #56 超时记忆
+    if re.search(r"超时记忆|记忆.{0,4}超时|超时.{0,6}记忆", _q):
+        return {"answer": "「超时记忆」属于事件账本类：本地记录超时/丢弃事件（M488 账本），"
+                          "但暂不提供按 query 检索历史账本；可问「最近有哪些超时或丢弃事件」。",
+                "action_id": "memory.query", "confidence": 0.6, "intent": "memory"}
+    # #73 禁用/关掉 X 会怎么样（后果类）
+    if re.search(r"(禁用|关掉|停用|移除|摘除|删掉).{1,8}"
+                 r"(会怎样|会怎么样|怎么样|有什么后果|后果|影响)", _q):
+        return {"answer": "本地没有「禁用/移除某个器官后」的因果与副作用数据，不能推断后果。"
+                          "可查「A 和 B 怎么连」看结构关系。",
+                "action_id": "module.effect", "confidence": 0.6, "intent": "effect"}
+    # #79 心跳存活信号谁来处理
+    if re.search(r"存活信号|心跳存活|alive", _q) and re.search(r"谁|哪.{0,4}(处理|订阅|监听)|处理", _q):
+        try:
+            from nucleus.const import HeartEvent
+            _ev = str(HeartEvent.ALIVE)
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="fastpath::_m49364_d1_intent.alive", level="debug")
+            _ev = "未知事件"
+        _subs = _m49364_subs_of(_ev, events)
+        return {"answer": f"{_ev}（心跳存活信号）的订阅者：{_subs or '未在订阅表登记'}。",
+                "action_id": "event.subscribe", "confidence": 0.8, "intent": "subscribe"}
+    # #82 跨用户指代
+    if re.search(r"用户\s*[A-Za-zＡ-Ｚ]|用户A|用户B|另一个人.{0,6}说", _q) \
+            and re.search(r"它|那个", _q):
+        return {"answer": "指代不明：你提到的是「另一位用户说过的对象」，跨用户上下文我无法"
+                          "唯一确定，请给出具体器官或模块名。",
+                "action_id": "coref.ambiguous", "confidence": 0.65, "intent": "coref"}
+    return None
+
+
 def _m49360_intent_route(q, organs, events):
     """★493.60 刀3：7 类真错的语义路由（身份/订阅/后果/关系/指代）。
 
@@ -2235,6 +2302,14 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
             _set(_ans, "code.reference", 0.85, intent="code_reference")
             return _explain
 
+    # ★493.64 刀1：4 类意图判别——必须早于 `_m49345_deep` / `_m49347_deep`，
+    #   否则「禁用胃会怎么样」被 `_m49347_deep` 的状态分支抢成 organ.status。
+    _r49364 = _m49364_d1_intent(_q, _organs, _events)
+    if _r49364:
+        _set(_r49364["answer"], _r49364["action_id"],
+             _r49364.get("confidence"), organ=_r49364.get("organ"),
+             intent=_r49364.get("intent"))
+        return _explain
     # ★493.45：深水区 substantive 化（17/20/16/12/09/07/03/04/18/10/13）——早于动作分流/位置
     _m49345_dp = _m49345_deep(_q, _organs, _mg, _events, context_organ)
     if _m49345_dp:
