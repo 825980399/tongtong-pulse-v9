@@ -39,8 +39,10 @@ def test_m49360_knife1_gate5_dual_columns(tmp_path, monkeypatch):
     _ok, _detail = gate._gate5()
     assert "当前 replay" in _detail and "历史 live" in _detail, _detail
     assert "1.05" in _detail and "8.8" in _detail
-    assert _ok is False, "today_live=0，应「待当前 live 样本实测」"
-    assert "待当前 live 样本实测" in _detail
+    # ★493.65 刀2：新口径去掉 live 硬卡——今天 live=0 但当前 replay bench 达标（1.05×）
+    #   即 PASS，today live 只展示不卡。
+    assert _ok is True, _detail
+    assert "仅记录，不卡" in _detail
 
 
 # ── 刀2：90 条生成（不碰 split） ──
