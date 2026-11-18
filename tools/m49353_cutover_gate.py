@@ -106,6 +106,11 @@ def _gate2() -> tuple[bool, str]:
     _mf = _read_json(_mf_p) or {}
     _mf["version"] = 99
     _mf["last_seq"] = 99
+    # ★493.60 刀5：manifest v2 的真值在 states.<object>，只改顶层不再触发 ahead
+    if isinstance(_mf.get("states"), dict):
+        _mf["states"].setdefault("life_state", {})
+        _mf["states"]["life_state"]["version"] = 99
+        _mf["states"]["life_state"]["last_seq"] = 99
     with open(_mf_p, "w", encoding="utf-8") as _f:
         json.dump(_mf, _f)
     _r = _mk().recover()
