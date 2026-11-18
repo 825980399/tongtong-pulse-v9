@@ -51,3 +51,19 @@ def test_m49364_knife2_organ_list_and_module_path(monkeypatch):
     _r2 = f("哪个文件定义了InfoField")
     assert _r2.get("action_id") == "module.location", _r2.get("action_id")
     assert "InfoField.py" in str(_r2.get("answer")), _r2.get("answer")
+
+
+# ══════════ 刀3：事件别名 + 未知对象 ══════════
+
+def test_m49364_knife3_alias_and_not_found(monkeypatch):
+    _on(monkeypatch, "M49364_D3_ALIAS_TABLE")
+    from nucleus.self_index.fastpath import self_query_fastpath_explain as f
+    for _q in ("谁监听mouth", "谁订阅了心跳事件", "哪些器官监听脉冲批次",
+               "谁在监听时间滴答", "哪些器官订阅状态巡检"):
+        assert f(_q).get("action_id") == "event.subscribe", _q
+    for _q in ("FooBar.py在哪", "查一下Nothing"):
+        _r = f(_q)
+        assert _r.get("action_id") == "object.not_found", _q
+        assert "未收录" in str(_r.get("answer")), _q
+    # 时间滴答必须映射到 time.tick（前缀优先），不能是 self_awareness.tick.200
+    assert "time.tick" in str(f("谁在监听时间滴答").get("answer"))

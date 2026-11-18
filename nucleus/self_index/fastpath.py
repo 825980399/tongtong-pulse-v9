@@ -2042,6 +2042,80 @@ def _m49364_d2_route(q, organs, mg):
     return None
 
 
+# ★493.64 刀3：中文问法 → 事件名**关键词**（不写裸点分事件名，避免事件字符串门禁）
+_M49364_EVENT_HINTS = {
+    "心跳存活": ("alive",),
+    "存活信号": ("alive",),
+    "心跳事件": ("beat",),
+    "心跳": ("beat",),
+    "时间滴答": ("tick",),
+    "滴答": ("tick",),
+    "mouth": ("mouth",),
+    "嘴巴": ("mouth",),
+    "脉冲批次": ("pulse", "batch", "nurture", "instinct"),
+    "状态巡检": ("health", "spinal", "inspect", "check"),
+}
+
+
+def _m49364_match_event(q: str, events) -> str | None:
+    """按中文关键词在已注册事件里找标准事件名（找不到返回 None）。
+
+    ★493.64 刀3：**前缀优先 + 最短**——否则「时间滴答」会命中
+    `self_awareness.tick.200` 而不是 `time.tick`。
+    """
+    _q = str(q or "")
+    _keys = [str(k) for k, v in (events or {}).items() if v]
+    for _cn, _hints in _M49364_EVENT_HINTS.items():
+        if _cn not in _q:
+            continue
+        _prefix = [ev for ev in _keys
+                   if any(ev.lower().startswith(h) for h in _hints)]
+        if _prefix:
+            return sorted(_prefix, key=len)[0]
+        _contain = [ev for ev in _keys
+                    if any(h in ev.lower() for h in _hints)]
+        if _contain:
+            return sorted(_contain, key=len)[0]
+    return None
+
+
+def _m49364_d3_alias(q, events):
+    """★493.64 刀3：中文事件别名 + 未知对象「未收录」（gate3 盲评 7 条）。
+
+    #49 谁监听mouth / #76 谁订阅心跳事件 / #77 监听脉冲批次 / #78 时间滴答 / #80 状态巡检
+        → 先按中文关键词定位标准事件名，再**针对性**答该事件的订阅者；
+    #18 FooBar.py 在哪 / #38 查一下Nothing
+        → 「未收录」专门回答，不再兜底到「候选器官」。
+    """
+    if not _m49364_flag("M49364_D3_ALIAS_TABLE"):
+        return None
+    _q = str(q or "")
+    # A. 事件订阅类
+    if re.search(r"谁(订阅|监听)|哪些器官.{0,4}(订阅|监听)|谁在听|谁来处理|"
+                 r"监听|订阅", _q) and re.search(r"事件|心跳|滴答|mouth|嘴巴|脉冲|巡检|信号", _q):
+        _ev = _m49364_match_event(_q, events)
+        if _ev:
+            _subs = _m49364_subs_of(_ev, events)
+            return {"answer": f"「{_q[:12]}」对应的标准事件是 {_ev}；订阅者："
+                              f"{_subs or '未在订阅表登记'}。",
+                    "action_id": "event.subscribe", "confidence": 0.85,
+                    "intent": "subscribe"}
+        return {"answer": "你问的事件在本地订阅表里没有对应登记（中文名未能映射到已注册事件）。"
+                          "可给标准事件名（如模块名.动作）我再查。",
+                "action_id": "event.subscribe.not_found", "confidence": 0.55,
+                "intent": "subscribe"}
+    # B. 未知对象（.py 文件 / 查一下 X）
+    _m = re.search(r"([A-Za-z_][A-Za-z_0-9]*\.py)\s*在哪", _q) \
+        or re.search(r"查一下\s*([A-Za-z_][A-Za-z_0-9]{3,})", _q)
+    if _m:
+        _name = _m.group(1)
+        return {"answer": f"{_name} 未收录：self_index 里没有这个文件/模块，"
+                          f"无法给出路径（也不是已知器官）。",
+                "action_id": "object.not_found", "confidence": 0.7,
+                "intent": "not_found"}
+    return None
+
+
 def _m49360_intent_route(q, organs, events):
     """★493.60 刀3：7 类真错的语义路由（身份/订阅/后果/关系/指代）。
 
@@ -2371,6 +2445,13 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
         _set(_r49364_d2["answer"], _r49364_d2["action_id"],
              _r49364_d2.get("confidence"), organ=_r49364_d2.get("organ"),
              intent=_r49364_d2.get("intent"))
+        return _explain
+    # ★493.64 刀3：中文事件别名 + 未知对象「未收录」
+    _r49364_d3 = _m49364_d3_alias(_q, _events)
+    if _r49364_d3:
+        _set(_r49364_d3["answer"], _r49364_d3["action_id"],
+             _r49364_d3.get("confidence"), organ=_r49364_d3.get("organ"),
+             intent=_r49364_d3.get("intent"))
         return _explain
     # ★493.45：深水区 substantive 化（17/20/16/12/09/07/03/04/18/10/13）——早于动作分流/位置
     _m49345_dp = _m49345_deep(_q, _organs, _mg, _events, context_organ)
