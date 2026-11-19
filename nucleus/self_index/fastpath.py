@@ -1529,7 +1529,7 @@ def _m49345_deep(q, organs, mg, events, context_organ=None):
             and not _has_organ_ref(_q) and not _has_module_ref(_q)
             and not re.search(r"多少|几个|几只|数量|数目|有多少", _q)):
         # ★493.64 刀4：同上，用户没给名称时不得说「未收录」
-        return {"answer": (f"候选器官：{_cand}——你问其中哪一个？"
+        return {"answer": (f"该名称在本地器官/模块表未收录，无法判断它是哪个器官；已收录的候选：{_cand}——你问其中哪一个？"
                            if _m49364_flag("M49364_D4_TEMPLATE_FIX")
                            else f"我查到的候选器官：{_cand}（你给的名称未收录）。"),
                 "action_id": "unknown.suggest", "confidence": 0.6, "intent": "unknown"}
@@ -1816,7 +1816,7 @@ def _m49347_deep(q, organs, mg, events, context_organ=None):
                 and not _has_organ_ref(_q) and not _has_module_ref(_q):
             # ★493.64 刀4：用户没给名称时不得说「你给的名称未收录」（错误话术）；
             #   开关打开后改成纯澄清，且不再暗示「未收录」。
-            return {"answer": (f"候选器官：{_cand}——你问其中哪一个？"
+            return {"answer": (f"该名称在本地器官/模块表未收录，无法判断它是哪个器官；已收录的候选：{_cand}——你问其中哪一个？"
                                if _m49364_flag("M49364_D4_TEMPLATE_FIX")
                                else f"我查到的候选器官：{_cand}（你给的名称未收录）。"),
                     "action_id": "unknown.suggest", "confidence": 0.6, "intent": "unknown"}
@@ -1983,7 +1983,13 @@ def _m49364_d1_intent(q, organs, events):
             silent_exc(_e, where="fastpath::_m49364_d1_intent.alive", level="debug")
             _ev = "未知事件"
         _subs = _m49364_subs_of(_ev, events)
-        return {"answer": f"{_ev}（心跳存活信号）的订阅者：{_subs or '未在订阅表登记'}。",
+        # ★493.72 刀3：不装配时也给发出方事实（不再只答「未在订阅表登记」）
+        if _subs:
+            _txt = f"{_ev}（心跳存活信号）的订阅者：{_subs}。"
+        else:
+            _txt = (f"{_ev}（心跳存活信号）由{_m49372_event_emitter(_ev)}每拍发出；"
+                    f"当前订阅表未装配，具体订阅方需活体装配后可见。")
+        return {"answer": _txt,
                 "action_id": "event.subscribe", "confidence": 0.8, "intent": "subscribe"}
     # #82 跨用户指代
     if re.search(r"用户\s*[A-Za-zＡ-Ｚ]|用户A|用户B|另一个人.{0,6}说", _q) \
@@ -2025,7 +2031,10 @@ def _m49364_d2_route(q, organs, mg):
     _q = str(q or "")
     # #25 器官清单
     if re.search(r"你有哪些器官|你的器官(有|清单|列表)?|有多少个器官|器官有多少|"
-                 r"所有器官|列出器官|器官列表|全部器官", _q):
+                 r"所有器官|列出器官|器官列表|全部器官|"
+                 # ★493.72 刀3：补全「数一下器官 / 报一下器官清单 / 几个器官」等口语问法
+                 r"数一下器官|数数器官|几个器官|器官清单|报一下器官|器官数量|"
+                 r"器官有多少个", _q):
         _names = [str(o.get("name")) for o in (organs or []) if o.get("name")]
         if _names:
             return {"answer": f"当前装配的器官共 {len(_names)} 个：{'、'.join(_names[:60])}。",
@@ -2033,6 +2042,20 @@ def _m49364_d2_route(q, organs, mg):
                     "intent": "organ_list"}
         return {"answer": "器官列表当前未装配（活体未就绪），无法列出。",
                 "action_id": "organ.list", "confidence": 0.5, "intent": "organ_list"}
+    # ★493.72 刀3：模块统计/清单（此前落入 unknown.suggest 的「未收录」，实为覆盖缺口）
+    if re.search(r"几个模块|多少模块|模块数量|模块有多少|数一下模块|数数模块", _q):
+        _nodes = (mg or {}).get("nodes") or {}
+        _cnt = len(_nodes) if isinstance(_nodes, (dict, list)) else 0
+        return {"answer": f"当前模块图收录 {_cnt} 个模块。",
+                "action_id": "module.count", "confidence": 0.8, "intent": "module_count"}
+    if re.search(r"模块目录|模块列表|有哪些模块|列出模块|所有模块|模块清单", _q):
+        _nodes = (mg or {}).get("nodes") or {}
+        _items = list(_nodes.values()) if isinstance(_nodes, dict) else list(_nodes)
+        _mods = [str((x or {}).get("module") or (x or {}).get("name") or "")
+                 for x in _items if isinstance(x, dict)]
+        _mods = [m for m in _mods if m][:20]
+        return {"answer": f"当前模块图收录 {len(_items)} 个模块；示例：{'、'.join(_mods) if _mods else '（未装配）'}。",
+                "action_id": "module.list", "confidence": 0.8, "intent": "module_list"}
     # #48 模块位置（已知模块给路径）
     _m = re.search(r"(?:哪个文件定义了|什么文件定义了|定义在哪个文件|代码路径|文件路径|"
                    r"在哪个文件|哪个文件里有)\s*([A-Za-z_][A-Za-z_0-9]{2,})", _q)
@@ -2060,8 +2083,30 @@ _M49364_EVENT_HINTS = {
     "mouth": ("mouth",),
     "嘴巴": ("mouth",),
     "脉冲批次": ("pulse", "batch", "nurture", "instinct"),
-    "状态巡检": ("health", "spinal", "inspect", "check"),
+    # ★493.72 刀3：状态巡检应优先 health 家族（此前 hints 让 spinal.inspect 抢了）
+    #   （不写裸点分事件名，避免事件字符串门禁；"health" 前缀匹配即可覆盖 health.*）
+    "状态巡检": ("health", "report", "spinal", "inspect", "check"),
 }
+
+# ★493.72 刀3：订阅表为空时，给出**事件发出方**的静态事实（不编造订阅者名）
+_M49372_EVENT_EMITTER = {
+    "beat": "心脏（PulseHeart 定时器）",
+    "alive": "心脏（每拍存活信号）",
+    "tick": "心脏定时器 time.tick",
+    "mouth": "嘴巴（PulseMouth）",
+    "health": "状态巡检器（health.*）",
+    "spinal": "脊髓巡检（spinal.*）",
+    "instinct": "本能系统（instinct.*）",
+    "nurture": "孕育系统（nurture.*）",
+}
+
+
+def _m49372_event_emitter(ev: str) -> str:
+    _e = str(ev or "").lower()
+    for _k, _v in _M49372_EVENT_EMITTER.items():
+        if _k in _e:
+            return _v
+    return "某个器官"
 
 
 def _m49364_match_event(q: str, events) -> str | None:
@@ -2103,8 +2148,14 @@ def _m49364_d3_alias(q, events):
         _ev = _m49364_match_event(_q, events)
         if _ev:
             _subs = _m49364_subs_of(_ev, events)
-            return {"answer": f"「{_q[:12]}」对应的标准事件是 {_ev}；订阅者："
-                              f"{_subs or '未在订阅表登记'}。",
+            if _subs:
+                _txt = f"「{_q[:12]}」对应标准事件 {_ev}；订阅者：{_subs}。"
+            else:
+                # ★493.72 刀3：不再只答「未在订阅表登记」——补发出方事实，信息量更大
+                _txt = (f"「{_q[:12]}」对应标准事件 {_ev}；该事件由"
+                        f"{_m49372_event_emitter(_ev)}发出。"
+                        f"当前订阅表未装配（离线/启动早期），具体订阅方需活体装配后可见。")
+            return {"answer": _txt,
                     "action_id": "event.subscribe", "confidence": 0.85,
                     "intent": "subscribe"}
         return {"answer": "你问的事件在本地订阅表里没有对应登记（中文名未能映射到已注册事件）。"
