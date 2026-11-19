@@ -369,6 +369,46 @@ def _gate5() -> tuple[bool, str]:
 
 
 # ── 6 稳定 ──
+def _gate6_pid_alive(pid) -> bool:
+    """★493.69 刀1：纯 stdlib 存活检查（**不依赖 psutil**）。
+
+    为什么不用 psutil（星轨实测）：默认 `python`（3.13.18）没装 psutil，
+    `import psutil` 抛 `ModuleNotFoundError` 被 except 吞掉 → `_alive=False`
+    → gate6 把「依赖缺失」伪装成「进程已死」，比不守卫更糟。
+
+    ★语义与 `tools/semantic/encoder_sidecar._pid_alive` **相反**：
+      * 那边「判不了偏 True」（安全侧，绝不误杀父进程）；
+      * 这边「**判不了偏 False**」（严格侧：gate6 只在**确定**活着时才判存活，
+        否则宁可 UNAVAILABLE 也不假 PASS）。
+
+    写法：`OpenProcess(0x1000)` 拿句柄 + `GetExitCodeProcess` 必须 == 259(STILL_ACTIVE)。
+    只 OpenProcess 不看退出码会把「已退出但句柄未释放」的僵尸判成活。
+    """
+    try:
+        _pid = int(pid)
+    except (TypeError, ValueError) as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49353_cutover_gate.gate6.pid_alive.int", level="debug")
+        return False
+    if _pid <= 0:
+        return False
+    try:
+        import ctypes
+        _k = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        _h = _k.OpenProcess(0x1000, False, _pid)  # QUERY_LIMITED_INFORMATION
+        if not _h:
+            return False
+        try:
+            _code = ctypes.c_ulong(0)
+            if not _k.GetExitCodeProcess(_h, ctypes.byref(_code)):
+                return False
+            return _code.value == 259  # STILL_ACTIVE
+        finally:
+            _k.CloseHandle(_h)
+    except (AttributeError, OSError, ValueError) as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49353_cutover_gate.gate6.pid_alive", level="debug")
+        return False
+
+
 def _gate6() -> tuple[bool, str]:
     _snap = _read_json(os.path.join(_DATA, "monitor", "health_snapshot.json")) or {}
     # ★493.68 刀1（烛微 493.67 P0）：**陈旧快照假 PASS** 守卫。
@@ -378,14 +418,7 @@ def _gate6() -> tuple[bool, str]:
     _pid = _snap.get("pid")
     _proc_gen = _snap.get("proc_gen")
     _ts = _snap.get("timestamp")
-    _alive = False
-    if _pid is not None:
-        try:
-            import psutil
-            _alive = bool(psutil.pid_exists(int(_pid)))
-        except Exception as _e:  # noqa: BLE001
-            silent_exc(_e, where="m49353_cutover_gate.gate6.alive", level="debug")
-            _alive = False
+    _alive = _gate6_pid_alive(_pid) if _pid is not None else False
     _fresh = False
     try:
         _fresh = (time.time() - float(_ts)) <= 30.0
