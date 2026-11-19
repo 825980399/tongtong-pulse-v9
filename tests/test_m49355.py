@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import time
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
@@ -69,7 +70,10 @@ def test_m49355_knife1_gate3_accepts_real_rows(tmp_path, monkeypatch):
 def test_m49355_knife2_gate6_memory_fields(tmp_path, monkeypatch):
     _m = _mon(tmp_path)
     with open(os.path.join(_m, "health_snapshot.json"), "w", encoding="utf-8") as _f:
-        json.dump({"memory": {"uptime_sec": 7.5 * 86400,
+        # ★493.68 刀1：gate6 现在要求「进程存活 + 快照新鲜 + proc_gen 可追溯」
+        json.dump({"pid": os.getpid(), "proc_gen": "pidX@test",
+                   "timestamp": time.time(),
+                   "memory": {"uptime_sec": 7.5 * 86400,
                               "process_rss_mb": 3000}}, _f)
     monkeypatch.setattr(gate, "_DATA", str(tmp_path))
     monkeypatch.setattr(gate, "_TMP", os.path.join(str(tmp_path), "tmp"))
@@ -82,7 +86,9 @@ def test_m49355_knife2_gate6_no_zero_anymore(tmp_path, monkeypatch):
     """旧实现读顶层 uptime_sec / memory_pressure.rss_mb → 恒 0；新实现应读到值。"""
     _m = _mon(tmp_path)
     with open(os.path.join(_m, "health_snapshot.json"), "w", encoding="utf-8") as _f:
-        json.dump({"memory": {"uptime_sec": 3600, "process_rss_mb": 2048}}, _f)
+        json.dump({"pid": os.getpid(), "proc_gen": "pidX@test",
+                   "timestamp": time.time(),
+                   "memory": {"uptime_sec": 3600, "process_rss_mb": 2048}}, _f)
     monkeypatch.setattr(gate, "_DATA", str(tmp_path))
     monkeypatch.setattr(gate, "_TMP", os.path.join(str(tmp_path), "tmp"))
     _ok, _detail = gate._gate6()
