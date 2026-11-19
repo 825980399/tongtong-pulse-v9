@@ -3493,7 +3493,10 @@ BACKGROUND_LEARNING_CHANNEL_CONFIG = {
     #     渠道池增删渠道时此处无需改动；白名单内不存在的渠道名自动忽略。
     "enabled": True,
     "prefer_cheap": True,           # True=后台学习优先免费渠道（省钱）
-    "preferred_channel_names": ["ark-seed-21-turbo", "ark-ds-v4-flash", "ark-seed-evolving", "zhipu"],
+    # ★493.77 刀2（烛微 493.76）：旧名单里的 ark-seed-21-turbo / ark-ds-v4-flash /
+    #   ark-seed-evolving 在渠道池中已不存在（白名单内不存在的名字会被忽略），
+    #   换成当前存在的免费渠道；顺序即偏好序（priority 仍由渠道池决定）。
+    "preferred_channel_names": ["zhipu", "zhipu-glm-47", "modelscope", "bailian-qwen36-flash"],
     # 无匹配时的行为：True=回退常规渠道池顺序（不阻断），False=返回 None 交上层处理
     "fallback_to_pool": True,
 }
