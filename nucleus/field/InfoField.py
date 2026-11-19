@@ -1086,9 +1086,8 @@ class InfoField(SilentLogMixin):
             handler = cond_data.get("handler")
             if self._match_condition(pulse, condition):
                 organ_name = condition.get("organ_name", "unknown")
-                matched_organs.append(organ_name)
-                matched_cond_ids.append(cond_id)  # ★审计：记录触发的条件
-                # ★493.64 刀5：per-organ matched（在 handler/并发检查之前，与实际派发分开计数）
+                matched_cond_ids.append(cond_id)  # ★审计：记录触发的条件（不受派发影响）
+                # ★493.64 刀5：per-organ 诊断计数（matched 在 handler/并发检查之前）
                 _d5 = self._m49364_d5_on()
                 _po = None
                 if _d5:
@@ -1096,15 +1095,23 @@ class InfoField(SilentLogMixin):
                         organ_name, {"matched": 0, "dispatched": 0,
                                      "reject_none": 0, "reject_concurrency": 0})
                     _po["matched"] += 1
+                # ★493.77 刀5（烛微 493.76，P0 幽灵点名）：**matched_organs 只在
+                #   真的会派发时才计**。旧实现 `matched_organs.append` 先于
+                #   handler/并发检查 ⇒ handler=None 或并发满时 matched+1 但永不 dispatch
+                #   ⇒ `ghost_loss = matched - handled - dropped` 恒涨 1（time.tick 每拍）。
+                #   任务书明确允许「无 handler 条件不计入 matched」；`ghost_loss` 公式本身未动。
                 if handler is not None:
                     if self._check_organ_concurrency(organ_name):
                         dispatches.append((layer, handler, organ_name, route_mode))
+                        matched_organs.append(organ_name)
                         if _d5:
                             _po["dispatched"] += 1
                     elif _d5:
                         _po["reject_concurrency"] += 1
-                elif _d5:
-                    _po["reject_none"] += 1
+                else:
+                    # handler=None：不派发，且**不计入 matched**（根因点名在 per-organ 里）
+                    if _d5:
+                        _po["reject_none"] += 1
 
         # ★相关任务：boot 脉冲派发时把「心脏」置顶——抢占 L0 唯一 worker，
         #   先于 L0 看门狗超时重建(cancel_futures)完成起搏，避免心脏 future 被连坐取消。
@@ -2843,6 +2850,9 @@ class InfoField(SilentLogMixin):
                 "legacy_unattributed": (
                     int(getattr(self, "_m49361_legacy_rejected", 0))
                     if _layer == _PULSE_LAYER_L2 else 0),
+                # ★493.77 刀5：幽灵归因点名（哪个器官 matched 多、dispatch 少、因何被拒）
+                "ghost_attribution": (self.get_per_organ_attribution(top=5)
+                                      if self._m49364_d5_on() else {"enabled": False}),
             }
         return _out
 
