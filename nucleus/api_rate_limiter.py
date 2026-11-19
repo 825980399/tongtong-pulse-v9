@@ -14,19 +14,64 @@ api_rate_limiter.py —— API限流器
 import contextlib
 import threading
 
+from nucleus._silent_except import silent_exc
+
 
 class APIRateLimiter:
-    """远程API并发信号量控制器"""
+    """远程 API 限流器：并发信号量 + **per-account RPM 令牌桶**。
 
-    def __init__(self, max_concurrent: int = 3):
+    ★493.77 刀3（烛微 493.76）：原实现只有 `threading.Semaphore(max_concurrent)`，
+    `rate_limit_per_minute` 只是配置项**从未参与限流** ⇒ 同一 `ZHIPU_API_KEY`
+    跨模型并发打满，触发 1302（账户速率）。
+
+    现在：
+      * `rate_limit_per_minute > 0` 时启用**滑动窗口令牌桶**（每 `account_key` 一个桶）；
+      * `account_key` 默认 `"default"`（老调用方行为不变：仍只受并发限流）；
+      * 桶满 ⇒ `acquire` 立即返回 False（由上层判 `rate_limited` 退避），**不阻塞等待**，
+        避免令牌桶把主循环拖死。
+    """
+
+    def __init__(self, max_concurrent: int = 3,
+                 rate_limit_per_minute: int = 0,
+                 bucket_window_sec: float = 60.0):
         self._semaphore = threading.Semaphore(max_concurrent)
         self._max_concurrent = max_concurrent
+        self._rpm = int(rate_limit_per_minute or 0)
+        self._window = float(bucket_window_sec or 60.0)
+        # account_key -> deque[ts]（滑动窗口）
+        self._buckets: dict[str, "deque[float]"] = {}
+        self._bucket_hits = 0
+        self._bucket_rejects = 0
         self._total_acquired = 0
         self._total_released = 0
         self._lock = threading.Lock()
 
-    def acquire(self, timeout: float = 30.0) -> bool:
-        """获取一个API调用许可，超时返回False"""
+    def _bucket_allow(self, account_key: str) -> bool:
+        """滑动窗口 RPM 判定（`_rpm<=0` 直接放行）。"""
+        if self._rpm <= 0:
+            return True
+        import time as _t
+        from collections import deque as _dq
+        _now = _t.time()
+        _key = str(account_key or "default")
+        with self._lock:
+            _b = self._buckets.get(_key)
+            if _b is None:
+                _b = _dq()
+                self._buckets[_key] = _b
+            while _b and (_now - _b[0]) > self._window:
+                _b.popleft()
+            if len(_b) >= self._rpm:
+                self._bucket_rejects += 1
+                return False
+            _b.append(_now)
+            self._bucket_hits += 1
+            return True
+
+    def acquire(self, timeout: float = 30.0, account_key: str | None = None) -> bool:
+        """获取一个API调用许可，超时/桶满返回False。"""
+        if not self._bucket_allow(str(account_key or "default")):
+            return False
         if self._semaphore.acquire(timeout=timeout):
             with self._lock:
                 self._total_acquired += 1
@@ -63,8 +108,23 @@ def get_api_limiter() -> APIRateLimiter:
                 #   原硬编码 20 路并发打同一个 API Key，极易触发上游限流（429/超时），
                 #   且失败重试会让并发路数不降反升。收敛到 8 并交由 config 控制，
                 #   运维按上游配额直接调 REMOTE_API_CONFIG["max_concurrent"] 即可。
-                _api_limiter = APIRateLimiter(max_concurrent=_read_max_concurrent())
+                # ★493.77 刀3：把 `rate_limit_per_minute` 真正接进限流（此前只是配置项）
+                _api_limiter = APIRateLimiter(
+                    max_concurrent=_read_max_concurrent(),
+                    rate_limit_per_minute=_read_rpm())
     return _api_limiter
+
+
+def _read_rpm() -> int:
+    """读 `LLM_CALL_CONFIG["rate_limit_per_minute"]`；0/非法 ⇒ 0（不限流，向后兼容）。"""
+    try:
+        _v = get_llm_call_config().get("rate_limit_per_minute", 0)
+        if isinstance(_v, bool) or not isinstance(_v, (int, float)):
+            return 0
+        return max(0, min(6000, int(_v)))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="api_rate_limiter::_read_rpm", level="debug")
+        return 0
 
 
 def _read_max_concurrent() -> int:
@@ -135,7 +195,8 @@ def get_llm_call_config() -> dict:
 
 
 @contextlib.contextmanager
-def api_rate_limited(enabled: bool = True, acquire_timeout: float = 30.0):
+def api_rate_limited(enabled: bool = True, acquire_timeout: float = 30.0,
+                     account_key: str | None = None):
     """★主线第8批 任务3 P2-58：统一远程 API 并发限流接入点（上下文管理器）。
 
     在 enable_rate_limit 时获取/释放全局 API 并发许可（APIRateLimiter 信号量），
@@ -146,7 +207,8 @@ def api_rate_limited(enabled: bool = True, acquire_timeout: float = 30.0):
         yield False
         return
     _limiter = get_api_limiter()
-    _acquired = _limiter.acquire(timeout=acquire_timeout)
+    # ★493.77 刀3：account_key 让「同一 API Key 跨模型」共享一个令牌桶（治 1302）
+    _acquired = _limiter.acquire(timeout=acquire_timeout, account_key=account_key)
     try:
         yield _acquired
     finally:

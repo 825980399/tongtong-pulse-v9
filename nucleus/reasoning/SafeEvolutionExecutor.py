@@ -64,6 +64,13 @@ def _m451_llm_repair_should_warn(key: str) -> tuple:
         return True, 1
 
 
+# ★493.77 刀3：需要「换道」的失败分类（细分名 + 旧名兼容，避免新分类被旧元组判断漏掉）
+_M49377_FAILOVER_KINDS = frozenset({
+    "rate_limited", "rate_limited_account", "rate_limited_model",
+    "quota", "quota_exhausted",
+})
+
+
 def _m465_fail_kind(err_text: str) -> str:
     """★465刀2：把失败正文归类（决定要不要换道、换道要不要继续）。
 
@@ -81,7 +88,18 @@ def _m465_fail_kind(err_text: str) -> str:
         因为换成另一个慢渠道只会把本轮耗时成倍拉长。
     """
     _t = str(err_text or "")
-    if "HTTP 429" in _t or "1305" in _t:
+    # ★493.77 刀3（烛微 493.76 实测）：429 三类**分流**，处置策略不同——
+    #   SetLimitExceeded（火山额度耗尽）→ `quota_exhausted`：换渠道，**不在同模型重试**；
+    #   1302（智谱账户速率，同 Key 全局）→ `rate_limited_account`：可退避/错峰；
+    #   1305（模型过载）→ `rate_limited_model`：换道，**不在同渠道连续重试**；
+    #   其余 429 → 旧 `rate_limited`（保底语义不变）。
+    if "SetLimitExceeded" in _t:
+        return "quota_exhausted"
+    if "1302" in _t:
+        return "rate_limited_account"
+    if "1305" in _t:
+        return "rate_limited_model"
+    if "HTTP 429" in _t:
         return "rate_limited"
     # ★466刀1：402 余额不足 / 额度耗尽 / 配额不足，与 403 同等对待。
     #   判据来自线上正文，不猜：`HTTP 402: {"code":30001,"message":
@@ -2705,7 +2723,7 @@ class SafeEvolutionExecutor:
                 if _ans:
                     return _ans
                 _tried.append(_alt_name)
-                if getattr(self, "_m465_last_fail", "") not in ("rate_limited", "quota"):
+                if getattr(self, "_m465_last_fail", "") not in _M49377_FAILOVER_KINDS:
                     _module_logger.info(
                         "[465刀4] 换道失败类型=%s（非限流/额度），停止换道",
                         getattr(self, "_m465_last_fail", ""))
@@ -2830,7 +2848,7 @@ class SafeEvolutionExecutor:
             # ★465刀4b：限流类失败**当场换下一个渠道重试一次**。
             #   实测：priority=1 的 zhipu-47-flash 连发 6 次里 4 次 429（0.30~0.54s），
             #   而次优先渠道同一时刻可用 ⇒ 不换道就等于整轮 0 补丁。
-            if (not _answer) and getattr(self, "_m465_last_fail", "") in ("rate_limited", "quota"):
+            if (not _answer) and getattr(self, "_m465_last_fail", "") in _M49377_FAILOVER_KINDS:
                 _answer = self._m465_failover_retry(
                     _prompt, _strategy["max_followups"], scene, _m96_name)
 
