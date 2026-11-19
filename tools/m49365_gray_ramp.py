@@ -113,12 +113,37 @@ def _read_json(p: str):
         return None
 
 
+def _read_config_pct() -> tuple[int, str]:
+    """★493.75 刀1：读 `config.py` 的 `M49345_FASTPATH_GRAY_PERCENT` 作为 seed。
+
+    返回 `(pct, seed_source)`：读到 → `(N, "config")`；读不到/解析失败 → `(0, "default0")`。
+    **不 import config**（避免把整个配置模块拉起来，还可能触发副作用），只做文本解析。
+    """
+    try:
+        _c = os.path.join(_ROOT, "config.py")
+        if os.path.isfile(_c):
+            with open(_c, encoding="utf-8", errors="replace") as _f:
+                _s = _f.read()
+            _m = _PCT_RE.search(_s)
+            if _m:
+                return int(_m.group(2)), "config"
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49365_gray_ramp._read_config_pct", level="debug")
+    return 0, "default0"
+
+
 def load_state() -> dict:
     _s = _read_json(_STATE) or {}
     if not isinstance(_s, dict) or "pct" not in _s:
-        return {"pct": 0, "history": [], "fail_streak": 0}
+        # ★493.75 刀1（烛微 493.74 + 星轨）：gray_state.json 不存在时，
+        #   旧实现 seed 成 pct=0，与生产 config 的 pct=1 不一致（看起来"没放量"）。
+        #   改为**用生产 config 的当前值做 seed**，并带 `seed_source` 便于审计。
+        _pct, _src = _read_config_pct()
+        return {"pct": _pct, "history": [], "fail_streak": 0,
+                "seed_source": _src}
     _s.setdefault("history", [])
     _s.setdefault("fail_streak", 0)
+    _s.setdefault("seed_source", "gray_state")
     return _s
 
 
@@ -207,11 +232,20 @@ def ramp(dry_run: bool = False, apply: bool = False) -> dict:
     _st["ts"] = _now
     if not dry_run:
         save_state(_st)
+    # ★493.75 刀2（星轨）：旧 note 写「只写 gray_state.json，不改 config」，与 `--apply`
+    #   实际会写回 config.py 的行为**矛盾**。改为与代码一致，并明确「需重启生效」。
+    _note = ("--apply 会真正写回 config.py 的 M49345_FASTPATH_GRAY_PERCENT；"
+             "运行中的曈曈进程不会热重载（config watcher 只监听 "
+             "data/config_override.json），**需重启后生效**")
     return {"enabled": True, "from_pct": _from, "to_pct": _int(_to),
             "reason": _reason, "error_rate": _q["error_rate"],
             "fail_streak": int(_st.get("fail_streak") or 0),
             "quality": _q, "dry_run": bool(dry_run),
-            "note": "只写 gray_state.json，不改 config；应用需人工把 pct 同步到 M49345_FASTPATH_GRAY_PERCENT"}
+            "seed_source": _st.get("seed_source"),
+            "applied": _applied,
+            "note": (_note if (_applied is not None)
+                     else (f"{_note}；本次{'dry-run' if dry_run else '未带 --apply'}"
+                           f" ⇒ 只写 gray_state.json，config 不变"))}
 
 
 def _int(v) -> int:
@@ -227,7 +261,9 @@ def main() -> int:
     _ap.add_argument("--dry-run", action="store_true")
     # ★493.72 刀4：显式 --apply 才把 pct 写回 config.py（默认零风险）
     _ap.add_argument("--apply", action="store_true",
-                     help="把新 pct 真正写回 config.py 的 M49345_FASTPATH_GRAY_PERCENT")
+                     help=("把新 pct 真正写回 config.py 的 M49345_FASTPATH_GRAY_PERCENT；"
+                           "写回后**需重启曈曈才生效**（config watcher 只监听 "
+                           "data/config_override.json，不会热重载 config.py）"))
     _ap.add_argument("--status", action="store_true")
     _ns = _ap.parse_args()
     if _ns.status:
@@ -241,6 +277,13 @@ def main() -> int:
         print(f"[m49365] 失败：{_e}")
         return 2
     print(json.dumps(_r, ensure_ascii=False, indent=2))
+    # ★493.75 刀2：--apply 成功后给显式提示（避免"改了以为生效"）
+    _ap_res = _r.get("applied")
+    if isinstance(_ap_res, dict) and _ap_res.get("ok"):
+        print(f"[m49365] 已写回 config.py：M49345_FASTPATH_GRAY_PERCENT="
+              f"{_ap_res.get('pct')}，**需重启曈曈才生效**")
+    elif isinstance(_ap_res, dict) and not _ap_res.get("ok"):
+        print(f"[m49365] ⚠ 写回 config.py 失败：{_ap_res.get('reason')}")
     return 0
 
 

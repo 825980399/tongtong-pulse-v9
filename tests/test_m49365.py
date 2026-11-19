@@ -113,10 +113,11 @@ def test_m49365_knife1_quality_pass_ramps_up(tmp_path, monkeypatch):
     monkeypatch.setattr(ramp, "_l2_mem", lambda: {
         "l2_rejected": 0, "l2_queue": 0, "steady": 1.0, "rss_mb": 5000.0})
     _r = ramp.ramp()
-    assert _r["from_pct"] == 0 and _r["to_pct"] == 1, _r
+    # ★493.75 刀1：gray_state 不存在时 seed 成 config 的当前 pct（1），首档从 1→10
+    assert _r["from_pct"] == 1 and _r["to_pct"] == 10, _r
     assert _r["reason"] == "quality_pass"
     _st = json.load(open(str(tmp_path / "gray_state.json"), encoding="utf-8"))
-    assert _st["pct"] == 1 and _st["history"], _st
+    assert _st["pct"] == 10 and _st["history"], _st   # ★493.75：seed=1 → 升到 10
 
 
 def test_m49365_knife1_regression_steps_down(tmp_path, monkeypatch):
