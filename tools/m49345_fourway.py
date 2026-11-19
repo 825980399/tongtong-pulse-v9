@@ -34,7 +34,13 @@ _GRACE = re.compile(
 )
 #: 效果/反事实超范围：诚实说明「只有结构数据、无效果副作用数据、不推断反事实」——正确应答，不计错误分母
 #: （★493.48 刀3，小林裁决1：这是诚实回答而非超纲甩锅，单列 out_of_scope）
-_OUT_OF_SCOPE = re.compile(r"反事实|效果与副作用")
+_OUT_OF_SCOPE = re.compile(
+    r"反事实|效果与副作用|超出.{0,6}能力边界|因果与副作用|不能推断")
+#: ★493.73 刀2：**诚实说明**白名单——「未收录/无法判断」（unknown）、「指代不明/需要前文」
+#:   （coref/anaphora）都是正确答案，不该被 `_GRACE` 的「无法/请说明」误判成礼貌拒答。
+# 注意：只认「指代不明：」（带冒号的诊断式），不认「你指代不明确」——
+#   后者是旧的歧义分支（`ambiguous.clarify` 前身），仍应算 graceful。
+_HONEST = re.compile(r"未收录|无法判断|指代不明：|需要前文")
 
 
 def classify(ans, category=None) -> str:
@@ -56,6 +62,10 @@ def classify(ans, category=None) -> str:
     # ★493.48 刀3：效果/反事实超范围优先于 graceful（不推断反事实 ≠ 礼貌拒答）
     if _OUT_OF_SCOPE.search(_s):
         return "out_of_scope"
+    # ★493.73 刀2：诚实说明（未收录/指代不明/需要前文）是**实质回答**——
+    #   它给出了明确结论（"这个名称不存在"/"需要前文"），不是"我答不上来"的礼貌拒答。
+    if _HONEST.search(_s):
+        return "substantive"
     if _GRACE.search(_s):
         return "graceful"
     return "substantive"
