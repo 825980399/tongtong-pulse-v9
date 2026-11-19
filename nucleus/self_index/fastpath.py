@@ -1952,6 +1952,54 @@ def _m49364_subs_of(ev: str, events) -> str:
     return "、".join(_names[:8])
 
 
+# ★493.73 刀1：泛指关系 / 指代问法——必须在 `unknown.suggest` **之前**拦截。
+#   这些不是「未知实体」，而是「没给具体对象的关系/指代」，落 unknown 会答成
+#   「该名称未收录」，属错误话术（路 B：不追求转 true，只把话术改对）。
+_M49373_ROUTES = (
+    (re.compile(r"模块之间.{0,4}(怎么|如何).{0,2}(连接|连|关联|调用)"), "module.graph"),
+    (re.compile(r"哪个模块.{0,4}(实现|提供|负责|包含).{0,2}它|哪个模块.{0,2}它"), "coref.ambiguous"),
+    (re.compile(r"另外那个器官|另一个器官呢|那个器官呢|刚才那个器官"), "anaphora.need_context"),
+    (re.compile(r"也许是那个|可能是那个|大概是那个|说不定是那个"), "ambiguous.clarify"),
+)
+
+
+def _m49373_anaphora_route(q, mg, organs):
+    """★493.73 刀1：泛指关系/指代路由（早于 unknown.suggest）。"""
+    _q = str(q or "")
+    for _re, _aid in _M49373_ROUTES:
+        if not _re.search(_q):
+            continue
+        if _aid == "module.graph":
+            _nodes = (mg or {}).get("nodes") or {}
+            _n = len(_nodes) if isinstance(_nodes, (dict, list)) else 0
+            _edges = (mg or {}).get("edges") or {}
+            _e = len(_edges) if isinstance(_edges, (dict, list)) else 0
+            return {"answer": (f"模块图当前收录 {_n} 个模块、{_e} 条边。"
+                               f"「模块之间怎么连接」属**泛指**关系问法，没有具体实体对；"
+                               f"请给两个模块名（如「A 和 B 怎么连」）我再查调用边。"),
+                    "action_id": "module.graph", "confidence": 0.75,
+                    "intent": "module_graph"}
+        if _aid == "coref.ambiguous":
+            return {"answer": ("「它」指代不明：当前单轮没有上下文，无法确定是哪个模块。"
+                               "请给出具体模块名（如 PulseCortex / InfoField）。"),
+                    "action_id": "coref.ambiguous", "confidence": 0.6,
+                    "intent": "coref"}
+        if _aid == "anaphora.need_context":
+            _names = [str(o.get("name")) for o in (organs or []) if o.get("name")][:6]
+            return {"answer": ("「那个器官」需要前文指代：当前单轮没有上下文，无法确定是哪一个。"
+                               + (f"已收录的候选：{'、'.join(_names)}——你问其中哪一个？"
+                                  if _names else "请给出具体器官名。")),
+                    "action_id": "anaphora.need_context", "confidence": 0.55,
+                    "intent": "anaphora"}
+        _names2 = [str(o.get("name")) for o in (organs or []) if o.get("name")][:6]
+        return {"answer": ("指代不够明确（低置信）：我无法判断你指的是哪个器官或模块。"
+                           + (f"已收录的候选：{'、'.join(_names2)}——你问其中哪一个？"
+                              if _names2 else "请说明具体名称。")),
+                "action_id": "ambiguous.clarify", "confidence": 0.5,
+                "intent": "ambiguous"}
+    return None
+
+
 def _m49364_d1_intent(q, organs, events):
     """★493.64 刀1：4 类意图判别（对应 gate3 盲评 4 条 false）。
 
@@ -2489,6 +2537,13 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
             _set(_ans, "code.reference", 0.85, intent="code_reference")
             return _explain
 
+    # ★493.73 刀1：泛指关系/指代——必须在 `_m49345_deep`/`_m49347_deep`（unknown.suggest）之前
+    _r49373 = _m49373_anaphora_route(_q, _mg, _organs)
+    if _r49373:
+        _set(_r49373["answer"], _r49373["action_id"],
+             _r49373.get("confidence"), organ=_r49373.get("organ"),
+             intent=_r49373.get("intent"))
+        return _explain
     # ★493.64 刀1：4 类意图判别——必须早于 `_m49345_deep` / `_m49347_deep`，
     #   否则「禁用胃会怎么样」被 `_m49347_deep` 的状态分支抢成 organ.status。
     _r49364 = _m49364_d1_intent(_q, _organs, _events)
