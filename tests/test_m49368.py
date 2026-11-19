@@ -53,7 +53,7 @@ def test_m49368_knife1_alive_and_fresh_keeps_old_logic(tmp_path, monkeypatch):
     assert "uptime=10.0 天" in _d
 
 
-def test_m49368_knife1_main_three_states(tmp_path, monkeypatch):
+def test_m49368_knife1_main_three_states(tmp_path, monkeypatch):   # noqa: D103
     """main() 汇总行必须区分 UNAVAILABLE 与 FAIL。"""
     _env(tmp_path, monkeypatch, pid=999999, ts=time.time() - 3600)
     _rc = gate.main()
