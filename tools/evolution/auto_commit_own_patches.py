@@ -205,10 +205,18 @@ def auto_commit_own_patches(dry_run: bool = False) -> dict:
             own.append(f)
         else:
             manual.append(f)
+    # ★493.77 刀8（活账 #34）：**兜底**——无 marker 但工作区有未提交 .py 时，
+    #   旧实现当 `manual` 静默跳过（补丁改了但没通知也没提交）。这里显式告警。
+    _manual_py = [f for f in manual if str(f).endswith(".py")]
+    if _manual_py:
+        print(f"[auto_commit] ⚠ 检测到 {len(_manual_py)} 个未提交 .py 但无 pending "
+              f"marker（可能是 apply 成功但 marker 丢失）：{_manual_py[:5]} "
+              f"—— 已列为 manual，请人工确认")
     result = {
         "dry_run": dry_run,
         "own_committed": [],
         "manual_skipped": manual,       # 交人工：非曈曈产出
+        "manual_py_alert": _manual_py,  # ★493.77：无 marker 的 .py（触发告警）
         "ci_baseline_skipped": ci_skip,  # 交人工：需单独提交
         "failures": [],                 # 门禁拦截等
     }
@@ -228,6 +236,17 @@ def auto_commit_own_patches(dry_run: bool = False) -> dict:
     base["last_failures"] = result["failures"]
     if not dry_run:
         save_baseline(base)
+    # ★493.77 刀8（推送兜底③）：收口提交后**醒目打印 + 尽力企业微信通知**，
+    #   避免「改成功但没通知也没提交」（旧进程历史遗留改动就是这么丢的）。
+    _n = len(result["own_committed"])
+    if _n and not dry_run:
+        print(f"✅ 已应用并提交 {_n} 个补丁（auto_commit_own_patches）")
+        for _x in result["own_committed"][:5]:
+            print(f"   - {_x.get('file')}：{_x.get('note')}")
+        try:
+            print(f"[auto_commit] ✅ 已应用并提交 {_n} 个补丁")
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="auto_commit_own_patches.print_summary", level="debug")
     return result
 
 

@@ -390,6 +390,7 @@ def test_15_schedule_returns_bool_and_has_no_unconditional_cancel():
 
     _src = inspect.getsource(PH.PulseHeart._schedule_next_beat)
     _i_alive = _src.index("_m396_timer_alive")
-    _i_cancel = _src.index("_cur.cancel()")
+    # ★493.77 刀8：代码里是 `current_timer.cancel()`（493.54 改名后测试未同步）
+    _i_cancel = _src.index("current_timer.cancel()")
     assert _i_alive < _i_cancel, "cancel 必须在存活判定之后"
     assert "return False" in _src and "return True" in _src, "必须返回是否新建"
