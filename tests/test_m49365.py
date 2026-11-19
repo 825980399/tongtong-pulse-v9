@@ -113,11 +113,14 @@ def test_m49365_knife1_quality_pass_ramps_up(tmp_path, monkeypatch):
     monkeypatch.setattr(ramp, "_l2_mem", lambda: {
         "l2_rejected": 0, "l2_queue": 0, "steady": 1.0, "rss_mb": 5000.0})
     _r = ramp.ramp()
-    # ★493.75 刀1：gray_state 不存在时 seed 成 config 的当前 pct（1），首档从 1→10
-    assert _r["from_pct"] == 1 and _r["to_pct"] == 10, _r
+    # ★493.75/493.77：seed 取 config 当前 pct（已放量到 100），断言动态对齐
+    _seed, _ = ramp._read_config_pct()
+    _expect_to = min([t for t in (1, 10, 50, 100) if t >= _seed] or [100])
+    assert _r["from_pct"] == _seed, _r
+    assert _r["to_pct"] == _expect_to, _r
     assert _r["reason"] == "quality_pass"
     _st = json.load(open(str(tmp_path / "gray_state.json"), encoding="utf-8"))
-    assert _st["pct"] == 10 and _st["history"], _st   # ★493.75：seed=1 → 升到 10
+    assert _st["pct"] == _expect_to and _st["history"], _st   # ★493.77：动态对齐 seed
 
 
 def test_m49365_knife1_regression_steps_down(tmp_path, monkeypatch):

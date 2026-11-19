@@ -19,8 +19,10 @@ def _mem_ok():
 def test_m49375_knife1_seed_from_config(tmp_path, monkeypatch):
     """gray_state.json 不存在时，pct 应 seed 成 config 的当前值（1），不是 0。"""
     monkeypatch.setattr(ramp, "_STATE", str(tmp_path / "no_such_state.json"))
+    _cfg_pct, _cfg_src = ramp._read_config_pct()
     _s = ramp.load_state()
-    assert _s["pct"] == 1, f"seed 应为 config 的 1，实际 {_s['pct']}"
+    # ★493.77：pct 是生产旋钮（已放量到 100），断言必须**动态对齐 config**，不能写死 1
+    assert _s["pct"] == _cfg_pct, f"seed 应为 config 的 {_cfg_pct}，实际 {_s['pct']}"
     assert _s["seed_source"] == "config"
     assert _s["history"] == [] and _s["fail_streak"] == 0
 
