@@ -18,7 +18,13 @@ def test_m49366_knife1_no_stdout_rebind():
     # 不得再把 stdout/stderr 赋成 CONOUT$ 句柄
     assert "stdout = _con473" not in _s, "接班进程仍在重绑 stdout 到 CONOUT$"
     assert "stderr = _con473" not in _s, "接班进程仍在重绑 stderr 到 CONOUT$"
-    assert 'open("CONOUT' not in _s, "仍在打开 CONOUT$"
+    # ★493.72 刀1：接线班进程「先验控制台归属（_m49372_console_is_own）再 open CONOUT$」，
+    #   所以这里不能再断言「不打开 CONOUT$」，而是断言「打开前必须有归属判据」。
+    assert "_m49372_console_is_own" in _s, "缺控制台归属判据（会重演 WinError 233）"
+    _i_own = _s.find("_m49372_console_is_own()")
+    _i_open = _s.find('open("CONOUT')
+    assert _i_own != -1 and (_i_open == -1 or _i_own < _i_open), \
+        "open(CONOUT$) 必须在归属判据之后"
     # 仍保留「非接班/非 Windows 直接 return」
     assert 'PULSE_SELF_RESTART_CHILD' in _s
     assert '!= "1"' in _s

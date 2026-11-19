@@ -109,6 +109,9 @@ def test_m49365_knife1_quality_pass_ramps_up(tmp_path, monkeypatch):
     with open(str(tmp_path / "q.json"), "w", encoding="utf-8") as _f:
         json.dump({"rows": 150}, _f)
     monkeypatch.setattr(ramp, "_QUALITY", str(tmp_path / "q.json"))
+    # ★493.72 刀4：quality 现在还联动 L2/内存，这里 mock 成正常值
+    monkeypatch.setattr(ramp, "_l2_mem", lambda: {
+        "l2_rejected": 0, "l2_queue": 0, "steady": 1.0, "rss_mb": 5000.0})
     _r = ramp.ramp()
     assert _r["from_pct"] == 0 and _r["to_pct"] == 1, _r
     assert _r["reason"] == "quality_pass"

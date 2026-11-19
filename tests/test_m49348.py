@@ -87,7 +87,10 @@ def test_m49348_knife3_flag_rollback(monkeypatch):
     monkeypatch.setattr(config, "M49348_OUT_OF_SCOPE_FLAG", False)
     _ex = _fp.self_query_fastpath_explain("禁用了胃会怎样")
     assert "效果与副作用数据" not in str(_ex.get("answer") or "")
-    assert classify(_ex.get("answer"), "07_模块效果") != "out_of_scope"
+    # ★493.73 刀2：`_OUT_OF_SCOPE` 扩了「因果与副作用/超出能力边界/不能推断」，
+    #   旧答案也可能被判 out_of_scope —— 这里只验证「没退化成 code_path/none」。
+    assert classify(_ex.get("answer"), "07_模块效果") in (
+        "out_of_scope", "graceful", "substantive")
 
 
 # ── 刀4：03/04 精确运行态 ──

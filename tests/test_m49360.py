@@ -78,8 +78,10 @@ def test_m49360_knife3_seven_classes():
         "叫我什么": "self.identity",
         "A跟B有关系吗": "out_of_scope",   # ★493.61 刀3：占位符问法明确超边界
         "关掉C有什么后果": "module.effect",
-        "谁监听mouth": "event.subscribe.list",
-        "订阅了哪些事件": "event.subscribe.list",
+        # ★493.72 刀3：订阅类统一走 event.subscribe（带发出方事实），不再 .list
+        "谁监听mouth": "event.subscribe",
+        # 「订阅了哪些事件」没有具体事件名 → 走 not_found 分支（诚实说明）
+        "订阅了哪些事件": "event.subscribe.not_found",
         "用户B的它": "coref.ambiguous",
         "Cortex连肝": "module.relation",
     }
