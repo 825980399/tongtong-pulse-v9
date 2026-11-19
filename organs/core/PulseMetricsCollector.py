@@ -2338,6 +2338,34 @@ class PulseMetricsCollector(BasePulseOrgan):
                       f"[360付费占比] 心跳取数失败（不静默）: {type(_e360u).__name__}: {_e360u}")
             return {"status": "error", "why": type(_e360u).__name__}
 
+    def _m49377_persist_step(self, rec: dict[str, Any]) -> None:
+        """★493.77 刀6：把一次 +1GB 阶跃归因追加到 `data/monitor/memory_step_trace.jsonl`。
+
+        独立文件（不随 health 快照覆盖），保留最近 200 条（防止无限增长）。
+        """
+        try:
+            _root = os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))))
+            _p = os.path.join(_root, "data", "monitor", "memory_step_trace.jsonl")
+            os.makedirs(os.path.dirname(_p), exist_ok=True)
+            _row = {**rec, "ts": round(time.time(), 3),
+                    "pid": os.getpid()}
+            with open(_p, "a", encoding="utf-8") as _f:
+                _f.write(json.dumps(_row, ensure_ascii=False) + "\n")
+            # 截断到最近 200 行
+            try:
+                with open(_p, encoding="utf-8", errors="replace") as _f:
+                    _lines = _f.readlines()
+                if len(_lines) > 200:
+                    with open(_p, "w", encoding="utf-8") as _f:
+                        _f.writelines(_lines[-200:])
+            except Exception as _e2:  # noqa: BLE001
+                silent_exc(_e2, where="PulseMetricsCollector::_m49377_persist_step.trim",
+                           level="debug")
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseMetricsCollector::_m49377_persist_step",
+                       level="debug")
+
     def _m49364_d6_step(self, rss_mb: float) -> dict[str, Any] | None:
         """★493.64 刀6：内存 +1GB 阶跃的来源归因 + 10min≥3 次自动升级。
 
@@ -2677,6 +2705,9 @@ class PulseMetricsCollector(BasePulseOrgan):
                     _d6 = self._m49364_d6_step(_al.get("rss_mb") or 0.0)
                     if _d6:
                         _out["growth_alarm"]["step_attribution"] = _d6
+                        # ★493.77 刀6（烛微 493.76）：step 归因**持久化**到独立 jsonl——
+                        #   只放 health 当前快照会被下一拍覆盖，历史全丢。
+                        self._m49377_persist_step(_d6)
                     # ★365刀B1：单轨出口 —— 判据只取告警链返回值，不再有第二套计数
                     _out["gc_triggered"] = bool(_al.get("gc_triggered"))
                 except Exception as _ae:
