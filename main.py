@@ -32,7 +32,22 @@ import sys
 #   重绑回它自己的新控制台，保证用户仍能在窗口里看到启动横幅。
 #   重绑失败 ⇒ 继续用 spawn 给的文件句柄（绝不因为"打印"拖死框架）。
 def _m473_rebind_restart_stdout() -> None:
-    """仅在接班进程内生效；正常手动启动一字不改。"""
+    """仅在接班进程内生效；正常手动启动一字不改。
+
+    ★493.66 刀1（WinError233 紧急热修，**根本修复**）：
+    接班进程**不再把 stdout/stderr 重绑到 `CONOUT$`**，保持 `_spawn_self_restart()`
+    给的 Popen 文件句柄（`logs/boot_crash.log`）。
+
+    根因（2026-11-19 02:04 崩溃链）：
+      1. `_spawn_self_restart()` 已用 `stdout=stderr=boot_crash.log` 起接班进程 → 初始安全；
+      2. 本函数又把 stdout 重绑到 `CONOUT$`（控制台句柄，生命周期绑父进程控制台）；
+      3. 旧版「试写探测」只能证明**当下**写得进去——父进程 02:04:00 退出后该句柄失效；
+      4. 02:04:26 `config.py` 的裸 print 写进已失效句柄 → WinError 233 未捕获 → 整机退出。
+
+    取舍（稳定性优先于横幅可见性）：启动横幅从「控制台窗口」改到
+    `logs/boot_crash.log` 文件，用户在日志里看横幅。m482 原则：
+    **打印属于展示层，绝不允许决定进程生死**。
+    """
     try:
         import os as _os473
         import sys as _sys473
@@ -40,33 +55,12 @@ def _m473_rebind_restart_stdout() -> None:
             return
         if _sys473.platform != "win32":
             return
-        # SIM115 豁免（理由）：这是要交给 sys.stdout 的**长期句柄**，
-        #   用 with 会在函数返回前就把它关掉，之后所有 print 都会写进已关闭的文件。
-        # ★482刀20：473刀22 只挡住「CONOUT$ 打不开」，没挡住「打得开、写不了」。
-        #   16:34:33 现场：接班进程 pid=12996 已装配完成，父进程退出瞬间该句柄失效，
-        #   framework.start() 末尾唯一一次 print() 抛 WinError 233 且未捕获 ⇒ 整机退出。
-        #   对策：重绑前先试写一次；坏句柄绝不挂到 sys.stdout，改挂独立文件句柄。
-        _con473 = None
-        try:
-            _con473 = open("CONOUT$", "w", encoding="utf-8", buffering=1)  # noqa: SIM115
-            _con473.write("\n")
-            _con473.flush()
-        except Exception as _e473_probe:
-            silent_exc(_e473_probe, where="main.py::_m473_rebind_restart_stdout:conout_probe",
-                       level="debug")
-            if _con473 is not None:
-                try:
-                    _con473.close()
-                except Exception as _e473_close:
-                    silent_exc(_e473_close,
-                               where="main.py::_m473_rebind_restart_stdout:conout_close",
-                               level="debug")
-            # 回退到进程自己新开的日志文件：不继承父进程任何句柄，父退出也不受影响。
-            _boot482 = _os473.path.join(
-                _os473.path.dirname(_os473.path.abspath(__file__)), "logs", "boot_crash.log")
-            _con473 = open(_boot482, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
-        _sys473.stdout = _con473
-        _sys473.stderr = _con473
+        # 接班进程：什么都不做 —— Popen 给的 boot_crash.log 句柄是独立文件句柄，
+        # 父进程退出不影响它。这里显式 return 并在 debug 留痕，便于重启后确认走了新路径。
+        silent_exc(RuntimeError("493.66: 接班进程保持 Popen 文件句柄，不重绑 CONOUT$"),
+                   where="main.py::_m473_rebind_restart_stdout:kept_popen_handle",
+                   level="debug")
+        return
     except Exception as _e473:
         silent_exc(_e473, where="main.py::_m473_rebind_restart_stdout",
                    level="debug")
@@ -89,6 +83,19 @@ def _m482_safe_startup_blank_line() -> None:
         silent_exc(_e482, where="main.py::_m482_safe_startup_blank_line", level="debug")
 
 
+def _m49366_safe_print(*args, **kwargs) -> None:
+    """★493.66 刀3：启动期裸 print 的 safe 包装（**打印不得决定进程生死**）。
+
+    背景：接班进程 stdout 曾挂 `CONOUT$`，父进程退出后句柄失效，
+    `config.py` 的裸 print 抛 WinError 233 未捕获 ⇒ 整机退出（02:04 崩溃）。
+    刀1 已从根上不挂 CONOUT$；本函数是**加固**：任何 print 失败都只记 debug。
+    """
+    try:
+        print(*args, **kwargs)
+    except Exception as _e49366:  # noqa: BLE001
+        silent_exc(_e49366, where="main.py::_m49366_safe_print", level="debug")
+
+
 # ===== 第三方库弃用警告抑制（不影响功能，仅净化启动日志）=====
 import warnings
 from typing import Any
@@ -106,7 +113,7 @@ try:
 
     import orjson  # noqa: F401
     # 未来所有 json 操作可替换为 orjson
-    print("[性能] orjson 可用，JSON 解析性能将大幅提升")
+    _m49366_safe_print("[性能] orjson 可用，JSON 解析性能将大幅提升")
 except ImportError as _se:
     silent_exc(_se, "main.py:29", level="debug")
 
@@ -2337,9 +2344,10 @@ class PulseFramework:
         # ★482刀21：这三行横幅与末尾空行同属展示层。16:34:33 现场崩的是末尾那行，
         #   但只要父进程退得更早，最先炸的就是这里 ⇒ 一并收进保护。
         try:
-            print(f"\n{'='*50}")
-            print(f"  {config.SYSTEM_NAME} {config.SYSTEM_VERSION} 启动中...")
-            print(f"{'='*50}\n")
+            # ★493.66 刀3：启动横幅三段改 safe（接班进程 stdout 失效时不得崩）
+            _m49366_safe_print(f"\n{'='*50}")
+            _m49366_safe_print(f"  {config.SYSTEM_NAME} {config.SYSTEM_VERSION} 启动中...")
+            _m49366_safe_print(f"{'='*50}\n")
         except Exception as _e482_banner:
             silent_exc(_e482_banner, where="main.py:PulseFramework.start:banner",
                        level="debug")
@@ -3646,7 +3654,7 @@ class PulseFramework:
         # ★FIX(退出顺序): 改为"停止指令已发出"，真正的"已关闭"在 main.py 的 os._exit 前输出
         #   避免"已关闭"消息后还有后台异步任务（肝融合、Snapshot 增量保存等）在运行造成的歧义
         self._log(LogLevel.INFO, f"{config.SYSTEM_NAME} 停止指令已发出，正在清理后台任务... (总耗时{time.time()-_stop_t0:.1f}s)")
-        print()
+        _m49366_safe_print()
 
     # ========================================================================
     # 内部方法
@@ -5077,7 +5085,7 @@ def main():
         )
         wecom_bridge.start()
         framework.wecom_bridge = wecom_bridge
-        print("[企业微信] 对话桥接器已启动（对话+通知单一连接）")
+        _m49366_safe_print("[企业微信] 对话桥接器已启动（对话+通知单一连接）")
         # 发送启动通知
         _online_organs = len([o for o in framework.organs.values() if o is not None])
         _total_organs = len(framework.organs)
@@ -5246,7 +5254,9 @@ def main():
                 _hot_reload_organs.append(_attr_name)
                 config.register_hot_reload_callback(_organ.refresh_runtime_params)
         if _hot_reload_organs:
-            print(f"[Config] 热重载回调已注册（{len(_hot_reload_organs)}个器官: {', '.join(_hot_reload_organs)}）")
+            _m49366_safe_print(
+                f"[Config] 热重载回调已注册（{len(_hot_reload_organs)}个器官: "
+                f"{', '.join(_hot_reload_organs)}）")
     except Exception as _hre:
         logging.getLogger("pulse").warning(f"[Config] 热重载回调注册失败: {_hre}")
 
