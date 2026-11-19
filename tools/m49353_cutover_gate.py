@@ -371,6 +371,31 @@ def _gate5() -> tuple[bool, str]:
 # ── 6 稳定 ──
 def _gate6() -> tuple[bool, str]:
     _snap = _read_json(os.path.join(_DATA, "monitor", "health_snapshot.json")) or {}
+    # ★493.68 刀1（烛微 493.67 P0）：**陈旧快照假 PASS** 守卫。
+    #   旧实现只读 uptime/rss：进程已死、快照停在 3 小时前，只要 uptime 数字够大
+    #   就照样判 PASS。这里先验「进程存活 + 快照新鲜（≤30s ≈ 3 拍心跳）+ proc_gen 可追溯」，
+    #   任一不满足 → `UNAVAILABLE：`（**不是 FAIL**：无法判定 ≠ 稳定不达标）。
+    _pid = _snap.get("pid")
+    _proc_gen = _snap.get("proc_gen")
+    _ts = _snap.get("timestamp")
+    _alive = False
+    if _pid is not None:
+        try:
+            import psutil
+            _alive = bool(psutil.pid_exists(int(_pid)))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="m49353_cutover_gate.gate6.alive", level="debug")
+            _alive = False
+    _fresh = False
+    try:
+        _fresh = (time.time() - float(_ts)) <= 30.0
+    except (TypeError, ValueError) as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49353_cutover_gate.gate6.fresh", level="debug")
+        _fresh = False
+    if not (_alive and _fresh and _proc_gen):
+        return False, (f"UNAVAILABLE：pid={_pid} alive={_alive} "
+                       f"proc_gen={_proc_gen!r} fresh={_fresh}"
+                       f"（进程未存活/快照陈旧，不参与门禁判定）")
     # ★493.55 刀2（烛微 E7-E8）：真实字段在 `memory` 子对象——
     #   `memory.uptime_sec` / `memory.process_rss_mb`；旧实现读顶层 `uptime_sec` 与
     #   `memory_pressure.rss_mb`（都不存在）⇒ 恒 0、gate6 永远 FAIL。
@@ -459,12 +484,22 @@ def main() -> int:
         except Exception as _e:  # noqa: BLE001
             silent_exc(_e, where=f"m49353_cutover_gate.gate{_n}", level="warning")
             _ok, _detail = False, f"检查异常: {type(_e).__name__}"
+        # ★493.68 刀1：三态——`UNAVAILABLE`（无法判定）与 `FAIL`（稳定不达标）分开，
+        #   避免「进程已死 → 看起来像回归」的误读。UNAVAILABLE 不计 PASS。
+        _status = ("unavailable" if str(_detail).startswith("UNAVAILABLE")
+                   else ("pass" if _ok else "fail"))
         _res.append({"gate": _n, "name": _name, "passed": bool(_ok),
-                     "detail": _detail, "evidence": _EVIDENCE.get(_n, "")})
-        print("[%d] %-4s %-16s %s" % (_n, "PASS" if _ok else "FAIL", _name, _detail))
+                     "status": _status, "detail": _detail,
+                     "evidence": _EVIDENCE.get(_n, "")})
+        print("[%d] %-7s %-16s %s" % (
+            _n, {"pass": "PASS", "unavailable": "UNAVAIL", "fail": "FAIL"}[_status],
+            _name, _detail))
         print("        证据: %s" % _EVIDENCE.get(_n, "-"))
     _ok_n = sum(1 for _r in _res if _r["passed"])
-    print(f"\n[m49353] {_ok_n}/8 达标；未达标 {8 - _ok_n} 项")
+    _unav_n = sum(1 for _r in _res if _r.get("status") == "unavailable")
+    _fail_n = sum(1 for _r in _res if _r.get("status") == "fail")
+    print(f"\n[m49353] {_ok_n}/8 达标；未达标 {8 - _ok_n} 项"
+          f"（含 {_unav_n} 项 UNAVAILABLE、{_fail_n} 项 FAIL）")
     _out = os.path.join(_TMP, "m49353_cutover_gate.json")
     os.makedirs(_TMP, exist_ok=True)
     with open(_out, "w", encoding="utf-8") as _f:
