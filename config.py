@@ -5102,6 +5102,19 @@ def _watch_config_loop():
 _WATCHER_START_BUDGET_SEC = 2.0
 
 
+def _m49366_safe_print(*args, **kwargs) -> None:
+    """★493.66 刀2（WinError233 止血双保险）：**打印绝不能决定进程生死**。
+
+    接班进程的 stdout 若指向已失效的管道/控制台句柄（父进程退出后 CONOUT$ 失效），
+    裸 `print` 会抛 `OSError(WinError 233)` 且未被捕获 ⇒ 整机退出。
+    这里统一吞掉并记 debug（m482 原则）。
+    """
+    try:
+        print(*args, **kwargs)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="config::_m49366_safe_print", level="debug")
+
+
 def start_config_watcher():
     """启动配置文件监听（由 main.py 调用）
 
@@ -5131,7 +5144,7 @@ def start_config_watcher():
         return
 
     _config_watcher_running = True
-    print("[Config] [373刀2] watcher 线程启动中（load_all 之前）")
+    _m49366_safe_print("[Config] [373刀2] watcher 线程启动中（load_all 之前）")
     _t0 = time.monotonic()
     _config_watcher_thread = threading.Thread(
         target=_watch_config_file, name="config-watcher", daemon=True)
@@ -5145,9 +5158,11 @@ def start_config_watcher():
                 f"{_WATCHER_START_BUDGET_SEC:.1f}s —— 疑似 _started 死等前的长阻塞，"
                 f"卡点二观察点")
         except Exception as _le:
-            print(f"[Config] [373刀2] watcher 启动耗时 {_dt:.2f}s（留痕失败: {_le}）")
-    print(f"[Config] 配置热重载监听已启动 ({_CONFIG_OVERRIDE_PATH}) "
-          f"[373刀2] start_cost={_dt:.3f}s thread=config-watcher")
+            _m49366_safe_print(
+                f"[Config] [373刀2] watcher 启动耗时 {_dt:.2f}s（留痕失败: {_le}）")
+    _m49366_safe_print(
+        f"[Config] 配置热重载监听已启动 ({_CONFIG_OVERRIDE_PATH}) "
+        f"[373刀2] start_cost={_dt:.3f}s thread=config-watcher")
 
 def stop_config_watcher():
     """停止配置文件监听（由 main.py 在退出时调用）"""
@@ -5157,7 +5172,7 @@ def stop_config_watcher():
     _config_watcher_running = False
     if _config_watcher_thread and _config_watcher_thread.is_alive():
         _config_watcher_thread.join(timeout=3)
-    print("[Config] 配置热重载监听已停止")
+    _m49366_safe_print("[Config] 配置热重载监听已停止")
 # ★v23.0清理：临时测试阈值已移除，主动交互静默阈值统一走 SUBCONSCIOUS_CONFIG
 # ========================================================================
 # v18.0新增：配置访问代理方法
