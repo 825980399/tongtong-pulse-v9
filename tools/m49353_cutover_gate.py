@@ -450,12 +450,16 @@ def _gate6() -> tuple[bool, str]:
                    f"中位 gap {_hb.get('median_gap')}s / 限 {_hb.get('gap_limit_2x')}s、"
                    f"skipped={_hb.get('sched_skipped')}"
                    f"（{'OK' if _hb.get('passed') else 'FAIL'}，仍需 7 天连续运行）")
-    _ok = _up >= 7 * 86400 and 0 < _rss < 12 * 1024
+    # ★493.72 刀5（小林 2026-11-19 拍板「不用等七天持续稳定，该重启就重启」）：
+    #   uptime **降级为记录项**，不再作为 FAIL 判据；只保留 rss 上界（<12GB）作为硬指标。
+    #   注意：这不代表"稳定达标"，只是把「天数」从门槛里拿掉——报告里必须写清。
+    _ok = bool(0 < _rss < 12 * 1024)
+    _up_txt = (f"uptime={_up / 86400:.1f} 天（仅记录，不卡）"
+               if _up else "uptime 未读到（仅记录，不卡）")
+    _rss_txt = f"rss={_rss:.0f}MB（<12GB）" if _rss else "rss 未读到"
     if _ok:
-        return True, f"uptime={_up / 86400:.1f} 天，rss={_rss:.0f}MB{_hb_txt}"
-    _base = (f"uptime={_up / 86400:.1f} 天（需 ≥7），rss={_rss:.0f}MB（<12GB）"
-             if _up or _rss else "health_snapshot 缺 uptime/rss（需 ≥7 天运行记录）")
-    return False, _base + _hb_txt
+        return True, f"{_up_txt}，{_rss_txt}{_hb_txt}"
+    return False, f"{_up_txt}，{_rss_txt}（超 12GB 或未读到）{_hb_txt}"
 
 
 # ── 7 降级 ──
