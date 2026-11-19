@@ -9681,12 +9681,12 @@ ENABLE_M49313_LONG_CONTEXT = True             # 刀4：get_last_organ + Cortex �
 ENABLE_M485_BASELINE_GATE = False
 
 # ── 493.64 批 gate3 18 条四维度修复 + 两项 P0 归因（6 个独立开关，默认 False） ──
-M49364_D1_INTENT_RULE = False      # 刀1：4 类意图判别（超时记忆/禁用后果/存活信号/跨用户指代）
-M49364_D2_ROUTE_FIX = False        # 刀2：器官清单 / 模块位置查询 动作路由
-M49364_D3_ALIAS_TABLE = False      # 刀3：中文事件别名表 + 未知对象「未收录」路径
-M49364_D4_TEMPLATE_FIX = False     # 刀4：候选器官模板去掉「你给的名称未收录」
-M49364_D5_PER_ORGAN_COUNT = False  # 刀5：time.tick per-organ matched/dispatch/reject 计数
-M49364_D6_STEP_ATTRIBUTE = False   # 刀6：内存 step 来源归因 + 10min≥3 次升级
+M49364_D1_INTENT_RULE = True       # 刀1：4 类意图判别（超时记忆/禁用后果/存活信号/跨用户指代）
+M49364_D2_ROUTE_FIX = True           # 刀2：器官清单 / 模块位置查询 动作路由
+M49364_D3_ALIAS_TABLE = True       # 刀3：中文事件别名表 + 未知对象「未收录」路径
+M49364_D4_TEMPLATE_FIX = True     # 刀4：候选器官模板去掉「你给的名称未收录」
+M49364_D5_PER_ORGAN_COUNT = True  # 刀5：time.tick per-organ matched/dispatch/reject 计数
+M49364_D6_STEP_ATTRIBUTE = True    # 刀6：内存 step 来源归因 + 10min≥3 次升级
 
 # ── 493.65 批 烛微 493.63 遗留 P1/P2 收口（2 个开关） ──
 M49365_D1_GRAY_RAMP = False          # 刀1：gate4 灰度自动爬坡状态机（False=纯手动旋钮，零回归）
