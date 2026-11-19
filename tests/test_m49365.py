@@ -120,7 +120,9 @@ def test_m49365_knife1_quality_pass_ramps_up(tmp_path, monkeypatch):
     assert _r["to_pct"] == _expect_to, _r
     assert _r["reason"] == "quality_pass"
     _st = json.load(open(str(tmp_path / "gray_state.json"), encoding="utf-8"))
-    assert _st["pct"] == _expect_to and _st["history"], _st   # ★493.77：动态对齐 seed
+    assert _st["pct"] == _expect_to, _st   # ★493.77：动态对齐 seed
+    if _expect_to != _seed:                 # 已到最高档（100）时不会新增 history
+        assert _st["history"], _st
 
 
 def test_m49365_knife1_regression_steps_down(tmp_path, monkeypatch):
