@@ -1633,7 +1633,13 @@ REMOTE_API_CHANNELS = {
             #   读 ARK_API_KEY_NEW；不再兜底明文（任务书要求 config 无硬编码 Key）。
             "api_key": os.environ.get("ARK_API_KEY_NEW", ""),
             "priority": 1,
-            "enabled": True,
+            # ★493.77 刀1（烛微 493.76 实测）：SetLimitExceeded 额度耗尽（模型暂停），
+            #   降级保留：enabled=False + 4 个只读标记；恢复额度后改 enabled=True 即可。
+            "enabled": False,
+            "channel_status": "invalid",
+            "invalid_since": "2026-11-20",
+            "invalid_reason": "火山方舟协作计划底层 doubao-seed-evolving 额度耗尽（SetLimitExceeded，模型暂停）",
+            "invalid_evidence": "HTTP 429 SetLimitExceeded",
             "adapter": "openai_compatible",
             "max_concurrent": 4,
         },
@@ -1644,7 +1650,13 @@ REMOTE_API_CHANNELS = {
             "api_url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
             "api_key": os.environ.get("ZHIPU_API_KEY", ""),
             "priority": 1,
-            "enabled": True,
+            # ★493.77 刀1：glm-4.7-flash 长期 429（1302 账户速率 + 1305 模型过载），
+            #   实测成功率 4.1%，降级保留（不改 name/model/priority/api_url/api_key）。
+            "enabled": False,
+            "channel_status": "invalid",
+            "invalid_since": "2026-11-20",
+            "invalid_reason": "glm-4.7-flash 长期 HTTP 429（1302 账户速率 + 1305 模型过载），实测成功率 4.1%",
+            "invalid_evidence": "HTTP 429 code=1305",
             "adapter": "openai_compatible",
             "max_concurrent": 1,   # 免费渠道实测并发约 1
         },
@@ -9618,7 +9630,7 @@ M49344_FASTPATH_EXTEND_FLAG = True   # 刀1：8 个全 None 类补处理器（05
 M49344_ACTION_SPLIT_FLAG = True      # 刀2：动作选择按问法分流（status/effect/subscribe/offline）
 
 # ── 493.45 批 实质回答率 + 深水区 + 灰度 ──
-M49345_FASTPATH_GRAY_PERCENT = 1     # 刀6：fastpath 灰度比例（shadow→1% 真实流量；指标见 m49341 日报）
+M49345_FASTPATH_GRAY_PERCENT = 100   # 刀6：fastpath 灰度比例（切主笔放量 100%·星轨2026-11-20按小林拍板走A；指标见 m49341 日报）
 
 # ── 493.46 批 四条断线修复（每条独立回滚开关；关 → 逐字回旧行为）──
 M49346_SILENT_RECOVERY_FLAG = True   # 刀1：静默器官（organ.silent）→ 触发恢复尝试
@@ -9691,5 +9703,5 @@ M49364_D5_PER_ORGAN_COUNT = True  # 刀5：time.tick per-organ matched/dispatch/
 M49364_D6_STEP_ATTRIBUTE = True    # 刀6：内存 step 来源归因 + 10min≥3 次升级
 
 # ── 493.65 批 烛微 493.63 遗留 P1/P2 收口（2 个开关） ──
-M49365_D1_GRAY_RAMP = False          # 刀1：gate4 灰度自动爬坡状态机（False=纯手动旋钮，零回归）
+M49365_D1_GRAY_RAMP = True           # 刀1：gate4 灰度自动爬坡状态机（True=自动爬坡；放量决策·星轨2026-11-20开启）
 M49365_D2_GATE5_NO_LIVE_HARD = True  # 刀2：gate5 去 live 硬卡（True=当前 replay 达标即 PASS）
