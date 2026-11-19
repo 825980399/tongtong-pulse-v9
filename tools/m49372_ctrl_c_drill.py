@@ -20,9 +20,11 @@ import subprocess
 import sys
 import time
 
-from nucleus._silent_except import silent_exc
-
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
+from nucleus._silent_except import silent_exc  # noqa: E402
 
 
 def drill() -> dict:
