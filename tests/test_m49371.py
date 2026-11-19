@@ -44,7 +44,7 @@ def test_m49371_scnet_channel_added():
     assert _c, "scnet-tokenplan 渠道未新增"
     assert _c.get("model") == "Qwen4-Max"
     assert _c.get("api_url") == "https://api.scnet.cn/api/llm/v1"
-    assert _c.get("priority") == 11
+    assert _c.get("priority") == 13
     assert _c.get("enabled") is True
     assert _c.get("adapter") == "openai_compatible"
     assert _c.get("max_concurrent") == 2

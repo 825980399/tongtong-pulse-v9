@@ -1290,6 +1290,8 @@ CHANNEL_MONTHLY_QUOTA: dict = {
     "siliconflow-qwen2-7b": -1,
     "modelscope": -1,
     "deepseek": -1,
+    # ★493.72 刀8：scnet 是付费按量（无免费月额口径）
+    "scnet-tokenplan": -1,
 }
 
 #: ★375刀11：`354.v1 → 375.v1` —— 补上了第四维（429/健康度）与 `error_dim_state`，

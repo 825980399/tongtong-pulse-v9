@@ -1503,7 +1503,9 @@ REMOTE_API_CONFIG = {
 #     那份名单是**并发调度**用的，含 "advanced" 这个虚拟档位（不是渠道名）；
 #     这里要的是**计费统计**用的「哪些渠道要花钱」。语义不同不能合并。
 #     但"付费渠道名"以本处为**唯一来源**，将来新增付费渠道只改这一行。
-PAID_CHANNELS = frozenset({"deepseek"})
+# ★493.72 刀8：scnet-tokenplan 是 sk- 通用按量 key（付费），必须计入付费名单，
+#   否则 daily_tokens 会把它误记成 free_tokens，付费/免费占比失真。
+PAID_CHANNELS = frozenset({"deepseek", "scnet-tokenplan"})
 
 # 每日付费 tokens 告警阈值（tokens/日）。超阈值只 WARNING **不拦截** ——
 #   本批目的是"先看得见"（判断免费额度够不够用），熔断仍由 evolution_budget 按金额管，
@@ -2050,15 +2052,15 @@ REMOTE_API_CHANNELS = {
             #   补百炼免费额度耗尽后的 API 来源。api.scnet.cn OpenAI 兼容。
             # ⚠️ 风险1：本 key 为 sk- 开头（SCNet 通用按量 key），非 sk-tp-（TokenPlan 套餐 key），
             #   可能走按量扣费而非套餐 Credits —— 已在任务书告知小林。
-            # ⚠️ 风险2：SCNet TokenPlan 官方限制「仅限交互式工具，禁后台自动化」，曈曈属后台服务，
-            #   存在 key 被封禁风险 —— 已在任务书告知小林，属小林知情决策。
+            # ⚠️ 计费：`sk-` 通用按量 key **合法可用于后台调用**（无「禁后台自动化」限制），
+            #   但走**按量扣费**、不占 TokenPlan 套餐 Credits —— 已计入 PAID_CHANNELS。
             "name": "scnet-tokenplan",
             "model": "Qwen4-Max",   # SCNet 模型广场确有此模型；如报 model_not_found，备选 DeepSeek-V4-Pro-0813 / GLM-5.3
             "quota_type": "dynamic",
             "quota_limit": -1,
             "api_url": "https://api.scnet.cn/api/llm/v1",
             "api_key": os.environ.get("SCNET_API_KEY", ""),   # 铁律：不硬编码 key，走环境变量
-            "priority": 11,          # 付费渠道，排在免费渠道之后，仅在免费档耗尽后兜底
+            "priority": 13,          # ★493.72 刀8：与 deepseek 并列付费兜底最后（所有免费渠道 < 13）
             "enabled": True,
             "adapter": "openai_compatible",
             "max_concurrent": 2,
