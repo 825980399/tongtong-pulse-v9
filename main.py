@@ -31,22 +31,44 @@ import sys
 #   spawn 侧已改成显式文件句柄（不会抛 233）；这里再把接班进程的输出
 #   重绑回它自己的新控制台，保证用户仍能在窗口里看到启动横幅。
 #   重绑失败 ⇒ 继续用 spawn 给的文件句柄（绝不因为"打印"拖死框架）。
+def _m49372_console_is_own() -> bool:
+    """★493.72 刀1：判断当前进程的控制台是否**独立于父进程**（`CREATE_NEW_CONSOLE` 生效）。
+
+    判据：`GetConsoleProcessList` 返回的进程里**不含父进程 pid**。
+      * 独立新控制台 ⇒ 父进程不在其中 ⇒ 父进程退出不影响本控制台 ✅
+      * 与父共享控制台 ⇒ 父 pid 在列表里 ⇒ 重绑 CONOUT$ 会重演 WinError 233 ❌
+
+    这是 493.66 崩溃的**根因判据**：当时的「试写探测」只能证明当下写得进去，
+    证不了「父进程退出后还活着」；本函数直接验归属。
+    """
+    try:
+        import ctypes
+        import os as _os
+        _k = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        if not _k.GetConsoleWindow():
+            return False          # 完全没有控制台（如 pythonw / 后台服务）
+        _arr = (ctypes.c_uint * 256)()
+        _n = int(_k.GetConsoleProcessList(_arr, 256))
+        if _n <= 0:
+            return False
+        _pids = {int(_arr[i]) for i in range(min(_n, 256))}
+        return int(_os.getppid()) not in _pids
+    except (AttributeError, OSError, ValueError) as _e:  # noqa: BLE001
+        silent_exc(_e, where="main.py::_m49372_console_is_own", level="debug")
+        return False
+
+
 def _m473_rebind_restart_stdout() -> None:
     """仅在接班进程内生效；正常手动启动一字不改。
 
-    ★493.66 刀1（WinError233 紧急热修，**根本修复**）：
-    接班进程**不再把 stdout/stderr 重绑到 `CONOUT$`**，保持 `_spawn_self_restart()`
-    给的 Popen 文件句柄（`logs/boot_crash.log`）。
-
-    根因（2026-11-19 02:04 崩溃链）：
-      1. `_spawn_self_restart()` 已用 `stdout=stderr=boot_crash.log` 起接班进程 → 初始安全；
-      2. 本函数又把 stdout 重绑到 `CONOUT$`（控制台句柄，生命周期绑父进程控制台）；
-      3. 旧版「试写探测」只能证明**当下**写得进去——父进程 02:04:00 退出后该句柄失效；
-      4. 02:04:26 `config.py` 的裸 print 写进已失效句柄 → WinError 233 未捕获 → 整机退出。
-
-    取舍（稳定性优先于横幅可见性）：启动横幅从「控制台窗口」改到
-    `logs/boot_crash.log` 文件，用户在日志里看横幅。m482 原则：
-    **打印属于展示层，绝不允许决定进程生死**。
+    ★493.72 刀1（#24 根治）：接班进程在**自己的新控制台**里恢复 stdio。
+    历史三次踩雷（473 / 482 / 493.66）的教训依次是：
+      1. 473：直接绑 `CONOUT$` —— 绑到的是**父进程**控制台，父退出后失效 → WinError 233；
+      2. 482：加「试写探测」—— 只能证明**当下**写得进去，证不了父退出后还活着；
+      3. 493.66：干脆不重绑 —— 换来「新控制台空白 + Ctrl+C 无效」（输出全进文件、stdin 丢弃）。
+    正解：**先验控制台归属**（`_m49372_console_is_own`：父 pid 不在本控制台进程列表里），
+    确认是 `CREATE_NEW_CONSOLE` 给的**自己的**新控制台，才重开 `CONOUT$`/`CONIN$`。
+    共享父控制台 / 无控制台 ⇒ 保持 Popen 给的 `boot_crash.log` 文件句柄（安全回退）。
     """
     try:
         import os as _os473
@@ -55,12 +77,24 @@ def _m473_rebind_restart_stdout() -> None:
             return
         if _sys473.platform != "win32":
             return
-        # 接班进程：什么都不做 —— Popen 给的 boot_crash.log 句柄是独立文件句柄，
-        # 父进程退出不影响它。这里显式 return 并在 debug 留痕，便于重启后确认走了新路径。
-        silent_exc(RuntimeError("493.66: 接班进程保持 Popen 文件句柄，不重绑 CONOUT$"),
-                   where="main.py::_m473_rebind_restart_stdout:kept_popen_handle",
+        if not _m49372_console_is_own():
+            # 没有独立控制台 ⇒ 重绑会重演 233，保持文件句柄（横幅进 boot_crash.log）
+            silent_exc(RuntimeError("493.72: 无独立控制台，保持 Popen 文件句柄"),
+                       where="main.py::_m473_rebind_restart_stdout:no_own_console",
+                       level="debug")
+            return
+        # 有独立新控制台 ⇒ 重开自己的 CONOUT$/CONIN$（父进程退出不影响）
+        _out = open("CONOUT$", "w", encoding="utf-8", buffering=1)  # noqa: SIM115
+        _sys473.stdout = _out
+        _sys473.stderr = _out
+        try:
+            _sys473.stdin = open("CONIN$", "r", encoding="utf-8")  # noqa: SIM115
+        except Exception as _e_in:  # noqa: BLE001
+            silent_exc(_e_in, where="main.py::_m473_rebind_restart_stdout:conin",
+                       level="debug")
+        silent_exc(RuntimeError("493.72: 接班进程已重绑到自己的新控制台"),
+                   where="main.py::_m473_rebind_restart_stdout:own_console",
                    level="debug")
-        return
     except Exception as _e473:
         silent_exc(_e473, where="main.py::_m473_rebind_restart_stdout",
                    level="debug")
