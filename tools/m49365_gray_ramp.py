@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 
@@ -36,6 +37,60 @@ _QUALITY = os.path.join(_ROOT, "tmp", "m49357_replay_quality.json")
 _SPLIT = os.path.join(_ROOT, "tmp", "m49357_replay_17_split.jsonl")
 _TIERS = (1, 10, 50, 100)
 _FAIL_LIMIT = 3
+# ★493.72 刀4：爬坡/回退的 L2 + 内存条件（此前只看 split 真错，缺运行态联动）
+_L2_REJECT_MAX = 50
+_STEADY_MAX = 10.0
+_RSS_MAX_MB = 8192.0
+_CONFIG = os.path.join(_ROOT, "config.py")
+_PCT_RE = re.compile(r"^(M49345_FASTPATH_GRAY_PERCENT\s*=\s*)(\d+)(.*)$", re.M)
+
+
+def _l2_mem() -> dict:
+    """读运行态：L2 拒绝/队列 + 内存 steady/RSS（取不到即为 None，不猜）。"""
+    _h = _read_json(os.path.join(_ROOT, "data", "monitor",
+                                 "health_snapshot.json")) or {}
+    _bp = ((_h.get("backpressure") or {}).get("L2") or {})
+    _mem = _h.get("memory") or {}
+    return {"l2_rejected": int(_bp.get("rejected") or 0),
+            "l2_queue": int(_bp.get("queue_depth") or 0),
+            "steady": _mem.get("steady_growth_mb_per_min"),
+            "rss_mb": _mem.get("process_rss_mb")}
+
+
+def _mem_ok(lm: dict) -> tuple[bool, str]:
+    _steady = lm.get("steady")
+    _rss = lm.get("rss_mb")
+    _bad = []
+    if int(lm.get("l2_rejected") or 0) >= _L2_REJECT_MAX:
+        _bad.append(f"L2 rejected={lm['l2_rejected']}≥{_L2_REJECT_MAX}")
+    if isinstance(_steady, (int, float)) and _steady >= _STEADY_MAX:
+        _bad.append(f"steady={_steady:.1f}≥{_STEADY_MAX}")
+    if isinstance(_rss, (int, float)) and _rss >= _RSS_MAX_MB:
+        _bad.append(f"rss={_rss:.0f}MB≥{_RSS_MAX_MB:.0f}")
+    return (not _bad), ("；".join(_bad) if _bad else "L2/内存正常")
+
+
+def apply_pct(pct: int) -> dict:
+    """★493.72 刀4：把 pct **真正写回** `config.py`（之前只写 gray_state.json，生产旋钮不动）。"""
+    _p = int(pct)
+    try:
+        with open(_CONFIG, encoding="utf-8") as _f:
+            _s = _f.read()
+    except OSError as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49365_gray_ramp.apply.read", level="warning")
+        return {"ok": False, "reason": "config_read_failed"}
+    if not _PCT_RE.search(_s):
+        return {"ok": False, "reason": "pct_line_not_found"}
+    _new, _n = _PCT_RE.subn(lambda m: f"{m.group(1)}{_p}{m.group(3)}", _s, count=1)
+    if _n != 1:
+        return {"ok": False, "reason": "subn_failed"}
+    try:
+        with open(_CONFIG, "w", encoding="utf-8", newline="\n") as _f:
+            _f.write(_new)
+    except OSError as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49365_gray_ramp.apply.write", level="warning")
+        return {"ok": False, "reason": "config_write_failed"}
+    return {"ok": True, "pct": _p}
 
 
 def _flag(name: str, default: bool = False) -> bool:
@@ -91,12 +146,16 @@ def quality() -> dict:
     _bad = {r for r in _revs if r.lower() in ("", "ludeng", "路灯", "bot", "ai", "auto")}
     _total = int(_q.get("rows") or 0) or 150
     _err = sum(1 for x in _human if str(x.get("human_label")).strip() == "真错")
+    _lm = _l2_mem()
+    _mok, _mtxt = _mem_ok(_lm)
     return {"total": _total, "human": len(_human), "need": len(_rows),
             "reviewers": sorted(_revs), "bad_reviewer": bool(_bad),
             "true_err": _err,
             "error_rate": round(_err / _total, 4) if _total else None,
+            # ★493.72 刀4：L2/内存联动（此前只判 split 真错）
+            "l2_mem": _lm, "mem_ok": _mok, "mem_txt": _mtxt,
             "pass": bool(_rows and len(_human) >= len(_rows) and not _bad
-                         and _total and (_err / _total) < 0.05)}
+                         and _total and (_err / _total) < 0.05 and _mok)}
 
 
 def _next_tier(pct: int) -> int:
@@ -111,7 +170,7 @@ def _prev_tier(pct: int) -> int:
     return _lower[-1] if _lower else 0
 
 
-def ramp(dry_run: bool = False) -> dict:
+def ramp(dry_run: bool = False, apply: bool = False) -> dict:
     if not _flag("M49365_D1_GRAY_RAMP", False):
         return {"enabled": False,
                 "note": "M49365_D1_GRAY_RAMP=False：纯手动旋钮，不读不写 gray_state.json"}
@@ -134,11 +193,16 @@ def ramp(dry_run: bool = False) -> dict:
         else:
             _to = _pct
             _reason = "hold_until_streak"
+    _applied = None
     if _to != _from:
         _st["pct"] = _to
         _st.setdefault("history", []).append({
             "ts": _now, "from_pct": _from, "to_pct": _to,
-            "reason": _reason, "error_rate": _q["error_rate"]})
+            "reason": _reason, "error_rate": _q["error_rate"],
+            "mem_txt": _q.get("mem_txt")})
+        # ★493.72 刀4：显式 apply 才动生产旋钮（默认只写 gray_state，零风险）
+        if apply and not dry_run:
+            _applied = apply_pct(_to)
     _st["last_quality"] = _q
     _st["ts"] = _now
     if not dry_run:
@@ -161,6 +225,9 @@ def _int(v) -> int:
 def main() -> int:
     _ap = argparse.ArgumentParser(description="493.65 刀1 gate4 灰度自动爬坡状态机")
     _ap.add_argument("--dry-run", action="store_true")
+    # ★493.72 刀4：显式 --apply 才把 pct 写回 config.py（默认零风险）
+    _ap.add_argument("--apply", action="store_true",
+                     help="把新 pct 真正写回 config.py 的 M49345_FASTPATH_GRAY_PERCENT")
     _ap.add_argument("--status", action="store_true")
     _ns = _ap.parse_args()
     if _ns.status:
@@ -168,7 +235,7 @@ def main() -> int:
                          ensure_ascii=False, indent=2))
         return 0
     try:
-        _r = ramp(_ns.dry_run)
+        _r = ramp(_ns.dry_run, _ns.apply)
     except Exception as _e:  # noqa: BLE001
         silent_exc(_e, where="m49365_gray_ramp.main", level="warning")
         print(f"[m49365] 失败：{_e}")
