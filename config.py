@@ -1661,6 +1661,43 @@ REMOTE_API_CHANNELS = {
             "max_concurrent": 1,   # 免费渠道实测并发约 1
         },
         {
+            # ★493.77 刀4（烛微 493.76）：智谱免费池扩容（glm-4.7-flash 已降级，补免费档）。
+            #   0.7–1.7s 最稳的主力兜底；与既有 zhipu 渠道同 host/key，只换 model。
+            "name": "zhipu-4-flash",
+            "model": "glm-4-flash",
+            "quota_limit": -1,
+            "api_url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+            "api_key": os.environ.get("ZHIPU_API_KEY", ""),
+            "priority": 2,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 1,
+        },
+        {
+            # ★493.77 刀4：与 zhipu-4-flash 分流（同族不同别名，额度独立计数）
+            "name": "zhipu-4-flash-250414",
+            "model": "glm-4-flash-250414",
+            "quota_limit": -1,
+            "api_url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+            "api_key": os.environ.get("ZHIPU_API_KEY", ""),
+            "priority": 2,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 1,
+        },
+        {
+            # ★493.77 刀4：review/推理档（5.5–6s，非低延迟，priority 3 排在 flash 之后）
+            "name": "zhipu-z1-flash",
+            "model": "glm-z1-flash",
+            "quota_limit": -1,
+            "api_url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+            "api_key": os.environ.get("ZHIPU_API_KEY", ""),
+            "priority": 3,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 1,
+        },
+        {
             # ★466批（2026-11-06 小林裁决）：百炼渠道从2个扩到7个，全用独立免费额度
             #   原qwen-plus额度耗尽403，替换为qwen3.8-flash（同档位升级版）。
             # ★476批（2026-11-08 路灯）：qwen3.8-flash 免费额度于 2026-11-07 20:40 实测耗尽
