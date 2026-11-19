@@ -173,6 +173,16 @@ def run_evolution_worker_captured(input_file: str, output_file: str,
             #   需保持到子进程退出才能持续捕获崩溃栈；改为 with 会提前关闭而丢失日志。
             _stderr_fp = open(stderr_file, "w", encoding="utf-8", buffering=1)  # noqa: SIM115 - 见上
             sys.stderr = _stderr_fp
+            # ★493.77 刀7（烛微 493.76）：faulthandler 捕获原生崩溃栈（DLL 初始化失败/
+            #   段错误等 Python 异常抓不到的崩溃），写到已重定向的 stderr。
+            #   必须**在函数内** import/enable（本模块顶层铁律：只留 stdlib 直导，
+            #   且 enable 要在 sys.stderr 就绪后）。
+            try:
+                import faulthandler as _fh
+                _fh.enable(file=_stderr_fp, all_threads=True)
+            except Exception as _e_fh:  # noqa: BLE001
+                _silent_exc(_e_fh, where="evolution_worker::faulthandler_enable",
+                            level="debug")
         except Exception as e:
             _silent_exc(e, where="nucleus.reasoning.evolution_worker::run_evolution_worker_captured L147")
             _stderr_fp = None

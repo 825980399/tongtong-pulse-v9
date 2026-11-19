@@ -64,6 +64,45 @@ def _m451_llm_repair_should_warn(key: str) -> tuple:
         return True, 1
 
 
+def _m49377_dump_env_snapshot() -> dict:
+    """★493.77 刀7：子进程崩溃诊断的环境快照（父子对照用）。
+
+    记录：解释器路径/版本、PATH 前若干项、关键 DLL 目录（PYTHONHOME/PYTHONPATH）、
+    以及 `ctypes.windll` 是否可用。写到 `data/monitor/subprocess_env_snapshot.json`
+    （按 60s 节流，避免每轮迭代都写盘）。
+    """
+    _now = time.time()
+    if _now - float(getattr(_m49377_dump_env_snapshot, "_last", 0.0) or 0.0) < 60.0:
+        return {"skipped": True}
+    _m49377_dump_env_snapshot._last = _now  # type: ignore[attr-defined]
+    try:
+        import json as _json
+        import sys as _sys
+        _root = os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))))
+        _snap = {
+            "ts": round(_now, 3),
+            "pid": os.getpid(),
+            "executable": _sys.executable,
+            "version": _sys.version,
+            "platform": _sys.platform,
+            "pythonhome": os.environ.get("PYTHONHOME", ""),
+            "pythonpath": os.environ.get("PYTHONPATH", ""),
+            "path_head": (os.environ.get("PATH", "") or "").split(os.pathsep)[:8],
+            "cwd": os.getcwd(),
+        }
+        _p = os.path.join(_root, "data", "monitor",
+                          "subprocess_env_snapshot.json")
+        os.makedirs(os.path.dirname(_p), exist_ok=True)
+        with open(_p, "w", encoding="utf-8") as _f:
+            _json.dump(_snap, _f, ensure_ascii=False, indent=2)
+        return _snap
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="SafeEvolutionExecutor::_m49377_dump_env_snapshot",
+                   level="debug")
+        return {"error": type(_e).__name__}
+
+
 # ★493.77 刀3：需要「换道」的失败分类（细分名 + 旧名兼容，避免新分类被旧元组判断漏掉）
 _M49377_FAILOVER_KINDS = frozenset({
     "rate_limited", "rate_limited_account", "rate_limited_model",
@@ -8719,6 +8758,11 @@ class SafeEvolutionExecutor:
         import multiprocessing
 
         from nucleus.reasoning.evolution_worker import run_evolution_worker_captured
+        # ★493.77 刀7（烛微 493.76）：子进程 3221225794（STATUS_DLL_INIT_FAILED）诊断补桩。
+        #   multiprocessing 传不了 `-X faulthandler`（那是解释器参数），改为：
+        #     ① 父进程落一份环境快照（解释器/PATH/DLL 目录），供父子对照；
+        #     ② 子进程 worker 内部 `faulthandler.enable()`（写到已捕获的 stderr）。
+        _m49377_dump_env_snapshot()
         proc = multiprocessing.Process(
             target=run_evolution_worker_captured,
             args=(input_path, output_path, stderr_path),
