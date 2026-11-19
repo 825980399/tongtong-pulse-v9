@@ -1680,7 +1680,10 @@ REMOTE_API_CHANNELS = {
             #   （任务书表：HTTP 403 insufficient_quota）。换为百炼满额同族 qwen3.7-max-2026-06-08
             #   （剩 1M/共 1M，免费档）。渠道名/priority 全部保留（铁律：改名/改优先级会炸
             #   test_m352/test_m426/test_m96 精确顺序契约）；只换 model + 恢复启用。
-            "model": "qwen3.7-max-2026-06-08",
+            # ★493.71 刀3（2026-11-19 小林裁决）：qwen3.7-max-2026-06-08 也耗尽 → 换
+            #   百炼满额 qwen3.7-max-preview（1M/1M）。额度恢复后改回：
+            #   "model": "qwen3.7-max-2026-06-08",
+            "model": "qwen3.7-max-preview",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1697,7 +1700,9 @@ REMOTE_API_CHANNELS = {
             "name": "bailian-glm53",
             # ★493.33 刀5（2026-11-14）：原 glm-5.2 免费额度 0/1M 已失效（403）。
             #   换为百炼满额 glm-5.1（剩 1M/共 1M，免费档）。渠道名/priority 保留。
-            "model": "glm-5.1",
+            # ★493.71 刀4（2026-11-19 小林裁决）：glm-5.1 也耗尽 → 换百炼满额 glm-5（1M/1M）。
+            #   额度恢复后改回："model": "glm-5.1",
+            "model": "glm-5",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1744,7 +1749,9 @@ REMOTE_API_CHANNELS = {
             "name": "bailian-deepseek-v4-pro",
             # ★493.33 刀5（2026-11-14）：原 deepseek-v4-pro-0813 免费额度 0/1M 已失效（403）。
             #   换为百炼满额 qwen-max（剩 880K/1M，免费档）。渠道名/priority 保留。
-            "model": "qwen-max",
+            # ★493.71 刀5（2026-11-19 小林裁决）：qwen-max 也耗尽 → 换百炼满额 qwen4-max（1M/1M）。
+            #   额度恢复后改回："model": "qwen-max",
+            "model": "qwen4-max",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1771,7 +1778,10 @@ REMOTE_API_CHANNELS = {
             # ★487批（2026-11-10）：新增 3 个满额百炼渠道，补回被关闭的 5 个耗尽渠道的能力档。
             #   api_url/api_key 与既有百炼渠道一致；仅 model 不同。priority 沿用任务书给定值。
             "name": "bailian-qwen36-flash",
-            "model": "qwen3.6-flash",
+            # ★493.71 刀1（2026-11-19 小林裁决）：原 qwen3.6-flash 免费额度已耗尽（0/1M，403）
+            #   → 换百炼满额 qwen3.6-plus（1M/1M）。额度恢复后改回：
+            #   "model": "qwen3.6-flash",
+            "model": "qwen3.6-plus",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1785,7 +1795,10 @@ REMOTE_API_CHANNELS = {
             "name": "bailian-qwen35-flash",
             # ★493.33 刀5（2026-11-14）：原 qwen3.5-flash 免费额度 0/1M 已失效（403）。
             #   换为百炼满额 qwen3.5-plus-2026-02-15（剩 1M/共 1M，免费档）。渠道名/priority 保留。
-            "model": "qwen3.5-plus-2026-02-15",
+            # ★493.71 刀2（2026-11-19 小林裁决）：qwen3.5-plus-2026-02-15 也耗尽 → 换
+            #   百炼满额 qwen3.5-122b-a10b（1M/1M）。额度恢复后改回：
+            #   "model": "qwen3.5-plus-2026-02-15",
+            "model": "qwen3.5-122b-a10b",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -2031,6 +2044,24 @@ REMOTE_API_CHANNELS = {
             "enabled": True,
             "adapter": "openai_compatible",
             "max_concurrent": 10,  # DeepSeek 付费渠道，给更大初始并发
+        },
+        {
+            # ★493.71（2026-11-19 小林裁决）：新增 SCNet（超算互联网）TokenPlan 渠道，
+            #   补百炼免费额度耗尽后的 API 来源。api.scnet.cn OpenAI 兼容。
+            # ⚠️ 风险1：本 key 为 sk- 开头（SCNet 通用按量 key），非 sk-tp-（TokenPlan 套餐 key），
+            #   可能走按量扣费而非套餐 Credits —— 已在任务书告知小林。
+            # ⚠️ 风险2：SCNet TokenPlan 官方限制「仅限交互式工具，禁后台自动化」，曈曈属后台服务，
+            #   存在 key 被封禁风险 —— 已在任务书告知小林，属小林知情决策。
+            "name": "scnet-tokenplan",
+            "model": "Qwen4-Max",   # SCNet 模型广场确有此模型；如报 model_not_found，备选 DeepSeek-V4-Pro-0813 / GLM-5.3
+            "quota_type": "dynamic",
+            "quota_limit": -1,
+            "api_url": "https://api.scnet.cn/api/llm/v1",
+            "api_key": os.environ.get("SCNET_API_KEY", ""),   # 铁律：不硬编码 key，走环境变量
+            "priority": 11,          # 付费渠道，排在免费渠道之后，仅在免费档耗尽后兜底
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 2,
         },
     ],
 
