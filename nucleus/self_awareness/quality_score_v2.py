@@ -272,8 +272,20 @@ def score_resolution_rate() -> dict[str, Any]:
 
 # ==================== ② 问题严重度 ====================
 
+# ★493.68 刀2：老账本已归档到 `docs/01_活跃路线图/_归档/`，硬编码单路径会让
+#   `count_open_debts()` 恒 `isfile=False` → 严重度维度 score=None（控制台告警）。
+#   改候选元组：老路径优先（公开包可能没有），归档路径兜底。
+#   **口径（不是 bug，是设计边界）**：归档老账本里的 🔴 + `**P0/P1/P2-编号**` 是
+#   **冻结时点快照**，恢复后「问题严重度」读到的是冻结数据而非实时数据；
+#   「严重度数据源迁移到当前债务总账活账」属后续设计决策（两套格式不兼容，
+#   需烛微另行分析），**本批只做止血**（消除 score=None 告警），不做数据源迁移。
 _DEBT_DOC: str = os.path.join(
     "docs", "完整进化路线与技术债务清单_v1.0.md")
+_DEBT_DOC_CANDIDATES: tuple[str, ...] = (
+    os.path.join("docs", "完整进化路线与技术债务清单_v1.0.md"),
+    os.path.join("docs", "01_活跃路线图", "_归档",
+                 "完整进化路线与技术债务清单_v1.0.md"),
+)
 _RED: str = "\U0001F534"          # 🔴
 _DEBT_RE: re.Pattern = re.compile(r"\*\*(P[012])-(\d+)\*\*")
 
@@ -287,10 +299,16 @@ def count_open_debts(doc_path: str | None = None) -> dict[str, int]:
     内部环境路径存在→正常统计；公开环境路径缺失→记 warning 并返回空计数
     （严重度维度 score=None，不参与加权），不抛错、不静默吞。
     """
-    _p = doc_path or os.path.join(ROOT, _DEBT_DOC)
+    # ★493.68 刀2：候选回退（显式传入路径时只认它，不偷偷换源）
+    if doc_path:
+        _cands = [doc_path]
+    else:
+        _cands = [os.path.join(ROOT, _c) for _c in _DEBT_DOC_CANDIDATES]
     _out = {"P0": 0, "P1": 0, "P2": 0}
-    if not os.path.isfile(_p):
-        _log.warning("债务清单缺失 %s：问题严重度维度降级为无数据（score=None）", _p)
+    _p = next((_c for _c in _cands if os.path.isfile(_c)), None)
+    if not _p:
+        _log.warning("债务清单缺失（候选 %s 均不存在）："
+                     "问题严重度维度降级为无数据（score=None）", _cands)
         return _out
     try:
         _t = open(_p, encoding="utf-8", errors="replace").read()
