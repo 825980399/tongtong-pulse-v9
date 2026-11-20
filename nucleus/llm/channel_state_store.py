@@ -68,6 +68,40 @@ def reset_for_tests() -> None:
         _LOADED = False
 
 
+_M49381_SMOKE_CACHE: dict | None = None
+
+
+def _m49381_smoke_ok_map() -> dict:
+    """★493.81 刀3：读 `channel_smoke_49380.json`，返回 `{渠道名: {http,elapsed_ms}}`（仅 ok 的）。
+
+    这是「smoke 实证」，用来把被 `next_revive_at` 锁死的 `exhausted` 死状态**在加载时**
+    归一成 `ok`。只读不写；文件缺失/损坏 ⇒ 空 map（不猜、不改任何状态）。
+    """
+    global _M49381_SMOKE_CACHE
+    if _M49381_SMOKE_CACHE is not None:
+        return _M49381_SMOKE_CACHE
+    _out: dict = {}
+    try:
+        import json as _json
+        _p = os.path.join(os.path.dirname(os.path.dirname(
+            os.path.dirname(os.path.abspath(__file__)))),
+            "data", "monitor", "channel_smoke_49380.json")
+        if os.path.isfile(_p):
+            with open(_p, encoding="utf-8", errors="replace") as _f:
+                _d = _json.load(_f)
+            for _r in (_d.get("rows") or []):
+                if (isinstance(_r, dict) and _r.get("name")
+                        and _r.get("ok") and int(_r.get("http") or 0) == 200):
+                    _out[str(_r["name"])] = {
+                        "http": int(_r.get("http") or 0),
+                        "elapsed_ms": _r.get("elapsed_ms")}
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="m491_channel_state::_m49381_smoke_ok_map",
+                   level="debug")
+    _M49381_SMOKE_CACHE = _out
+    return _out
+
+
 def _load_locked() -> None:
     global _LAST_RESET_MONTH, _LOADED
     if _LOADED:
@@ -93,6 +127,20 @@ def _load_locked() -> None:
                                 _row["state"] = "unknown"
                                 _row["last_error"] = (
                                     "auth_fail_unverified(493.80: fail_count=0 属初始化占位)")
+                            # ★493.81 刀3（493.80 刀6 返工）：**smoke 实证优先于死状态**。
+                            #   旧状态 `exhausted` + `next_revive_at` 锁到下月 15 号，但
+                            #   `channel_smoke_49380.json` 已实测 200 OK（额度真恢复）。
+                            #   只在**加载路径**归一（磁盘改了会被活体写回覆盖，这是
+                            #   493.79/493.80 连续两次「声称已刷新但文件没变」的病根）。
+                            _sm = _m49381_smoke_ok_map().get(str(_k))
+                            if _sm and str(_row.get("state")) in (
+                                    _EXHAUSTED, _DEAD, "exhausted", "dead"):
+                                _row["state"] = "ok"
+                                _row["fail_count"] = 0
+                                _row["next_revive_at"] = 0.0
+                                _row["last_error"] = (
+                                    f"smoke_ok_49380(http={_sm.get('http')}, "
+                                    f"{_sm.get('elapsed_ms')}ms) → 493.81 归一恢复")
                             _STATES[str(_k)] = _row
                 _LAST_RESET_MONTH = str(_d.get("last_reset_month") or "")
     except Exception as _e:
