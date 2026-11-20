@@ -1149,6 +1149,10 @@ class InfoField(SilentLogMixin):
                 # ★主线第16批 T5/P2-100：L3 生产端过滤（重复/低价值不占队列）
                 if layer_tag == _PULSE_LAYER_L3 and self._should_filter_l3_pulse(
                         pulse, organ_name):
+                    # ★493.83 刀2（活账 #29）：L3 生产端过滤也是「matched 已计、
+                    #   handled 不走」的一条路径，必须记 dropped（否则 ghost 涨）。
+                    self._m488_record_drop(
+                        str(pulse.get("event_type", "") or ""), "l3_filtered")
                     continue
                 if not self._admit_layer_task(
                         layer_tag, pool, organ_name, _pri,
@@ -1608,6 +1612,20 @@ class InfoField(SilentLogMixin):
                     with self._m488_lock:
                         self._event_handled_count[_et] = (
                             self._event_handled_count.get(_et, 0) + 1)
+            # ★493.83 刀2（活账 #29）：**正常路径也要写 per-organ handled**。
+            #   493.79 只给「提前 return 的补计」写了 per-organ handled
+            #   ⇒ 归因表里 handled 恒为个位数（7/3/3），matched 却是 1663/356/216，
+            #   导致「dispatched 之后丢在哪」根本看不出来。
+            if self._m49364_d5_on():
+                try:
+                    _po2 = self._m49364_per_organ.setdefault(
+                        str(organ_name or "unknown"),
+                        {"matched": 0, "dispatched": 0,
+                         "reject_none": 0, "reject_concurrency": 0})
+                    _po2["handled"] = int(_po2.get("handled") or 0) + 1
+                except Exception as _e_po:  # noqa: BLE001
+                    silent_exc(_e_po, where="InfoField::dispatch.per_organ_handled",
+                               level="debug")
             # ★P1修复：记录器官接收脉冲活跃时间（供血管沉默检测）
             try:
                 self._organ_last_active[organ_name] = time.time()
@@ -2553,6 +2571,14 @@ class InfoField(SilentLogMixin):
             self._layer_aggregated_count[layer] = (
                 self._layer_aggregated_count.get(layer, 0) + 1)
             _agg = self._layer_aggregated_count[layer]
+            # ★493.83 刀2（活账 #29）：**第二处 tick 聚合分支也要记 dropped**。
+            #   493.81 追加刀B 只修了 L0 的 100ms 窗口合并（`_TICK_MERGE_WINDOW`），
+            #   这里是**L2/L3 队列拥塞聚合**（493.36 刀2），同样 `return False`
+            #   ⇒ 调用方 continue ⇒ 不进 `_dispatch_handler` ⇒ handled 不计，
+            #   而 matched 已计 ⇒ `ghost = matched - handled - dropped` 再涨。
+            #   证据：`controller.search_stage_completed` matched=63/handled=59/dropped=3 丢 1。
+            #   修法同前：**公式不动**，补记 dropped[`tick_merged_backpressure`]。
+            self._m488_record_drop(str(event_type), "tick_merged_backpressure")
             if _agg == 1 or _agg % 100 == 0:
                 _module_logger.info(
                     f"[背压·聚合] {layer}层 tick 事件拥塞被聚合（非拒绝）累计{_agg}次")
