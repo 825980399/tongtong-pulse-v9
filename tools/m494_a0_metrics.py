@@ -63,6 +63,27 @@ def _ts_of(row: dict) -> float | None:
     return None
 
 
+def _pair_ts(row: dict) -> tuple[float | None, float | None]:
+    """★493.83 刀3：取 `(submitted_at, verdict_at)` 成对时间戳。
+
+    这是 A0「转速（submitted→verdict 端到端耗时）」的唯一数据源。
+    兼容几种等价命名（不同闭环阶段写入的字段名不一致）。
+    """
+    _sub = None
+    _ver = None
+    for _k in ("submitted_at", "submitted_ts", "generated_at", "created_at"):
+        _v = row.get(_k)
+        if isinstance(_v, (int, float)) and _v > 0:
+            _sub = float(_v)
+            break
+    for _k in ("verdict_at", "verdict_ts", "gate_at", "applied_at", "saved_at"):
+        _v = row.get(_k)
+        if isinstance(_v, (int, float)) and _v > 0:
+            _ver = float(_v)
+            break
+    return _sub, _ver
+
+
 def measure(patches: str | None = None, snapshot: str | None = None) -> dict:
     _p = _read_json(patches or _PATCHES)
     _s = _read_json(snapshot or _SNAP) or {}
@@ -85,16 +106,46 @@ def measure(patches: str | None = None, snapshot: str | None = None) -> dict:
     _throughput = len(_within)
     _per_day = round(_throughput / _WINDOW_DAYS, 2) if _throughput else 0.0
 
-    # 转速：需要成对的 submitted/verdict 时间戳，现有补丁池没有 → 不可算
+    # ★493.83 刀3：转速 = 「submitted → verdict」端到端耗时（单位：小时）。
+    #   关键：必须**区分「数据源缺」与「真无样本」**——
+    #     ① 所有条目都取不到成对时间戳 ⇒ `data_source_status="missing_fields"`
+    #        （是闭环没写字段，工具要能说清，而不是记个 None 了事）；
+    #     ② 字段在、但 7 天内 0 条成对样本 ⇒ `"no_samples"`（真的有样本时为 attached）。
+    _pairs: list[float] = []
+    _pair_missing = 0
+    for _r in _rows:
+        if not isinstance(_r, dict):
+            continue
+        _sub, _ver = _pair_ts(_r)
+        if _sub is None or _ver is None or _ver < _sub:
+            _pair_missing += 1
+            continue
+        if _ver >= _cut:
+            _pairs.append(_ver - _sub)
+
     _speed = None
-    _speed_note = ("不可算：补丁池缺少成对 submitted/verdict 时间戳"
-                   f"（applied {len(_applied)} 条，其中无时间 {_undated} 条）")
+    if _pairs:
+        _speed = round(sum(_pairs) / len(_pairs) / 3600.0, 4)
+        _ds_status = "attached"
+        _speed_note = (f"可算：{len(_pairs)} 条成对样本的 submitted→verdict "
+                       f"平均 {_speed} 小时")
+    elif _rows:
+        _ds_status = "missing_fields"
+        _speed_note = (f"数据源缺：{len(_rows)} 条补丁里 {_pair_missing} 条取不到"
+                       f"成对 submitted/verdict 时间戳（闭环未落该字段）")
+    else:
+        _ds_status = "no_samples"
+        _speed_note = "数据源已接入，当前补丁池为空（7 天无样本）"
 
     _caveats: list[str] = []
     if not _applied:
         _caveats.append("补丁池无 applied 条目 → 精度/吞吐不可算（不是 0）")
     if _undated:
         _caveats.append(f"{_undated} 条 applied 无时间戳，未计入 7 天窗口")
+    if _ds_status == "missing_fields":
+        _caveats.append("转速不可算原因=**数据源缺字段**（非「无样本」）")
+    elif _ds_status == "no_samples":
+        _caveats.append("数据源已接入、7 天无样本（非「未接入」）")
     _caveats.append("口径版本 494.a0.v1：跨 criteria_version 禁止直接比较")
     return {
         "criteria_version": _CRITERIA,
@@ -116,9 +167,13 @@ def measure(patches: str | None = None, snapshot: str | None = None) -> dict:
                 "window_days": _WINDOW_DAYS,
                 "definition": f"近 {_WINDOW_DAYS} 天 applied 条数；日均 = value/{_WINDOW_DAYS}",
             },
-            "speed": {                           # 转速 = 闭环一圈耗时（分钟）
-                "value_min": _speed,
-                "definition": "submitted→verdict 端到端耗时（分钟/圈），取 7 天中位",
+            "speed": {                           # 转速 = 闭环一圈耗时（小时）
+                "value_hours": _speed,
+                "sample_count": len(_pairs),
+                # ★493.83 刀3：三态口径——attached（有样本）/ missing_fields（闭环没落字段）/
+                #   no_samples（字段在但 7 天无样本）。**不允许再把「没接入」当「没样本」记 None。**
+                "data_source_status": _ds_status,
+                "definition": "submitted→verdict 端到端耗时（小时/圈），7 天内均值",
                 "note": _speed_note,
             },
         },
@@ -150,7 +205,9 @@ def main() -> int:
           f"（{_m['precision']['applied_within_7d']}/{_m['precision']['applied_total']}）")
     print(f"  吞吐 throughput = {_m['throughput']['value']} 条/7天"
           f"（日均 {_m['throughput']['per_day']}）")
-    print(f"  转速 speed = {_m['speed']['value_min']}（{_m['speed']['note']}）")
+    print(f"  转速 speed = {_m['speed']['value_hours']} 小时/圈"
+          f"（status={_m['speed'].get('data_source_status')}；"
+          f"{_m['speed']['note']}）")
     print(f"\n[m494] 报告 {_p}")
     return 0
 
