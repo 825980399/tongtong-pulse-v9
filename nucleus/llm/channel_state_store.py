@@ -82,7 +82,18 @@ def _load_locked() -> None:
                 if isinstance(_rows, dict):
                     for _k, _v in _rows.items():
                         if isinstance(_v, dict):
-                            _STATES[str(_k)] = dict(_v)
+                            _row = dict(_v)
+                            # ★493.80 刀2（星轨实测：493.79 只改了文件，活体加载后又写回）：
+                            #   `auth_failed + fail_count=0` = **初始化占位**，不是真鉴权失败
+                            #   （scnet 就是这个状态，key 在启动终端没设也会这样）。
+                            #   加载时归一成 `unknown`，并留 `auth_fail_unverified` 标记；
+                            #   之后真实 401/402 会走 note_http_status 记成 auth_failed + fail_count≥1。
+                            if (str(_row.get("state")) == _AUTH_FAILED
+                                    and int(_row.get("fail_count") or 0) == 0):
+                                _row["state"] = "unknown"
+                                _row["last_error"] = (
+                                    "auth_fail_unverified(493.80: fail_count=0 属初始化占位)")
+                            _STATES[str(_k)] = _row
                 _LAST_RESET_MONTH = str(_d.get("last_reset_month") or "")
     except Exception as _e:
         silent_exc(_e, where="m491_channel_state::_load_locked", level="debug")
