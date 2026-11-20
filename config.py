@@ -9712,7 +9712,10 @@ ENABLE_M49310_HONEST_RETURN = True          # 刀6-8 总闸：ok=验证通过 + 
 
 # ── 493.11 批 会话隔离 + control 类型分流 + 影子字段补齐 ──
 # 纪律：会话隔离独立开关**默认先 False/影子**，验证通过后再开，不一步切主；其余默认开。
-ENABLE_M49311_SESSION_ISOLATION = False      # 刀2（P0）：QICA 上下文按 session 分桶（默认影子关）
+# ★493.81 刀2（活账 #17）：**会话隔离转正**——开关打开，QICA 上下文按 session 分桶。
+#   验收口径：只看**真实用户会话**的分桶非空率（可追溯 session_id），
+#   `286/286` 里含 29 条 synthetic 的影子行**不得**当生产证据。
+ENABLE_M49311_SESSION_ISOLATION = True       # 刀2（P0）：QICA 上下文按 session 分桶（493.81 转正）
 ENABLE_M49311_CONTROL_TYPED = True           # 刀3-4：control 按 impl.type 分 emit/config/method
 ENABLE_M49311_SHADOW_FIELDS = True           # 刀5：影子日志字段补齐 + 断网路径落影子
 ENABLE_M49311_CALL_LINES = True              # 刀6：call 边 to_line 补齐（复用 graph_latest.json）
