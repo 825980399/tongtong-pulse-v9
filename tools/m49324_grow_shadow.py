@@ -9,6 +9,7 @@
 
 不写 try/except（避免 cw2 门禁 [4] 把未跟踪 .py 判为静默盲区）。
 """
+import json  # ★493.84 刀3：此前 `json.` 用到但未导入（F821），静默 NameError
 import os
 import sys
 

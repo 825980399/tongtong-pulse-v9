@@ -233,8 +233,12 @@ class PulseEmergencyHandler(BasePulseOrgan):
             做完即算动作完成，**不保证压力解除** —— 真实效果由后续指标判定，
             此处不虚报「已恢复」。
           * cpu_high：只能降并行度。心跳频率归 PulseHeart 管，本器官不越权改。
-          * organ_failure：K1a 真重建（restart_organ）**未实现**（需 orchestrator 句柄）。
-            这里只做 K1b **软恢复**：实例可达（假死）→ 重置状态/清队列/补心跳；
+          * organ_failure：**K1a 已实现**（`main.py::PulseFramework.restart_organ` +
+            本文件 `_m49381_k1a_rebuild`，`:247` 起先调 K1a、失败再回 K1b），
+            **默认关闭**（`config.M49350_K1A_REBUILD_FLAG=False`）；开启后流程为
+            「先 K1a 真重建（反注册旧 cond_ids → stop 旧 → 按登记 spec 造新实例 →
+            重新 register → 失败回滚到旧实例）→ 失败再走 K1b 软恢复」。
+            K1b 软恢复：实例可达（假死）→ 重置状态/清队列/补心跳；
             实例不可达（崩溃）→ 诚实 False + 需人工介入（K1c 认账）。
         """
         if alarm_type in ("energy_critical", "memory_high"):

@@ -27,7 +27,6 @@ from nucleus.const import SystemEvent  # ★493.36：time.tick 合并/聚合判�
 
 import config as _cfg  # ★162批刀1：config 恒可导入（既有 from config import 已证），无条件避免静默 except
 from config import CONCURRENT_COMM, PULSE_LAYER, PULSE_PRIORITY
-from nucleus._silent_except import silent_exc
 from nucleus.logger import (
     get_module_logger,
 )

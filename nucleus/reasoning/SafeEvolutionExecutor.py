@@ -5757,7 +5757,7 @@ class SafeEvolutionExecutor:
                         'Authorization': 'Bearer ' + _api_key}
             from nucleus.ssrf_guard import safe_http_json
             with api_rate_limited(enabled=get_llm_call_config().get("enable_rate_limit", True),
-                                 account_key=account_key_for(api_key, api_url)):
+                                 account_key=account_key_for(_api_key, _api_url)):
                 _ok, _data = safe_http_json(_api_url, method='POST', data=_payload_bytes,
                                             headers=_headers, timeout=get_llm_call_config()["timeout_by_purpose"]["evolution"])
             if not _ok or not isinstance(_data, dict):
@@ -5855,7 +5855,7 @@ class SafeEvolutionExecutor:
             _headers = {'Content-Type': 'application/json; charset=utf-8', 'Authorization': 'Bearer ' + _api_key}
             from nucleus.ssrf_guard import safe_http_json
             with api_rate_limited(enabled=get_llm_call_config().get("enable_rate_limit", True),
-                                 account_key=account_key_for(api_key, api_url)):
+                                 account_key=account_key_for(_api_key, _api_url)):
                 _ok, _data = safe_http_json(_api_url, method='POST', data=_payload_bytes, headers=_headers, timeout=get_llm_call_config()["timeout_by_purpose"]["evolution"])
             if not _ok or not isinstance(_data, dict):
                 return None
