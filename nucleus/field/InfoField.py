@@ -1174,6 +1174,21 @@ class InfoField(SilentLogMixin):
                     # ★P2-87：记录该层·该器官的在途任务（池重建时据此精确递减）
                     self._track_layer_inflight(layer_tag, organ_name, +1)
                     _fut = pool.submit(self._dispatch_handler, pulse, handler, organ_name, mode, layer_tag)
+                    # ★493.80 刀1（**幽灵真根因**，星轨 493.79 否证后重新定位）：
+                    #   `pool.submit` 返回的 future 若被 L0 看门狗 `cancel_futures` 取消，
+                    #   `_dispatch_handler` **根本不会执行** ⇒ 它的 finally 里那处
+                    #   `_event_handled_count += 1` 永远走不到；而 matched 在派发前已计
+                    #   ⇒ `ghost_loss = matched - handled - dropped` 恒 +1。
+                    #   证据：time.tick 每拍 59 dispatch / 58 handled（每拍恒漏 1，不是启动期一次性），
+                    #   controller.open_url 6/5 同样；heart.beat 1311/1311 不漏（未走该路径）。
+                    #   修法：**不改 ghost 公式、不改 dropped 既有口径**，只给被取消的 dispatch
+                    #   补一条 dropped 原因 `future_cancel`（它确实是被主动丢弃的，不是"处理完了"）。
+                    try:
+                        _fut.add_done_callback(
+                            self._m49380_make_cancel_probe(event_type))
+                    except Exception as _cbe:  # noqa: BLE001
+                        silent_exc(_cbe, where="InfoField::publish.cancel_probe",
+                                   level="debug")
                     if event_type == "system.boot":
                         _boot_items.append((organ_name, _fut))
                     if layer_tag == _PULSE_LAYER_L3:
@@ -3715,6 +3730,25 @@ class InfoField(SilentLogMixin):
 
     def _m488_fanout_on(self) -> bool:
         return bool(getattr(_cfg, "ENABLE_M488_FANOUT_STAT", False))
+
+    def _m49380_make_cancel_probe(self, event_type: str):
+        """★493.80 刀1：返回一个 done-callback——future 被 cancel 时补记 dropped。
+
+        为什么不补记 handled：被取消的 dispatch **没有执行业务逻辑**，算「处理完成」
+        会掩盖真问题；记 dropped（`future_cancel`）语义更准，也让
+        `ghost_loss = matched - handled - dropped` 自然归零（**公式未动**）。
+        """
+        _et = str(event_type or "")
+
+        def _probe(_f) -> None:
+            try:
+                if _f.cancelled():
+                    self._m488_record_drop(_et, "future_cancel")
+            except Exception as _e:  # noqa: BLE001
+                silent_exc(_e, where="InfoField::_m49380_cancel_probe",
+                           level="debug")
+
+        return _probe
 
     def _m488_record_drop(self, event_type: str, reason: str) -> None:
         """★488-1：记录一次丢弃（4 类原因：ttl_publish/ttl_dequeue/reject_layer/storm）。"""
