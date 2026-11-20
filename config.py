@@ -9675,10 +9675,10 @@ M49345_FASTPATH_GRAY_PERCENT = 100   # 刀6：fastpath 灰度比例（切主笔�
 # ── 493.46 批 四条断线修复（每条独立回滚开关；关 → 逐字回旧行为）──
 M49346_SILENT_RECOVERY_FLAG = True   # 刀1：静默器官（organ.silent）→ 触发恢复尝试
 M49346_ACTION_AUDIT_REPORT_FLAG = True   # 刀2：日报加动作审计统计段
-# ★493.79 刀3（烛微 493.78 #8）：**死开关已收口删除**。
-#   原 `M49346_SELF_POLLUTION_DOWNWEIGHT_FLAG` 全仓无调用点——自污染降权的真实实现
-#   走 `M49347_DOWNWEIGHT_FIX_FLAG`（见 nucleus/knowledge_access_layer.py），
-#   两个开关并存只会让人误以为改 M49346 能生效。需要回滚时改 M49347。
+# ★493.79 刀3（烛微 493.78 #8）：**死开关已收口删除**（原 493.46 刀3 的自污染降权开关）。
+#   该开关全仓无调用点——自污染降权的真实实现走 `M49347_DOWNWEIGHT_FIX_FLAG`
+#   （见 nucleus/knowledge_access_layer.py），两个开关并存只会让人误以为改它有效。
+#   需要回滚时改 M49347。
 M49346_ORPHAN_CLEANUP_FLAG = True    # 刀4：孤儿事件核对/清理
 
 # ── 493.47 批 深水区三零值类 + 493.46 两处断线修正（每条独立回滚开关；关 → 逐字回旧行为）──

@@ -169,6 +169,10 @@ def mark_http_error(name: str, status_code: int,
             elif status_code in (401, 402):
                 _r["state"] = _AUTH_FAILED
                 _r["next_revive_at"] = 0.0
+                # ★493.79 刀7（账本 #35）：auth_failed 也累加 fail_count，否则
+                #   「fail_count=0 的 auth_failed」无法区分「初始化占位」与「真失败」，
+                #   排查时看不出是否真的请求过（scnet 就是这个状态）。
+                _r["fail_count"] = int(_r.get("fail_count", 0)) + 1
             elif status_code == 403:
                 _r["fail_count"] = int(_r.get("fail_count", 0)) + 1
                 if _r["fail_count"] >= int(_cfg("M491_HTTP_EXHAUST_THRESHOLD", 3)):
