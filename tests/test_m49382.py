@@ -119,6 +119,66 @@ def test_m49382_knife3_rel_or_abs_same_drive():
     assert not os.path.isabs(_got), _got
 
 
+# ══════════ 刀7：渠道熔断 10 次 / 次日 0 点恢复 ══════════
+
+def test_m49382_knife7_break_at_10():
+    """连续失败 10 次 → 熔断（9 次不熔断）。"""
+    from nucleus.llm.channel_health import ChannelHealthTracker as _T
+    _t = _T(circuit_break_threshold=10)
+    for _ in range(9):
+        _t.record("c", False)
+    assert _t.is_available("c") is True, "9 次就熔断了（阈值没生效）"
+    _t.record("c", False)
+    assert _t.is_available("c") is False, "10 次未熔断"
+
+
+def test_m49382_knife7_success_resets_counter():
+    """中间成功 1 次 → 计数清零、不熔断。"""
+    from nucleus.llm.channel_health import ChannelHealthTracker as _T
+    _t = _T(circuit_break_threshold=10)
+    for _ in range(9):
+        _t.record("c", False)
+    _t.record("c", True)
+    assert _t.consecutive_fails("c") == 0
+    _t.record("c", False)
+    assert _t.is_available("c") is True
+    assert _t.consecutive_fails("c") == 1
+
+
+def test_m49382_knife7_open_until_next_day_zero():
+    """`open_until` 必须落在**次日 00:00**，不是 now+300。"""
+    import time as _tm
+    from nucleus.llm.channel_health import (
+        ChannelHealthTracker as _T, _m49382_next_day_zero_ts as _nd)
+    _t = _T(circuit_break_threshold=10)
+    for _ in range(10):
+        _t.record("c", False)
+    _ou = _t.snapshot()["c"]["open_until"]
+    assert abs(_ou - _nd()) < 3.0, f"open_until={_ou} 不等于次日 0 点 {_nd()}"
+    _lt = _tm.localtime(_ou)
+    assert (_lt.tm_hour, _lt.tm_min, _lt.tm_sec) == (0, 0, 0), _lt
+
+
+def test_m49382_knife7_next_day_recovers():
+    """昨天熔断 → 今天视为已恢复（按日判定）。"""
+    import time as _tm
+    from nucleus.llm.channel_health import ChannelHealthTracker as _T
+    _t = _T(circuit_break_threshold=10)
+    for _ in range(10):
+        _t.record("c", False)
+    _t._stats["c"]["open_until"] = _tm.time() - 86400   # 拨到昨天
+    assert _t.is_available("c") is True
+
+
+def test_m49382_knife7_config_threshold_10():
+    import config
+    _h = config.REMOTE_API_CHANNELS["health"]
+    assert int(_h.get("circuit_break_threshold")) == 10
+    assert bool(_h.get("circuit_break_until_next_day")) is True
+    # 同轮熔断保持 3（两层各司其职）
+    assert int(config.M465_LLM_FAIL_STREAK_BREAK) == 3
+
+
 # ══════════ 刀4 / 刀6：口径落盘 ══════════
 
 def test_m49382_knife4_a0_report_exists():

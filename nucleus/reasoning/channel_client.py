@@ -207,6 +207,11 @@ def call_channel(channel: dict, prompt: str, *, api_key: str | None = None,
                 402: "auth_fail",
             }.get(_code491, "http_error")
             _out["body_head"] = _head491
+            # ★493.82 刀7（小林 20:59 裁决）：403 免费额度耗尽**不是永久失效**，
+            #   渠道级熔断会到「次日 00:00」自动恢复。这里显式给 hint，
+            #   避免小林/日志读者误以为渠道挂了。
+            if _code491 == 403:
+                _out["recover_hint"] = "次日 00:00 自动恢复（免费额度按日重置）"
         _out["error"] = "HTTP %s" % exc.code
         # ★491-3：把 HTTP 错误按状态码记进渠道状态账本（独立开关，纯旁路）。
         #   429 是临时限流，绝不误标额度耗尽；探测请求不记账（491-4）。

@@ -2118,9 +2118,14 @@ REMOTE_API_CHANNELS = {
 
     # ── 渠道健康度参数（内存缓存，不持久化）──
     "health": {
-        # 连续失败达到该次数 → 暂时熔断（跳过该渠道）
-        "circuit_break_threshold": 3,
-        # 熔断持续秒数，到期后放行重试（半开）
+        # ★493.82 刀7（小林 2026-11-20 20:59 裁决）：连续失败 **10** 次才熔断。
+        #   原 3 次太敏感（免费渠道偶发抖动就熔断），实测 20:52-20:58 白烧 48 次。
+        "circuit_break_threshold": 10,
+        # ★493.82 刀7：**按日熔断** —— 熔断到**次日 00:00**（免费额度次日重置后可用）。
+        #   原「固定 300 秒」会让当天额度耗尽的渠道 5 分钟一轮反复重试（48 次就是这么来的）。
+        #   False 可回滚成旧的固定秒数语义。
+        "circuit_break_until_next_day": True,
+        # 仅当 circuit_break_until_next_day=False 时生效（回滚用）
         "circuit_break_seconds": 300,
         # 成功率滑动窗口大小
         "window_size": 10,

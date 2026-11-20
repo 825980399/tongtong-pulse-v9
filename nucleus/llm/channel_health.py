@@ -19,6 +19,21 @@ import time
 from nucleus._silent_except import silent_exc
 
 
+def _m49382_next_day_zero_ts(now: float | None = None) -> float:
+    """★493.82 刀7（小林 2026-11-20 20:59 裁决）：**次日 00:00:00** 的本地时间戳。
+
+    为什么不用「固定 300 秒」：免费渠道当天额度耗尽（403 Free quota exhausted）后，
+    5 分钟就放行 ⇒ 又被拉起来继续打已耗尽的渠道 ⇒ 跨轮累计到 48 次空烧
+    （20:52-20:58 现场实测）。改成「熔断到次日 0 点」，既止损又不浪费次日
+    免费额度重置后可以再用的机会。
+    """
+    _now = time.time() if now is None else float(now)
+    _lt = time.localtime(_now)
+    _today_zero = time.mktime(
+        (_lt.tm_year, _lt.tm_mon, _lt.tm_mday, 0, 0, 0, 0, 0, -1))
+    return _today_zero + 86400.0
+
+
 class ChannelHealthTracker:
     """渠道健康度跟踪器（内存态、线程安全）。"""
 
@@ -27,10 +42,14 @@ class ChannelHealthTracker:
         window_size: int = 10,
         circuit_break_threshold: int = 3,
         circuit_break_seconds: float = 300.0,
+        circuit_break_until_next_day: bool = True,
     ) -> None:
         self.window_size = window_size
         self.circuit_break_threshold = circuit_break_threshold
         self.circuit_break_seconds = circuit_break_seconds
+        # ★493.82 刀7：True ⇒ 熔断到**次日 0 点**（默认，按小林裁决）；
+        #   False ⇒ 回退旧的「固定 circuit_break_seconds」（灰度/回滚开关）。
+        self.circuit_break_until_next_day = bool(circuit_break_until_next_day)
         self._lock = threading.Lock()
         # name -> {"success": int, "fail": int, "consecutive_fail": int,
         #          "total_latency": float, "calls": int, "open_until": float}
@@ -65,16 +84,43 @@ class ChannelHealthTracker:
                 s["fail"] += 1
                 s["consecutive_fail"] += 1
                 if s["consecutive_fail"] >= self.circuit_break_threshold:
-                    s["open_until"] = time.time() + self.circuit_break_seconds
+                    # ★493.82 刀7：熔断到**次日 0 点**（不再固定 300 秒）
+                    if self.circuit_break_until_next_day:
+                        s["open_until"] = _m49382_next_day_zero_ts()
+                        s["break_reason"] = (
+                            f"连续失败 {s['consecutive_fail']} 次熔断，"
+                            f"**次日 00:00 自动恢复**（免费额度次日重置）")
+                    else:
+                        s["open_until"] = time.time() + self.circuit_break_seconds
+                        s["break_reason"] = (
+                            f"连续失败 {s['consecutive_fail']} 次熔断，"
+                            f"{self.circuit_break_seconds:.0f}s 后半开")
 
     # ---------- 读 ----------
     def is_available(self, name: str) -> bool:
-        """渠道当前是否可用（未熔断或熔断已到期）。"""
+        """渠道当前是否可用（未熔断或熔断已到期）。
+
+        ★493.82 刀7：按日熔断时加**双重判定**——`open_until` 已过，或
+        「熔断日期 ≠ 今天」（跨日视为恢复）。后者防「进程跨天运行时
+        `open_until` 因时钟/夏令时微差差几毫秒仍然不可用」。
+        """
         with self._lock:
             s = self._stats.get(name)
             if not s:
                 return True
-            return time.time() >= s.get("open_until", 0.0)
+            _ou = float(s.get("open_until", 0.0) or 0.0)
+            if _ou <= 0:
+                return True
+            _now = time.time()
+            if _now >= _ou:
+                return True
+            if self.circuit_break_until_next_day:
+                _a, _b = time.localtime(_now), time.localtime(_ou)
+                # **只有「今天已经晚于 open_until 所在日」才算跨日恢复**；
+                #   `open_until` 在明天时今天当然不可用（初版写 `!=` 导致熔断形同失效）。
+                if (_a.tm_year, _a.tm_yday) > (_b.tm_year, _b.tm_yday):
+                    return True
+            return False
 
     def success_rate(self, name: str) -> float:
         """成功率（无调用记录时返回 1.0，视为健康）。"""
@@ -98,18 +144,31 @@ class ChannelHealthTracker:
             return int(s["consecutive_fail"]) if s else 0
 
     def snapshot(self) -> dict:
-        """全量健康度快照（日志 / 诊断用）。"""
+        """全量健康度快照（日志 / 诊断用）。
+
+        ★493.82 刀7：补 `open_until` / `break_reason`——否则日志里只能看到
+        `available=False`，看不出「是熔断到次日 0 点」还是「永久失效」。
+        """
         with self._lock:
-            return {
-                k: {
+            _now = time.time()
+            _out = {}
+            for k, v in self._stats.items():
+                _ou = float(v.get("open_until", 0.0) or 0.0)
+                _avail = _now >= _ou
+                if not _avail and self.circuit_break_until_next_day and _ou > 0:
+                    _a, _b = time.localtime(_now), time.localtime(_ou)
+                    if (_a.tm_year, _a.tm_yday) > (_b.tm_year, _b.tm_yday):
+                        _avail = True
+                _out[k] = {
                     "success_rate": (v["success"] / v["calls"]) if v["calls"] else 1.0,
                     "avg_latency": (v["total_latency"] / v["calls"]) if v["calls"] else 0.0,
                     "consecutive_fail": v["consecutive_fail"],
                     "calls": v["calls"],
-                    "available": time.time() >= v.get("open_until", 0.0),
+                    "available": _avail,
+                    "open_until": _ou,
+                    "break_reason": v.get("break_reason", ""),
                 }
-                for k, v in self._stats.items()
-            }
+            return _out
 
     def reset(self, name: str | None = None) -> None:
         """清零指定渠道（或全部）健康度。"""
@@ -147,8 +206,11 @@ def _build_tracker_from_config() -> ChannelHealthTracker:
         _h = (getattr(_cfg, "REMOTE_API_CHANNELS", None) or {}).get("health", {}) or {}
         _kw = {
             "window_size": int(_h.get("window_size", 10)),
-            "circuit_break_threshold": int(_h.get("circuit_break_threshold", 3)),
+            "circuit_break_threshold": int(_h.get("circuit_break_threshold", 10)),
             "circuit_break_seconds": float(_h.get("circuit_break_seconds", 300)),
+            # ★493.82 刀7：按日熔断（默认 True）；False 回退固定秒数
+            "circuit_break_until_next_day": bool(
+                _h.get("circuit_break_until_next_day", True)),
         }
     except Exception as _e:
         silent_exc(_e, where="channel_health::_build_tracker_from_config",
