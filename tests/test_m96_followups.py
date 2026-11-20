@@ -637,9 +637,11 @@ class TestM96ChannelPriority(unittest.TestCase):
         by_prio = sorted([c for c in self.ch
                           if isinstance(c[2], int) and c[2] < 90],
                          key=lambda c: c[2])
-        self.assertEqual(by_prio[-1][0], "deepseek",
-                         "收费官方 API 必须是全池末位（兜底）")
-        _paid = {"deepseek"}
+        # ★493.77 返工：493.72 刀8 把 scnet-tokenplan 也定为**付费兜底**
+        #   （priority=13，与 deepseek 并列末位）⇒ 末位允许二者之一，不能写死 deepseek。
+        _paid = {"deepseek", "scnet-tokenplan"}
+        self.assertIn(by_prio[-1][0], _paid,
+                      "全池末位必须是付费兜底（deepseek / scnet-tokenplan）")
         _top7 = [c[0] for c in by_prio if c[2] <= 7]
         self.assertEqual([n for n in _top7 if n in _paid], [],
                          "前 7 优先级内不得出现付费渠道")
