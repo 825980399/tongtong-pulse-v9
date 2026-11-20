@@ -2512,6 +2512,16 @@ class InfoField(SilentLogMixin):
             if _now_t - _last_t < _TICK_MERGE_WINDOW:
                 self._layer_aggregated_count[layer] = (
                     self._layer_aggregated_count.get(layer, 0) + 1)
+                # ★493.81 追加刀B（**幽灵真根因**，星轨 493.80 否证后第 3 次定位）：
+                #   被合并掉的这条 time.tick **不会进 `_dispatch_handler`**（调用方
+                #   `continue`）⇒ handled 不计数；而 matched 在派发前已计
+                #   ⇒ `ghost = matched - handled - dropped` 恒 +1，且 **dropped 一直是 0**
+                #   （原注释「不计入背压 reject 统计」指的是 `_layer_rejected_count`，
+                #     不是事件账本 `_event_dropped` —— 两回事）。
+                #   证据：time.tick 每拍恒漏 1、heart.beat 1311/1311 不漏（只对 TIME_TICK 合并）。
+                #   修法：合并即「已处理（结论=聚合丢弃）」，补记 dropped[`tick_merged`]，
+                #   **ghost 公式一字未动**；背压 reject 统计口径也未动。
+                self._m488_record_drop(str(event_type), "tick_merged")
                 return False
             self._tick_merge_ts[organ_name] = _now_t
         _limit = self._layer_queue_limits.get(layer, 0)
