@@ -58,6 +58,43 @@ def _m49372_console_is_own() -> bool:
         return False
 
 
+def _m49381_console_ready() -> tuple[bool, str]:
+    """★493.81 追加刀A（星轨 14:51 现场）：硬验证「控制台**确实存在且可写**」。
+
+    为什么不再用 `_m49372_console_is_own()` 做主判据：它靠
+    `os.getppid() not in GetConsoleProcessList()` 判「独立控制台」，但**父进程已退出时**
+    `getppid()` 返回的是已死的 pid（或 0/1），**恒不在列表 ⇒ 恒判 True**
+    ⇒ 盲目重绑 `CONOUT$`，而新控制台窗口可能根本没显示/输出丢失
+    ⇒ 既无可见窗口（横幅进不去）、stdin 又被 spawn 设成 DEVNULL ⇒ 用户无法 Ctrl+C。
+    （14:51:27 pid42092→pid8108 复现，`logs/boot_crash.log` mtime 14:34 早于重启时刻，
+    证明接班人 stdout 没进文件也没进窗口。）
+
+    判据改为三条**可观测事实**，全过才算「控制台可用」：
+      ① `GetConsoleWindow() != 0`（真的有窗口句柄）
+      ② `CONOUT$` 能打开且能 flush（真的可写，不是坏句柄）
+      ③ `SetConsoleTitleW` 成功（真的能操作该窗口）
+    """
+    try:
+        import ctypes
+        _k = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        if not _k.GetConsoleWindow():
+            return False, "no_hwnd"
+        try:
+            with open("CONOUT$", "w", encoding="utf-8", buffering=1) as _f:
+                _f.write("")
+                _f.flush()
+        except Exception as _e_w:  # noqa: BLE001
+            silent_exc(_e_w, where="main.py::_m49381_console_ready.write",
+                       level="debug")
+            return False, "conout_write_fail"
+        if not _k.SetConsoleTitleW(f"{config.SYSTEM_NAME} 接班人进程"):
+            return False, "set_title_fail"
+        return True, "ok"
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="main.py::_m49381_console_ready", level="debug")
+        return False, f"error_{type(_e).__name__}"
+
+
 def _m473_rebind_restart_stdout() -> None:
     """仅在接班进程内生效；正常手动启动一字不改。
 
@@ -77,11 +114,31 @@ def _m473_rebind_restart_stdout() -> None:
             return
         if _sys473.platform != "win32":
             return
-        if not _m49372_console_is_own():
-            # 没有独立控制台 ⇒ 重绑会重演 233，保持文件句柄（横幅进 boot_crash.log）
-            silent_exc(RuntimeError("493.72: 无独立控制台，保持 Popen 文件句柄"),
-                       where="main.py::_m473_rebind_restart_stdout:no_own_console",
-                       level="debug")
+        # ★493.81 追加刀A：改为**硬验证 + AllocConsole 兜底**（见 _m49381_console_ready 说明）。
+        #   不再用 getppid 判归属（父进程已退出时恒判 True）。
+        _ready, _why = _m49381_console_ready()
+        if not _ready:
+            # 兜底①：显式分配一个新控制台并前台化（CREATE_NEW_CONSOLE 的窗口可能没显示）
+            try:
+                import ctypes as _ct
+                _k = _ct.windll.kernel32  # type: ignore[attr-defined]
+                if _k.AllocConsole():
+                    _k.SetConsoleTitleW(f"{config.SYSTEM_NAME} 接班人进程")
+                    try:
+                        _k.SetForegroundWindow(_k.GetConsoleWindow())
+                    except Exception as _e_fg:  # noqa: BLE001
+                        silent_exc(_e_fg, where="main.py::rebind.foreground",
+                                   level="debug")
+                    _ready, _why = _m49381_console_ready()
+                    if _ready:
+                        _why = "allocated"
+            except Exception as _e_ac:  # noqa: BLE001
+                silent_exc(_e_ac, where="main.py::rebind.AllocConsole", level="debug")
+        if not _ready:
+            # 兜底②：仍不可用 ⇒ 保持 Popen 的 boot_crash.log 文件句柄（绝不因打印崩）
+            silent_exc(RuntimeError(f"493.81: 控制台不可用({_why})，保持文件句柄"),
+                       where="main.py::_m473_rebind_restart_stdout:no_console",
+                       level="warning")
             return
         # 有独立新控制台 ⇒ 重开自己的 CONOUT$/CONIN$（父进程退出不影响）
         _out = open("CONOUT$", "w", encoding="utf-8", buffering=1)  # noqa: SIM115
