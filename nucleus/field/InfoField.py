@@ -1503,11 +1503,21 @@ class InfoField(SilentLogMixin):
             #   等于自己制造并发泄漏。默认 PULSE_DEADLINE_ENABLED=False 只观测不丢。
             _dl_drop, _dl_ms = self._m483_deadline_check(pulse, layer_tag)
             if _dl_drop:
+                # ★493.79 刀1（幽灵 handled 侧根因）：提前 return 的 dispatch 也须计 handled，
+                #   否则 matched 已计、handled 未计 ⇒ ghost 每拍 +1（公式未动）。
+                self._m49379_mark_handled(pulse.get("event_type", ""), organ_name,
+                                          "deadline")
                 return                  # finally 照常收尾，handler 不执行
             # ★487-5：出队 TTL —— tick 类脉冲入队 >5s 直接丢弃，不执行 handler。
             #   放在 try 内、deadline 判定之后、handler 调用之前（与 483 deadline 同模式：
             #   提前 return 交给 finally 收尾，_l0_inflight 等计数不漏减）。
             if self._m487_dequeue_ttl_drop(pulse):
+                # ★493.79 刀1（**time.tick 恒丢 1 的真根因**）：tick 类入队 >5s 被 TTL 丢弃时
+                #   直接 return，handler 不执行 ⇒ 1584 处的 handled+1 永远走不到，
+                #   而 matched 在派发前已计 ⇒ ghost 恒 +1。这里补计 handled（语义：
+                #   「该 dispatch 已有结论=放弃」），**不改 ghost 公式、不改 dropped 口径**。
+                self._m49379_mark_handled(pulse.get("event_type", ""), organ_name,
+                                          "ttl")
                 return
             _dl_start_ns = time.time_ns()
             # ★P1-2修复：明确标注串行路由为预留功能，当前版本统一使用并行分发
@@ -2762,6 +2772,33 @@ class InfoField(SilentLogMixin):
         except Exception as _e:  # noqa: BLE001
             silent_exc(_e, where="InfoField::_m49364_d5_on", level="debug")
             return False
+
+    def _m49379_mark_handled(self, event_type: str, organ_name: str,
+                             why: str) -> None:
+        """★493.79 刀1：为「提前 return 的 dispatch」补计 handled + 诊断列。
+
+        `why`：`ttl`（入队超时丢弃）/ `deadline`（deadline 丢弃）。
+        统计口径：并入 `_total_handled` / `_event_handled_count`（与正常路径一致），
+        另在 per-organ 记 `handled`/`ttl_dropped`/`deadline_dropped` 便于点名。
+        """
+        try:
+            with self._handled_lock:
+                self._total_handled += 1
+                if self._m488_ledger_on() or self._m488_fanout_on():
+                    _et = str(event_type or "")
+                    with self._m488_lock:
+                        self._event_handled_count[_et] = (
+                            self._event_handled_count.get(_et, 0) + 1)
+            if self._m49364_d5_on():
+                _po = self._m49364_per_organ.setdefault(
+                    str(organ_name or "unknown"),
+                    {"matched": 0, "dispatched": 0,
+                     "reject_none": 0, "reject_concurrency": 0})
+                _po["handled"] = int(_po.get("handled") or 0) + 1
+                _key = "ttl_dropped" if why == "ttl" else "deadline_dropped"
+                _po[_key] = int(_po.get(_key) or 0) + 1
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="InfoField::_m49379_mark_handled", level="debug")
 
     def get_per_organ_attribution(self, top: int = 20) -> dict:
         """★493.64 刀5：per-organ 归因——「matched 了但没 dispatch」点名到器官。
