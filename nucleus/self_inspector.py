@@ -5378,7 +5378,26 @@ class SelfInspector(SilentLogMixin):
                          or '_schedule_' in body or '_schedule_next' in body)
         if not _has_periodic:
             return
-        _has_guard = ('_in_progress' in body or '_is_running' in body or '_busy' in body)
+        # ★493.82 刀1（活账 #28 **根治**，烛微/星轨 493.81 遗留）：等价重入守卫识别。
+        #   原判据只认 `_in_progress` / `_is_running` / `_busy` 三个**布尔标志**；
+        #   而 `PulseHeart._schedule_next_beat` 用的是
+        #     「`_timer_lock` 串行化 + `_next_timer` 对象同一性 + `_m396_timer_alive` 存活判定」，
+        #   **同样是防重入**，却被判「缺守卫」：
+        #     self_inspector 报 `periodic_task_no_reentry`（severity=medium）
+        #     → 不在 `_LOCAL_FIXABLE_TYPES` → 转 LLM
+        #     → LLM 按建议文案（本文件 _generate_fix_suggestion）原样加 `_in_progress`
+        #     → 副本验证失败（缩进 8→0 / 缺 modified_code）→ 不入池 → 问题仍在 → 下轮再报。
+        #   这就是「人工废弃 2 次、29 分钟后必回」的完整闭环（废弃补丁只清产物、不清判据）。
+        #   修法：把「锁 / Timer 对象同一性 / 存活判定」也认作守卫，从源头掐掉误报。
+        #   注意：**不能**只靠 493.81 的 `_m49381_purge_in_progress`（它让子串
+        #   `_in_progress` 恰好命中而"意外闭嘴"，属巧合，清掉调用就复活）。
+        _has_guard = (
+            '_in_progress' in body or '_is_running' in body or '_busy' in body
+            or '_timer_lock' in body or '_next_timer' in body
+            or '_m396_timer_alive' in body
+            or 'is_alive()' in body
+            or ('acquire(' in body and 'release(' in body)
+        )
         if _has_guard:
             return
         suggestion = self._generate_fix_suggestion("periodic_task_no_reentry", file_path, method, start_line)

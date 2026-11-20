@@ -298,7 +298,14 @@ def detect_code_optimization(code: Any) -> list[dict[str, Any]]:
 #      实测仓内 32 处里 9 处属此类，偏差方向是"多算"，不会把真问题判成修好。
 
 #: 重入守卫标志名（与 `self_inspector._check_periodic_task_no_reentry` 同源同值）
-_M446_REENTRY_GUARD: tuple[str, ...] = ("_in_progress", "_is_running", "_busy")
+#: ★493.82 刀1（活账 #28 根治）：除三个**布尔标志**外，把「锁 / Timer 对象同一性 /
+#:   存活判定」也认作守卫——否则 `PulseHeart._schedule_next_beat`（用 `_timer_lock`
+#:   + `_next_timer` 同一性 + `_m396_timer_alive`）会被两侧同源判成「无守卫」，
+#:   导致「问题仍在」稳定复现、补丁永远过不了 `problem_gone` 闸。
+_M446_REENTRY_GUARD: tuple[str, ...] = (
+    "_in_progress", "_is_running", "_busy",
+    "_timer_lock", "_next_timer", "_m396_timer_alive", "is_alive",
+)
 
 #: 构造器不是周期任务（同源 `self_inspector._M356_NO_REENTRY_SKIP`）
 _M446_REENTRY_SKIP: frozenset[str] = frozenset(
