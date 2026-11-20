@@ -55,11 +55,21 @@ def _patch_urlopen(monkeypatch, exc: Exception) -> None:
     def _raise(*_a, **_k):
         raise exc
 
+    # ★493.79：`ssrf_guard._m480_get_opener()` 已改用 `build_opener(_M480NoRedirect)`
+    #   （禁跟随重定向），旧桩只提供 urlopen ⇒ AttributeError。
+    class _FakeOpener:
+        def open(self, *_a, **_k):
+            raise exc
+
     fake = types.SimpleNamespace(
-        request=types.SimpleNamespace(Request=urllib.request.Request, urlopen=_raise),
+        request=types.SimpleNamespace(Request=urllib.request.Request,
+                                      urlopen=_raise,
+                                      build_opener=lambda *_a, **_k: _FakeOpener()),
         error=urllib.error,
     )
     monkeypatch.setattr(SSRF, "urllib", fake)
+    # 清掉可能已缓存的 opener，否则不会走新桩
+    monkeypatch.setattr(SSRF, "_M480_OPENER", None, raising=False)
     monkeypatch.setattr(SSRF, "is_safe_http_url", lambda _u: (True, ""))
     # 不写生产埋点文件
     monkeypatch.setattr(PAT, "begin", lambda *_a, **_k: "")
