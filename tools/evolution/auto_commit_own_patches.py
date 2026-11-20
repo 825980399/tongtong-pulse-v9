@@ -236,6 +236,22 @@ def auto_commit_own_patches(dry_run: bool = False) -> dict:
     base["last_failures"] = result["failures"]
     if not dry_run:
         save_baseline(base)
+    # ★493.80 刀3（活账 #25 第四段）：**提交回执落盘**——闭环可追溯。
+    #   本批先落本地回执（`commit_receipts.jsonl`），推送走 #15 流程债。
+    if result["own_committed"] and not dry_run:
+        try:
+            _rp = os.path.join(_ROOT, "data", "state", "commit_receipts.jsonl")
+            os.makedirs(os.path.dirname(_rp), exist_ok=True)
+            _row = {"ts": _now(),
+                    "head": _run_git(["rev-parse", "HEAD"]).stdout.strip(),
+                    "committed": [x.get("file") for x in result["own_committed"]],
+                    "failures": result["failures"],
+                    "marker_consumed": sorted(_marked)}
+            with open(_rp, "a", encoding="utf-8") as _rf:
+                _rf.write(json.dumps(_row, ensure_ascii=False) + "\n")
+        except Exception as _re:  # noqa: BLE001
+            silent_exc(_re, where="auto_commit_own_patches.receipt", level="warning")
+
     # ★493.77 刀8（推送兜底③）：收口提交后**醒目打印 + 尽力企业微信通知**，
     #   避免「改成功但没通知也没提交」（旧进程历史遗留改动就是这么丢的）。
     _n = len(result["own_committed"])

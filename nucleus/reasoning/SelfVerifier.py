@@ -29,8 +29,17 @@ class SelfVerifier(SilentLogMixin):
         self._verify_file = os.path.join(self._patch_dir, "pending_verification.json")
         os.makedirs(self._patch_dir, exist_ok=True)
 
-    def mark_pending(self, applied_count: int):
-        """补丁应用后写入待验证标记"""
+    def mark_pending(self, applied_count: int, files=None):
+        """补丁应用后写入待验证标记。
+
+        ★493.80 刀3（活账 #25）：**协议断裂修复**——生产只写本文件（记数量），
+        auto_commit 只读 `pending_commit_marker.json`（记文件列表），两套不互通
+        ⇒ apply 成功的补丁永远进不了收口。这里在写 verify 的同时，**联动**写
+        auto_commit 的 marker（带文件列表），两段协议用同一份"待收口"事实。
+
+        原子性：先写 marker（能被 auto_commit 消费），再写 verify（验证状态）；
+        任一失败不影响补丁已应用的既成事实，只记日志。
+        """
         data = {
             "applied_count": applied_count,
             "verified": False,
@@ -38,7 +47,18 @@ class SelfVerifier(SilentLogMixin):
             "last_attempt_at": 0,
             "rolled_back": False,  # ★修复: 每次待验证只自动回退一次，防误退历史好补丁
             "rollback_failed_reason": "",  # ★第159批 D-3：回滚失败原因留痕（缺省空）
+            "pending_files": list(files or []),
         }
+        # ① 先联动写 auto_commit 的「待收口」marker（协议统一的关键一步）
+        if files:
+            try:
+                from tools.evolution.auto_commit_own_patches import mark_pending as _mk
+                data["commit_marker"] = _mk(
+                    list(files), patch_ids=[f"applied_count={int(applied_count)}"])
+            except Exception as _e:  # noqa: BLE001
+                silent_exc(_e, where="SelfVerifier::mark_pending.marker",
+                           level="warning")
+                data["commit_marker"] = {"error": type(_e).__name__}
         safe_write_json(self._verify_file, data, indent=2)
 
     def has_rolled_back(self) -> bool:
