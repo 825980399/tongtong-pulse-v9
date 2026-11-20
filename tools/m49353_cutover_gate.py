@@ -199,13 +199,41 @@ def _gate3() -> tuple[bool, str]:
     _false = sum(1 for _r in _rows if str(_r.get("human_label")).strip() == "false")
     _partial = sum(1 for _r in _rows if str(_r.get("human_label")).strip() == "partial")
     _err = (_false + 0.5 * _partial) / _n
-    _ok = _n >= 90 and _err < 0.05 and (_partial / _n) <= 0.10
+    # ★493.83 刀7（活账 #1 ①）：**provenance 判据**——只查「reviewed_by 不是实现者」
+    #   等于一人标也放行。现在要求：
+    #     ① 每条有效样本必须有 `reviewed_at`（否则无法判断何时标的、无法重放）；
+    #     ② 要么有第二评审人交叉记录（`re_reviewed_by` 非空），要么**显式登记**
+    #        「单评审已接受」口径文件（口径先钉死，不允许默认放行）。
+    _prov_no_at = sum(1 for _r in _rows if _r.get("reviewed_at") is None)
+    _prov_re = sum(1 for _r in _rows
+                   if str(_r.get("re_reviewed_by") or "").strip())
+    _accept_p = os.path.join(_DATA, "monitor", "gate3_single_review_accepted.json")
+    _single_accepted = False
+    _accept_note = ""
+    try:
+        if os.path.isfile(_accept_p):
+            with open(_accept_p, encoding="utf-8", errors="replace") as _f:
+                _ad = json.load(_f)
+            if isinstance(_ad, dict):
+                _single_accepted = bool(_ad.get("accepted"))
+                _accept_note = str(_ad.get("reason") or "")[:60]
+    except Exception as _e_ac:  # noqa: BLE001
+        silent_exc(_e_ac, where="m49353_cutover_gate.provenance_accept",
+                   level="debug")
+    _prov_ok = (_prov_no_at == 0) and (_prov_re > 0 or _single_accepted)
+    _ok = (_n >= 90 and _err < 0.05 and (_partial / _n) <= 0.10 and _prov_ok)
     # ★493.57：machine_labeled_correct=None 是「未标注」不是「机器判错」
     _machine_known = sum(1 for _r in _rows
                          if _r.get("machine_labeled_correct") is not None)
+    _prov_txt = (f"；provenance：reviewed_at 缺 {_prov_no_at} 条，"
+                 f"第二评审 {_prov_re}/{_n}"
+                 + (f"，单评审已接受（{_accept_note}）" if _single_accepted else "")
+                 + ("；**不达标**（补 reviewed_at + 补复评或登记单评审口径）"
+                    if not _prov_ok else "；达标"))
     return _ok, (f"样本 {_n}/90，error={_err:.1%}（<5%），partial={_partial / _n:.1%}（≤10%）；"
                  f"机器基线已标注 {_machine_known}/{_n}（None 不计判错）"
-                 f"{'' if _ok else ' —— 样本不足或超阈'}" + _excl)
+                 f"{'' if _ok else ' —— 样本不足/超阈/provenance 不达标'}"
+                 f"{_prov_txt}" + _excl)
 
 
 # ── 4 灰度 S4（★493.58 刀2：只认人工标签，不读 auto passed） ──
