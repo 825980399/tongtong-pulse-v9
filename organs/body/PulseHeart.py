@@ -446,6 +446,34 @@ class PulseHeart(BasePulseOrgan):
 
     # ========== 心跳定时器 ==========
 
+    def _m49381_purge_in_progress(self) -> bool:
+        """★493.81 追加刀C（活账 #28）：**中和曈曈反复注入的 `_in_progress` 补丁**。
+
+        背景：14:51 曈曈自应用补丁给本类 `_schedule_next_beat` 加方法级
+        `_in_progress` 重入守卫（493.80 刀4 已人工废弃过一次，29 分钟后又被加回来）。
+        该补丁的危害：`_in_progress=True` 时 `return False`，调用方会误读为
+        「Timer 链存活」，而实际**下一拍没人安排 ⇒ 心跳停摆**；且它没有 try/finally，
+        异常时永久 True。
+
+        本函数在 `_schedule_next_beat` **入口**做运行时自愈：只要发现实例上存在
+        `_in_progress`（无论谁注入的），立即删除并告警——**补丁被注入也立刻失效**，
+        不依赖「找到触发源」这个更慢的根治路径（触发源定位见交付报告）。
+
+        返回 True 表示本拍清理过残留。
+        """
+        try:
+            if "_in_progress" in self.__dict__:
+                _v = self.__dict__.pop("_in_progress", None)
+                self._log(LogLevel.WARNING,
+                          f"[493.81刀C] 检测到自主补丁注入的 _in_progress={_v}，"
+                          f"已清理（该标志会误判链存活导致心跳停摆）",
+                          error_code="m49381_purge_in_progress")
+                return True
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseHeart::_m49381_purge_in_progress",
+                       level="debug")
+        return False
+
     def _schedule_next_beat(self) -> bool:
         """安排下一次心跳，返回是否新建了 Timer。
 
@@ -455,6 +483,8 @@ class PulseHeart(BasePulseOrgan):
    同时 interval 有下限兜底，避免 interval <= 0 导致 Timer 立即 fire 形成调度风暴。
 3. 防僵尸：Timer 启动失败时先 cancel 再复位槽位，避免残留半启动线程让后续救援误判链路存活。
 """
+        # ★493.81 追加刀C：先中和可能被自主补丁注入的 `_in_progress`（见函数说明）
+        self._m49381_purge_in_progress()
         MIN_INTERVAL = 0.5
 
         with self._timer_lock:
