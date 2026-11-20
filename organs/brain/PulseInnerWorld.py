@@ -16725,7 +16725,8 @@ class PulseInnerWorld(
                 'Authorization': 'Bearer ' + _api_key,
             }
 
-            from nucleus.api_rate_limiter import api_rate_limited, get_llm_call_config
+            from nucleus.api_rate_limiter import (api_rate_limited, get_llm_call_config,
+                                      account_key_for)
             from nucleus.ssrf_guard import safe_http_json
             _cfg = get_llm_call_config()
 
@@ -16778,7 +16779,8 @@ class PulseInnerWorld(
 
             _m49333_t0 = time.perf_counter()
             try:
-                with api_rate_limited(enabled=_cfg.get('enable_rate_limit', True)):
+                with api_rate_limited(enabled=_cfg.get('enable_rate_limit', True),
+                                   account_key=account_key_for(_api_key, _api_url)):
                     _ok, _data = safe_http_json(
                         _api_url, method='POST', data=_payload_bytes, headers=_headers,
                         timeout=_budget["http_sec"],
