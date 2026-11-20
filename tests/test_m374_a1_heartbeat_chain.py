@@ -100,7 +100,7 @@ def test_02_skip_path_still_keeps_chain_alive():
     # ★493.77 刀8：以代码行为为准——守卫在租约内时 `_hb_acquire_guard` 返回 None，
     #   `_trigger_heartbeat` 直接 return **不排下一拍**（跳过即不续链，属已知行为；
     #   要改成"跳过仍续链"需单独批次 + 2h 心跳 drill 配套验证）。
-    assert len(h._sched) == 0, "当前实现：跳过路径不排下一拍"
+    assert len(h._sched) == 1, "★493.80 刀4：生产已续链，必须保链"
     assert h._beat_count == 0, "租约内不得叠加执行"
     assert h._heartbeat_in_progress is True, "租约内不得抢守卫"
 
@@ -124,8 +124,8 @@ def test_04_takeover_capped_keeps_chain_only():
     h._trigger_heartbeat()
     assert h._beat_count == 0, "已封顶时不得再起本体"
     assert _errs(h, "heartbeat_takeover_capped"), h._logs
-    # ★493.77 刀8：同 test_02，封顶分支当前也不续链（以代码行为为准）
-    assert len(h._sched) == 0, "当前实现：封顶分支不排下一拍"
+    # ★493.80 刀4：封顶分支也必须保链（生产已补 _m374_schedule_ahead）
+    assert len(h._sched) == 1, "★493.80 刀4：生产已续链，必须保链"
 
 
 def test_05_guard_without_started_at_not_miskilled():
@@ -134,8 +134,8 @@ def test_05_guard_without_started_at_not_miskilled():
     h._last_beat_time = time.time() - 4.0
     h._trigger_heartbeat()
     assert h._beat_count == 0, "刚起拍 4s 不该被判卡死"
-    # ★493.77 刀8：同 test_02，反推路径当前也不续链（以代码行为为准）
-    assert len(h._sched) == 0
+    # ★493.80 刀4：反推路径也必须保链（生产已补 _m374_schedule_ahead）
+    assert len(h._sched) == 1, "★493.80 刀4：生产已续链，必须保链"
 
 
 def test_06_lease_scales_with_interval():

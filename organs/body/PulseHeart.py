@@ -531,7 +531,20 @@ class PulseHeart(BasePulseOrgan):
         # 这样可避免上一拍尚未进入执行时，下一拍已被唤醒并竞争守卫，降低 periodic_task_no_reentry 竞态。
         beat_token = self._hb_acquire_guard()
         if beat_token is None:
-            # 正常慢拍被跳过，或连续接管超限（守卫内部已排好下一拍）。
+            # ★493.80 刀4（活账 #24）：守卫失败**不再直接 return 断链**。
+            #   原注释说「守卫内部已排好下一拍」，但实际只有 616-621 的
+            #   「连续接管超限」分支打了这句话，`_hb_handle_existing_beat`
+            #   在「正常慢拍」时是裸 `return False`（链靠上一拍 finally 续，
+            #   一旦上一拍异常早退就真断）。这里统一补一次**幂等预排**
+            #   （`_schedule_next_beat` 内部有「在途 Timer 存活则不重建」判定），
+            #   语义 = 跳过 + 记 trace + 下一跳继续。
+            try:
+                self._m49380_guard_skip = int(
+                    getattr(self, "_m49380_guard_skip", 0)) + 1
+                self._m374_schedule_ahead()
+            except Exception as _e_gs:  # noqa: BLE001
+                silent_exc(_e_gs, where="PulseHeart::_hb_trigger.guard_skip_chain",
+                           level="debug")
             return
 
         is_early_exit = False
