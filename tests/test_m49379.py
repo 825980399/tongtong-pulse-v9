@@ -47,6 +47,24 @@ def test_m49379_knife2_three_way_split():
     assert _k("HTTP 429 other") == "rate_limited"
 
 
+def test_m49379_knife2_account_key_by_fingerprint():
+    """★493.79 刀2 补：account_key 按 **API Key 指纹** 分桶。"""
+    from nucleus.api_rate_limiter import account_key_for as _f
+    _u = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
+    _k1, _k2 = "sk-aaa111", "sk-bbb222"
+    # 同 key 同厂商 ⇒ 同桶（同 Key 跨模型共享，治 1302）
+    assert _f(_k1, _u) == _f(_k1, _u)
+    # 不同 key ⇒ 不同桶
+    assert _f(_k1, _u) != _f(_k2, _u)
+    # 同 key 不同厂商 ⇒ 不同桶
+    assert _f(_k1, _u) != _f(_k1, "https://api.deepseek.com/v1/chat/completions")
+    # 空 key ⇒ default；无 URL ⇒ generic
+    assert _f("", _u) == "default"
+    assert _f(_k1).startswith("generic-")
+    # 不泄露明文 key
+    assert _k1 not in _f(_k1, _u)
+
+
 def test_m49379_knife2_bucket_per_account():
     from nucleus.api_rate_limiter import APIRateLimiter
     _l = APIRateLimiter(max_concurrent=8, rate_limit_per_minute=2)

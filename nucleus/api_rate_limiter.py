@@ -194,6 +194,36 @@ def get_llm_call_config() -> dict:
     return _default
 
 
+def account_key_for(api_key: str, api_url: str = "") -> str:
+    """★493.79 刀2：按 **API Key 指纹**分桶（同一 Key 跨模型共享一个桶 = 治 1302）。
+
+    - key 为空 ⇒ `"default"`（不臆造）；
+    - 厂商前缀从 `api_url` 推断（bigmodel→zhipu、deepseek→deepseek、volces→ark、
+      scnet→scnet），推断不出用 `"generic"`；
+    - 只取 sha256 前 12 位，**不泄露 key**。
+    """
+    _k = str(api_key or "")
+    if not _k:
+        return "default"
+    import hashlib
+    _u = str(api_url or "").lower()
+    if "bigmodel" in _u:
+        _v = "zhipu"
+    elif "deepseek" in _u:
+        _v = "deepseek"
+    elif "volces" in _u:
+        _v = "ark"
+    elif "scnet" in _u:
+        _v = "scnet"
+    elif "modelscope" in _u:
+        _v = "modelscope"
+    elif "aliyuncs" in _u:
+        _v = "bailian"
+    else:
+        _v = "generic"
+    return f"{_v}-{hashlib.sha256(_k.encode('utf-8')).hexdigest()[:12]}"
+
+
 @contextlib.contextmanager
 def api_rate_limited(enabled: bool = True, acquire_timeout: float = 30.0,
                      account_key: str | None = None):

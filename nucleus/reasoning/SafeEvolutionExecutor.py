@@ -19,7 +19,7 @@ from typing import Any, ClassVar
 import config  # ★主线第59批 T2：问题发现器路径过滤需读取 config 运行时配置
 from config import DEFAULT_BENEFIT_SCORE as _DEF_BENEFIT_SCORE  # ★第55批 T1
 from nucleus._silent_except import silent_exc
-from nucleus.api_rate_limiter import api_rate_limited, get_llm_call_config
+from nucleus.api_rate_limiter import api_rate_limited, get_llm_call_config, account_key_for
 from nucleus.data.DataAccessLayer import safe_read_json
 
 # ★第117批 T-117d①：跨盘安全 relpath（path_utils 只依赖 os，无循环导入风险）
@@ -2444,7 +2444,8 @@ class SafeEvolutionExecutor:
             _timeout = max(
                 int((get_llm_call_config().get("timeout_by_purpose") or {}).get("evolution", 30)),
                 _LLM_REPAIR_MIN_TIMEOUT)
-            with api_rate_limited(enabled=get_llm_call_config().get("enable_rate_limit", True)):
+            with api_rate_limited(enabled=get_llm_call_config().get("enable_rate_limit", True),
+                                 account_key=account_key_for(api_key, api_url)):
                 _ok, _data = safe_http_json(api_url, method='POST', data=_bytes, headers=_headers, timeout=_timeout)
             if _ok and isinstance(_data, dict):
                 # ★465刀3：成功即清零本轮失败连击（熔断随之解除）
@@ -5755,7 +5756,8 @@ class SafeEvolutionExecutor:
             _headers = {'Content-Type': 'application/json; charset=utf-8',
                         'Authorization': 'Bearer ' + _api_key}
             from nucleus.ssrf_guard import safe_http_json
-            with api_rate_limited(enabled=get_llm_call_config().get("enable_rate_limit", True)):
+            with api_rate_limited(enabled=get_llm_call_config().get("enable_rate_limit", True),
+                                 account_key=account_key_for(api_key, api_url)):
                 _ok, _data = safe_http_json(_api_url, method='POST', data=_payload_bytes,
                                             headers=_headers, timeout=get_llm_call_config()["timeout_by_purpose"]["evolution"])
             if not _ok or not isinstance(_data, dict):
@@ -5852,7 +5854,8 @@ class SafeEvolutionExecutor:
             _payload_bytes = json.dumps(_payload, ensure_ascii=False).encode('utf-8')
             _headers = {'Content-Type': 'application/json; charset=utf-8', 'Authorization': 'Bearer ' + _api_key}
             from nucleus.ssrf_guard import safe_http_json
-            with api_rate_limited(enabled=get_llm_call_config().get("enable_rate_limit", True)):
+            with api_rate_limited(enabled=get_llm_call_config().get("enable_rate_limit", True),
+                                 account_key=account_key_for(api_key, api_url)):
                 _ok, _data = safe_http_json(_api_url, method='POST', data=_payload_bytes, headers=_headers, timeout=get_llm_call_config()["timeout_by_purpose"]["evolution"])
             if not _ok or not isinstance(_data, dict):
                 return None

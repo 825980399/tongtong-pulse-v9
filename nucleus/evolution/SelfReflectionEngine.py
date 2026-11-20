@@ -45,7 +45,7 @@ class SelfReflectionEngine:
             if not _tgts:
                 self._m44_last_error = "missing_api_config: api_url/api_key 未配置"
                 return None
-            from nucleus.api_rate_limiter import api_rate_limited, get_llm_call_config
+            from nucleus.api_rate_limiter import api_rate_limited, get_llm_call_config, account_key_for
             from nucleus.ssrf_guard import safe_http_json
             _cfg = get_llm_call_config()
             _ok = False
@@ -82,7 +82,8 @@ class SelfReflectionEngine:
                     'Authorization': 'Bearer ' + _api_key,
                 }
                 try:
-                    with api_rate_limited(enabled=_cfg.get('enable_rate_limit', True)):
+                    with api_rate_limited(enabled=_cfg.get('enable_rate_limit', True),
+                                        account_key=account_key_for(_api_key, _api_url)):
                         _ok, _data = safe_http_json(
                             _api_url, method='POST', data=_payload_bytes, headers=_headers,
                             timeout=_cfg["timeout_by_purpose"]["general"],
