@@ -135,6 +135,20 @@ def _pick_replay(pool: list[dict], n: int) -> list[dict]:
     return _out[:n]
 
 
+def _m49382_rel_or_abs(p: str, root: str | None = None) -> str:
+    """★493.82 刀3（活账 #16）：相对路径，**跨盘符回退绝对路径**。
+
+    `--out` 指到另一盘符时 `os.path.relpath(D:\\x, C:\\)` 抛
+    `ValueError: path is on mount 'D:', start on mount 'C:'`；
+    跨盘符没有相对路径可言，回退绝对路径（可直接打开）。
+    """
+    try:
+        return os.path.relpath(p, root or _ROOT)
+    except ValueError as _e:  # noqa: BLE001
+        silent_exc(_e, where="m49360_gate3_sample_gen.rel_or_abs", level="debug")
+        return os.path.abspath(p)
+
+
 def gen(out_path: str | None = None, date_str: str | None = None) -> dict:
     _day = date_str or time.strftime("%Y%m%d")
     _ts = round(time.time(), 3)
@@ -184,16 +198,8 @@ def gen(out_path: str | None = None, date_str: str | None = None) -> dict:
         for _r in _rows:
             _f.write(json.dumps(_r, ensure_ascii=False) + "\n")
     os.replace(_tmp, _p)
-    # ★493.82 刀3（活账 #16）：`--out` 指向**另一盘符**时
-    #   `os.path.relpath(D:\x, C:\)` 会抛 `ValueError: path is on mount 'D:',
-    #   start on mount 'C:'`。跨盘符没有相对路径可言，回退绝对路径（可直接打开）。
-    try:
-        _path_str = os.path.relpath(_p, _ROOT)
-    except ValueError as _e_rel:
-        silent_exc(_e_rel, where="m49360_gate3_sample_gen.relpath", level="debug")
-        _path_str = os.path.abspath(_p)
     return {
-        "date": _day, "path": _path_str,
+        "date": _day, "path": _m49382_rel_or_abs(_p),
         "replay_rows": len(_replay), "constructed_rows": len(_CONSTRUCTED),
         "total": len(_rows),
         "excluded_live_queries": len(_live_q),

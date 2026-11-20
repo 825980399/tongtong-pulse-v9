@@ -5374,8 +5374,12 @@ class SelfInspector(SilentLogMixin):
         """
         if str(method or "").strip() in _M356_NO_REENTRY_SKIP:
             return
-        _has_periodic = ('threading.Timer' in body or 'Timer(' in body
-                         or '_schedule_' in body or '_schedule_next' in body)
+        # ★493.82 刀1（**第二层误报源**，本轮复测发现）：周期信号只认**直接创建 Timer**。
+        #   旧判据把「调用 `_schedule_*` 方法」也算周期信号 ⇒
+        #   `_m374_schedule_ahead` / `_hb_schedule_next_safely` / `_on_system_boot`
+        #   这些**只是触发一次**的包装方法被误判成「周期任务缺重入守卫」
+        #   （实测 PulseHeart 因此仍有 3 条命中）。它们本身不创建 Timer、不需要重入守卫。
+        _has_periodic = ('threading.Timer' in body or 'Timer(' in body)
         if not _has_periodic:
             return
         # ★493.82 刀1（活账 #28 **根治**，烛微/星轨 493.81 遗留）：等价重入守卫识别。

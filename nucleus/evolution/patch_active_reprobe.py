@@ -305,6 +305,9 @@ def detect_code_optimization(code: Any) -> list[dict[str, Any]]:
 _M446_REENTRY_GUARD: tuple[str, ...] = (
     "_in_progress", "_is_running", "_busy",
     "_timer_lock", "_next_timer", "_m396_timer_alive", "is_alive",
+    # 锁成对（`lk.acquire()` / `lk.release()`）也是守卫——AST 侧只能看标识符，
+    # 认 `acquire` 即可（配 `release` 的严格判定放在诊断侧的 `body` 子串上）。
+    "acquire",
 )
 
 #: 构造器不是周期任务（同源 `self_inspector._M356_NO_REENTRY_SKIP`）
@@ -368,9 +371,10 @@ def detect_periodic_task_no_reentry(code: Any) -> list[dict[str, Any]]:
             if not isinstance(_c, ast.Call):
                 continue
             _nm = _m446_call_name(_c.func)
-            if _nm.startswith(_M446_PERIODIC_PREFIX):
-                _sig = _nm
-                break
+            # ★493.82 刀1（第二层误报源）：**只认直接创建 Timer**。
+            #   旧判据把「调用 `_schedule_*` 方法」也算周期信号 ⇒
+            #   `_m374_schedule_ahead` / `_hb_schedule_next_safely` / `_on_system_boot`
+            #   这些只触发一次的包装方法被误判（实测 PulseHeart 仍有 3 条命中）。
             if _nm == _M446_PERIODIC_TIMER:
                 _sig = _M446_PERIODIC_TIMER
                 break
