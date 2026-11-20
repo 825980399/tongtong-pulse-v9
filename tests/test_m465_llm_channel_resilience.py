@@ -132,9 +132,10 @@ def test_http_error_with_empty_body_uses_reason(monkeypatch):
 # ==================== 刀2：限流分类纯函数 ====================
 
 @pytest.mark.parametrize("text,expected", [
-    (f"HTTP 429: {BODY_429}", "rate_limited"),
+    # ★493.77 刀3：429 三分流——含 1305（模型过载）不再归笼统 rate_limited
+    (f"HTTP 429: {BODY_429}", "rate_limited_model"),
     ('HTTP 429: {"error":"rate limited"}', "rate_limited"),
-    ('HTTP 400: {"error":{"code":"1305"}}', "rate_limited"),
+    ('HTTP 400: {"error":{"code":"1305"}}', "rate_limited_model"),
     (f"HTTP 403: {BODY_403}", "quota"),
     ("HTTP 403: Forbidden", "quota"),
     # ★466刀1：402 余额不足与额度耗尽等价（正文来自线上 14:15:29 实测）
