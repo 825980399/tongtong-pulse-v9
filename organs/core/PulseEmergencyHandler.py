@@ -244,15 +244,102 @@ class PulseEmergencyHandler(BasePulseOrgan):
         if alarm_type == "cpu_high":
             return self._m473_downgrade("heavy")
         if alarm_type == "organ_failure":
+            # ★493.81 刀1（K1a，活账 #4）：开关打开时先尝试**真重建**（restart_organ）。
+            #   开关关（默认 False）⇒ 逐字回 493.50 的 K1b 软恢复路径，零回归。
+            if self._m49381_k1a_on():
+                _r = self._m49381_k1a_rebuild(organ_name)
+                if isinstance(_r, dict) and _r.get("ok"):
+                    return True
+                # 重建失败 ⇒ 再退 K1b 软恢复（可能实例本来就只是假死）；
+                #   两者都失败才记账 False（不谎报）。
+                if self._m49350_soft_recover(organ_name):
+                    return True
+                self._log(LogLevel.WARNING,
+                          f"[493.81 K1a] {organ_name} 真重建 + 软恢复均失败"
+                          f"（reason={( _r or {}).get('reason')}）⇒ 需人工介入")
+                return False
             if self._m49350_soft_recover(organ_name):
                 return True
             self._log(LogLevel.WARNING,
                       "[493.50 K1c] organ_failure 软恢复不可行（实例不可达或未带器官名）"
-                      "⇒ 记账为失败，需人工介入（重启器官从未实现，不谎称已恢复）")
+                      "⇒ 记账为失败，需人工介入（K1a 开关未开，重启器官未启用）")
             return False
         self._log(LogLevel.WARNING,
                   f"[473刀1] 未知告警类型 {alarm_type} 无对应恢复动作 ⇒ 记账为失败")
         return False
+
+    @staticmethod
+    def _m49381_k1a_on() -> bool:
+        """★493.81 刀1：K1a 真重建开关（默认 False，灰度）。"""
+        try:
+            import config as _c
+            return bool(getattr(_c, "M49350_K1A_REBUILD_FLAG", False))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseEmergencyHandler::_m49381_k1a_on",
+                       level="debug")
+            return False
+
+    def _m49381_framework_handle(self):
+        """★493.81 刀1：拿 **framework 全量句柄**（不是只取 `organs`）。
+
+        `restart_organ` 需要 `info_field` / `_register_organ` / `_organ_specs`，
+        只拿 `framework.organs` 字典是做不到真重建的（这正是 K1a 一直没实现的根因）。
+        """
+        try:
+            from organs.brain.PulseInnerWorld import PulseInnerWorld
+            _iw = getattr(PulseInnerWorld, "_instance", None)
+            _ref = getattr(_iw, "_framework_ref", None) if _iw is not None else None
+            return _ref if _ref is not None else None
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseEmergencyHandler::_m49381_framework_handle",
+                       level="debug")
+            return None
+
+    def _m49381_k1a_rebuild(self, organ_name) -> dict:
+        """★493.81 刀1：调 `framework.restart_organ()` 并**落盘 recovery_result.json**。
+
+        落盘位置 `data/monitor/recovery_result.json`（追加式：每次恢复一条，
+        保留最近 50 条），字段含任务书要求的 `old_pid/new_pid/gen/registry_ok`。
+        """
+        _name = str(organ_name or "").strip()
+        _out = {"ok": False, "reason": "", "organ": _name}
+        _fw = self._m49381_framework_handle()
+        if _fw is None:
+            _out["reason"] = "framework_handle_unavailable"
+        elif not hasattr(_fw, "restart_organ"):
+            _out["reason"] = "framework_has_no_restart_organ"
+        else:
+            try:
+                _out = _fw.restart_organ(_name) or _out
+            except Exception as _e:  # noqa: BLE001
+                silent_exc(_e, where="PulseEmergencyHandler::_m49381_k1a_rebuild",
+                           level="warning")
+                _out["reason"] = f"restart_organ_raised:{type(_e).__name__}: {_e}"
+        # 落盘（无论成败都记，便于事后判断「机制是否真的跑过」）
+        try:
+            import json as _json
+            import os as _os
+            _root = _os.path.dirname(_os.path.dirname(_os.path.dirname(
+                _os.path.abspath(__file__))))
+            _p = _os.path.join(_root, "data", "monitor", "recovery_result.json")
+            _os.makedirs(_os.path.dirname(_p), exist_ok=True)
+            _rows = []
+            if _os.path.isfile(_p):
+                try:
+                    with open(_p, encoding="utf-8", errors="replace") as _f:
+                        _old = _json.load(_f)
+                    _rows = _old if isinstance(_old, list) else _old.get("rows", [])
+                except Exception as _e_rd:  # noqa: BLE001
+                    silent_exc(_e_rd, where="PulseEmergencyHandler::k1a.read",
+                               level="debug")
+            _rows.append({"ts": round(time.time(), 3),
+                          "alarm": "organ_failure", **_out})
+            with open(_p, "w", encoding="utf-8") as _f:
+                _json.dump(_rows[-50:], _f, ensure_ascii=False, indent=2)
+        except Exception as _e_w:  # noqa: BLE001
+            silent_exc(_e_w, where="PulseEmergencyHandler::k1a.write",
+                       level="warning")
+        return _out
 
     def _m49350_light_handle(self):
         """★493.50 刀2（K1b）：轻量句柄——只取 framework.organs（中文名→实例）。

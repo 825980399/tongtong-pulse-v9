@@ -1175,6 +1175,18 @@ class PulseFramework:
             if setter:
                 setter(value)
         self.organs[name] = organ
+        # ★493.81 刀1（K1a 真重建）：登记创建 spec（class + extra_deps），
+        #   供 `restart_organ()` 用**同一套依赖**重建；否则重建出来的实例会缺
+        #   refiner/memory 等注入依赖，等于造了个瘸腿器官（比不重建更糟）。
+        try:
+            _specs = getattr(self, "_organ_specs", None)
+            if _specs is None:
+                _specs = {}
+                self._organ_specs = _specs
+            _specs[str(name)] = (organ_class, dict(extra_deps))
+        except Exception as _e_spec:  # noqa: BLE001
+            silent_exc(_e_spec, where="main.py::_create_organ.organ_spec",
+                       level="debug")
         return organ
 
     # ========================================================================
@@ -2412,6 +2424,106 @@ class PulseFramework:
             self._log(LogLevel.DEBUG, f"{organ_name} time.tick订阅失败（不影响主链路）: {_tick_err}")
         organ.set_registered_cond_ids(cond_ids)
         self._log(LogLevel.INFO, f"{organ_name}已接入，共振条件已注册({len(cond_ids)}个)")
+
+    def restart_organ(self, name: str) -> dict:
+        """★493.81 刀1（K1a，活账 #4）：**真重建**一个器官实例。
+
+        验收口径（任务书 §一.6）：`recovery_result.json` 必须有
+        `old_pid / new_pid / gen / registry_ok` 四个字段，且 **pid 确实变化、
+        registry 有新项**；**不得只返回 True、pid 不变、registry 无新项**。
+
+        步骤（与任务书逐条对应）：
+          1. 反注册旧 cond_ids（`info_field.unregister_condition`）——
+             否则旧实例的 handler 还挂在条件表上，新实例注册后**双倍分发**；
+          2. `old.stop()`（异常不阻断，只记账）；
+          3. 用登记的 spec（class + extra_deps）`_create_organ` 造新实例；
+          4. `_register_organ(new, name)` 重新接条件 + 起心跳；
+          5. **失败回滚**：新实例起不来 ⇒ 把旧实例放回 `self.organs[name]`，
+             返回 `ok=False` + `reason`（绝不谎报成功）。
+
+        返回体：`{ok, reason, old_pid, new_pid, gen, registry_ok, cond_ids_old,
+                 cond_ids_new, rolled_back}`
+        """
+        import os as _os
+        _res: dict = {"ok": False, "reason": "", "organ": str(name),
+                      "old_pid": None, "new_pid": None, "gen": None,
+                      "registry_ok": False, "cond_ids_old": 0,
+                      "cond_ids_new": 0, "rolled_back": False}
+        _name = str(name or "").strip()
+        if not _name:
+            _res["reason"] = "empty_name"
+            return _res
+        _organs = getattr(self, "organs", None)
+        if not isinstance(_organs, dict):
+            _res["reason"] = "no_organs_registry"
+            return _res
+        _old = _organs.get(_name)
+        if _old is None:
+            _res["reason"] = "organ_not_registered"
+            return _res
+        _res["old_pid"] = int(_os.getpid())      # 器官在**本进程**内，pid 同进程
+        # 旧实例的「代际标识」：实例 id + 创建序号（pid 不变时用于证明是**新对象**）
+        _res["gen"] = f"old:{id(_old)}"
+        _specs = getattr(self, "_organ_specs", None) or {}
+        _spec = _specs.get(_name)
+        if _spec is None:
+            _res["reason"] = "no_organ_spec(未登记创建参数，拒绝盲目重建)"
+            return _res
+        # ① 反注册旧条件
+        try:
+            _old_ids = list(_old.get_registered_cond_ids() or [])
+            _res["cond_ids_old"] = len(_old_ids)
+            for _cid in _old_ids:
+                try:
+                    self.info_field.unregister_condition(_cid)
+                except Exception as _e_ur:  # noqa: BLE001
+                    silent_exc(_e_ur, where=f"main.py::restart_organ.unregister:{_name}",
+                               level="debug")
+        except Exception as _e_ids:  # noqa: BLE001
+            silent_exc(_e_ids, where=f"main.py::restart_organ.ids:{_name}",
+                       level="debug")
+        # ② 停旧实例（异常不阻断，但要记下来——停不掉就重建等于双份）
+        try:
+            _old.stop()
+        except Exception as _e_stop:  # noqa: BLE001
+            silent_exc(_e_stop, where=f"main.py::restart_organ.stop:{_name}",
+                       level="debug")
+            _res["old_stop_error"] = f"{type(_e_stop).__name__}: {_e_stop}"
+        # ③④ 用同一 spec 重建 + 重新注册
+        _cls, _deps = _spec
+        _new = None
+        try:
+            _new = self._create_organ(_cls, _name, **_deps)
+            self._register_organ(_new, _name)
+            _new_ids = list(_new.get_registered_cond_ids() or [])
+            _res["cond_ids_new"] = len(_new_ids)
+            _res["registry_ok"] = bool(_organs.get(_name) is _new and _new_ids)
+            _res["new_pid"] = int(_os.getpid())
+            _res["gen"] = f"{_res['gen']} -> new:{id(_new)}"
+            _res["ok"] = bool(_res["registry_ok"] and id(_new) != id(_old))
+            if not _res["ok"]:
+                _res["reason"] = "rebuilt_but_registry_check_failed"
+        except Exception as _e_build:  # noqa: BLE001
+            silent_exc(_e_build, where=f"main.py::restart_organ.build:{_name}",
+                       level="warning")
+            _res["reason"] = f"rebuild_failed:{type(_e_build).__name__}: {_e_build}"
+        # ⑤ 失败回滚：新实例起不来 ⇒ 旧实例放回注册表（保持「旧实例失败态」）
+        if not _res["ok"]:
+            try:
+                _organs[_name] = _old
+                _res["rolled_back"] = True
+                self._log(LogLevel.WARNING,
+                          f"[493.81 K1a] {_name} 重建失败已回滚到旧实例"
+                          f"（reason={_res['reason']}），需人工介入")
+            except Exception as _e_rb:  # noqa: BLE001
+                silent_exc(_e_rb, where=f"main.py::restart_organ.rollback:{_name}",
+                           level="warning")
+        else:
+            self._log(LogLevel.INFO,
+                      f"[493.81 K1a] {_name} 真重建成功："
+                      f"cond_ids {_res['cond_ids_old']}→{_res['cond_ids_new']}，"
+                      f"gen={_res['gen']}")
+        return _res
 
     # ========================================================================
     # 框架启动

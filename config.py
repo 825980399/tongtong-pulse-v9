@@ -9751,3 +9751,10 @@ M49364_D6_STEP_ATTRIBUTE = True    # 刀6：内存 step 来源归因 + 10min≥3
 # ── 493.65 批 烛微 493.63 遗留 P1/P2 收口（2 个开关） ──
 M49365_D1_GRAY_RAMP = True           # 刀1：gate4 灰度自动爬坡状态机（True=自动爬坡；放量决策·星轨2026-11-20开启）
 M49365_D2_GATE5_NO_LIVE_HARD = True  # 刀2：gate5 去 live 硬卡（True=当前 replay 达标即 PASS）
+
+# ★493.81 刀1（K1a，活账 #4）：器官**真重建**开关（默认 False 灰度）。
+#   关 ⇒ organ_failure 走 493.50 的 K1b 软恢复（逐字回旧行为，零回归）；
+#   开 ⇒ 先调 framework.restart_organ()（反注册旧 cond_ids → stop 旧 → 按登记的
+#   class+extra_deps 造新实例 → 重新 register → 起心跳），失败回滚到旧实例并落
+#   data/monitor/recovery_result.json（含 old_pid/new_pid/gen/registry_ok）。
+M49350_K1A_REBUILD_FLAG = False
