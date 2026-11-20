@@ -64,8 +64,13 @@ def _run_chunk(_files: list[str], _idx: int) -> dict:
         _t0 = time.time()
         _p = subprocess.run(
             [sys.executable, "-X", "utf8", "-m", "pytest", *_files,
-             "-q", "--tb=line", "--no-header", "-p", "no:cacheprovider"],
-            cwd=_ROOT, stdout=_lf, stderr=subprocess.STDOUT)
+             "-q", "--tb=line", "-rf", "--no-header", "-p", "no:cacheprovider"],
+            cwd=_ROOT, stdout=_lf, stderr=subprocess.STDOUT,
+            # ★493.82 刀2 补强：`stdin=DEVNULL` —— 运行环境的 safe-delete 保护会打
+            #   `[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED]` 交互提示（不在本仓库代码里），
+            #   若继承了 TTY 会打断 pytest 的汇总行与 `-rf` 失败清单（实测 4 片全被截断）。
+            #   关掉 stdin 后它读不到输入，就不会再吐出打断输出的提示。
+            stdin=subprocess.DEVNULL)
         _el = round(time.time() - _t0, 1)
     _txt = ""
     try:
@@ -108,8 +113,9 @@ def main() -> int:
             _lf = open(_logp, "w", encoding="utf-8")
             _p = subprocess.Popen(
                 [sys.executable, "-X", "utf8", "-m", "pytest", *_c,
-                 "-q", "--tb=line", "--no-header", "-p", "no:cacheprovider"],
-                cwd=_ROOT, stdout=_lf, stderr=subprocess.STDOUT)
+                 "-q", "--tb=line", "-rf", "--no-header", "-p", "no:cacheprovider"],
+                cwd=_ROOT, stdout=_lf, stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL)
             _procs.append({"i": _i, "p": _p, "log": _lf, "path": _logp,
                            "files": len(_c), "t0": time.time()})
             print(f"[m49382] started worker {_i} ({len(_c)} files)", flush=True)
