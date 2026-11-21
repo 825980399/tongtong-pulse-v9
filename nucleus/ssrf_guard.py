@@ -61,9 +61,9 @@ try:  # ★360刀0-2：埋点失败要留痕，但守卫本身不能被埋点依
     from nucleus._silent_except import silent_exc
 except Exception:  # pragma: no cover —— 守卫模块必须自洽
     def silent_exc(_e, where="", level="warning"):
-        logging.getLogger(__name__).warning("silent_exc 不可用(%s): %s", where, _e)
+        logging.getLogger("pulse").getChild(__name__).warning("silent_exc 不可用(%s): %s", where, _e)
 
-_LOGGER = logging.getLogger(__name__)
+_LOGGER = logging.getLogger("pulse").getChild(__name__)
 
 
 # 允许抓取的协议

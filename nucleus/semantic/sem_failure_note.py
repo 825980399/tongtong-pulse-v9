@@ -27,7 +27,7 @@ from typing import Any
 
 from nucleus._silent_except import silent_exc
 
-_MODULE_LOGGER = logging.getLogger(__name__)
+_MODULE_LOGGER = logging.getLogger("pulse").getChild(__name__)
 
 _COUNTS: dict[str, dict[str, int]] = {}
 _LAST: dict[str, dict[str, Any]] = {}

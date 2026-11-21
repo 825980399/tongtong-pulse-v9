@@ -31,7 +31,7 @@ from nucleus.knowledge.PlaceholderSanitizer import contains_placeholder_literal
 from nucleus.logger import get_module_logger
 from nucleus.semantic.VectorEncoder import PREPROCESS_ID, get_vector_encoder
 
-_module_logger = logging.getLogger(__name__)
+_module_logger = logging.getLogger("pulse").getChild(__name__)
 _logger = get_module_logger("VectorStore")
 
 _PROJECT_ROOT = os.path.dirname(

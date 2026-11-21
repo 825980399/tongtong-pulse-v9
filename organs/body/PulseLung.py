@@ -1,6 +1,6 @@
 import logging
 
-_module_logger = logging.getLogger(__name__)
+_module_logger = logging.getLogger("pulse").getChild(__name__)
 # -*- coding: utf-8 -*-
 from nucleus._silent_except import silent_exc
 
@@ -303,7 +303,7 @@ class PulseLung(BasePulseOrgan):
         except Exception:
             # Keep returning None for callers, but never swallow silently:
             # log a warning with the full traceback so failures are visible.
-            logging.getLogger(__name__).warning(
+            logging.getLogger("pulse").getChild(__name__).warning(
                 "m49 call_is_background consume failed, fallback to None",
                 exc_info=True,
             )

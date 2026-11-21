@@ -76,7 +76,14 @@ class SilentLogMixin:
             if kwargs:
                 _extra = " ".join(f"{k}={v}" for k, v in kwargs.items())
                 _text = f"{_text} [{_extra}]"
-            _logger = logging.getLogger(
+            # ★493.89 刀1（P0，打印分流根治）：**必须挂到 `pulse` 命名 logger 下**。
+            #   原实现用 `logging.getLogger("<module>.<Class>")` 造**非 pulse 前缀**
+            #   的 logger ⇒ 日志传播到真 root（root 无 handler）⇒ 只进控制台，
+            #   **永远不进 `logs/pulse.log`**（所有 handler 都挂在 "pulse" 上，
+            #   见 logger.py:1118）。这就是「32 个把 WARNING 都打进黑洞」的根因。
+            #   改用 `getChild`：命名空间仍在 "pulse" 下，handler 自然生效，
+            #   且保留 per-class 名字（可按模块过滤）。
+            _logger = logging.getLogger("pulse").getChild(
                 f"{type(self).__module__}.{type(self).__name__}")
             _logger.log(coerce_log_level(level), _text)
         except Exception as e:

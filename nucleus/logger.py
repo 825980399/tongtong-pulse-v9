@@ -468,7 +468,7 @@ def _log_max_bytes() -> int:
         _v = int(getattr(config, "LOG_MAX_BYTES", 0) or 0)
     except Exception:
         # ★相关任务：门禁友好——非静默上报（配置读取失败按「未知」处理，不臆断）
-        logging.getLogger(__name__).debug("LOG_MAX_BYTES 读取失败，按未知处理")
+        logging.getLogger("pulse").getChild(__name__).debug("LOG_MAX_BYTES 读取失败，按未知处理")
         return 0
     return max(0, _v)
 
@@ -520,7 +520,7 @@ def _write_rollover_marker(log_dir: str, archive_path: str, prev_size,
             _reset_log_state(log_dir, log_file)
     except OSError:
         # ★相关任务：门禁友好——非静默上报（轮转标记写入失败属非致命，但须留痕）
-        logging.getLogger(__name__).debug("rollover 标记写入失败(非致命): %s", log_dir)
+        logging.getLogger("pulse").getChild(__name__).debug("rollover 标记写入失败(非致命): %s", log_dir)
 
 
 def _read_rollover_marker(log_dir: str) -> dict | None:
@@ -534,7 +534,7 @@ def _read_rollover_marker(log_dir: str) -> dict | None:
         return _d if isinstance(_d, dict) else None
     except (OSError, ValueError):
         # ★相关任务：门禁友好——非静默上报（标记缺失/损坏即视为无轮转，但须留痕）
-        logging.getLogger(__name__).debug("rollover 标记读取失败(视为缺失): %s", log_dir)
+        logging.getLogger("pulse").getChild(__name__).debug("rollover 标记读取失败(视为缺失): %s", log_dir)
         return None
 
 
@@ -605,7 +605,7 @@ def check_log_integrity(log_dir: str | None = None, log_file: str | None = None,
                 _win = float(getattr(config, "LOG_ROLLOVER_AWARE_WINDOW_SEC", _ROLLOVER_AWARE_WINDOW_SEC))
             except Exception:
                 # ★相关任务：门禁友好——非静默上报（窗口配置读取失败回退默认，但须留痕）
-                logging.getLogger(__name__).debug(
+                logging.getLogger("pulse").getChild(__name__).debug(
                     "轮转感知窗口配置读取失败，回退默认: %s", _ROLLOVER_AWARE_WINDOW_SEC)
                 _win = _ROLLOVER_AWARE_WINDOW_SEC
             if (time.time() - float(_mk.get("ts", 0))) <= _win:
@@ -618,7 +618,7 @@ def check_log_integrity(log_dir: str | None = None, log_file: str | None = None,
                     os.remove(os.path.join(_dir, _LOG_ROLLOVER_MARKER))
                 except OSError:
                     # ★相关任务：门禁友好——非静默上报（标记消费失败属非致命，但须留痕）
-                    logging.getLogger(__name__).debug("rollover 标记消费(删除)失败(非致命)")
+                    logging.getLogger("pulse").getChild(__name__).debug("rollover 标记消费(删除)失败(非致命)")
 
     if _res["status"] in ("truncated", "replaced", "missing", "rollover"):
         # 显式指定 state_path = 测试/工具模式 → 允许写入该目录（force）
@@ -939,7 +939,8 @@ def _warn_rollover_blocked_cooled(exc: BaseException) -> None:
                 _last_rollover_warn_ts = _now
         if not _emit:
             return
-        _lg = logging.getLogger(__name__)
+        # ★493.89 刀1：轮转失败 warning **必须落盘**（原走非 pulse logger 只进控制台）
+        _lg = logging.getLogger("pulse").getChild(__name__)
         _lg.warning("日志轮转失败（复制+截断兜底也失败），将继续写入当前文件: "
                     "%s: %s", type(exc).__name__, exc)
     except Exception as _le:
@@ -978,7 +979,7 @@ def _m360_rollover_note(log_dir: str, stage: str, exc: BaseException,
     _msg = ("日志轮转失败[stage=%s] attempt=%s/%s 累计%d次: %s: %s"
             % (_stage, attempt or "-", retry or "-", _n, type(exc).__name__, exc))
     try:
-        logging.getLogger(__name__).warning(_msg)
+        logging.getLogger("pulse").getChild(__name__).warning(_msg)
     except Exception as _e:
         silent_exc(_e, "logger.py:_m360_rollover_note warning", level="warning")
     try:

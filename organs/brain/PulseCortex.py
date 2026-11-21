@@ -66,7 +66,7 @@ from nucleus.const import (
 from nucleus.events.EventTap import tap_publish  # ★第17批 T2：旁路事件发布入口
 from utils.time_utils import get_current_datetime
 
-_module_logger = logging.getLogger(__name__)
+_module_logger = logging.getLogger("pulse").getChild(__name__)
 
 
 def _m383_note_semantic_upstream() -> None:

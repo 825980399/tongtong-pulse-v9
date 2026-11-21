@@ -40,7 +40,7 @@ import logging
 import os
 import time
 
-_logger = logging.getLogger(__name__)
+_logger = logging.getLogger("pulse").getChild(__name__)
 from typing import Any
 
 from nucleus._silent_except import silent_exc

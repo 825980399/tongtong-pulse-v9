@@ -22,7 +22,7 @@ from nucleus.const import (
 from nucleus.knowledge.PlaceholderSanitizer import contains_placeholder
 
 # ★主线第139批 T-139b：模块级 logger（平移自主文件同名模块变量）
-_module_logger = logging.getLogger(__name__)
+_module_logger = logging.getLogger("pulse").getChild(__name__)
 
 
 class PulseInnerWorldKnowledgeMixin:

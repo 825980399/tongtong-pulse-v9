@@ -80,7 +80,7 @@ from nucleus.data.path_utils import (
 )
 from nucleus.self_awareness.health_bands import level_v2  # ★199刀2：层②分级带单一真源
 
-_log = logging.getLogger(__name__)
+_log = logging.getLogger("pulse").getChild(__name__)
 
 ROOT: str = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))

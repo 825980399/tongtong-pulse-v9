@@ -26,7 +26,7 @@ from base.BasePulseOrgan import BasePulseOrgan
 from nucleus._silent_except import silent_exc
 from nucleus.const import LogLevel, QICAEvent, SystemEvent
 
-_module_logger = logging.getLogger(__name__)
+_module_logger = logging.getLogger("pulse").getChild(__name__)
 
 """QICA —— create_anchor 相关实现
 

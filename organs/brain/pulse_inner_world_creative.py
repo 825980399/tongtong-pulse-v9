@@ -19,7 +19,7 @@ from nucleus.const import (
 )
 
 # ★主线第141批 T-141a：模块级 logger（平移自主文件同名模块变量）
-_module_logger = logging.getLogger(__name__)
+_module_logger = logging.getLogger("pulse").getChild(__name__)
 
 
 class PulseInnerWorldCreativeMixin:

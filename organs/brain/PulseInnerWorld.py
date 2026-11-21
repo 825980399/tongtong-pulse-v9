@@ -64,7 +64,7 @@ from utils.time_utils import get_current_datetime, get_weather
 # ★主线第16批 T1：模块级 logger 必须放在全部 import 之后
 #   （原实现把它放在文件最顶部、coding 声明之前 —— 赋值语句会关闭 ruff 的
 #    import 区，导致其后所有 import 被判 E402）
-_module_logger = logging.getLogger(__name__)
+_module_logger = logging.getLogger("pulse").getChild(__name__)
 
 # ★492-2：新增的模糊计算词只在「问题含数字范围」时才命中 calculate 意图。
 #   原有关键词表（计算/等于/多少/总共/合计/比例）保持无条件命中，避免把
@@ -1596,7 +1596,7 @@ class PulseInnerWorld(
                 _done_pct = min(100, int(cls._M457_SAMPLE_N * 100 / _target))
                 # ★classmethod 里没有 self._log ⇒ 走模块 logger（同一条 INFO，可 grep）
                 try:
-                    logging.getLogger(__name__).info(
+                    logging.getLogger("pulse").getChild(__name__).info(
                         f"[457刀5] shadow样本累计: {cls._M457_SAMPLE_N}/{_target}"
                         f"（{_done_pct}%）")
                 except Exception as _e3:
