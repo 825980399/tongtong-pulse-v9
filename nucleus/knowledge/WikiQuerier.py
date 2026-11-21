@@ -165,6 +165,11 @@ def _default_fetch(url: str, timeout: float = 8.0) -> str:
                 _h["User-Agent"] = _get_ua()
             else:
                 _h["User-Agent"] = _UA_POOL[(_i - 1) % len(_UA_POOL)]
+            # ★493.85 刀1（活账 #32）：出站白名单前置检查（fail-closed，拒绝即上抛）。
+            from nucleus.ssrf_guard import is_safe_http_url as _m49385_safe
+            _ok85, _why85 = _m49385_safe(str(url))
+            if not _ok85:
+                raise ValueError(f"[SSRF] 拒绝 wiki 出站请求: {url} -> {_why85}")
             req = Request(url, headers=_h)
             with urlopen(req, timeout=timeout) as resp:
                 return resp.read().decode("utf-8", errors="replace")

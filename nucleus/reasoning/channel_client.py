@@ -171,6 +171,11 @@ def call_channel(channel: dict, prompt: str, *, api_key: str | None = None,
                                     payload=_payload)
         except Exception as _m360be:
             silent_exc(_m360be, where="channel_client::call_channel 埋点 begin", level="debug")
+        # ★493.85 刀1（活账 #32）：出站白名单前置检查（fail-closed）。
+        from nucleus.ssrf_guard import is_safe_http_url as _m49385_safe
+        _ok85, _why85 = _m49385_safe(str(_url))
+        if not _ok85:
+            raise ValueError(f"[SSRF] 拒绝渠道出站请求: {_url} -> {_why85}")
         with urllib.request.urlopen(_req, timeout=timeout or 60) as _resp:
             _raw = _resp.read().decode("utf-8", errors="replace")
         _data = json.loads(_raw)

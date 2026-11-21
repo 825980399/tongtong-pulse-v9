@@ -1346,6 +1346,12 @@ class PulseLung(BasePulseOrgan):
                         payload=_payload)
                 except Exception as _m360be:
                     silent_exc(_m360be, where="organs.body.PulseLung::_call_channel 埋点 begin", level="debug")
+                # ★493.85 刀1（活账 #32）：出站白名单前置检查（fail-closed）。
+                from nucleus.ssrf_guard import is_safe_http_url as _m49385_safe
+                _ok85, _why85 = _m49385_safe(str(_api_url))
+                if not _ok85:
+                    raise ValueError(
+                        f"[SSRF] 拒绝肺出站请求: {_api_url} -> {_why85}")
                 with urllib.request.urlopen(_req, timeout=_timeout) as _resp:
                     _raw = _resp.read().decode("utf-8", "ignore")
                 try:
@@ -2935,6 +2941,12 @@ class PulseLung(BasePulseOrgan):
                         silent_exc(_m360bse,
                                    where="organs.body.PulseLung::_call_remote_api 埋点 begin", level="debug")
                     req = urllib.request.Request(api_url, data=payload_bytes, headers=headers, method='POST')
+                    # ★493.85 刀1（活账 #32）：出站白名单前置检查（fail-closed）。
+                    from nucleus.ssrf_guard import is_safe_http_url as _m49385_safe2
+                    _ok852, _why852 = _m49385_safe2(str(api_url))
+                    if not _ok852:
+                        raise ValueError(
+                            f"[SSRF] 拒绝单端点出站请求: {api_url} -> {_why852}")
                     with urllib.request.urlopen(req, timeout=EXTERNAL_CALL_TIMEOUTS["http_read"]) as response:
                         response_bytes = response.read()
                         data = _json.loads(response_bytes.decode('utf-8'))

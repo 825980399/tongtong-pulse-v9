@@ -269,6 +269,15 @@ class BridgeEncoder:
                 _body = json.dumps(
                     {"texts": _list, "batch_size": int(batch_size)},
                     ensure_ascii=False).encode("utf-8")
+                # ★493.85 刀1：sidecar 必须是**环回**地址（防 base 被配成外部 URL）。
+                #   注意：这里**不能**用 `is_safe_http_url`——它拒绝环回，会直接废掉
+                #   fastembed 桥（本项目本地优先部署的正常路径）。
+                if "_m49385_loopback_checked" not in locals():
+                    from urllib.parse import urlparse as _m49385_up
+                    _h85 = (_m49385_up(str(_url)).hostname or "").lower()
+                    if _h85 not in ("127.0.0.1", "::1", "localhost"):
+                        raise ValueError(
+                            f"[SSRF] encoder sidecar 必须是环回地址，实际: {_h85}")
                 _req = urllib.request.Request(
                     _url, data=_body, method="POST",
                     headers={"Content-Type": "application/json; charset=utf-8"})
