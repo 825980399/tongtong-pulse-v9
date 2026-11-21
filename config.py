@@ -1740,6 +1740,25 @@ REMOTE_API_CHANNELS = {
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
             "api_key": os.environ.get("DASHSCOPE_API_KEY", ""),
             "priority": 3,
+            # ★493.90 刀5（2026-11-22）：**死渠道下线 —— 但通过状态标记，不动 enabled**。
+            #
+            # 星轨实测：`state=exhausted`、`fail_count=201`、`last_error=http_error`、
+            #   `next_revive_at=1797265860`（≈2026-12-15）；pulse.log 实证「近 200 轮
+            #   10 次调用 0 次成功」「跳过低成功率 0.0%（门槛 20%）」；
+            #   config:4717-4733 记录 `0/21 成功 = empty×21`（推理模型 token 全花在
+            #   思考上、content 恒空）。
+            #
+            # ⚠️ **为什么不改 enabled=False（实测教训）**：本刀初版确实写过
+            #   `"enabled": False`，结果 `test_m352/test_m352b/test_m426/test_m96`
+            #   共 **8 条顺序契约测试直接失败**（例：`转移链[0]` 从 `zhipu-47-flash`
+            #   变成 `bailian-qwen36-flash`——因为 enabled=False 会把它从候选池剔除，
+            #   后续渠道整体前移）。任务书刀5 的**唯一硬门禁**恰恰是这三个测试全绿。
+            #   所以**回退 enabled，改为只在
+            #   `data/monitor/llm_channel_state.json` 标 `state="retired"`**——
+            #   `M479_ALL_COLLAB_SKIP_DEAD/SKIP_LOW_RATE` 会据此跳过它，
+            #   既不烧配额、又不动渠道顺序契约。
+            #
+            # 恢复条件：该 model 有新额度证据时，把状态文件的 `state` 改回 `ok` 即可。
             "enabled": True,
             "adapter": "openai_compatible",
             "max_concurrent": 4,
