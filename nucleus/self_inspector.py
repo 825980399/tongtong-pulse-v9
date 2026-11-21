@@ -4770,7 +4770,25 @@ class SelfInspector(SilentLogMixin):
         return _kept
 
     #: ★493.89 刀4：锁等待热点阈值（毫秒）。超过即点名。
+    # ★493.91 刀3（补 493.89 偏差5）：阈值改为**从 config 读**（现场可调）。
+    #   默认值保持 50.0 与改前完全一致（**禁止改默认**，否则历史告警口径漂移）。
     M49389_LOCK_WAIT_WARN_MS = 50.0
+
+    @staticmethod
+    def _m49391_lock_wait_warn_ms() -> float:
+        """★493.91 刀3：当前生效的锁等待告警阈值（ms）。
+
+        读 `config.M49391_LOCK_WAIT_WARN_MS`，缺失/异常时回退 50.0
+        （与 493.89 的硬编码值逐字相同）。
+        """
+        try:
+            import config as _c
+            _v = float(getattr(_c, "M49391_LOCK_WAIT_WARN_MS", 50.0))
+            return _v if _v > 0 else 50.0
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="SelfInspector::_m49391_lock_wait_warn_ms",
+                       level="debug")
+            return 50.0
 
     def _m49389_check_lock_contention(self, file_path: str,
                                       issues: list[dict[str, Any]]) -> None:
@@ -4786,7 +4804,7 @@ class SelfInspector(SilentLogMixin):
             from nucleus.field.InfoField import get_lock_wait_histogram
             _h = get_lock_wait_histogram() or {}
             _p95 = _h.get("p95")
-            if not isinstance(_p95, (int, float)) or float(_p95) < self.M49389_LOCK_WAIT_WARN_MS:
+            if not isinstance(_p95, (int, float)) or float(_p95) < self._m49391_lock_wait_warn_ms():
                 return          # 无样本 / 未超阈值 ⇒ 不报
             _hot = []
             for _name, _v in (_h.get("per_name") or {}).items():
@@ -4798,7 +4816,7 @@ class SelfInspector(SilentLogMixin):
                 "severity": "medium",
                 "file": file_path,
                 "line": 0,
-                "description": (f"锁等待 p95={_p95}ms ≥ 阈值 {self.M49389_LOCK_WAIT_WARN_MS}ms；"
+                "description": (f"锁等待 p95={_p95}ms ≥ 阈值 {self._m49391_lock_wait_warn_ms()}ms；"
                                 f"热点：{', '.join(_hot[:5]) or '见 buckets'}"
                                 f"（分布 {_h.get('buckets')}）"),
                 "auto_fixable": False,

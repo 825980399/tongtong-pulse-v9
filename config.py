@@ -9891,3 +9891,36 @@ ENABLE_M49390_CREATIVE_GENERATOR = False
 #   True ⇒ 三处埋点生效：silent_exc(warning) / ReasoningWorkerPool 失败 /
 #   channel_health 熔断置位。硬故障（crash/进程退出）仍走既有告警，不进软伤。
 ENABLE_M49390_SOFT_REPORT_WIRING = False
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.91 刀1（P1）：print **第二通道** —— stdout/stderr tee 进 pulse logger
+# ═══════════════════════════════════════════════════════════════════
+#   背景：全运行路径有裸 print 753 行 / 100+ 文件，print 不经 logging，
+#   永远只进控制台、不进 logs/pulse.log。493.89 刀1 只治了 logger 通道。
+#   True ⇒ 主进程启动时把 sys.stdout/sys.stderr 包成 _TeeStream：
+#     先写回原流（控制台仍可见）→ 再 log 到 pulse.stdout_tee。
+#   护栏：只在全部 handler 都是文件 handler 时安装（防递归）；
+#   类内 _writing 重入标志；5s 同文去重 + 每流 100 条/秒上限。
+#   **不纳管子进程**（encoder_sidecar / tools/senses/sensory_bridge 是独立进程）。
+ENABLE_M49391_STDOUT_TEE = False
+#   每流每秒最多落盘的 tee 条数（超出丢弃并累计 tee_dropped）
+M49391_TEE_MAX_PER_SEC = 100
+#   同一条文本（前 128 字 + 源流）的去重窗口（秒）
+M49391_TEE_DEDUP_SEC = 5.0
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.91 刀3（P2，补 493.89 偏差5）：锁等待告警阈值进 config
+# ═══════════════════════════════════════════════════════════════════
+#   493.89 把 `M49389_LOCK_WAIT_WARN_MS = 50.0` 硬编码在 SelfInspector 类属性，
+#   现场调不了。本项默认 **50.0 与改前逐字一致**（禁止改默认，否则历史告警口径漂移）。
+#   改这里只改文件，**重启才生效**。
+M49391_LOCK_WAIT_WARN_MS = 50.0
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.91 刀6（P2，补 493.89 偏差8）：器官名「心脏」改按类型查找
+# ═══════════════════════════════════════════════════════════════════
+#   493.89 刀7 注入用 `.get("心脏")`；器官若改名（i18n/重命名），
+#   getattr 保护不崩但**静默失效**（调度器不注入）。
+#   True ⇒ 先按类型找（isinstance(v, PulseHeart)），未命中再回退字符串「心脏」；
+#   False（默认）⇒ 逐字走旧逻辑。
+ENABLE_M49391_ORGAN_LOOKUP_BY_TYPE = False
