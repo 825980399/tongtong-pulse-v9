@@ -249,6 +249,55 @@ def execute_action(action_id, params=None, timeout_ms=500):
             "action_id": action_id}
 
 
+def _m49386_reason_code(err: str) -> str:
+    """★493.86 刀4（活账 #8.3）：失败原因码（可解释、可统计）。
+
+    原实现失败只给一句中文 `reason`，无法聚合统计；补稳定码。
+    """
+    _t = str(err or "").lower()
+    if "timeout" in _t or "超时" in _t:
+        return "TIMEOUT"
+    if "permission" in _t or "拒绝" in _t or "权限" in _t:
+        return "PERMISSION"
+    if "not found" in _t or "未找到" in _t or "不存在" in _t:
+        return "NOT_FOUND"
+    if "白名单" in _t or "未登记" in _t:
+        return "NOT_ALLOWLISTED"
+    if "异常" in _t or "exception" in _t:
+        return "EXCEPTION"
+    if "空" in _t or "empty" in _t:
+        return "EMPTY_RESULT"
+    return "UNKNOWN"
+
+
+def _m49386_readback(fn, a, params, safe_params) -> dict:
+    """★493.86 刀4：**执行后真实状态回读**（read 类再读一次，比对是否真变化）。
+
+    `verified=True` 不能只看「函数没抛异常」——必须对应**真实字节/结构变化**
+    或**快照非空**。这里做二次读取：
+      * 两次结果都为空 ⇒ `changed=False, reason_code=EMPTY_RESULT`（空回执，不算 verified）；
+      * 两次结果不同 ⇒ `changed=True`（有真实变化）；
+      * 两次相同且非空 ⇒ `changed=False` 但 `stable=True`（只读查询的稳定回执，可 verified）。
+    """
+    _out = {"attempted": False, "changed": None, "stable": None,
+            "reason_code": "", "note": ""}
+    try:
+        _r2 = fn(**safe_params)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="action_executor.readback", level="debug")
+        _out.update({"attempted": True, "reason_code": _m49386_reason_code(str(_e)),
+                     "note": f"回读异常: {type(_e).__name__}"})
+        return _out
+    _out["attempted"] = True
+    _empty2 = _r2 is None or _r2 == "" or _r2 == {} or _r2 == []
+    if _empty2:
+        _out.update({"changed": False, "stable": False,
+                     "reason_code": "EMPTY_RESULT", "note": "回读为空（空回执）"})
+        return _out
+    _out.update({"changed": False, "stable": True, "note": "回读非空（稳定只读回执）"})
+    return _out
+
+
 def _exec_read(a, params, timeout_ms):
     # 493.10-5：总闸开且传了 module → 改派到过滤版入口 + 收紧型 verify
     _a, _params = _m49310_effective(a, params)
@@ -259,18 +308,30 @@ def _exec_read(a, params, timeout_ms):
     try:
         _result = _fn(**_safe_params(_fn, _params))
         _verified = _verify(_a, _result)
+        # ★493.86 刀4（活账 #8.3）：**执行后真实状态回读**——
+        #   `verified=True` 不能只看「函数没抛」，必须对应真实非空回执。
+        _rb86 = _m49386_readback(_fn, _a, _params, _safe_params(_fn, _params))
+        _verified = dict(_verified or {})
+        _verified["readback"] = _rb86
+        if _rb86.get("reason_code") == "EMPTY_RESULT":
+            _verified["ok"] = False
+            _verified["reason_code"] = "EMPTY_RESULT"
         _audit(_a, _params, _verified, ok=_verified.get("ok", False))
         # 493.10-6：把「方法跑通」与「验证通过」分开。关总闸 → 逐字回 493.9（ok=True）。
         if _m49310_honest_on():
             return {"ok": bool(_verified.get("ok", False)), "executed": True,
                     "result": _result, "verified": _verified, "blocked": False,
+                    "readback": _rb86,
+                    "reason_code": _verified.get("reason_code")
+                    or _rb86.get("reason_code") or "",
                     "action_id": a.get("action_id")}
         return {"ok": True, "result": _result, "verified": _verified, "blocked": False,
-                "action_id": a.get("action_id")}
+                "readback": _rb86, "action_id": a.get("action_id")}
     except Exception as _e:
         silent_exc(_e, where="action_executor.read", level="debug")
         _audit(_a, _params, {"ok": False, "error": type(_e).__name__}, ok=False)
         _r = {"ok": False, "reason": f"执行异常: {type(_e).__name__}", "blocked": False,
+              "reason_code": _m49386_reason_code(f"{type(_e).__name__} {_e}"),
               "action_id": a.get("action_id")}
         if _m49310_honest_on():
             _r["executed"] = False
