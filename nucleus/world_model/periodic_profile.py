@@ -516,3 +516,100 @@ def summarize(profile: dict | None = None) -> dict[str, Any]:
 
 def version() -> str:
     return _M410_PROFILE_VERSION
+
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.87 刀4（活账 #10.4）：heart.beat **流量预算**（观测 + 记账，不丢心跳）
+# ═══════════════════════════════════════════════════════════════════
+#
+# 设计红线（任务书「心跳不丢」优先于「限流」）：
+#   · heart.beat 是**生命线**（`InfoField._m483_is_lifeline_event` 白名单），
+#     任何情况下都**不能真的丢**——liveness/假死探测器直接依赖它；
+#   · 所以本刀只做「**采样 + 记账 + 超预算标记**」，**不拦截、不丢弃**；
+#   · 原始计数完整保留（`raw_total`），预算只用于「报表/告警」，用于回答
+#     「高频 heart.beat 会不会刷爆 L2/L3」这个可观测问题。
+#
+# 预算口径：每分钟每器官 / 每层（默认值刻意设大，正常心跳不触发）。
+
+_M49387_HB_WINDOW_SEC = 60.0
+#: 每器官每分钟预算（默认 240，正常心跳 1~2/s 远低于此，不会误报）
+_M49387_HB_BUDGET_PER_ORGAN = 240
+#: 每层每分钟预算（L0/L1/L2/L3 各一份，默认 600）
+_M49387_HB_BUDGET_PER_LAYER = 600
+
+_M49387_HB: dict = {
+    "window_start": 0.0,
+    "per_organ": {},
+    "per_layer": {},
+    "raw_total": 0,
+    "over_budget_organ": {},
+    "over_budget_layer": {},
+    "over_budget_events": 0,
+}
+
+
+def _m49387_hb_roll(_now: float) -> None:
+    """窗口滚动（每 60s 归零一次计数；累计与超预算计数**不清**）。"""
+    if _now - float(_M49387_HB.get("window_start") or 0.0) < _M49387_HB_WINDOW_SEC:
+        return
+    _M49387_HB["window_start"] = _now
+    _M49387_HB["per_organ"] = {}
+    _M49387_HB["per_layer"] = {}
+
+
+def note_heartbeat(organ: str = "", layer: str = "") -> bool:
+    """★493.87 刀4：record 一次 heart.beat（**只记账，永不丢**）。
+
+    返回 `True` 表示本次**超预算**（仅用于报表/告警；调用方**不应据此丢弃**）。
+    """
+    import time as _t
+    _now = _t.time()
+    _m49387_hb_roll(_now)
+    _o = str(organ or "<unknown>")
+    _l = str(layer or "<unset>")
+    _M49387_HB["raw_total"] = int(_M49387_HB.get("raw_total") or 0) + 1
+    _po = _M49387_HB["per_organ"]
+    _pl = _M49387_HB["per_layer"]
+    _po[_o] = int(_po.get(_o) or 0) + 1
+    _pl[_l] = int(_pl.get(_l) or 0) + 1
+    _over = False
+    if _po[_o] > _M49387_HB_BUDGET_PER_ORGAN:
+        _ob = _M49387_HB["over_budget_organ"]
+        _ob[_o] = int(_ob.get(_o) or 0) + 1
+        _over = True
+    if _pl[_l] > _M49387_HB_BUDGET_PER_LAYER:
+        _ol = _M49387_HB["over_budget_layer"]
+        _ol[_l] = int(_ol.get(_l) or 0) + 1
+        _over = True
+    if _over:
+        # 超预算 = 观测到「心跳频率超阈值」，**不丢**，只记原因
+        _M49387_HB["over_budget_events"] = (
+            int(_M49387_HB.get("over_budget_events") or 0) + 1)
+    return _over
+
+
+def get_hb_budget_report() -> dict:
+    """★493.87 刀4：heart.beat 流量报表（每器官/每层 + 超预算原因）。
+
+    字段说明：
+      · `raw_total`：**完整原始计数**（liveness 用的就是它，不受预算影响）；
+      · `per_organ` / `per_layer`：当前 60s 窗口内计数；
+      · `over_budget_*`：**累计**超预算次数（窗口滚动不清，便于发现持续高频）；
+      · `dropped`：恒为 0 —— 本实现**不丢心跳**（预算只观测）。
+    """
+    import time as _t
+    _m49387_hb_roll(_t.time())
+    return {
+        "window_sec": _M49387_HB_WINDOW_SEC,
+        "budget_per_organ": _M49387_HB_BUDGET_PER_ORGAN,
+        "budget_per_layer": _M49387_HB_BUDGET_PER_LAYER,
+        "raw_total": int(_M49387_HB.get("raw_total") or 0),
+        "per_organ": dict(_M49387_HB.get("per_organ") or {}),
+        "per_layer": dict(_M49387_HB.get("per_layer") or {}),
+        "over_budget_organ": dict(_M49387_HB.get("over_budget_organ") or {}),
+        "over_budget_layer": dict(_M49387_HB.get("over_budget_layer") or {}),
+        "over_budget_events": int(_M49387_HB.get("over_budget_events") or 0),
+        "dropped": 0,
+        "note": ("预算只用于观测/告警，**不丢心跳**（heart.beat 是生命线）；"
+                 "超预算计入 over_budget_events 作为 dropped 原因口径"),
+    }
