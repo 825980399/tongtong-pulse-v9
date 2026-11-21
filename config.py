@@ -9804,3 +9804,13 @@ CREATIVE_STARTUP_GRACE_SEC = 600
 #   PulseEmergencyHandler / system.alarm。
 #   红线：**不自动重启器官、不改代码**，动作只允许既有安全动作（换道/降级/禁渠道）。
 ENABLE_M49388_SOFT_INJURY = False
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.88 刀12：把 heart.beat 作为 DailyScheduler 节拍钩子的**事件源**
+# ═══════════════════════════════════════════════════════════════════
+#   493.87 刀2 只落了入口 `trigger_tick_hooks()`，事件路径实际未启用；
+#   本轮在 `PulseHeart.on_pulse` 的 BEAT 分支接上（**在 `_on_heartbeat` 之后**，
+#   走 daemon 线程 + 5s 节流，全包 try/except，不影响心跳返回值）。
+#   False ⇒ 逐字回 493.87 行为（一键回滚，零风险）。
+#   60s 轮询兜底 `fallback_poll` 始终保留，不受本项影响。
+M49388_HB_TICK_HOOK = True

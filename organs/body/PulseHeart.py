@@ -277,7 +277,29 @@ class PulseHeart(BasePulseOrgan):
             return self._on_system_stop(payload)
 
         elif event_type == HeartEvent.BEAT:
-            return self._on_heartbeat(payload)
+            # ★493.88 刀12：把「心跳到达」作为 `DailyScheduler` 节拍钩子的**事件源**
+            #   （493.87 刀2 只做了入口 `trigger_tick_hooks()`，没接实际事件）。
+            #
+            # 风险护栏（生命线，必须逐条守住）：
+            #   ① **先跑 `_on_heartbeat` 再触发钩子**——心跳处理永远优先，钩子最多晚一点；
+            #   ② 走 `trigger_tick_hooks()` 的 **daemon 线程 + 5s 节流**（493.87 已实现），
+            #      本处不再起线程，不阻塞心跳；
+            #   ③ 全包 try/except + 只记 debug：**任何异常都不得影响心跳返回值**；
+            #   ④ 由 `M49388_HB_TICK_HOOK=True` 控制（默认 True 但可一键关），
+            #      关掉即逐字回 493.87 行为（零风险回滚）。
+            _hb_ret = self._on_heartbeat(payload)
+            try:
+                import config as _c88
+                if bool(getattr(_c88, "M49388_HB_TICK_HOOK", True)):
+                    _sched = getattr(self, "_m49387_daily_scheduler", None)
+                    _trig = getattr(_sched, "trigger_tick_hooks", None)
+                    if callable(_trig):
+                        # 事件字符串门禁：不写裸点分事件名，用常量。
+                        _trig(reason=str(HeartEvent.BEAT))
+            except Exception as _e88:  # noqa: BLE001
+                silent_exc(_e88, where="PulseHeart::on_pulse.hb_tick_hook",
+                           level="debug")
+            return _hb_ret
 
         elif event_type == SystemEvent.STATUS_REQUEST:
             return self._on_status_request()
