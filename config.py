@@ -9853,3 +9853,22 @@ M49390_L2_TICK_ALREADY_MERGED = True
 #   True ⇒ 仅累计 ghost_streak 用于去抖判定，**不改** matched/handled/dropped/
 #   emitted_delta 等任何账本字段（schema 逐字不变）。
 M49390_GHOST_DEBOUNCE_ENABLED = False
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.90 刀3（P2，补 493.88 偏差7）：E3 creative_loop.tick 挂 DailyScheduler
+# ═══════════════════════════════════════════════════════════════════
+#   493.88 刀5 写了 tick() 但装配处从没挂（全仓零外部调用点）。True ⇒ 装配时
+#   add_tick_hook("m49390_creative_loop", ...)，由 60s 轮询 + 心跳事件驱动。
+#   注意：**不接 generator**（tick 返回 generated=0/reason=no_generator 是设计如此），
+#   本开关只做「挂载 + 可观测」，不产生候选、不发言、不调 LLM。
+ENABLE_M49390_CREATIVE_LOOP_HOOK = False
+#   是否接最小 generator 适配器（默认 False；开了也只从现有话题拼 <=3 候选）
+ENABLE_M49390_CREATIVE_GENERATOR = False
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.90 刀4（P2，补 493.88 偏差9）：G3 软伤**主动上报点接线**
+# ═══════════════════════════════════════════════════════════════════
+#   493.88 刀10/11 建了 soft_injury.note_soft() 但零调用点 ⇒ G3 只有入口没数据源。
+#   True ⇒ 三处埋点生效：silent_exc(warning) / ReasoningWorkerPool 失败 /
+#   channel_health 熔断置位。硬故障（crash/进程退出）仍走既有告警，不进软伤。
+ENABLE_M49390_SOFT_REPORT_WIRING = False

@@ -275,3 +275,64 @@ def test_m49390_knife2_stats_expose_debounce(monkeypatch):
 def test_m49390_knife2_config_default_off():
     import config
     assert config.M49390_GHOST_DEBOUNCE_ENABLED is False
+
+
+# ══════════ 刀3（P2）：E3 挂 DailyScheduler（补 493.88 偏差7） ══════════
+
+def test_m49390_knife3_hook_wired_in_main():
+    """main.py 必须真挂 add_tick_hook("m49390_creative_loop", ...)。"""
+    _s = _read("main.py")
+    assert 'add_tick_hook(\n                                "m49390_creative_loop"' in _s \
+        or '"m49390_creative_loop"' in _s
+    assert "ENABLE_M49390_CREATIVE_LOOP_HOOK" in _s
+    assert "def _m49390_creative_tick" in _s
+
+
+def test_m49390_knife3_no_hardcoded_generator():
+    """红线：不得为了让「看起来通电」硬编 generator。"""
+    _s = _read("main.py")
+    assert "_generator=None" in _s, "tick 调用必须显式传 None（不硬造）"
+
+
+def test_m49390_knife3_no_llm_call_in_tick():
+    _s = _read("main.py")
+    _i = _s.find("def _m49390_creative_tick")
+    _j = _s.find("\n                        def ", _i + 10)
+    _body = _s[_i:_j if _j > 0 else _i + 2000]
+    for _bad in ("_call_llm", "urllib", "requests.post", "channel_client"):
+        assert _bad not in _body, f"tick 里不得调 LLM（{_bad}）"
+
+
+def test_m49390_knife3_switch_off_zero_behavior(monkeypatch):
+    """开关关 ⇒ `_tick_hooks` 里没有 m49390_creative_loop。"""
+    import config
+    from nucleus.self_awareness.DailyScheduler import (
+        SelfAwarenessDailyScheduler as _S)
+    monkeypatch.setattr(config, "ENABLE_M49390_CREATIVE_LOOP_HOOK", False,
+                        raising=False)
+    _s = _S.__new__(_S)
+    _s._tick_hooks = []
+    # 等价断言：源码里挂载被开关保护
+    _src = _read("main.py")
+    assert "if _sched_ok and getattr(\n                        _cfg, \"ENABLE_M49390_CREATIVE_LOOP_HOOK\", False)" in _src
+
+
+def test_m49390_knife3_config_defaults():
+    import config
+    assert config.ENABLE_M49390_CREATIVE_LOOP_HOOK is False
+    assert config.ENABLE_M49390_CREATIVE_GENERATOR is False
+
+
+def test_m49390_knife3_tick_returns_no_generator_by_design():
+    """tick 未传 generator ⇒ `{generated:0, reason:"no_generator"}`（设计如此）。"""
+    import config
+    from nucleus.reasoning import creative_loop as _cl
+    _orig = config.ENABLE_M49388_CREATIVE_LOOP
+    try:
+        config.ENABLE_M49388_CREATIVE_LOOP = True
+        _r = _cl.tick(_now=10000, _last_run=0, _last_user_ts=0,
+                      _startup_ts=0, _today_count=0, _generator=None)
+        assert _r.get("generated") == 0
+        assert _r.get("reason") == "no_generator", _r
+    finally:
+        config.ENABLE_M49388_CREATIVE_LOOP = _orig

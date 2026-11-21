@@ -1488,6 +1488,63 @@ class PulseFramework:
                             _m49389_e,
                             where="main.py::PulseFramework.daily_schedule.inject_heart",
                             level="debug")
+                # ★493.90 刀3（P2，补 493.88 偏差7）：**E3 `creative_loop.tick` 挂 DailyScheduler**。
+                #   493.88 刀5 写了 `tick()`（docstring 明说「供 add_tick_hook 挂载」），
+                #   但装配处**从没挂** ⇒ 全仓零外部调用点，偏差7。
+                #   红线：**不硬造 generator**（tick 的 `_generator` 是可选回调，
+                #   未提供时返回 `{generated:0, reason:"no_generator"}` 是**设计如此**）；
+                #   本刀只做「挂载 + 可观测」，永不在 tick 里调 LLM。
+                if _sched_ok and getattr(
+                        _cfg, "ENABLE_M49390_CREATIVE_LOOP_HOOK", False):
+                    try:
+                        from nucleus.self_awareness.DailyScheduler import (
+                            get_daily_scheduler as _m49390_get_sched)
+                        import time as _m49390_t
+                        _m49390_sched2 = _m49390_get_sched()
+                        _m49390_state = {"last_run": 0.0}
+
+                        def _m49390_creative_tick() -> None:
+                            """★493.90 刀3：节拍闭包（异常全包，绝不影响其他钩子）。"""
+                            try:
+                                from nucleus.reasoning import creative_loop as _cl
+                                _r = _cl.tick(
+                                    _now=_m49390_t.time(),
+                                    _last_run=_m49390_state.get("last_run") or 0.0,
+                                    _last_user_ts=None,
+                                    _startup_ts=None,
+                                    _today_count=0,
+                                    _generator=None,   # 红线：不硬造
+                                )
+                                if int((_r or {}).get("generated") or 0) > 0:
+                                    _m49390_state["last_run"] = _m49390_t.time()
+                                if str((_r or {}).get("reason") or "") not in (
+                                        "disabled", "interval", "no_generator",
+                                        "user_active", "daily_cap",
+                                        "startup_grace"):
+                                    self._log(
+                                        LogLevel.DEBUG,
+                                        f"[493.90 刀3] creative tick: {_r}")
+                            except Exception as _m49390_e3:  # noqa: BLE001
+                                silent_exc(
+                                    _m49390_e3,
+                                    where="main.py::m49390_creative_tick",
+                                    level="debug")
+
+                        if _m49390_sched2 is not None:
+                            # 同名重复注册会替换（幂等，见 add_tick_hook 文档）
+                            _m49390_sched2.add_tick_hook(
+                                "m49390_creative_loop", _m49390_creative_tick)
+                            self._log(
+                                LogLevel.INFO,
+                                "[493.90 刀3] creative_loop.tick 已挂 DailyScheduler"
+                                "（ENABLE_M49390_CREATIVE_LOOP_HOOK=True；"
+                                "generator 未接 ⇒ 只观测不生成）")
+                    except Exception as _m49390_e3w:  # noqa: BLE001
+                        silent_exc(
+                            _m49390_e3w,
+                            where="main.py::PulseFramework.daily_schedule.creative_hook",
+                            level="debug")
+
                 # ★210批 刀1：对照拍件生产注册（第200批仅建函数未接线；挂入 DailyScheduler 每日调度点）。
                 #   复用本 try 的 except，不新增静默 handler（cw2 门禁友好）。
                 from tools.lfi_self_awareness_compare import register_with_daily_schedule
