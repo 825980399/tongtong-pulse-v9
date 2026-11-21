@@ -89,6 +89,70 @@ def test_m49389_knife1_pulse_child_parent_chain():
     assert _cur is _pulse, f"父链未到达 pulse：{_child.name}"
 
 
+def test_m49389_knife6_business_logic_registered():
+    """F1 已注册进主检测表（补 493.88 偏差8）。"""
+    _s = _read("nucleus/self_inspector.py")
+    assert "self._m49389_check_business_logic(file_path, all_issues)" in _s
+    assert "def _m49389_check_business_logic" in _s
+    # 检测器数 = 22（原 21 + F1）
+    assert sum(1 for _l in _s.splitlines()
+               if _l.strip().startswith("def _check_")) >= 22
+
+
+def test_m49389_knife6_business_logic_reports_b1_b4(tmp_path):
+    """`_m49389_check_business_logic` 能报 B1-B4，反例不报。"""
+    from nucleus.self_inspector import SelfInspector
+    _s = SelfInspector.__new__(SelfInspector)
+    _cases = {
+        "B1": ('class T:\n    def go(self):\n        self.transition_to("BAD")\n'
+               'ALLOWED_TRANSITIONS = {"A"}\n', "business_illegal_transition"),
+        "B2": ('def f(s):\n    parts = s.split(",")\n    return parts[0]\n',
+               "business_empty_index"),
+        "B3": ('import re\ndef f(s):\n    return max(re.findall(r"d+", s))\n',
+               "business_empty_aggregate"),
+        "B4": ('class T:\n    def f(self, a):\n        if a:\n'
+               '            self._emit("x", 1)\n        else:\n'
+               '            self._emit("x", 1)\n',
+               "business_duplicate_side_effect"),
+    }
+    for _tag, (_src, _want) in _cases.items():
+        _p = os.path.join(str(tmp_path), f"{_tag}.py")
+        io.open(_p, "w", encoding="utf-8").write(_src)
+        _iss = []
+        _s._m49389_check_business_logic(_p, _iss)
+        assert any(x["type"] == _want for x in _iss), f"{_tag} 未命中：{_iss}"
+        for _x in _iss:
+            assert _x["auto_fixable"] is False
+            assert _x["source"] == "49388.business_logic.v1"
+
+
+def test_m49389_knife6_business_logic_no_false_positive(tmp_path):
+    """反例（变量目标 / 有守卫 / 有 default）不误报。"""
+    from nucleus.self_inspector import SelfInspector
+    _s = SelfInspector.__new__(SelfInspector)
+    _oks = [
+        'class T:\n    def go(self, st):\n        self.transition_to(st)\n'
+        'ALLOWED_TRANSITIONS = {"A"}\n',
+        'def f(s):\n    parts = s.split(",")\n    if parts:\n        return parts[0]\n',
+        'import re\ndef f(s):\n    return max(re.findall(r"d+", s), default=0)\n',
+    ]
+    for _i, _src in enumerate(_oks):
+        _p = os.path.join(str(tmp_path), f"ok{_i}.py")
+        io.open(_p, "w", encoding="utf-8").write(_src)
+        _iss = []
+        _s._m49389_check_business_logic(_p, _iss)
+        assert not _iss, f"反例 {_i} 误报：{_iss}"
+
+
+def test_m49389_knife6_missing_file_silent():
+    """文件不存在 ⇒ 静默返回（不崩）。"""
+    from nucleus.self_inspector import SelfInspector
+    _s = SelfInspector.__new__(SelfInspector)
+    _iss = []
+    _s._m49389_check_business_logic("/nonexistent/x.py", _iss)
+    assert _iss == []
+
+
 def test_m49389_knife1_key_files_patched():
     """任务书点名的 5 个文件 + 补扫的 9 个文件都必须已改。"""
     _files = [

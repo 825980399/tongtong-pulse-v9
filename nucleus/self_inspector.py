@@ -4769,6 +4769,39 @@ class SelfInspector(SilentLogMixin):
                             _i.get("type", "unknown"))
         return _kept
 
+    def _m49389_check_business_logic(self, file_path: str,
+                                     issues: list[dict[str, Any]]) -> None:
+        """★493.89 刀6（补 493.88 偏差8）：**F1 业务逻辑 4 条规则接入主检测表**。
+
+        复用 `nucleus.business_logic_rules.scan()`（B1 非法迁移 / B2 空索引 /
+        B3 空聚合 / B4 重复副作用），把命中写进 `issues`。
+
+        **沿用 493.88 已定 schema**：`auto_fixable=False`、`source="49388.business_logic.v1"`
+        （不另起炉灶）。**只报不改**，不接 O3 自动消费。
+        """
+        try:
+            import os as _os
+            if not file_path or not _os.path.isfile(file_path):
+                return
+            with open(file_path, encoding="utf-8", errors="replace") as _f:
+                _src = _f.read()
+            from nucleus.business_logic_rules import scan as _scan
+            for _iss in _scan(_src, file_path):
+                # 统一成主表 issue 结构（主表用 description，业务规则用 message）
+                issues.append({
+                    "type": _iss.get("type"),
+                    "severity": _iss.get("severity", "low"),
+                    "file": _iss.get("file", file_path),
+                    "line": int(_iss.get("line", 0) or 0),
+                    "description": _iss.get("message", ""),
+                    "message": _iss.get("message", ""),
+                    "auto_fixable": False,       # ★红线：只报不改
+                    "source": _iss.get("source", "49388.business_logic.v1"),
+                })
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="SelfInspector::_m49389_check_business_logic",
+                       level="debug")
+
     def _run_detectors(self, organ_data: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
         """★P3-L2：纯检测循环（跑 18 种检测器 + 假阳性过滤 + severity 标注）。
 
@@ -4780,6 +4813,11 @@ class SelfInspector(SilentLogMixin):
             file_path = info.get("file_path", "")
             # ★374刀6：该文件的嵌套函数行号（外层 body 已覆盖，跳过以免重复计数）
             _m374_nested = _m374_nested_func_lines(file_path)
+            # ★493.89 刀6（补 493.88 偏差8）：**F1 业务逻辑检测器注册进主表**。
+            #   为什么放在「方法循环之外」：B1（状态迁移表）需要**模块级全局表**，
+            #   按方法切片拿不到 `ALLOWED_TRANSITIONS` 这类顶层赋值 ⇒ 必须整文件扫一次。
+            #   放在文件级循环里 = 每文件一次（不是每方法一次），开销可控。
+            self._m49389_check_business_logic(file_path, all_issues)
             for method in info.get("methods", []):
                 # ★417刀2：串行主循环的让出点（1434 个方法体，每 10 个让 1ms）
                 _m417_scan_tick()
