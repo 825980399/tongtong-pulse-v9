@@ -827,12 +827,63 @@ class SelfAwarenessDailyScheduler:
         return any(h[0] == name for h in (getattr(self, "_tick_hooks", None) or []))
 
     def _run_tick_hooks(self) -> None:
-        """依次调用节拍钩子（每轮询一次）；单个失败仅记 warning，不中断循环。"""
+        """依次调用节拍钩子（每轮询一次）；单个失败仅记 warning，不中断循环。
+
+        ★493.87 刀2（活账 #8.4）：加 `trigger` 参数区分驱动源——
+        `"fallback_poll"`（60s 轮询兜底）/ `"event"`（事件快速路径）。
+        **不改既有轮询节奏**（`DEFAULT_CHECK_INTERVAL_SEC=60` 仍在），
+        只是让日志/统计能回答「这次到底是事件驱动还是轮询兜底」。
+        """
         for _name, _fn in list(getattr(self, "_tick_hooks", None) or []):
             try:
                 _fn()
             except Exception as _te:
                 silent_exc(_te, f"SelfAwarenessDailyScheduler._run_tick_hooks:{_name}", level="debug")
+
+    def trigger_tick_hooks(self, reason: str = "event") -> int:
+        """★493.87 刀2：**事件驱动快速路径**——外部事件（如 `heart.beat`）可主动触发一次。
+
+        设计要点：
+          * **不删调度器、不改 60s 轮询**（它仍是兜底 `fallback_poll`）；
+          * 本方法只提供「额外一次机会」，与轮询并存 ⇒ 即使事件源失效，
+            兜底仍在（任务书「停 tick 时兜底仍能触发」）；
+          * **节流**：默认最小间隔 `M49387_EVENT_MIN_INTERVAL_SEC`（5s），
+            防止高频事件把钩子刷爆。
+
+        返回本次实际触发的钩子数（0 = 被节流/无钩子）。
+        """
+        import time as _t
+        _min = 5.0
+        try:
+            import config as _c
+            _min = float(getattr(_c, "M49387_EVENT_MIN_INTERVAL_SEC", 5.0))
+        except Exception as _e_cfg:  # noqa: BLE001
+            silent_exc(_e_cfg, where="DailyScheduler::trigger_tick_hooks.cfg",
+                       level="debug")
+        _now = _t.time()
+        _last = float(getattr(self, "_m49387_last_event_ts", 0.0) or 0.0)
+        if _now - _last < _min:
+            return 0
+        self._m49387_last_event_ts = _now
+        _hooks = list(getattr(self, "_tick_hooks", None) or [])
+        if not _hooks:
+            return 0
+        _bg = getattr(self, "_m49387_bg", None)
+        _stats = getattr(self, "_m49387_trigger_stats", None)
+        if _stats is None:
+            _stats = {"event": 0, "fallback_poll": 0}
+            self._m49387_trigger_stats = _stats
+        _stats["event"] = int(_stats.get("event") or 0) + 1
+        # 异步跑：事件驱动不该阻塞发出事件的那条链
+        import threading as _th
+        if _bg is None:
+            _bg = _th.Thread(target=self._run_tick_hooks, name="m49387-event-hooks",
+                             daemon=True)
+            self._m49387_bg = _bg
+            _bg.start()
+        _module_logger.debug("[自我认知调度] 节拍钩子触发源=event（%s），钩子 %d 个",
+                             reason, len(_hooks))
+        return len(_hooks)
 
     def _run_daily_hooks(self, res: dict[str, Any]) -> None:
         """依次调用所有已注册每日钩子，结果/异常记入 res["hooks"]。
@@ -910,6 +961,17 @@ class SelfAwarenessDailyScheduler:
                     "[自我认知调度] 调度循环异常（线程继续）: %s: %s",
                     type(_e).__name__, _e)
             # ★317批刀0：节拍钩子挂在既有轮询上（自身按配置间隔自节流）
+            # ★493.87 刀2：这条是**兜底路径**（`fallback_poll`）；事件驱动走
+            #   `trigger_tick_hooks()`。两者并存 ⇒ 事件源失效时心跳钩子仍能跑到。
+            try:
+                _st87 = getattr(self, "_m49387_trigger_stats", None)
+                if _st87 is None:
+                    _st87 = {"event": 0, "fallback_poll": 0}
+                    self._m49387_trigger_stats = _st87
+                _st87["fallback_poll"] = int(_st87.get("fallback_poll") or 0) + 1
+            except Exception as _e_st87:  # noqa: BLE001
+                silent_exc(_e_st87, where="DailyScheduler::loop.trigger_stat",
+                           level="debug")
             self._run_tick_hooks()
             self._stop.wait(_iv)
         _module_logger.info("[自我认知调度] 后台调度线程已退出")

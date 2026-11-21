@@ -9763,3 +9763,9 @@ M49365_D2_GATE5_NO_LIVE_HARD = True  # 刀2：gate5 去 live 硬卡（True=当�
 #   class+extra_deps 造新实例 → 重新 register → 起心跳），失败回滚到旧实例并落
 #   data/monitor/recovery_result.json（含 old_pid/new_pid/gen/registry_ok）。
 M49350_K1A_REBUILD_FLAG = False
+
+# ★493.87 刀2（活账 #8.4）：节拍钩子「事件驱动」路径的最小间隔（秒）。
+#   背景：DailyScheduler 有 60s 轮询（兜底，DEFAULT_CHECK_INTERVAL_SEC）；
+#   本项给「外部事件触发 trigger_tick_hooks()」加节流，防止高频事件刷爆钩子。
+#   0 = 不节流（不建议：heart.beat 可达 1~2/s）。轮询兜底**不受本项影响**。
+M49387_EVENT_MIN_INTERVAL_SEC = 5.0
