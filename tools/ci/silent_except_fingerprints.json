@@ -2029,5 +2029,16 @@
   "match": "493.51 刀1 新增豁免",
   "scope": "prod",
   "reason": "文件锁 OSError 竞争为预期内（getmtime/close/remove 失败不影响加锁语义）"
+ },
+ {
+  "path": "nucleus/_silent_except.py",
+  "qualname": "_m49390_note_soft_safe",
+  "nth": 0,
+  "sha16": "7187f0675eb38279",
+  "tname": "Exception",
+  "kind": "ret",
+  "has_log": false,
+  "has_reraise": false,
+  "reason": "493.90 刀4：silent_exc 的 warning 分支喂 G3 软伤；note_soft 抛异常时**必须**吞掉，否则 silent_exc → note_soft → silent_exc 无限递归（任务书刀4 红线 a）"
  }
 ]
