@@ -9794,3 +9794,13 @@ CREATIVE_TICK_INTERVAL_SEC = 1800
 CREATIVE_MAX_PER_DAY = 3
 CREATIVE_IDLE_SEC = 900
 CREATIVE_STARTUP_GRACE_SEC = 600
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.88 G3 软伤队列（默认**关** ⇒ 零写入零行为）
+# ═══════════════════════════════════════════════════════════════════
+#   开 ⇒ 采集 soft_observe/soft_recoverable/soft_degraded 三类软伤，
+#   按 signature 聚合到 data/monitor/soft_injury_state.json + jsonl 明细；
+#   **hard_fault 在 note_soft 阶段就被分流**（不进软伤），走既有
+#   PulseEmergencyHandler / system.alarm。
+#   红线：**不自动重启器官、不改代码**，动作只允许既有安全动作（换道/降级/禁渠道）。
+ENABLE_M49388_SOFT_INJURY = False
