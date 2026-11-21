@@ -49,7 +49,7 @@ class WeComChatBridge(SilentLogMixin):
     """企业微信对话桥接器"""
 
     # ★v23.0：userid → 框架内用户名映射
-    USERID_MAP = {
+    USERID_MAP = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         # ★T-101d：不内置任何实际 userid，需显式配置（环境变量 / config_override.json）
     }
 

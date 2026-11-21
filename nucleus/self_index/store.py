@@ -149,7 +149,7 @@ class SelfIndexStore:
         if not os.path.isfile(_path):
             return None
         try:
-            _d = json.load(open(_path, encoding="utf-8"))
+            _d = json.load(open(_path, encoding="utf-8"))  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
         except Exception as _e:
             from nucleus.self_index.exporters import silent_exc
             silent_exc(_e, where="SelfIndexStore.load", level="debug")

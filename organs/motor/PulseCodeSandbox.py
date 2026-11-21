@@ -36,7 +36,7 @@ from nucleus.const import CodeEvent, DigestEvent, LogLevel, MotorEvent
 class PulseCodeSandbox(BasePulseOrgan):
     """代码沙箱 —— 外部代码安全执行与隔离器官（知识消化版 · v9.5 分层脉冲版）"""
 
-    DANGEROUS_KEYWORDS = [
+    DANGEROUS_KEYWORDS = [  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "os.system", "subprocess", "__import__", "eval(", "exec(",
         "open(", "file(", "input(", "raw_input(",
         "sys.exit", "quit(", "exit(",
@@ -52,7 +52,7 @@ class PulseCodeSandbox(BasePulseOrgan):
         "__getattribute__", "__dict__", "breakpoint(",
     ]
 
-    SENSITIVE_OUTPUT_PATTERNS = [
+    SENSITIVE_OUTPUT_PATTERNS = [  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         ("C:\\", "[本地路径]"),
         ("D:\\", "[本地路径]"),
         ("/home/", "[用户路径]"),

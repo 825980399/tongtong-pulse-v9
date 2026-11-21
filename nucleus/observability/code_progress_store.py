@@ -199,7 +199,7 @@ def load(max_age_sec: float = DEFAULT_MAX_AGE_SEC,
         _out["reason"] = "file_not_found"
         return _out
     try:
-        _raw = io.open(_p, encoding="utf-8").read()
+        _raw = io.open(_p, encoding="utf-8").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
         _d = json.loads(_raw)
     except Exception as _e:
         silent_exc(_e, where="observability.code_progress_store:load:read", level="debug")

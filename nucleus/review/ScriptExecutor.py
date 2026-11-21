@@ -59,7 +59,7 @@ class ScriptExecutor:
     """脚本执行引擎"""
 
     # 危险操作黑名单（脚本中禁止出现）
-    DANGEROUS_PATTERNS = [
+    DANGEROUS_PATTERNS = [  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "os.system(", "subprocess.call(", "subprocess.run(",
         "os.remove(", "os.unlink(", "os.rmdir(", "shutil.rmtree(",
         "eval(", "exec(", "__import__(",
@@ -76,7 +76,7 @@ class ScriptExecutor:
     #   （实测可取得 uid=0 权限，并读到 160 个继承的环境变量）。
     #   现分级：高危阻断 / 中危仅告警（文件读写与网络请求是常见合法需求，
     #   一刀切阻断会误伤大量正常脚本，故保持在告警级）。
-    BLOCKING_PATTERNS = [
+    BLOCKING_PATTERNS = [  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         # 命令执行
         "os.system(", "subprocess.call(", "subprocess.run(",
         "subprocess.Popen(", "subprocess.check_output(", "subprocess.check_call(",
@@ -93,7 +93,7 @@ class ScriptExecutor:
     ]
 
     # ★S7：中危模式——允许执行但记录告警（不做阻断，避免误伤）
-    WARNING_PATTERNS = [
+    WARNING_PATTERNS = [  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "open(", "requests.", "urllib.", "os.rename(", "os.mkdir(",
     ]
 
@@ -102,7 +102,7 @@ class ScriptExecutor:
     #   其中包含 LLM/企业微信等服务的 API Key 与 Token，
     #   脚本一旦被执行即可随命令执行结果一并外泄。
     #   此处仅透传运行 Python 解释器所必需的最小集合。
-    ENV_ALLOWLIST = [
+    ENV_ALLOWLIST = [  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         # 跨平台通用
         "PATH", "PYTHONHOME", "PYTHONPATH", "PYTHONIOENCODING",
         "PYTHONUTF8", "PYTHONHASHSEED", "PYTHONNOUSERSITE",
@@ -117,7 +117,7 @@ class ScriptExecutor:
     ]
 
     # 允许的安全模块
-    SAFE_MODULES = {
+    SAFE_MODULES = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "os", "sys", "json", "re", "math", "time", "datetime",
         "collections", "itertools", "functools", "typing",
         "pathlib", "string", "hashlib", "random",

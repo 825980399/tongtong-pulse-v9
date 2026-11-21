@@ -56,7 +56,7 @@ class ToolAutoInstaller:
     """运行时工具自主安装引擎"""
 
     # 预定义工具库
-    TOOL_REGISTRY = {
+    TOOL_REGISTRY = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         # 代码审查工具
         "ruff": ToolInfo(
             name="ruff", command="ruff", pip_package="ruff",
@@ -112,7 +112,7 @@ class ToolAutoInstaller:
     }
 
     # 工具能力注册
-    CAPABILITIES = {
+    CAPABILITIES = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "code_review": [
             ToolCapability("ruff", "代码风格检查", "ruff check {file} --output-format json", "json"),
             ToolCapability("pyright", "类型检查", "pyright {file} --outputjson", "json"),

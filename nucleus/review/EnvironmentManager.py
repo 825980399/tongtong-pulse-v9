@@ -54,12 +54,12 @@ class EnvironmentManager:
     """自主环境管理引擎"""
 
     # 框架核心依赖（必须安装）
-    CORE_PACKAGES = [
+    CORE_PACKAGES = [  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "numpy", "orjson", "pyyaml", "requests",
     ]
 
     # 可选依赖（功能增强，缺失时降级）
-    OPTIONAL_PACKAGES = {
+    OPTIONAL_PACKAGES = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "opencv-python": "视觉处理",
         "mediapipe": "人脸检测",
         "torch": "深度学习推理",
@@ -73,7 +73,7 @@ class EnvironmentManager:
     }
 
     # 安装白名单（只允许安装这些包）
-    INSTALL_WHITELIST = set(CORE_PACKAGES + list(OPTIONAL_PACKAGES.keys()))
+    INSTALL_WHITELIST = set(CORE_PACKAGES + list(OPTIONAL_PACKAGES.keys()))  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
 
     def __init__(self, project_root: str | None = None):
         """

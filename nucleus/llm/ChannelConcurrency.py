@@ -148,7 +148,7 @@ class ChannelConcurrencyManager:
     """
 
     #: 内置默认配置（与任务书 T3 的配置项一一对应）
-    DEFAULT_CONFIG: dict[str, Any] = {
+    DEFAULT_CONFIG: dict[str, Any] = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "enabled": True,
         "success_threshold": 5,          # 每 N 次成功 +1
         "failure_decrement": 1,          # 每次失败 -N

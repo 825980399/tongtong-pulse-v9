@@ -322,7 +322,7 @@ class PeriodicTestScheduler:
         for _fname in scripts:
             _script = os.path.join(self._tools_dir, _fname)
             try:
-                _proc = subprocess.run(  # 有意不检查子进程退出码
+                _proc = subprocess.run(  # 有意不检查子进程退出码  # noqa: PLW1510  # 调用方依赖非零退出码做降级判断，补 check=True 会抛异常打断降级
 
                     [_periodic_test_python(), _script],
                     capture_output=True, text=True, timeout=timeout,

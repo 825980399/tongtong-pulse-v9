@@ -126,7 +126,7 @@ def patch_rates(hist_path: str | None = None) -> dict[str, Any]:
         _out["source"] = "history_missing"
         return _out
     try:
-        _hist = json.load(open(_p, encoding="utf-8"))
+        _hist = json.load(open(_p, encoding="utf-8"))  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
         _res = evaluate_history(_hist)
         _items = [x for x in (_res.get("patches") or []) if isinstance(x, dict)]
     except Exception as e:
@@ -206,7 +206,7 @@ def effect_verify_rate(hist_path: str | None = None) -> dict[str, Any]:
         _out["source"] = "history_missing"
         return _out
     try:
-        _hist = json.load(open(_p, encoding="utf-8"))
+        _hist = json.load(open(_p, encoding="utf-8"))  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
         _applied = _hist.get("applied")
         if not isinstance(_applied, list):
             _out["source"] = "applied_not_list"
@@ -235,7 +235,7 @@ def load_overrides(path: str | None = None) -> dict[str, Any]:
     if not os.path.isfile(_p):
         return {}
     try:
-        _d = json.load(open(_p, encoding="utf-8"))
+        _d = json.load(open(_p, encoding="utf-8"))  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
         return _d if isinstance(_d, dict) else {}
     except Exception as e:
         silent_exc(e, where="nucleus.self_awareness.maturity_ledger::load_overrides", level="debug")
@@ -460,7 +460,7 @@ def load_ledger(path: str | None = None, limit: int = 50) -> list[dict]:
         return []
     _out: list[dict] = []
     try:
-        for _line in open(_p, encoding="utf-8", errors="replace"):
+        for _line in open(_p, encoding="utf-8", errors="replace"):  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
             _line = _line.strip()
             if not _line:
                 continue

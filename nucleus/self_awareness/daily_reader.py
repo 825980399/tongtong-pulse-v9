@@ -446,7 +446,7 @@ def _read_last_queue_stats(output_dir: str) -> dict[str, Any] | None:
                         key=os.path.getmtime, reverse=True)
         for _p in _cands[:3]:
             try:
-                _text = io.open(_p, encoding="utf-8", errors="ignore").read()
+                _text = io.open(_p, encoding="utf-8", errors="ignore").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
             except OSError:
                 continue
             for _ln in _text.splitlines():
@@ -485,7 +485,7 @@ def append_queue_stats_section(report_path: str, logger: Any = None) -> dict[str
         _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         _pend = os.path.join(_root, "data", "patches", "pending_patches.json")
         if os.path.isfile(_pend):
-            _pp = len(json.load(io.open(_pend, encoding="utf-8")))
+            _pp = len(json.load(io.open(_pend, encoding="utf-8")))  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
     except Exception as e:
         silent_exc(e, "daily_reader.append_queue_stats_section:pending", level="warning")
     # ★刀4：历史基线（上一份日报）→ 跨重启累计

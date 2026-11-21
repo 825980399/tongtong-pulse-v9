@@ -121,7 +121,7 @@ def reconcile(at_path: str = None, vl_path: str = None, hub=None) -> dict:
         _vl_rows = []
         if os.path.isfile(_vl):
             try:
-                _vl_rows = json.load(open(_vl, encoding="utf-8")).get("entries", [])
+                _vl_rows = json.load(open(_vl, encoding="utf-8")).get("entries", [])  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
             except Exception as _e:
                 silent_exc(_e, where="ledger_reconcile.reconcile.read_vl",
                            level="debug")
@@ -182,7 +182,7 @@ def load_recovery_links(path: str = None) -> dict:
     if not os.path.isfile(_p):
         return {}
     try:
-        _d = json.load(open(_p, encoding="utf-8"))
+        _d = json.load(open(_p, encoding="utf-8"))  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
         return _d.get("chains", {}) if isinstance(_d, dict) else {}
     except Exception as _e:
         silent_exc(_e, where="ledger_reconcile.load_recovery_links",

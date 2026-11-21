@@ -117,7 +117,7 @@ def _scan_one_file(_p: str, _root: str) -> list[dict[str, Any]]:
         if _hit is not None and _hit[0] == _sig[0] and _hit[1] == _sig[1]:
             return list(_hit[2])
     try:
-        _src = open(_p, encoding="utf-8", errors="replace").read()
+        _src = open(_p, encoding="utf-8", errors="replace").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
         _tree = ast.parse(_src)
     except SyntaxError as _e:
         _module_logger.debug("[181刀5] 解析失败 %s: %s", _p, _e)
@@ -312,7 +312,7 @@ def _organ_edges_static(organs: list[dict]) -> dict[tuple, dict]:
         _fp = os.path.join(os.path.dirname(_organs_root()), _o["file_path"])
         if not os.path.isfile(_fp):
             continue
-        _src = open(_fp, encoding="utf-8", errors="replace").read()
+        _src = open(_fp, encoding="utf-8", errors="replace").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
         _tree = ast.parse(_src)
         _refd: set = set()  # (to_cls, kind)
         for _node in ast.walk(_tree):

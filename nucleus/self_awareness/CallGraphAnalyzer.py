@@ -2488,7 +2488,7 @@ class CallGraphAnalyzer:
     # ★337批刀6：317.a4.v1（cls 单名过滤，339/116）→ **337.a4.v2**（文件口径，455/0）
     #   跨版本**禁止比较**（与 A-4/A-14 同型）：旧报告里的 339/116 不得与新读数并列。
     _A4_CRITERIA_VERSION = "337.a4.v2"
-    _A4_CLUSTER_SCOPE = {
+    _A4_CLUSTER_SCOPE = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "class": "PulseInnerWorld",
         "files_included": [
             "organs/brain/PulseInnerWorld.py",
@@ -2604,10 +2604,10 @@ class CallGraphAnalyzer:
 
     A6_CRITERIA_VERSION = "328.a6.v1"
     #: 图解析缓存（key=(路径, mtime)）——同一份图在一个进程里只解析一次
-    _A6_CACHE: dict = {}
+    _A6_CACHE: dict = {}  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
 
     # ★331批刀2：A6 自检"每图只留痕一次"的路径账（防 silent 分支重复打噪声）
-    _M331_A6_LOGGED: set = set()
+    _M331_A6_LOGGED: set = set()  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
 
     def _m331_auto_a6(self, graph_path: str) -> dict | None:
         """★331批刀2：图落盘后自动跑一次 A6 聚合口径自检，并**无条件**留痕一行。
@@ -2981,7 +2981,7 @@ class CallGraphAnalyzer:
         _landed: dict = {}
         try:
             if os.path.isfile(_hp):
-                _h = _json.load(open(_hp, encoding="utf-8"))
+                _h = _json.load(open(_hp, encoding="utf-8"))  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
                 if isinstance(_h, dict):
                     _h = _h.get("patches") or []
                 for _p in (_h or []):

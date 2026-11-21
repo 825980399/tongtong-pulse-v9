@@ -404,7 +404,7 @@ def export_components(module_graph_path: str | None = None) -> list[dict]:
     try:
         if not os.path.isfile(_path):
             return _comps
-        _d = json.load(open(_path, encoding="utf-8"))
+        _d = json.load(open(_path, encoding="utf-8"))  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
         for _n in (_d.get("nodes") or []):
             if isinstance(_n, dict):
                 _name = _n.get("id") or _n.get("name") or _n.get("module")

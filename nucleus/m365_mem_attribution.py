@@ -96,7 +96,7 @@ def _loop(duration: float, interval: float, warmup: float, top_n: int,
             _d = os.path.dirname(out)
             if _d:
                 os.makedirs(_d, exist_ok=True)
-            _fh = open(out, "a", encoding="utf-8")
+            _fh = open(out, "a", encoding="utf-8")  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
         except OSError as _e:
             silent_exc(_e, where="m365_mem_attribution::_loop open", level="warning")
             _module_logger.warning("[365刀B2] 采样产物打不开 %s：%s", out, _e)

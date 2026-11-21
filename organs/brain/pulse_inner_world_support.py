@@ -66,7 +66,7 @@ class PulseInnerWorldSupportMixin:
     )
     # method → 内在世界内已有实现的映射（health_check/meta_cognitive_report
     # 无专用实现，退化为知识检索，失败即回落，不做强行兜底）
-    _QICA_METHOD_HANDLERS = {
+    _QICA_METHOD_HANDLERS = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "cognitive_compute": "_cognitive_compute",
         "deep_think": "_deep_think",
         "multi_branch_deep_think": "_multi_branch_deep_think",

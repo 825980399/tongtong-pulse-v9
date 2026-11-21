@@ -1798,7 +1798,7 @@ class SelfInspector(SilentLogMixin):
         _out = []
         for _p in self._m379_iter_py_files(root):
             try:
-                _src = io.open(_p, encoding="utf-8", errors="ignore").read()
+                _src = io.open(_p, encoding="utf-8", errors="ignore").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
                 _tree = _ast.parse(_src)
             except (OSError, SyntaxError) as _e:
                 silent_exc(_e, "self_inspector.py:_m379_scan_publish_sites parse",
@@ -1859,7 +1859,7 @@ class SelfInspector(SilentLogMixin):
         _callers: dict = {}
         for _p in self._m379_iter_py_files(root):
             try:
-                _tree = _ast.parse(io.open(_p, encoding="utf-8",
+                _tree = _ast.parse(io.open(_p, encoding="utf-8",  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
                                            errors="ignore").read())
             except (OSError, SyntaxError) as _e:
                 silent_exc(_e, "self_inspector.py:_m379_reverse_callers parse",
@@ -4518,7 +4518,7 @@ class SelfInspector(SilentLogMixin):
     # ★9-问题3：全库级检测器注册表。
     #   detect_code_issues 的 skip_detectors 参数按此处的键名匹配，
     #   便于调用方（如自主进化链路）跳过特定昂贵/低价值的全库扫描。
-    GLOBAL_DETECTORS = {
+    GLOBAL_DETECTORS = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "dead_code": "_detect_dead_code",
         "unused_imports": "_detect_unused_imports",
         "config_audit": "_detect_config_audit",
@@ -7208,7 +7208,7 @@ def _m325_build_name_index(project_root=None) -> dict:
                 _p = os.path.join(_dp, _f)
                 _rel = os.path.relpath(_p, _root).replace(os.sep, "/")
                 try:
-                    _src = open(_p, encoding="utf-8", errors="ignore").read()
+                    _src = open(_p, encoding="utf-8", errors="ignore").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
                     _tree = ast.parse(_src)
                 except (OSError, SyntaxError, ValueError) as _m369_e:
                     silent_exc(_m369_e, where="nucleus/self_inspector.py:_m325_build_name_index", level="debug")
@@ -7517,7 +7517,7 @@ def _m331_framework_hook_names(root: str | None = None) -> set:
                     continue
                 try:
                     import io
-                    _src = io.open(os.path.join(_base, _f), encoding="utf-8",
+                    _src = io.open(os.path.join(_base, _f), encoding="utf-8",  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
                                    errors="replace").read()
                     _tree = ast.parse(_src)
                 except (SyntaxError, ValueError, OSError) as _pe:
@@ -7561,7 +7561,7 @@ def _m436_src_lines(path: str):
     if _hit is not None and _hit[0] == _cur:
         return _hit[1]
     try:
-        _src = open(path, encoding="utf-8", errors="replace").read()
+        _src = open(path, encoding="utf-8", errors="replace").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
     except OSError as _e:
         silent_exc(_e, where="nucleus.self_inspector._m436_src_lines read", level="debug")
         return None

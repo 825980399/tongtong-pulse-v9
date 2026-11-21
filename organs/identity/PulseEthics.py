@@ -234,7 +234,7 @@ class PulseEthics(BasePulseOrgan):
     #   高频同音/形近变体归一化回标准字，再参与匹配，封住这条绕过路径。
     #   纯标准库静态映射，不引入新依赖（硬约束第七条）；表可控、可审计。
     #   归一化方向：变体 → 标准字（多对一），匹配前对 content 与 keyword 同做。
-    _HOMOPHONE_SHAPE_MAP: dict[str, str] = {
+    _HOMOPHONE_SHAPE_MAP: dict[str, str] = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         # 同音字（音近替换）
         "咋": "诈", "渣": "诈", "榨": "诈",      # 诈骗
         "骗": "骗", "偏": "骗", "片": "骗",      # 诈骗（形近/同音）

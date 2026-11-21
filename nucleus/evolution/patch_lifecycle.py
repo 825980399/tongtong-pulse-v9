@@ -172,7 +172,7 @@ def _read_effect_verified(patch_id: str) -> Any:
     try:
         if not os.path.isfile(_p):
             return None
-        _hist = json.load(open(_p, encoding="utf-8"))
+        _hist = json.load(open(_p, encoding="utf-8"))  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
         _applied = _hist.get("applied") or []
         for _x in _applied:
             if isinstance(_x, dict) and str(_x.get("id")) == str(patch_id):

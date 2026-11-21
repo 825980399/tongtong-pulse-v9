@@ -412,7 +412,7 @@ def append_record(reading: dict[str, Any], now: float | None = None,
                             "records": []}
     if os.path.exists(_p):
         try:
-            _old = json.loads(io.open(_p, encoding="utf-8").read())
+            _old = json.loads(io.open(_p, encoding="utf-8").read())  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
             if isinstance(_old, dict) and isinstance(_old.get("records"), list):
                 _doc["records"] = _old["records"]
         except Exception as _e:

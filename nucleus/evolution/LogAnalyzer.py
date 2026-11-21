@@ -310,7 +310,7 @@ class LogAnalyzer(SilentLogMixin):
     #: ★350刀7③：两套文件域 **6+1 清单**（写死，偏离即报）。
     #: 为什么要写死而不是每次算差集：差集是**现状**，清单是**应然**。
     #: 两者分开才能回答「今天的域走样了没有」。
-    M350_DOMAIN_CHECKLIST = {
+    M350_DOMAIN_CHECKLIST = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "both": ("config", "main", "nucleus", "organs", "tools"),
         "only_tool": ("base", "functions", "pulse_doctor", "pulses",
                       "somatics", "utils"),

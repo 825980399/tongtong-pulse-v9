@@ -29,7 +29,7 @@ class Sensor:
     """
 
     # 支持的传感器类型及其标准脉冲事件
-    SENSOR_TYPES = {
+    SENSOR_TYPES = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "camera": "sensor.camera.frame",
         "microphone": "sensor.microphone.audio_chunk",
         "temperature": "sensor.touch.temperature",

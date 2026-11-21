@@ -324,7 +324,7 @@ class ParamPresets:
     PRESETS_FILE = os.path.join(_PROJECT_ROOT, "data", "param_presets.json")
 
     # 内置预设方案
-    BUILTIN_PRESETS = {
+    BUILTIN_PRESETS = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "high_performance": {
             "name": "高性能模式",
             "description": "大模型调用多、搜索深度大、推理深度高，适合复杂任务",

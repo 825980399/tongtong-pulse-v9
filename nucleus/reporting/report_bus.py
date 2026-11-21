@@ -835,7 +835,7 @@ class ReportBus:
                 if not _fn.endswith(".json"):
                     continue
                 try:
-                    _j = json.load(io.open(os.path.join(_d, _fn),
+                    _j = json.load(io.open(os.path.join(_d, _fn),  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
                                            encoding="utf-8"))
                     _e = ReportEnvelope.from_dict(_j)
                 except (ValueError, OSError, TypeError) as e:

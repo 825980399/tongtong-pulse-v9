@@ -709,7 +709,7 @@ class SemanticCacheL2:
     #:   ★判据不是裸用 `_l2_classify_scene`，而是 `_m377_scene_for_gate()` ——
     #:   它在上面那层之上补了「机器产物硬签名」（单标记栈/围栏也算 code），
     #:   原因见该常量注释：裸用会放过只带一个 `Traceback` 的报错行。
-    _M377_ORIGIN_SCENE_GATE = {"system_internal": ("chat", "reasoning")}
+    _M377_ORIGIN_SCENE_GATE = {"system_internal": ("chat", "reasoning")}  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
 
     @classmethod
     def _m377_system_internal_on(cls) -> bool:
@@ -877,7 +877,7 @@ class SemanticCacheL2:
     #   落盘只含「origin 名 + 键哈希 + 计数」——**不存任何原话**（PII 面不扩大）。
     _M331_SHADOW_PATH = os.path.join("data", "reports",
                                      "semantic_cache_l2_shadow_331.json")
-    _M331_SHADOW_BUF: dict = {"by_origin": {}, "total": 0,
+    _M331_SHADOW_BUF: dict = {"by_origin": {}, "total": 0,  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
                               "admitted_origins": list(_ALLOWED_ORIGINS)}
 
     @classmethod

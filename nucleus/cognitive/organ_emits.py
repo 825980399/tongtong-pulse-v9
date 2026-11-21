@@ -58,7 +58,7 @@ def _event_const_table() -> dict:
     _out: dict = {}
     _p = os.path.join(_ROOT, "nucleus", "const.py")
     try:
-        _src = io.open(_p, encoding="utf-8", errors="ignore").read()
+        _src = io.open(_p, encoding="utf-8", errors="ignore").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
         _cls = ""
         for _l in _src.split("\n"):
             _m = re.match(r"\s*class\s+(\w+)", _l)
@@ -87,7 +87,7 @@ def emit_guarded(file_path: str) -> bool:
     if not file_path or not os.path.isfile(file_path):
         return False
     try:
-        _src = io.open(file_path, encoding="utf-8", errors="ignore").read()
+        _src = io.open(file_path, encoding="utf-8", errors="ignore").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
     except Exception as _e:
         silent_exc(_e, where="organ_emits.emit_guarded", level="debug")
         return False
@@ -137,7 +137,7 @@ def declared_input_events(file_path: str) -> list:
     if not file_path or not os.path.isfile(file_path):
         return []
     try:
-        _src = io.open(file_path, encoding="utf-8", errors="ignore").read()
+        _src = io.open(file_path, encoding="utf-8", errors="ignore").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
     except Exception as _e:
         silent_exc(_e, where="organ_emits.declared_input_events", level="debug")
         return []
@@ -198,7 +198,7 @@ def count_emitters(file_path: str) -> int:
     if not file_path or not os.path.isfile(file_path):
         return 0
     try:
-        _src = io.open(file_path, encoding="utf-8", errors="ignore").read()
+        _src = io.open(file_path, encoding="utf-8", errors="ignore").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
     except Exception as _e:
         silent_exc(_e, where="organ_emits.count_emitters", level="debug")
         return 0

@@ -227,7 +227,7 @@ class PulseTouch(BasePulseOrgan):
                             return line.split(":")[1].strip()
             if sys.platform == "darwin":
                 import subprocess
-                result = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"],
+                result = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"],  # noqa: PLW1510  # 调用方依赖非零退出码做降级判断，补 check=True 会抛异常打断降级
                                        capture_output=True, text=True,
                                        encoding="utf-8", errors="replace", timeout=EXTERNAL_CALL_TIMEOUTS["subprocess_short"], )
                 if result.stdout:

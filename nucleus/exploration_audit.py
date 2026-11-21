@@ -190,7 +190,7 @@ def _m363_rule_channel_subprocess(self_inspector=None, organs: list | None = Non
             _cmd += ["--min-severity", str(min_severity)]
         _sec = float(timeout if timeout is not None else
                      TIMEOUT_CONFIG.get("code_review", 600))
-        _r = _sp.run(_cmd, timeout=_sec, capture_output=True, text=True,
+        _r = _sp.run(_cmd, timeout=_sec, capture_output=True, text=True,  # noqa: PLW1510  # 调用方依赖非零退出码做降级判断，补 check=True 会抛异常打断降级
                      encoding="utf-8", errors="replace")
         if _r.returncode != 0:
             _M363_RULE_SCAN_LAST.update(

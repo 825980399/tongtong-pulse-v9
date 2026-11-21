@@ -270,7 +270,7 @@ class EvolutionLoop(SilentLogMixin):
     #   导致 :586 的 `if self_inspector and _organ and _method` 不成立，
     #   代码片段取不到 → 整个修复流程被静默跳过，只剩一行 DEBUG。
     #   本方法把两条来源统一到同一套键名，不动各自的产出端（避免扩大回归面）。
-    ISSUE_KEY_ALIASES = {
+    ISSUE_KEY_ALIASES = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "file": ("file", "file_path", "path"),
         "type": ("type", "error_type", "issue_type", "rule"),
         "method": ("method", "func", "function"),

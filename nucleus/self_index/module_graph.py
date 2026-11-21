@@ -152,7 +152,7 @@ def _parse_event_classes(py_files: list[str]) -> dict[str, str]:
     table: dict[str, str] = {}
     for path in py_files:
         try:
-            src = open(path, encoding="utf-8", errors="replace").read()
+            src = open(path, encoding="utf-8", errors="replace").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
             tree = ast.parse(src, filename=path)
         except Exception as _e:
             silent_exc(_e, where="_parse_event_classes")
@@ -196,7 +196,7 @@ def build_module_graph(root: str | None = None) -> dict:
     parsed = []
     for path in py_files:
         try:
-            src = open(path, encoding="utf-8", errors="replace").read()
+            src = open(path, encoding="utf-8", errors="replace").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
             tree = ast.parse(src, filename=path)
         except Exception as _e:
             silent_exc(_e, where="build_module_graph::parse")

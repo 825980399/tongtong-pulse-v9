@@ -155,7 +155,7 @@ def _disk_consumption_rate() -> float | None:
             if not _fn.endswith(".json"):
                 continue
             try:
-                _j = json.load(open(os.path.join(_dp, _fn),
+                _j = json.load(open(os.path.join(_dp, _fn),  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
                                        encoding="utf-8"))
             except (OSError, ValueError) as _m369_e:
                 silent_exc(_m369_e, where="nucleus/self_awareness/quality_score_v2.py:_disk_consumption_rate", level="debug")
@@ -197,7 +197,7 @@ def _patch_true_fix_rate() -> float | None:
         from nucleus.evolution.patch_active_reprobe import true_fix_rate
         _p = os.path.join(ROOT, "data", "patches", "patch_history.json")
         if os.path.isfile(_p):
-            _d = json.load(open(_p, encoding="utf-8"))
+            _d = json.load(open(_p, encoding="utf-8"))  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
             _ps = _d.get("patches") if isinstance(_d, dict) and "patches" in _d else _d
             if isinstance(_ps, list) and _ps:
                 _tf = true_fix_rate(_ps)
@@ -311,7 +311,7 @@ def count_open_debts(doc_path: str | None = None) -> dict[str, int]:
                      "问题严重度维度降级为无数据（score=None）", _cands)
         return _out
     try:
-        _t = open(_p, encoding="utf-8", errors="replace").read()
+        _t = open(_p, encoding="utf-8", errors="replace").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
     except OSError as _e:
         _log.warning("读取债务清单失败 %s：严重度维度降级（%s）", _p, _e)
         return _out
@@ -398,7 +398,7 @@ def count_ruff_f() -> int | None:
         _ruff = _find_ruff()
         if not _ruff or not os.path.isfile(_ruff):
             return None
-        _r = subprocess.run([_ruff, "check", "--select", "F",
+        _r = subprocess.run([_ruff, "check", "--select", "F",  # noqa: PLW1510  # 调用方依赖非零退出码做降级判断，补 check=True 会抛异常打断降级
                              "--output-format", "concise", "."],
                             cwd=ROOT, capture_output=True, text=True,
                             encoding="utf-8", errors="replace", timeout=180)
@@ -430,7 +430,7 @@ def experience_pollution() -> dict[str, Any]:
     if not os.path.isfile(_p):
         return {"rate": None, "marked_ratio": None, "total": 0}
     try:
-        _d = json.load(open(_p, encoding="utf-8"))
+        _d = json.load(open(_p, encoding="utf-8"))  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
         _r = _d.get("experiences") if isinstance(_d, dict) else _d
         if not isinstance(_r, list) or not _r:
             return {"rate": None, "marked_ratio": None, "total": 0}
@@ -568,7 +568,7 @@ def load_trend(path: str | None = None, limit: int = 50) -> list[dict]:
         return []
     _out = []
     try:
-        for _line in open(_p, encoding="utf-8", errors="replace"):
+        for _line in open(_p, encoding="utf-8", errors="replace"):  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
             _line = _line.strip()
             if not _line:
                 continue

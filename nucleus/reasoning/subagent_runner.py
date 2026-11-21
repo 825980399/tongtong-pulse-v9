@@ -123,7 +123,7 @@ def _mk_secure_temp(suffix=".json", prefix="subagent_"):
     #   mktemp 是已知不安全 API：先取名后创建，窗口期可被符号链接劫持。
     #   NamedTemporaryFile(delete=False) 原子创建，消除竞态；再置 0600（仅 owner 可读）。
     #   Windows 下 os.chmod 的 0600 语义受限（仅能改只读位），失败仅 DEBUG、不阻断。
-    _fd = tempfile.NamedTemporaryFile(mode="w", suffix=suffix, prefix=prefix,
+    _fd = tempfile.NamedTemporaryFile(mode="w", suffix=suffix, prefix=prefix,  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
                                       dir=tempfile.gettempdir(), delete=False,
                                       encoding="utf-8")
     try:
@@ -369,7 +369,7 @@ def run_subagent(task, *, cfg=None, input_file=None, output_file=None,
         _child_env = dict(os.environ)
         if _api_key:
             _child_env["SUBAGENT_API_KEY"] = _api_key
-        proc = subprocess.run(
+        proc = subprocess.run(  # noqa: PLW1510  # 调用方依赖非零退出码做降级判断，补 check=True 会抛异常打断降级
             [sys.executable, "-c", _wrapper_src, _launcher_file,
              input_file, output_file, stderr_file],
             capture_output=True, text=True, timeout=timeout, env=_child_env,

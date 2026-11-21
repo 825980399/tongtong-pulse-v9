@@ -77,7 +77,7 @@ class CodeReviewEngine:
     """代码审查引擎"""
 
     # 规则严重程度映射
-    RUFF_SEVERITY_MAP = {
+    RUFF_SEVERITY_MAP = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         # P0: 严重错误（未定义名称、语法错误）
         "F821": "P0", "F822": "P0", "F823": "P0", "E999": "P0",
         "F811": "P0",  # 重定义
@@ -97,7 +97,7 @@ class CodeReviewEngine:
         "PL": "P2", "SIM": "P2",
     }
 
-    PYRIGHT_SEVERITY_MAP = {
+    PYRIGHT_SEVERITY_MAP = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "error": "P1",
         "warning": "P2",
         "information": "P3",

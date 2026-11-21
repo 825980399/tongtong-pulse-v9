@@ -56,7 +56,7 @@ class PulseFileDigester(BasePulseOrgan):
     # ===== 全格式文件类型定义 =====
 
     # 直接消化：文本文件（提取全文）
-    TEXT_FORMATS = {
+    TEXT_FORMATS = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         '.txt': '纯文本',
         '.md': 'Markdown',
         '.log': '日志文件',
@@ -74,7 +74,7 @@ class PulseFileDigester(BasePulseOrgan):
     }
 
     # 代码文件（保留结构）
-    CODE_FORMATS = {
+    CODE_FORMATS = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         '.py': 'Python源代码',
         '.js': 'JavaScript脚本',
         '.ts': 'TypeScript脚本',
@@ -100,7 +100,7 @@ class PulseFileDigester(BasePulseOrgan):
     }
 
     # 办公文档（尝试提取文本）
-    DOCUMENT_FORMATS = {
+    DOCUMENT_FORMATS = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         '.pdf': 'PDF文档',
         '.doc': 'Word文档(旧版)',
         '.docx': 'Word文档',
@@ -114,7 +114,7 @@ class PulseFileDigester(BasePulseOrgan):
     }
 
     # 媒体文件（元数据提取 + 未来感知分析）
-    IMAGE_FORMATS = {
+    IMAGE_FORMATS = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         '.jpg': 'JPEG图片',
         '.jpeg': 'JPEG图片',
         '.png': 'PNG图片',
@@ -127,7 +127,7 @@ class PulseFileDigester(BasePulseOrgan):
         '.psd': 'Photoshop源文件',
     }
 
-    AUDIO_FORMATS = {
+    AUDIO_FORMATS = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         '.mp3': 'MP3音频',
         '.wav': 'WAV音频',
         '.flac': 'FLAC无损音频',
@@ -137,7 +137,7 @@ class PulseFileDigester(BasePulseOrgan):
         '.m4a': 'M4A音频',
     }
 
-    VIDEO_FORMATS = {
+    VIDEO_FORMATS = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         '.mp4': 'MP4视频',
         '.avi': 'AVI视频',
         '.mkv': 'MKV视频',
@@ -148,7 +148,7 @@ class PulseFileDigester(BasePulseOrgan):
     }
 
     # 压缩包（识别格式和内部结构）
-    ARCHIVE_FORMATS = {
+    ARCHIVE_FORMATS = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         '.zip': 'ZIP压缩包',
         '.rar': 'RAR压缩包',
         '.7z': '7-Zip压缩包',
@@ -159,7 +159,7 @@ class PulseFileDigester(BasePulseOrgan):
     }
 
     # 可执行文件（拒绝执行，仅记录元数据）
-    EXECUTABLE_FORMATS = {
+    EXECUTABLE_FORMATS = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         '.exe': 'Windows可执行文件',
         '.dll': 'Windows动态库',
         '.so': 'Linux共享库',
@@ -177,7 +177,7 @@ class PulseFileDigester(BasePulseOrgan):
     MAX_DOCUMENT_SIZE_MB = 50 # 文档文件最大MB
 
     # ===== 编码尝试顺序 =====
-    ENCODINGS = ['utf-8', 'gbk', 'gb2312', 'latin-1']
+    ENCODINGS = ['utf-8', 'gbk', 'gb2312', 'latin-1']  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
 
     def refresh_runtime_params(self):
         """★P1: 刷新运行时参数（热加载后调用）。"""

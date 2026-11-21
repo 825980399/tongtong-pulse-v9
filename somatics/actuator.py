@@ -30,7 +30,7 @@ class Actuator:
     """
 
     # 支持的执行器类型及其标准脉冲事件
-    ACTUATOR_TYPES = {
+    ACTUATOR_TYPES = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         "display": "actuator.display.show_text",
         "speaker": "actuator.speaker.say",
         "motor": "actuator.motor.move_to",

@@ -338,8 +338,15 @@ class PulseEmergencyHandler(BasePulseOrgan):
                                level="debug")
             _rows.append({"ts": round(time.time(), 3),
                           "alarm": "organ_failure", **_out})
-            with open(_p, "w", encoding="utf-8") as _f:
-                _json.dump(_rows[-50:], _f, ensure_ascii=False, indent=2)
+            # ★493.85 刀5（活账 #30）：**原子写**——旧实现裸 `open("w")`，
+            #   写到一半崩/被杀会把 recovery_result.json 截成半个 JSON（下次读直接失败）。
+            #   改用项目已有 `safe_write_json`（tmp + os.replace，失败返回 False 不抛）。
+            from nucleus.data.DataAccessLayer import safe_write_json as _m49385_swj
+            _w85 = _m49385_swj(_p, _rows[-50:], indent=2)
+            if not _w85:
+                silent_exc(RuntimeError("safe_write_json 返回 False"),
+                           where="PulseEmergencyHandler::k1a.write_atomic",
+                           level="warning")
         except Exception as _e_w:  # noqa: BLE001
             silent_exc(_e_w, where="PulseEmergencyHandler::k1a.write",
                        level="warning")

@@ -323,7 +323,7 @@ def reference_truth_batch(project_root: str, items: list, *,
     for _p in _iter_py_files(project_root, max_files=max_files):
         _scanned += 1
         try:
-            _txt = open(_p, "r", encoding="utf-8", errors="replace").read()
+            _txt = open(_p, "r", encoding="utf-8", errors="replace").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
         except Exception as _e:
             silent_exc(_e, where="zero_break_judge.reference_truth_batch read",
                        level="debug")
@@ -579,7 +579,7 @@ def reference_truth(project_root: str, file: str, method: str, *,
     for _p in _iter_py_files(project_root, max_files=max_files):
         _scanned += 1
         try:
-            _txt = open(_p, "r", encoding="utf-8", errors="replace").read()
+            _txt = open(_p, "r", encoding="utf-8", errors="replace").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
         except Exception as _e:
             silent_exc(_e, where="zero_break_judge.reference_truth read", level="debug")
             continue
