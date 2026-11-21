@@ -9769,3 +9769,13 @@ M49350_K1A_REBUILD_FLAG = False
 #   本项给「外部事件触发 trigger_tick_hooks()」加节流，防止高频事件刷爆钩子。
 #   0 = 不节流（不建议：heart.beat 可达 1~2/s）。轮询兜底**不受本项影响**。
 M49387_EVENT_MIN_INTERVAL_SEC = 5.0
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.88 E2 自反驳引擎（默认**全关** ⇒ 关闭时逐字零行为）
+# ═══════════════════════════════════════════════════════════════════
+#   开 ⇒ PulseInnerWorld._on_inference_request 收口处对答案做四层风险打分 + 三层反例；
+#   关 ⇒ pply_to_result 直接原样返回（不写盘、不改答案，零回归）。
+ENABLE_M49388_SELF_REFUTATION = False
+#   第 3 层「LLM 反例」是否启用（高风险才用；默认关，避免额外模型调用与延迟）。
+M49388_REFUTE_LLM = False
+M49388_REFUTE_LLM_TIMEOUT_SEC = 8.0
