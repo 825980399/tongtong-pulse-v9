@@ -1,0 +1,156 @@
+"""493.90 批 · L2 生产端限流 + 幽灵去抖 + E3/G3 接线 + 百炼死渠道治理。"""
+import io
+import os
+import sys
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
+
+def _read(_rel: str) -> str:
+    return io.open(os.path.join(_ROOT, _rel), encoding="utf-8").read()
+
+
+# ══════════ 刀1（P1）：L2 生产端预算 gate ══════════
+
+class _Q:
+    def __init__(self, n):
+        self._n = n
+
+    def qsize(self):
+        return self._n
+
+
+class _Pool:
+    def __init__(self, n, mw=8):
+        self._work_queue = _Q(n)
+        self._max_workers = mw
+
+
+def _if(_depth: int = 700, _limit: int = 800):
+    from nucleus.field.InfoField import InfoField
+    _f = InfoField()
+    _f._layer_queue_limits["L2"] = _limit
+    _f._layer_pools["L2"] = _Pool(_depth)
+    return _f
+
+
+def test_m49390_knife1_switch_off_zero_behavior(monkeypatch):
+    """开关关 ⇒ 一律 pass（连 L2 满也不 defer）。"""
+    import config
+    monkeypatch.setattr(config, "M49390_L2_PRODUCER_BUDGET_ENABLED", False,
+                        raising=False)
+    _f = _if(795)
+    assert _f._m49390_l2_producer_gate("knowledge.raw", "x", 5, "L2") == "pass"
+
+
+def test_m49390_knife1_below_watermark_all_pass(monkeypatch):
+    """水位 <80% ⇒ 全 pass（避免平时过度限流）。"""
+    import config
+    monkeypatch.setattr(config, "M49390_L2_PRODUCER_BUDGET_ENABLED", True,
+                        raising=False)
+    _f = _if(400)          # 50%
+    _r = {_f._m49390_l2_producer_gate("knowledge.raw", f"o{i}", 5, "L2")
+          for i in range(50)}
+    assert _r == {"pass"}
+
+
+def test_m49390_knife1_high_watermark_defers_after_bucket(monkeypatch):
+    """水位 ≥80% + knowledge.raw 同源连续 ⇒ 桶耗尽后 defer。"""
+    import config
+    monkeypatch.setattr(config, "M49390_L2_PRODUCER_BUDGET_ENABLED", True,
+                        raising=False)
+    monkeypatch.setattr(config, "M49390_L2_KNOWLEDGE_RPS", 20, raising=False)
+    _f = _if(700)          # 87.5%
+    _r = [_f._m49390_l2_producer_gate("knowledge.raw", "srcA", 5, "L2")
+          for _ in range(30)]
+    assert "pass" in _r and "defer" in _r, _r
+    # 桶容量 = 20 → 前 20 个 pass，后面 defer
+    assert _r.count("pass") <= 21, _r.count("pass")
+
+
+def test_m49390_knife1_tick_not_throttled(monkeypatch):
+    """time.tick + TICK_ALREADY_MERGED ⇒ 全 pass（不新增桶）。"""
+    import config
+    monkeypatch.setattr(config, "M49390_L2_PRODUCER_BUDGET_ENABLED", True,
+                        raising=False)
+    monkeypatch.setattr(config, "M49390_L2_TICK_ALREADY_MERGED", True,
+                        raising=False)
+    _f = _if(700)
+    _r = {_f._m49390_l2_producer_gate("time.tick", "心脏", 5, "L2")
+          for _ in range(50)}
+    assert _r == {"pass"}
+
+
+def test_m49390_knife1_non_l2_and_other_events_pass(monkeypatch):
+    import config
+    monkeypatch.setattr(config, "M49390_L2_PRODUCER_BUDGET_ENABLED", True,
+                        raising=False)
+    _f = _if(795)
+    assert _f._m49390_l2_producer_gate("knowledge.raw", "x", 5, "L1") == "pass"
+    assert _f._m49390_l2_producer_gate("chat.message", "x", 5, "L2") == "pass"
+
+
+def test_m49390_knife1_defer_not_counted_in_matched_or_dropped(monkeypatch):
+    """**核心红线**：defer 不写 matched / dropped，只写独立 deferred。"""
+    import config
+    monkeypatch.setattr(config, "M49390_L2_PRODUCER_BUDGET_ENABLED", True,
+                        raising=False)
+    _f = _if(780)
+    _f._m49390_l2_producer_gate = lambda *a, **k: "defer"
+    _m0 = dict(_f._event_matched_count)
+    _d0 = {k: dict(v) for k, v in _f._event_dropped.items()}
+    _r = _f.publish({"event_type": "knowledge.raw", "source_organ": "srcZ",
+                     "layer": "L2", "priority": 5})
+    assert _r.get("status") == "deferred"
+    assert _r.get("reason") == "l2_producer_budget"
+    assert dict(_f._event_matched_count) == _m0, "matched 不能增"
+    assert {k: dict(v) for k, v in _f._event_dropped.items()} == _d0, \
+        "dropped 不能增"
+    assert int(_f._event_deferred_count.get("knowledge.raw", 0)) >= 1
+    assert int(_f._layer_deferred_count.get("L2", 0)) >= 1
+
+
+def test_m49390_knife1_ghost_formula_untouched():
+    """ghost 公式一字不动（源码级断言）。"""
+    _s = _read("nucleus/field/InfoField.py")
+    assert "matched - handled - dropped" in _s or "ghost_loss" in _s
+    # defer 不得进入 dropped 三元组
+    assert '_m488_record_drop(str(event_type), "l2_producer_budget")' not in _s
+
+
+def test_m49390_knife1_admit_layer_task_untouched():
+    """`_admit_layer_task` 不得加 deferred（任务书红线）。"""
+    _s = _read("nucleus/field/InfoField.py")
+    _i = _s.find("def _admit_layer_task")
+    _j = _s.find("\n    def ", _i + 10)
+    _body = _s[_i:_j if _j > 0 else len(_s)]
+    assert "deferred" not in _body.lower(), "不得在 _admit_layer_task 里加 deferred"
+
+
+def test_m49390_knife1_stats_expose_deferred_and_max_workers(monkeypatch):
+    import config
+    monkeypatch.setattr(config, "M49390_L2_PRODUCER_BUDGET_ENABLED", True,
+                        raising=False)
+    _f = _if(700)
+    _bp = _f.get_backpressure_stats()
+    for _k in ("deferred", "max_workers"):
+        assert _k in _bp["L2"], f"L2 缺 {_k}"
+    assert _bp["L2"]["max_workers"] == 8
+    # 原有键仍在
+    for _k in ("queue_depth", "limit", "rejected"):
+        assert _k in _bp["L2"]
+
+
+def test_m49390_knife1_config_defaults():
+    import config
+    assert config.M49390_L2_PRODUCER_BUDGET_ENABLED is False
+    assert float(config.M49390_L2_KNOWLEDGE_RPS) == 20
+    assert config.M49390_L2_TICK_ALREADY_MERGED is True
+
+
+def test_m49390_knife1_no_l2_autoscale_added():
+    """A 方案本批禁：不得给 L2 加 `_auto_scale_*_by_depth`。"""
+    _s = _read("nucleus/field/InfoField.py")
+    assert "_auto_scale_l2_by_depth" not in _s

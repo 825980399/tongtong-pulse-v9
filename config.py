@@ -9823,3 +9823,21 @@ M49388_HB_TICK_HOOK = True
 #   ⚠️ 逻辑分片**不承诺加速**（甚至可能更慢）；开关开前需跑一致性验收。
 ENABLE_VECTOR_SHARD_QUERY = False
 VECTOR_SHARD_COUNT = 16
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.90 刀1（P1）：**L2 生产端预算 gate**（选 B 方案）
+# ═══════════════════════════════════════════════════════════════════
+#   背景：L2 队列曾冲到 807/800 满并拒绝 knowledge.raw（累计拒绝 200），
+#   	ick_merged_backpressure 累计 14545；同窗锁等待异常（消费侧被拖住），
+#   此时扩 worker 只会放大锁竞争 ⇒ 选 B：**生产端限流**。
+#   落点：publish 的「步骤5 匹配条件」之前（**不是** _admit_layer_task——
+#   那里 matched 已计，defer 会洗脏 ghost 账）。
+#   False（默认）⇒ 逐字零行为；True ⇒ 仅 L2 水位 ≥ l2_warn_ratio(0.8) 时，
+#   对 knowledge.raw 按 source_organ 分桶 token bucket 限流，超出即 defer
+#   （独立计数 _layer_deferred_count + 账本独立键 deferred，**不进 ghost 公式**）。
+M49390_L2_PRODUCER_BUDGET_ENABLED = False
+#   knowledge.raw 每源每秒令牌数（桶容量 = 速率 × 1s）
+M49390_L2_KNOWLEDGE_RPS = 20
+#   True ⇒ time.tick 直接放行（现有 100ms tick_merged + 队列满
+#   tick_merged_backpressure 已覆盖，**不重复加桶**）
+M49390_L2_TICK_ALREADY_MERGED = True

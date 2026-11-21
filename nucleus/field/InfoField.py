@@ -23,6 +23,7 @@ from collections.abc import Callable
 from nucleus._silent_except import silent_exc
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
+from nucleus.const import KnowledgeEvent  # ★493.90 刀1：L2 生产端预算 gate 判定 knowledge.raw
 from nucleus.const import SystemEvent  # ★493.36：time.tick 合并/聚合判定用 SystemEvent.TIME_TICK（避免裸字符串触发事件字符串门禁）
 
 import config as _cfg  # ★162批刀1：config 恒可导入（既有 from config import 已证），无条件避免静默 except
@@ -423,6 +424,10 @@ class InfoField(SilentLogMixin):
         self._event_matched_count: dict[str, int] = {}
         self._event_handled_count: dict[str, int] = {}
         self._event_dropped: dict[str, dict[str, int]] = {}
+        # ★493.90 刀1：**账本独立键 `deferred`**（与 dropped 平级，schema 只增不改）。
+        #   **不参与** `ghost_loss = matched - handled - dropped`——defer 发生在
+        #   matched 之前，若混进 dropped 会让 ghost 变负、被 max(0,…) 截断（洗账）。
+        self._event_deferred_count: dict[str, int] = {}
         self._m488_lock = threading.Lock()
         self._m488_timer = None
         # ★492.5-2：上次落盘的累计值（算窗口增量，避免多进程累计混看像回退）
@@ -553,6 +558,19 @@ class InfoField(SilentLogMixin):
         # ★493.61 刀2（烛微 E10）：L2「补账本之前」的累计拒绝次数——启动时读上一代活体
         #   的 rejected 快照（现网 1002），**不写死 784**（硬编码会少计 218）。
         self._m49361_legacy_rejected = self._m49361_read_legacy_rejected()
+        # ★493.90 刀1（P1）：**L2 生产端预算 defer 计数**（每层）。
+        #   为什么**必须独立于 rejected**（任务书红线）：defer 发生在 matched **之前**，
+        #   若混进 rejected（rejected 最终会进 dropped），会让
+        #   `ghost_loss = matched - handled - dropped` 变负、被 max(0,…) 截断
+        #   ⇒ 等于用 deferred 洗账。所以独立计数 + 账本独立键，**不参与 ghost 公式**。
+        self._layer_deferred_count = {
+            _PULSE_LAYER_L0: 0, _PULSE_LAYER_L1: 0,
+            _PULSE_LAYER_L2: 0, _PULSE_LAYER_L3: 0,
+        }
+        # token bucket：{bucket_key: [tokens, last_ts]}（只在 L2 高水位时用）
+        self._m49390_l2_buckets: dict[str, list[float]] = {}
+        # 日志节流：上次打印时的累计 deferred 数
+        self._m49390_defer_log_at = 0
         # ★493.64 刀5：per-organ matched/dispatched/reject 归因（定位 time.tick 幽灵丢失）
         self._m49364_per_organ: dict[str, dict] = {}
         # ★P2-31：超限后「降级放行」的计数（高优先级脉冲在队列满时仍被放行）
@@ -933,6 +951,142 @@ class InfoField(SilentLogMixin):
                                   and layer in (_PULSE_LAYER_L0, _PULSE_LAYER_L1))),
                     "legacy")
 
+    # ══════════════════════════════════════════════════════════════════
+    # ★493.90 刀1（P1）：**L2 生产端预算 gate**（选 B 方案）
+    # ══════════════════════════════════════════════════════════════════
+    #
+    # 为什么落在 `publish` 入口而**不是** `_admit_layer_task`（任务书第 2 版更正）：
+    #   `_admit_layer_task` 要到 `:1195` 才被调用，而 `matched` 在 `:1158` 就已计数
+    #   ⇒ 在那里 defer 就是「先 matched 再丢弃」，会把
+    #   `ghost_loss = matched - handled - dropped` 的账洗脏。
+    #   生产端预算**必须落在 matched 之前**（本文件 `publish` 的「步骤5 匹配条件」前）。
+    #
+    # 红线（逐条守住）：
+    #   · 不改 ghost 公式；
+    #   · defer **不写 matched / handled / dropped**，只用独立 `deferred` 键
+    #     + `_layer_deferred_count` 计数；
+    #   · 不给 L2 加 `_auto_scale_*_by_depth`（A 方案本批禁）；
+    #   · 改 `l2_threads` / `l2_queue_limit` 一律不做；
+    #   · 开关关时**逐字零行为**（连日志都不多一条）。
+
+    @staticmethod
+    def _m49390_l2_budget_on() -> bool:
+        """★493.90 刀1：L2 生产端预算开关（默认 False）。"""
+        try:
+            return bool(getattr(_cfg, "M49390_L2_PRODUCER_BUDGET_ENABLED", False))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="InfoField::_m49390_l2_budget_on", level="debug")
+            return False
+
+    @staticmethod
+    def _m49390_l2_rps() -> float:
+        try:
+            return max(1.0, float(getattr(_cfg, "M49390_L2_KNOWLEDGE_RPS", 20)))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="InfoField::_m49390_l2_rps", level="debug")
+            return 20.0
+
+    @staticmethod
+    def _m49390_tick_already_merged() -> bool:
+        try:
+            return bool(getattr(_cfg, "M49390_L2_TICK_ALREADY_MERGED", True))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="InfoField::_m49390_tick_already_merged",
+                       level="debug")
+            return True
+
+    def _m49390_l2_watermark(self) -> tuple[float, int, int]:
+        """★493.90 刀1：L2 池的 `(水位占比, qsize, limit)`；取不到返回 `(0.0, 0, 0)`。"""
+        try:
+            _pool = (getattr(self, "_layer_pools", None) or {}).get(_PULSE_LAYER_L2)
+            if _pool is None:
+                return 0.0, 0, 0
+            _q = int(getattr(_pool, "_work_queue", None).qsize()) \
+                if getattr(_pool, "_work_queue", None) is not None else 0
+            _lim = int((getattr(self, "_layer_queue_limits", None)
+                        or {}).get(_PULSE_LAYER_L2) or 0)
+            if _lim <= 0:
+                return 0.0, _q, 0
+            return (float(_q) / float(_lim)), _q, _lim
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="InfoField::_m49390_l2_watermark", level="debug")
+            return 0.0, 0, 0
+
+    def _m49390_l2_producer_gate(self, event_type: str, organ_name: str,
+                                 priority: Any, layer: str) -> str:
+        """★493.90 刀1：返回 `"pass"` / `"defer"`。
+
+        判定顺序（**只在 L2 + 开关开 + 水位 ≥ l2_warn_ratio 时才可能 defer**）：
+          1. 开关关 / 非 L2 ⇒ `pass`（零行为）；
+          2. 水位 < `l2_warn_ratio`（0.8）⇒ `pass`（避免平时过度限流）；
+          3. `time.tick` 且 `M49390_L2_TICK_ALREADY_MERGED=True` ⇒ `pass`
+             （现有 100ms `tick_merged` + 队列满 `tick_merged_backpressure` 已覆盖，
+             **不重复加桶**）；
+          4. `knowledge.raw` ⇒ 按 `source_organ` 分桶 token bucket，
+             桶容量 = 速率 × 1s；没 token ⇒ `defer`；
+          5. 其他事件类型 ⇒ `pass`（本刀只治 knowledge.raw）。
+        """
+        if not self._m49390_l2_budget_on():
+            return "pass"
+        if str(layer) != _PULSE_LAYER_L2:
+            return "pass"
+        _ratio, _q, _lim = self._m49390_l2_watermark()
+        if _lim <= 0:
+            return "pass"
+        _warn = 0.8
+        try:
+            _warn = float(getattr(_cfg, "l2_warn_ratio", 0.8) or 0.8)
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="InfoField::_m49390_l2_producer_gate.warn",
+                       level="debug")
+        if _ratio < _warn:
+            return "pass"
+        _et = str(event_type or "")
+        if _et == str(SystemEvent.TIME_TICK) and self._m49390_tick_already_merged():
+            return "pass"
+        # `knowledge.raw` 对应 `KnowledgeEvent.RAW`（**不是** `DigestEvent.KNOWLEDGE`
+        # —— 那是「消化完成」事件，与本刀要治的 raw 写入洪峰语义不同）。
+        if _et != str(KnowledgeEvent.RAW):
+            return "pass"
+        # token bucket（按 source_organ 分桶）
+        _rps = self._m49390_l2_rps()
+        _cap = max(1.0, _rps)          # 容量 = 速率 × 1s
+        _now = time.time()
+        _key = str(organ_name or "unknown")
+        _b = self._m49390_l2_buckets.get(_key)
+        if _b is None:
+            _b = [_cap, _now]
+            self._m49390_l2_buckets[_key] = _b
+        else:
+            _elapsed = max(0.0, _now - float(_b[1]))
+            _b[0] = min(_cap, float(_b[0]) + _elapsed * _rps)
+            _b[1] = _now
+        if _b[0] >= 1.0:
+            _b[0] -= 1.0
+            return "pass"
+        return "defer"
+
+    def _m49390_note_defer(self, event_type: str, organ_name: str) -> None:
+        """★493.90 刀1：defer 记账（**独立计数 + 账本独立键**，不进 ghost 公式）。"""
+        try:
+            self._layer_deferred_count[_PULSE_LAYER_L2] = int(
+                self._layer_deferred_count.get(_PULSE_LAYER_L2, 0)) + 1
+            _n = int(self._layer_deferred_count[_PULSE_LAYER_L2])
+            # 账本独立键（schema 只增不改；不参与 ghost 公式）
+            if self._m488_ledger_on():
+                with self._m488_lock:
+                    self._event_deferred_count[event_type] = int(
+                        self._event_deferred_count.get(event_type, 0)) + 1
+            # 日志节流：每 100 条或首次
+            if _n == 1 or _n - int(self._m49390_defer_log_at or 0) >= 100:
+                self._m49390_defer_log_at = _n
+                _ratio, _q, _lim = self._m49390_l2_watermark()
+                _module_logger.info(
+                    "[L2·生产端预算] %s deferred 累计=%d 水位=%d/%d（源=%s）",
+                    event_type, _n, _q, _lim, organ_name)
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="InfoField::_m49390_note_defer", level="debug")
+
     def publish(self, pulse: dict[str, Any]) -> dict[str, Any]:
         # ★P1 运行时埋点: 记录脉冲处理耗时起点（零阻塞，仅在结尾投递）
         _rt_start = time.time()
@@ -1135,6 +1289,19 @@ class InfoField(SilentLogMixin):
                         self._apply_discovered_patterns(_patterns)
             except Exception as _exc:
                 _module_logger.debug(f"[异常已忽略] type={type(_exc).__name__} {_exc}")
+        # ★493.90 刀1（P1）：**L2 生产端预算 gate —— 必须在 matched 之前**。
+        #   位置说明（任务书第 2 版更正）：落在「步骤5 匹配条件」**之前**，
+        #   保证 deferred 的脉冲**既不写 matched、也不写 handled、也不进 dropped**，
+        #   `ghost_loss` 不受影响。`_admit_layer_task` 保持原样当最后闸门。
+        #   开关关 ⇒ 函数立即返回 "pass"（零行为、零日志）。
+        if self._m49390_l2_producer_gate(
+                event_type, str(pulse.get("source_organ", "") or ""),
+                priority, layer) == "defer":
+            self._m49390_note_defer(event_type,
+                                   str(pulse.get("source_organ", "") or ""))
+            return {"status": "deferred", "pulse_id": pulse_id,
+                    "reason": "l2_producer_budget"}
+
         # === 步骤5: 匹配条件 ===
         matched_organs = []
         matched_cond_ids = []  # ★登顶路线图-协调层：触发计数记录
@@ -3084,6 +3251,15 @@ class InfoField(SilentLogMixin):
                 # ★493.86 刀1（活账 #7.1）：disk_io 观测（进程级 + 系统级 + 60s 速率）。
                 #   无 psutil/采集失败 ⇒ status="unavailable" + 四字段 null，绝不抛。
                 "disk_io": self._m49386_disk_io(),
+                # ★493.90 刀1（P1）：生产端 defer 计数（**独立于 rejected**，
+                #   不进 ghost 公式；开关关时恒 0）。
+                "deferred": int(getattr(
+                    self, "_layer_deferred_count", {}).get(_layer, 0)),
+                # ★493.90 刀1：**实际 max_workers** —— health 一直测不到的缺口
+                #   （L2 的 worker 会被 `_resize_layer_pools_by_level` 动态调整，
+                #     但运行时实际值此前没有任何只读暴露）。
+                "max_workers": (int(getattr(_pool, "_max_workers", 0))
+                                if _pool is not None else 0),
             }
         return _out
 
