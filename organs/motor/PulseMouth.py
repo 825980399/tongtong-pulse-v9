@@ -106,13 +106,84 @@ class PulseMouth(BasePulseOrgan):
 
     # ========== 脉冲入口 ==========
 
+    # ★493.86 刀3（活账 #8.2）：**发言仲裁**优先级表。
+    #   原实现只有 TTS 冷却（防同时朗读），**无优先级/互斥/打断仲裁**——
+    #   `ChatEvent.INITIATIVE`（主动问候）与 `MouthEvent.SPEAK`（用户应答）可同时进，
+    #   谁后到谁覆盖 ⇒ 用户可能听到「主动寒暄」盖住「对你问题的回答」。
+    #   数值越大越优先；同优先级先到先得（2s 占用窗口内）。
+    _M49386_SPEAK_PRIORITY = {
+        "MouthEvent.SPEAK": 10,        # 用户应答：最高
+        "ChatEvent.INITIATIVE": 5,     # 主动表达：可被应答打断
+        "MouthEvent.REPLY": 8,         # 直接回复
+        "other": 1,
+    }
+
+    def _m49386_arbitrate(self, source: str, caller: str = "") -> tuple[bool, str]:
+        """★493.86 刀3：发言仲裁（互斥 + 优先级抢占 + 审计）。
+
+        返回 `(allowed, reason)`。**不改变既有 TTS 冷却**——本仲裁只决定
+        「是否进入 `_on_speak`/`_on_initiative`」，进不进得到 TTS 仍由原
+        `_tts_cooldown_until` 决定。
+        """
+        import time as _t86
+        _pri = int(self._M49386_SPEAK_PRIORITY.get(str(source), 1))
+        _now = _t86.time()
+        _lk = getattr(self, "_m49386_arb_lock", None)
+        if _lk is None:
+            import threading as _th86
+            _lk = _th86.Lock()
+            self._m49386_arb_lock = _lk
+        _audit = getattr(self, "_m49386_arb_audit", None)
+        if _audit is None:
+            _audit = []
+            self._m49386_arb_audit = _audit
+        with _lk:
+            _cur = getattr(self, "_m49386_cur_holder", None) or {}
+            _cur_pri = int(_cur.get("priority") or 0)
+            _cur_until = float(_cur.get("until") or 0.0)
+            _busy = bool(_cur) and _now < _cur_until
+            if _busy and _pri <= _cur_pri:
+                _reason = (f"被 {_cur.get('source')}（pri={_cur_pri}）占用中，"
+                           f"本请求 pri={_pri} 不抢占")
+                _audit.append({"ts": round(_now, 3), "source": source,
+                               "priority": _pri, "allowed": False,
+                               "winner": _cur.get("source"),
+                               "reason": _reason, "caller": caller})
+                del _audit[:-50]
+                return False, _reason
+            _preempted = _cur.get("source") if (_busy and _pri > _cur_pri) else None
+            self._m49386_cur_holder = {
+                "source": source, "priority": _pri, "since": _now,
+                "until": _now + 2.0,
+            }
+            _audit.append({"ts": round(_now, 3), "source": source,
+                           "priority": _pri, "allowed": True,
+                           "preempted": _preempted, "caller": caller})
+            del _audit[:-50]
+            return True, "granted" + (f"（抢占 {_preempted}）" if _preempted else "")
+
+    def _m49386_arb_report(self) -> dict:
+        """★493.86 刀3：仲裁审计快照（谁赢了/谁被拒，可追溯）。"""
+        _audit = list(getattr(self, "_m49386_arb_audit", []) or [])
+        return {"total": len(_audit), "recent": _audit[-20:],
+                "rejected": sum(1 for _r in _audit if not _r.get("allowed"))}
+
     def on_pulse(self, pulse: dict[str, Any]) -> dict[str, Any] | None:
         event_type = pulse.get("event_type", "")
         payload = pulse.get("payload", {})
 
         if event_type == MouthEvent.SPEAK:
+            _ok86, _why86 = self._m49386_arbitrate("MouthEvent.SPEAK", "on_pulse")
+            if not _ok86:
+                self._log(LogLevel.DEBUG, f"[493.86 仲裁] SPEAK 被拒：{_why86}")
+                return None
             return self._on_speak(payload)
         elif event_type == ChatEvent.INITIATIVE:
+            _ok86, _why86 = self._m49386_arbitrate("ChatEvent.INITIATIVE", "on_pulse")
+            if not _ok86:
+                self._log(LogLevel.DEBUG,
+                          f"[493.86 仲裁] INITIATIVE 被拒：{_why86}")
+                return None
             return self._on_initiative(payload)
         elif event_type == CodeEvent.RESULT:
             return self._on_code_result(payload)
