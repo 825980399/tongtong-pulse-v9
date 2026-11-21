@@ -154,3 +154,124 @@ def test_m49390_knife1_no_l2_autoscale_added():
     """A 方案本批禁：不得给 L2 加 `_auto_scale_*_by_depth`。"""
     _s = _read("nucleus/field/InfoField.py")
     assert "_auto_scale_l2_by_depth" not in _s
+
+
+# ══════════ 刀2（P2）：幽灵告警独立去抖 ══════════
+
+def _deb_row(_ghost: int = 1, _et: str = "A") -> dict:
+    return {_et: {"emitted": 10, "matched": 10, "handled": 10 - _ghost,
+                  "dropped": {}, "ghost_loss": _ghost}}
+
+
+def _run_ledger(_f, _rows: dict) -> int:
+    """跑一次写账本，返回「幽灵丢失」告警条数。"""
+    import logging as _lg
+    _n = [0]
+
+    class _H(_lg.Handler):
+        def emit(self, record):
+            if "幽灵丢失" in record.getMessage():
+                _n[0] += 1
+
+    _lgr = _lg.getLogger("pulse")
+    _h = _H()
+    _lgr.addHandler(_h)
+    try:
+        _f._m488_compute_ledger = lambda: _rows
+        _f._m488_write_ledger_file()
+    finally:
+        _lgr.removeHandler(_h)
+    return _n[0]
+
+
+def test_m49390_knife2_both_off_old_behavior(monkeypatch):
+    """两开关都关 ⇒ 每窗口 ghost>0 就报（逐字回旧行为）。"""
+    import config
+    from nucleus.field.InfoField import InfoField
+    monkeypatch.setattr(config, "ENABLE_M488_EVENT_LEDGER", True, raising=False)
+    monkeypatch.setattr(config, "ENABLE_M4925_LEDGER_INSTANCE_ID", False,
+                        raising=False)
+    monkeypatch.setattr(config, "M49390_GHOST_DEBOUNCE_ENABLED", False,
+                        raising=False)
+    _f = InfoField()
+    assert [_run_ledger(_f, _deb_row()) for _ in range(3)] == [1, 1, 1]
+
+
+def test_m49390_knife2_debounce_only_2_silent_3_report(monkeypatch):
+    """只开去抖：2 窗口不报、第 3 窗口报、第 4 窗口继续报。"""
+    import config
+    from nucleus.field.InfoField import InfoField
+    monkeypatch.setattr(config, "ENABLE_M488_EVENT_LEDGER", True, raising=False)
+    monkeypatch.setattr(config, "ENABLE_M4925_LEDGER_INSTANCE_ID", False,
+                        raising=False)
+    monkeypatch.setattr(config, "M49390_GHOST_DEBOUNCE_ENABLED", True,
+                        raising=False)
+    _f = InfoField()
+    _w = [_run_ledger(_f, _deb_row()) for _ in range(4)]
+    assert _w == [0, 0, 1, 1], _w
+    assert int(_f._m49390_ghost_debounce_count) == 1
+
+
+def test_m49390_knife2_per_event_type_independent(monkeypatch):
+    """不同 event_type 各自独立去抖。"""
+    import config
+    from nucleus.field.InfoField import InfoField
+    monkeypatch.setattr(config, "ENABLE_M488_EVENT_LEDGER", True, raising=False)
+    monkeypatch.setattr(config, "ENABLE_M4925_LEDGER_INSTANCE_ID", False,
+                        raising=False)
+    monkeypatch.setattr(config, "M49390_GHOST_DEBOUNCE_ENABLED", True,
+                        raising=False)
+    _f = InfoField()
+    _w = [_run_ledger(_f, {**_deb_row(1, "A"), **_deb_row(1, "B")})
+          for _ in range(3)]
+    assert _w == [0, 0, 2], _w          # 第 3 窗口 A、B 各一条
+
+
+def test_m49390_knife2_streak_resets_on_zero(monkeypatch):
+    """ghost 归零窗口后 streak 复位，下一次连续 3 窗口重新报。"""
+    import config
+    from nucleus.field.InfoField import InfoField
+    monkeypatch.setattr(config, "ENABLE_M488_EVENT_LEDGER", True, raising=False)
+    monkeypatch.setattr(config, "ENABLE_M4925_LEDGER_INSTANCE_ID", False,
+                        raising=False)
+    monkeypatch.setattr(config, "M49390_GHOST_DEBOUNCE_ENABLED", True,
+                        raising=False)
+    _f = InfoField()
+    _run_ledger(_f, _deb_row())
+    _run_ledger(_f, _deb_row())
+    assert _f._m488_ghost_streak.get("A") == 2
+    _run_ledger(_f, _deb_row(0))
+    assert _f._m488_ghost_streak.get("A") == 0
+    assert [_run_ledger(_f, _deb_row()) for _ in range(3)] == [0, 0, 1]
+
+
+def test_m49390_knife2_ledger_fields_unchanged(monkeypatch):
+    """账本字段 matched/handled/dropped 逐字不变（只多告警，不改数据）。"""
+    import config
+    from nucleus.field.InfoField import InfoField
+    monkeypatch.setattr(config, "ENABLE_M488_EVENT_LEDGER", True, raising=False)
+    monkeypatch.setattr(config, "M49390_GHOST_DEBOUNCE_ENABLED", True,
+                        raising=False)
+    _f = InfoField()
+    _run_ledger(_f, _deb_row())
+    _led = _f._m488_compute_ledger()
+    assert set(_led["A"].keys()) == {"emitted", "matched", "handled",
+                                     "dropped", "ghost_loss"}
+
+
+def test_m49390_knife2_stats_expose_debounce(monkeypatch):
+    import config
+    from nucleus.field.InfoField import InfoField
+    monkeypatch.setattr(config, "M49390_GHOST_DEBOUNCE_ENABLED", True,
+                        raising=False)
+    _f = InfoField()
+    _st = _f.get_stats()
+    assert "ghost_debounce" in _st
+    for _k in ("enabled", "transitions", "streaks"):
+        assert _k in _st["ghost_debounce"]
+    assert _st["layer_pools"]["L2"]["deferred"] == 0
+
+
+def test_m49390_knife2_config_default_off():
+    import config
+    assert config.M49390_GHOST_DEBOUNCE_ENABLED is False

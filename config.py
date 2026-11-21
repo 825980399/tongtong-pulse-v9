@@ -9841,3 +9841,15 @@ M49390_L2_KNOWLEDGE_RPS = 20
 #   True ⇒ time.tick 直接放行（现有 100ms tick_merged + 队列满
 #   tick_merged_backpressure 已覆盖，**不重复加桶**）
 M49390_L2_TICK_ALREADY_MERGED = True
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.90 刀2（P2）：幽灵告警**独立去抖开关**（默认 False）
+# ═══════════════════════════════════════════════════════════════════
+#   现状：去抖逻辑（连续 3 窗口才报）已存在于 InfoField._m488_write_ledger_file，
+#   但整段被 ENABLE_M4925_LEDGER_INSTANCE_ID（默认 False）绑住 ⇒ 去抖不生效，
+#   走旧路径**每窗口都报**。
+#   为什么不直接开 ENABLE_M4925_LEDGER_INSTANCE_ID：它还改 instance_id 写入、
+#   窗口增量、账本 schema，影响面远超「只想去抖」⇒ 拆独立开关。
+#   True ⇒ 仅累计 ghost_streak 用于去抖判定，**不改** matched/handled/dropped/
+#   emitted_delta 等任何账本字段（schema 逐字不变）。
+M49390_GHOST_DEBOUNCE_ENABLED = False

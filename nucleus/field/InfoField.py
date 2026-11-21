@@ -434,6 +434,10 @@ class InfoField(SilentLogMixin):
         self._m488_last_written: dict[str, dict] = {}
         # ★492.5-2：幽灵丢失连续窗口计数（连续 3 窗口才告警，去抖）
         self._m488_ghost_streak: dict[str, int] = {}
+        # ★493.90 刀2：记录每事件「上一窗口是否处于去抖静默」，用于状态转换计数。
+        self._m49388_ghost_was_silent: dict[str, bool] = {}
+        # 静默→报 的转换次数（`get_stats()` 可见）
+        self._m49390_ghost_debounce_count: int = 0
         # ★488-2：扇出统计（门控 ENABLE_M488_FANOUT_STAT）
         self._fanout_current: dict[str, float] = {}
         self._fanout_baseline: dict[str, float] = {}
@@ -4039,6 +4043,9 @@ class InfoField(SilentLogMixin):
             layer_stats[layer_tag] = {
                 "max_workers": pool._max_workers,
                 "active": True,
+                # ★493.90 刀1：每层 deferred 计数（开关关时恒 0）
+                "deferred": int(getattr(
+                    self, "_layer_deferred_count", {}).get(layer_tag, 0)),
             }
 
         with self._lock:
@@ -4074,6 +4081,13 @@ class InfoField(SilentLogMixin):
                 "mem_usage": self._mem_usage,
                 "gpu_usage": self._gpu_usage,
                 "adaptive_pool_size": self._adaptive_pool_size,
+                # ★493.90 刀2：幽灵去抖状态（静默→报 的转换次数 + 开关态）
+                "ghost_debounce": {
+                    "enabled": self._m49390_ghost_debounce_on(),
+                    "transitions": int(
+                        getattr(self, "_m49390_ghost_debounce_count", 0)),
+                    "streaks": dict(getattr(self, "_m488_ghost_streak", {})),
+                },
                 "active_tasks": self._active_task_count,
                 "processed_cache_size": len(self._processed_pulses),
             }
@@ -4165,12 +4179,41 @@ class InfoField(SilentLogMixin):
             }
         return _ledger
 
+    def _m49390_ghost_debounce_on(self) -> bool:
+        """★493.90 刀2（P2）：幽灵告警**独立去抖**开关（默认 False）。
+
+        为什么需要它：去抖逻辑（连续 3 窗口才报）**已经存在**（:4187-4196），
+        但整段被 `_inst_on = _m4925_ledger_on()` 绑住；而
+        `ENABLE_M4925_LEDGER_INSTANCE_ID`（config.py:9623）默认 False
+        ⇒ 去抖不生效，走旧路径**每窗口都报**。
+
+        为什么不能直接开 `ENABLE_M4925_LEDGER_INSTANCE_ID`：它同时改
+        instance_id 写入、`emitted_delta/matched_delta/handled_delta`、账本 schema，
+        影响面远超「只想去抖」⇒ 必须拆一个独立开关。
+        """
+        try:
+            return bool(getattr(_cfg, "M49390_GHOST_DEBOUNCE_ENABLED", False))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="InfoField::_m49390_ghost_debounce_on",
+                       level="debug")
+            return False
+
     def _m488_write_ledger_file(self) -> None:
         _ledger = self._m488_compute_ledger()
         _inst_on = _m4925_ledger_on()
+        _m49390_deb = self._m49390_ghost_debounce_on()
         _instance_id = _m488_instance_id() if _inst_on else ""
         # ★492.5-2：开开关时改算窗口增量 + 幽灵告警连续3窗口去抖
+        # ★493.90 刀2：`_inst_on=False` 但 `M49390_GHOST_DEBOUNCE_ENABLED=True` 时，
+        #   **只**累计 ghost_streak 用于去抖判定，**不改** delta/schema/账本内容。
         _out_ledger = _ledger
+        if not _inst_on and _m49390_deb:
+            for _et, _row in _ledger.items():
+                if int(_row["ghost_loss"]) > 0:
+                    self._m488_ghost_streak[_et] = int(
+                        self._m488_ghost_streak.get(_et, 0)) + 1
+                else:
+                    self._m488_ghost_streak[_et] = 0
         if _inst_on:
             _out_ledger = {}
             for _et, _row in _ledger.items():
@@ -4192,8 +4235,20 @@ class InfoField(SilentLogMixin):
                 _out_ledger[_et] = _nr
         for _et, _row in _out_ledger.items():
             if _row["ghost_loss"] > 0:
-                if _inst_on and self._m488_ghost_streak.get(_et, 0) < 3:
+                # ★493.90 刀2：去抖判定放宽到 `(_inst_on or _m49390_deb)`——
+                #   两开关都关时**逐字回旧行为**（每窗口都报）。
+                _m49390_was_silent = bool(self._m49388_ghost_was_silent.get(_et))
+                if ((_inst_on or _m49390_deb)
+                        and self._m488_ghost_streak.get(_et, 0) < 3):
+                    # 去抖：未连续 3 窗口不报；记录「本窗口处于静默」
+                    if not _m49390_was_silent:
+                        self._m49388_ghost_was_silent[_et] = True
                     continue  # 去抖：未连续 3 窗口不报
+                # 状态转换计数：静默 → 报（只在真打过静默时 +1）
+                if _m49390_was_silent:
+                    self._m49388_ghost_was_silent[_et] = False
+                    self._m49390_ghost_debounce_count = int(
+                        getattr(self, "_m49390_ghost_debounce_count", 0)) + 1
                 _module_logger.warning(
                     f"[事件账本·幽灵丢失] {_et}: matched={_row['matched']} "
                     f"handled={_row['handled']} dropped={sum(_row['dropped'].values())} "
