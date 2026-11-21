@@ -1811,6 +1811,78 @@ class InfoField(SilentLogMixin):
     # ========== v9.5: 高负载自适应 ==========
 
     # ============ ★第169批 C8：内存压力（双口径 + 可配置阈值） ============
+    def _m49386_disk_io(self) -> dict[str, Any]:
+        """★493.86 刀1（活账 #7.1 观测空白）：disk_io 观测。
+
+        为什么必须补：`_m169_memory_pressure` 只采 `virtual_memory().percent`（内存）
+        与进程 RSS，**全仓无 disk_io_counters/io_counters** ⇒ 「内存涨但不知道是不是
+        在刷盘」这类归因无从判断。
+
+        采两个层级：
+          * **进程级** `psutil.Process().io_counters()` —— 本进程读写字节/次数；
+          * **系统级** `psutil.disk_io_counters(perdisk=False)` —— 全机读写。
+
+        加 **60s 速率**（与上次采样的差分 / 实际间隔秒数）。
+
+        ⚠️ **无 psutil / 采集异常时**：四字段 `null` + `status="unavailable"` +
+        `reason`，**绝不抛异常**（这是热路径，抛了会拖死 publish）。
+        """
+        import time as _t86
+        _out: dict[str, Any] = {
+            "status": "unavailable", "reason": "",
+            "proc_read_bytes": None, "proc_write_bytes": None,
+            "proc_read_count": None, "proc_write_count": None,
+            "sys_read_bytes": None, "sys_write_bytes": None,
+            "rates": None, "ts": round(_t86.time(), 3),
+        }
+        try:
+            import psutil as _ps86
+        except Exception as _e_imp:  # noqa: BLE001
+            silent_exc(_e_imp, where="InfoField::_m49386_disk_io.import",
+                       level="debug")
+            _out["reason"] = f"psutil 不可用: {type(_e_imp).__name__}"
+            return _out
+        try:
+            _pio = _ps86.Process().io_counters()
+            _out["proc_read_bytes"] = int(getattr(_pio, "read_bytes", 0) or 0)
+            _out["proc_write_bytes"] = int(getattr(_pio, "write_bytes", 0) or 0)
+            _out["proc_read_count"] = int(getattr(_pio, "read_count", 0) or 0)
+            _out["proc_write_count"] = int(getattr(_pio, "write_count", 0) or 0)
+        except Exception as _e_p:  # noqa: BLE001
+            silent_exc(_e_p, where="InfoField::_m49386_disk_io.proc", level="debug")
+            _out["reason"] = f"进程级失败: {type(_e_p).__name__}"
+        try:
+            _sio = _ps86.disk_io_counters(perdisk=False)
+            if _sio is not None:
+                _out["sys_read_bytes"] = int(getattr(_sio, "read_bytes", 0) or 0)
+                _out["sys_write_bytes"] = int(getattr(_sio, "write_bytes", 0) or 0)
+        except Exception as _e_s:  # noqa: BLE001
+            silent_exc(_e_s, where="InfoField::_m49386_disk_io.sys", level="debug")
+            if not _out["reason"]:
+                _out["reason"] = f"系统级失败: {type(_e_s).__name__}"
+        if _out["proc_write_bytes"] is not None:
+            _out["status"] = "ok" if not _out["reason"] else "partial"
+        # 60s 速率（与上次差分；首次无基线则 rates=None）
+        _prev = getattr(self, "_m49386_prev_io", None)
+        _now = _t86.time()
+        try:
+            if _prev and _out["status"] in ("ok", "partial"):
+                _dt = max(0.001, _now - float(_prev.get("ts") or _now))
+                if _dt >= 1.0:
+                    _out["rates"] = {
+                        "window_sec": round(_dt, 1),
+                        "proc_read_bps": round(
+                            (_out["proc_read_bytes"] - _prev["proc_read_bytes"]) / _dt, 1),
+                        "proc_write_bps": round(
+                            (_out["proc_write_bytes"] - _prev["proc_write_bytes"]) / _dt, 1),
+                    }
+        except Exception as _e_r:  # noqa: BLE001
+            silent_exc(_e_r, where="InfoField::_m49386_disk_io.rates", level="debug")
+        self._m49386_prev_io = {
+            "ts": _now, "proc_read_bytes": _out["proc_read_bytes"] or 0,
+            "proc_write_bytes": _out["proc_write_bytes"] or 0}
+        return _out
+
     def _m169_mem_thresholds(self) -> dict[str, float]:
         """内存告警阈值（可配置，不写死）。
 
@@ -2940,6 +3012,9 @@ class InfoField(SilentLogMixin):
                 # ★493.77 刀5：幽灵归因点名（哪个器官 matched 多、dispatch 少、因何被拒）
                 "ghost_attribution": (self.get_per_organ_attribution(top=5)
                                       if self._m49364_d5_on() else {"enabled": False}),
+                # ★493.86 刀1（活账 #7.1）：disk_io 观测（进程级 + 系统级 + 60s 速率）。
+                #   无 psutil/采集失败 ⇒ status="unavailable" + 四字段 null，绝不抛。
+                "disk_io": self._m49386_disk_io(),
             }
         return _out
 
