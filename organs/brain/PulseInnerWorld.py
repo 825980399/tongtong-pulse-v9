@@ -2473,7 +2473,10 @@ class PulseInnerWorld(
         # ★457：登记请求级意图 + 假设链起点（必须在跑主体之前）
         self._m457_begin_request(_ctx)
         _result = self._m456_request_core(_ctx, payload)
-        return self._m456_attach_hypotheses(_result, _ctx)
+        # ★493.88 刀3（E2-B）：**唯一收口**——假设拼完再做自反驳。
+        #   不挂到各检测器 return（十几条路径必漏）；开关 False 时逐字原样返回。
+        _result = self._m456_attach_hypotheses(_result, _ctx)
+        return self._m49388_self_refute(_result, _ctx)
 
     def _m456_request_core(self, _ctx, payload: dict) -> dict[str, Any]:
         """★456刀1：``_on_inference_request`` 的**原样**主体（拆分只为统一收口）。"""
@@ -15769,6 +15772,29 @@ class PulseInnerWorld(
         if _mid:
             _parts.append("【未验证推测】：\n" + "\n".join(_fmt(_mid)))
         return "\n\n".join(_parts)
+
+    def _m49388_self_refute(self, result, ctx) -> dict:
+        """★493.88 刀3（E2-B）：**唯一收口**——自反驳（默认关闭，关闭时逐字原样返回）。
+
+        为什么只挂这里：答案可能由十几条检测器路径产出，逐条挂 `return` 必漏；
+        本方法是 `_on_inference_request` 的**最后一步**，所有路径都经过。
+        """
+        try:
+            from nucleus.reasoning.self_refutation import apply_to_result as _ap
+            _q = str(getattr(ctx, "question", "") or "")
+            _pg = ""
+            try:
+                import os as _os
+                _pg = f"pid{_os.getpid()}"
+            except Exception as _e_pg:  # noqa: BLE001
+                silent_exc(_e_pg, where="PulseInnerWorld::_m49388_self_refute.pid",
+                           level="debug")
+            return _ap(result, _q, None, _pg)
+        except Exception as _e:  # noqa: BLE001
+            # fail-open：反驳失败绝不吞回答
+            silent_exc(_e, where="PulseInnerWorld::_m49388_self_refute",
+                       level="warning")
+            return result
 
     def _m456_attach_hypotheses(self, result, ctx) -> dict:
         """刀1 收口：**唯一**把假设写进最终答案的地方。
