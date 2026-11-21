@@ -89,6 +89,60 @@ def test_m49389_knife1_pulse_child_parent_chain():
     assert _cur is _pulse, f"父链未到达 pulse：{_child.name}"
 
 
+def test_m49389_knife4_lock_contention_reported():
+    """锁等待 p95 超阈值 ⇒ 点名热点（`auto_fixable=False` / 专有 source）。"""
+    import nucleus.field.InfoField as _M
+    from nucleus.self_inspector import SelfInspector
+    _M._LOCK_WAIT_HIST.clear()
+    for _ms in (150, 200, 180, 120):
+        _M._accumulate_lock_wait_by_name({"probe.lock": _ms})
+    _s = SelfInspector.__new__(SelfInspector)
+    _iss = []
+    _s._m49389_check_lock_contention("nucleus/field/InfoField.py", _iss)
+    assert _iss, "超阈值未报"
+    assert _iss[0]["type"] == "lock_contention_hotspot"
+    assert _iss[0]["auto_fixable"] is False
+    assert _iss[0]["source"] == "49389.b3_1.v1"
+
+
+def test_m49389_knife4_lock_contention_quiet_without_data():
+    """无锁直方图数据 ⇒ 不报（不误报、不崩）。"""
+    import nucleus.field.InfoField as _M
+    from nucleus.self_inspector import SelfInspector
+    _M._LOCK_WAIT_HIST.clear()
+    _s = SelfInspector.__new__(SelfInspector)
+    _iss = []
+    _s._m49389_check_lock_contention("nucleus/field/InfoField.py", _iss)
+    assert _iss == []
+
+
+def test_m49389_knife4_cycle_dependency_quiet_without_graph():
+    """无图数据 ⇒ 不报（不臆造）。"""
+    from nucleus.self_inspector import SelfInspector
+    _s = SelfInspector.__new__(SelfInspector)
+    _iss = []
+    _s._m49389_check_cycle_dependency("nucleus/field/InfoField.py", _iss)
+    assert _iss == []
+
+
+def test_m49389_knife4_not_reported_for_other_files():
+    """只在 InfoField 扫描点检查一次（避免每文件重复报同一热点）。"""
+    import nucleus.field.InfoField as _M
+    from nucleus.self_inspector import SelfInspector
+    _M._LOCK_WAIT_HIST.clear()
+    _M._accumulate_lock_wait_by_name({"x": 300})
+    _s = SelfInspector.__new__(SelfInspector)
+    _iss = []
+    _s._m49389_check_lock_contention("other/file.py", _iss)
+    assert _iss == []
+
+
+def test_m49389_knife4_registered_in_main_loop():
+    _s = _read("nucleus/self_inspector.py")
+    assert "self._m49389_check_lock_contention(file_path, all_issues)" in _s
+    assert "self._m49389_check_cycle_dependency(file_path, all_issues)" in _s
+
+
 def test_m49389_knife7_scheduler_injected_in_main():
     """刀7：main.py 装配处必须把 scheduler 注入 PulseHeart（补 493.88 偏差10）。"""
     _s = _read("main.py")

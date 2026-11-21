@@ -4769,6 +4769,135 @@ class SelfInspector(SilentLogMixin):
                             _i.get("type", "unknown"))
         return _kept
 
+    #: ★493.89 刀4：锁等待热点阈值（毫秒）。超过即点名。
+    M49389_LOCK_WAIT_WARN_MS = 50.0
+
+    def _m49389_check_lock_contention(self, file_path: str,
+                                      issues: list[dict[str, Any]]) -> None:
+        """★493.89 刀4（B3-1）：**锁等待热点**检测（只读，不新增采样）。
+
+        数据源：493.87 刀3 已落地的 `InfoField.get_lock_wait_histogram()`
+        （五桶 + p50/p95 + per_name）。**无数据时不报**（不误报、不崩）。
+        """
+        try:
+            # 只在扫 InfoField 自身时检查一次（避免每个文件重复报同一热点）
+            if not str(file_path).replace("\\", "/").endswith("field/InfoField.py"):
+                return
+            from nucleus.field.InfoField import get_lock_wait_histogram
+            _h = get_lock_wait_histogram() or {}
+            _p95 = _h.get("p95")
+            if not isinstance(_p95, (int, float)) or float(_p95) < self.M49389_LOCK_WAIT_WARN_MS:
+                return          # 无样本 / 未超阈值 ⇒ 不报
+            _hot = []
+            for _name, _v in (_h.get("per_name") or {}).items():
+                _long = int(_v.get(">100ms") or 0) + int(_v.get("20-100ms") or 0)
+                if _long > 0:
+                    _hot.append(f"{_name}({_long}次长等)")
+            issues.append({
+                "type": "lock_contention_hotspot",
+                "severity": "medium",
+                "file": file_path,
+                "line": 0,
+                "description": (f"锁等待 p95={_p95}ms ≥ 阈值 {self.M49389_LOCK_WAIT_WARN_MS}ms；"
+                                f"热点：{', '.join(_hot[:5]) or '见 buckets'}"
+                                f"（分布 {_h.get('buckets')}）"),
+                "auto_fixable": False,
+                "source": "49389.b3_1.v1",
+            })
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="SelfInspector::_m49389_check_lock_contention",
+                       level="debug")
+
+    def _m49389_check_cycle_dependency(self, file_path: str,
+                                       issues: list[dict[str, Any]]) -> None:
+        """★493.89 刀4（B3-1）：**循环依赖点名**（只读，用 CallGraphAnalyzer 的图）。
+
+        **无图数据时不报**（不臆造）。只报一次（挂在 InfoField 扫描点，避免重复）。
+        """
+        try:
+            if not str(file_path).replace("\\", "/").endswith("field/InfoField.py"):
+                return
+            from nucleus.self_awareness.CallGraphAnalyzer import CallGraphAnalyzer
+            _a = CallGraphAnalyzer.__new__(CallGraphAnalyzer)
+            _edges = getattr(_a, "_graph_edges", None) or getattr(_a, "edges", None)
+            if not _edges:
+                # 尝试从已落盘的图数据读（无则静默）
+                import json as _json
+                import os as _os
+                _p = _os.path.join(
+                    _os.path.dirname(_os.path.dirname(_os.path.dirname(
+                        _os.path.abspath(__file__)))),
+                    "data", "self_index", "module_graph.json")
+                if not _os.path.isfile(_p):
+                    return
+                with open(_p, encoding="utf-8", errors="replace") as _f:
+                    _edges = (_json.load(_f) or {}).get("edges") or []
+            if not _edges:
+                return
+            # Tarjan 强连通（只取 size>1 的 SCC = 真循环）
+            _adj: dict[str, list[str]] = {}
+            for _e in _edges:
+                if isinstance(_e, dict):
+                    _src, _dst = _e.get("from"), _e.get("to")
+                elif isinstance(_e, (list, tuple)) and len(_e) >= 2:
+                    _src, _dst = _e[0], _e[1]
+                else:
+                    continue
+                if _src and _dst:
+                    _adj.setdefault(str(_src), []).append(str(_dst))
+            if not _adj:
+                return
+            _idx: dict[str, int] = {}
+            _low: dict[str, int] = {}
+            _on: set[str] = set()
+            _stk: list[str] = []
+            _sccs: list[list[str]] = []
+            _counter = [0]
+
+            def _dfs(_v: str) -> None:
+                _idx[_v] = _low[_v] = _counter[0]
+                _counter[0] += 1
+                _stk.append(_v)
+                _on.add(_v)
+                for _w in _adj.get(_v, []):
+                    if _w not in _idx:
+                        _dfs(_w)
+                        _low[_v] = min(_low[_v], _low[_w])
+                    elif _w in _on:
+                        _low[_v] = min(_low[_v], _idx[_w])
+                if _low[_v] == _idx[_v]:
+                    _comp = []
+                    while True:
+                        _w = _stk.pop()
+                        _on.discard(_w)
+                        _comp.append(_w)
+                        if _w == _v:
+                            break
+                    if len(_comp) > 1:
+                        _sccs.append(_comp)
+
+            _limit = 0
+            for _v in list(_adj):
+                if _v not in _idx:
+                    _dfs(_v)
+                    _limit += 1
+                    if _limit > 5000:      # 防极端图把扫描拖死
+                        break
+            for _comp in _sccs[:5]:
+                issues.append({
+                    "type": "cycle_dependency",
+                    "severity": "medium",
+                    "file": file_path,
+                    "line": 0,
+                    "description": ("循环依赖（SCC）：" + " → ".join(_comp[:6])
+                                    + ("…" if len(_comp) > 6 else "")),
+                    "auto_fixable": False,
+                    "source": "49389.b3_1.v1",
+                })
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="SelfInspector::_m49389_check_cycle_dependency",
+                       level="debug")
+
     def _m49389_check_business_logic(self, file_path: str,
                                      issues: list[dict[str, Any]]) -> None:
         """★493.89 刀6（补 493.88 偏差8）：**F1 业务逻辑 4 条规则接入主检测表**。
@@ -4818,6 +4947,9 @@ class SelfInspector(SilentLogMixin):
             #   按方法切片拿不到 `ALLOWED_TRANSITIONS` 这类顶层赋值 ⇒ 必须整文件扫一次。
             #   放在文件级循环里 = 每文件一次（不是每方法一次），开销可控。
             self._m49389_check_business_logic(file_path, all_issues)
+            # ★493.89 刀4（B3-1）：两个**只读**检测器（锁竞争 / 循环依赖），文件级一次。
+            self._m49389_check_lock_contention(file_path, all_issues)
+            self._m49389_check_cycle_dependency(file_path, all_issues)
             for method in info.get("methods", []):
                 # ★417刀2：串行主循环的让出点（1434 个方法体，每 10 个让 1ms）
                 _m417_scan_tick()
