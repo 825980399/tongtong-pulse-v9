@@ -78,15 +78,18 @@ def run(cmd: str, timeout: float | None = None, **kwargs) -> dict:
             _argv.extend([_flag, str(_v)])
 
     _to = float(timeout if timeout is not None else _cfg("SENSORY_BRIDGE_TIMEOUT", 30.0))
+    _t0 = time.time()
     try:
         _cp = subprocess.run(_argv, capture_output=True, text=True, check=False,
                              timeout=max(5.0, _to), encoding="utf-8", errors="replace")
     except subprocess.TimeoutExpired as _e:
         silent_exc(_e, where="nucleus.senses.sensory_bridge::run timeout", level="debug")
-        return {"ok": False, "error": "timeout", "cmd": cmd}
+        return {"ok": False, "error": "timeout", "cmd": cmd,
+                "seconds": round(time.time() - _t0, 2)}
     except Exception as _e:
         silent_exc(_e, where="nucleus.senses.sensory_bridge::run spawn", level="debug")
-        return {"ok": False, "error": f"{type(_e).__name__}: {str(_e)[:200]}"}
+        return {"ok": False, "error": f"{type(_e).__name__}: {str(_e)[:200]}",
+                "cmd": cmd, "seconds": round(time.time() - _t0, 2)}
 
     # 从 stdout 里取最后一行 JSON（原生库可能往 stdout 打杂讯）
     _lines = (_cp.stdout or "").strip().splitlines()
@@ -102,9 +105,42 @@ def run(cmd: str, timeout: float | None = None, **kwargs) -> dict:
                 silent_exc(_e, where="nucleus.senses.sensory_bridge::run parse",
                            level="debug")
     _tail = ((_cp.stderr or "").strip() or (_cp.stdout or "").strip())[-200:]
+    # ★493.89 刀2：**stderr 落盘**（单次截断 4KB，文件滚动 1MB）——
+    #   原来只把 stderr 尾巴 200 字塞进返回值，进程一退就没了，无法事后定位原生崩溃。
+    try:
+        if _cp.stderr:
+            _m49389_dump_stderr(cmd, str(_cp.stderr))
+    except Exception as _e_d:  # noqa: BLE001
+        silent_exc(_e_d, where="sensory_bridge::run.dump_stderr", level="debug")
     return {"ok": False, "error": "no_json_output", "cmd": cmd,
             "rc": int(_cp.returncode or 0), "tail": _tail,
+            "seconds": round(time.time() - _t0, 2),
             "ts": time.time()}
+
+
+def _m49389_dump_stderr(cmd: str, text: str) -> None:
+    """★493.89 刀2：把 sidecar stderr 追加到 `data/monitor/sensory_bridge_err.log`。
+
+    单次最多写 4KB（防爆）；文件超 1MB 时截断保留后半（粗滚动，够定位用）。
+    """
+    import os as _os
+    _root = _os.path.dirname(_os.path.dirname(_os.path.dirname(
+        _os.path.abspath(__file__))))
+    _p = _os.path.join(_root, "data", "monitor", "sensory_bridge_err.log")
+    _os.makedirs(_os.path.dirname(_p), exist_ok=True)
+    _body = (text or "")[:4096]
+    with open(_p, "a", encoding="utf-8", errors="replace") as _f:
+        _f.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} cmd={cmd} =====\n")
+        _f.write(_body)
+    try:
+        _sz = _os.path.getsize(_p)
+        if _sz > 1024 * 1024:
+            with open(_p, encoding="utf-8", errors="replace") as _f:
+                _all = _f.read()
+            with open(_p, "w", encoding="utf-8") as _f:
+                _f.write(_all[-512 * 1024:])
+    except OSError as _e:  # noqa: BLE001
+        silent_exc(_e, where="sensory_bridge::_m49389_dump_stderr.trim", level="debug")
 
 
 # ------------------------------------------------------------------ 便捷封装

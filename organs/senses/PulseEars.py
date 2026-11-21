@@ -267,30 +267,88 @@ class PulseEars(BasePulseOrgan):
             self._voice_thread.start()
             self._log(LogLevel.INFO, "语音监听已启动（3.12 感官桥 / Vosk）")
 
+    def _m49389_bridge_backoff(self, _fails: int) -> float:
+        """★493.89 刀2：感官桥失败退避（1次10s / 连续3次60s / 连续10次300s）。"""
+        if _fails >= 10:
+            return 300.0
+        if _fails >= 3:
+            return 60.0
+        if _fails >= 1:
+            return 10.0
+        return 3.0
+
     def _bridge_listen_loop(self):
-        """★477：走 3.12 感官桥做 STT（3.14t 里 sounddevice 录音必崩，改子进程隔离）。"""
+        """★477：走 3.12 感官桥做 STT（3.14t 里 sounddevice 录音必崩，改子进程隔离）。
+
+        ★493.89 刀2（感官桥验收修复）：原实现**每 3s 无限重试** ⇒ `no_json_output`
+        刷屏且永不放弃。现在：① 启动前 `caps()` 预检，不可用就给**明确原因**并
+        长退避（60s 重探 caps），**不进入 3s 循环**；② 失败按 10s/60s/300s 分级退避；
+        ③ 状态写入 `_m49389_bridge_*` 供 `get_stats()` 暴露。
+        **红线**：绝不回退本地 sounddevice（3.14t 下 0xC0000005）。
+        """
         import time as _m477t
+        _caps: dict = {}
+        try:
+            from nucleus.senses.sensory_bridge import caps as _m49389_caps
+            _caps = _m49389_caps() or {}
+            self._m49389_bridge_ok = bool(_caps.get("ok"))
+            if not _caps.get("ok"):
+                _why = str(_caps.get("reason") or _caps.get("error") or "caps_not_ok")
+                self._m49389_bridge_last_error = f"bridge_unavailable:{_why}"
+                self._log(LogLevel.WARNING,
+                          f"[493.89 耳] 感官桥不可用（{_why}；mic={_caps.get('mic')} "
+                          f"vosk={_caps.get('vosk')}）⇒ 长退避不刷屏；不回退本地录音")
+        except Exception as _m49389_ce:  # noqa: BLE001
+            silent_exc(_m49389_ce, where="PulseEars::_bridge_listen_loop.caps",
+                       level="warning")
+            self._m49389_bridge_last_error = f"caps_error:{type(_m49389_ce).__name__}"
         _fails = 0
         while self._voice_running and self.is_running:
+            # caps 不可用 ⇒ 长退避后重探（不调用 sidecar，不刷屏）
+            if _caps and not _caps.get("ok"):
+                _m477t.sleep(60.0)
+                try:
+                    from nucleus.senses.sensory_bridge import caps as _c2
+                    _caps = _c2() or {}
+                    self._m49389_bridge_ok = bool(_caps.get("ok"))
+                except Exception as _m49389_ce2:  # noqa: BLE001
+                    silent_exc(_m49389_ce2,
+                               where="PulseEars::_bridge_listen_loop.recheck",
+                               level="debug")
+                continue
             _r = {}
             try:
                 _r = _m477_bridge_listen(seconds=5)
                 if _r.get("ok"):
                     _fails = 0
+                    self._m49389_bridge_ok = True
+                    self._m49389_bridge_fail_count = 0
+                    self._m49389_bridge_last_success_ts = _m477t.time()
                     _text = str(_r.get("text") or "").strip()
                     if _text and self._is_valid_speech(_text):
                         self._log(LogLevel.INFO, f"语音识别(桥): {_text}")
                         self._emit_voice_message(_text)
                 else:
                     _fails += 1
-                    if _fails == 1:
-                        self._log(LogLevel.WARNING,
-                                  "感官桥语音暂不可用（%s），持续重试" % _r.get("error"))
-            except Exception as _m477e:
+                    self._m49389_bridge_ok = False
+                    self._m49389_bridge_fail_count = _fails
+                    self._m49389_bridge_last_error = str(_r.get("error") or "unknown")
+                    # 只在第 1 次与每 10 次打日志（防刷屏）
+                    if _fails == 1 or _fails % 10 == 0:
+                        self._log(
+                            LogLevel.WARNING,
+                            "感官桥语音暂不可用（%s），第 %d 次失败，退避 %.0fs"
+                            % (_r.get("error"),
+                               _fails, self._m49389_bridge_backoff(_fails)))
+            except Exception as _m477e:  # noqa: BLE001
                 silent_exc(_m477e, where="organs.senses.PulseEars::_bridge_listen_loop",
                            level="debug")
+                _fails += 1
+                self._m49389_bridge_ok = False
+                self._m49389_bridge_fail_count = _fails
+                self._m49389_bridge_last_error = f"exception:{type(_m477e).__name__}"
             if not _r.get("ok"):
-                _m477t.sleep(3.0)
+                _m477t.sleep(self._m49389_bridge_backoff(_fails))
 
     def stop(self):
         """停止耳朵"""
@@ -642,6 +700,13 @@ class PulseEars(BasePulseOrgan):
             "intent_distribution": self._intent_distribution,
             "context_rounds": len(self._context),
             "is_running": self.is_running,
+            # ★493.89 刀2：感官桥状态（任务书要求 health_snapshot 可见）
+            "bridge_enabled": bool(_m477_bridge_enabled()),
+            "bridge_ok": getattr(self, "_m49389_bridge_ok", None),
+            "bridge_last_error": getattr(self, "_m49389_bridge_last_error", ""),
+            "bridge_fail_count": int(getattr(self, "_m49389_bridge_fail_count", 0) or 0),
+            "bridge_last_success_ts": getattr(
+                self, "_m49389_bridge_last_success_ts", None),
         }
 
     # ========== 共振条件 ==========

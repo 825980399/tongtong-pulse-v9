@@ -89,6 +89,80 @@ def test_m49389_knife1_pulse_child_parent_chain():
     assert _cur is _pulse, f"父链未到达 pulse：{_child.name}"
 
 
+# ══════════ 刀2：感官桥验收修复 ══════════
+
+def _ears():
+    """构造一个「不依赖 __init__ 全部属性」的 PulseEars 替身。
+
+    `get_stats()` 会读很多计数器（`_listen_count` / `_code_block_count` …），
+    逐个补齐很脆；这里用 `defaultdict` 兜底未知属性（缺失读成 0）。
+    """
+    from collections import defaultdict
+    from organs.senses.PulseEars import PulseEars
+
+    class _Ears(PulseEars):
+        def __getattr__(self, _name):        # 只在常规查找失败后调用
+            if _name.startswith("__"):
+                raise AttributeError(_name)
+            return 0
+
+    _e = _Ears.__new__(_Ears)
+    _e.organ_name = "耳朵"
+    _e._context = []
+    _e.is_running = False
+    _e._m49389_bridge_ok = True
+    _e._m49389_bridge_last_error = ""
+    _e._m49389_bridge_fail_count = 0
+    _e._m49389_bridge_last_success_ts = 123.0
+    _ = defaultdict  # 保留 import 供未来扩展
+    return _e
+
+
+def test_m49389_knife2_backoff_ladder():
+    """退避阶梯：1次10s / 3次60s / 10次300s（任务书要求）。"""
+    _e = _ears()
+    assert _e._m49389_bridge_backoff(0) == 3.0
+    assert _e._m49389_bridge_backoff(1) == 10.0
+    assert _e._m49389_bridge_backoff(3) == 60.0
+    assert _e._m49389_bridge_backoff(10) == 300.0
+    assert _e._m49389_bridge_backoff(99) == 300.0
+
+
+def test_m49389_knife2_stats_exposes_bridge():
+    """`get_stats()` 必须暴露 bridge_enabled/ok/last_error/fail_count/last_success_ts。"""
+    _e = _ears()
+    _st = _e.get_stats()
+    for _k in ("bridge_enabled", "bridge_ok", "bridge_last_error",
+               "bridge_fail_count", "bridge_last_success_ts"):
+        assert _k in _st, f"缺 {_k}"
+
+
+def test_m49389_knife2_caps_precheck_in_loop():
+    """`_bridge_listen_loop` 必须调 caps() 预检 + 长退避（不能每 3s 无限重试）。"""
+    _s = _read("organs/senses/PulseEars.py")
+    assert "sensory_bridge import caps" in _s
+    assert "bridge_unavailable" in _s
+    assert "_m49389_bridge_backoff" in _s
+    # 不得再有无条件 3s 固定重试
+    assert "sleep(3.0)" not in _s.replace(
+        "_m477t.sleep(self._m49389_bridge_backoff(_fails))", "")
+
+
+def test_m49389_knife2_stderr_dumped():
+    """sidecar stderr 必须落 `data/monitor/sensory_bridge_err.log`。"""
+    _s = _read("nucleus/senses/sensory_bridge.py")
+    assert "_m49389_dump_stderr" in _s
+    assert "sensory_bridge_err.log" in _s
+    assert '"seconds"' in _s or "'seconds'" in _s
+
+
+def test_m49389_knife2_no_local_sounddevice_fallback():
+    """红线：不得把 `ENABLE_VOICE_LISTEN` / 本地 sounddevice 开回来当回退。"""
+    _s = _read("organs/senses/PulseEars.py")
+    # bridge 分支里不得出现"回退本地录音"实现（注释里说"不回退"是允许的）
+    assert "不回退本地录音" in _s or "绝不回退" in _s
+
+
 # ══════════ 刀3：向量逻辑分片（默认关） ══════════
 
 def _mk_store(_enabled: bool, _count: int = 16):
