@@ -77,7 +77,7 @@ class OrganLoader:
     """器官加载器"""
 
     # 框架组件名到实际属性名的映射
-    _framework_components = {
+    _framework_components = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         'node_pool': 'node_pool',
         'knowledge_tree': 'knowledge_tree',
         'frequency_codec': 'frequency_codec',

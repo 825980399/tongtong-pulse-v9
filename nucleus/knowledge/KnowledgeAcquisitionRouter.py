@@ -15,7 +15,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Any, ClassVar
 
 from nucleus._silent_except import silent_exc
 
@@ -116,7 +116,7 @@ class KnowledgeAcquisitionRouter:
         return qtype
 
     # 语义原型（★A-14）：每类 4 条代表性短句，向量余弦取最近原型
-    _SEMANTIC_PROTOTYPES: dict[str, list[str]] = {
+    _SEMANTIC_PROTOTYPES: dict[str, list[str]] = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         QT_ENTITY: ["什么是量子纠缠", "黑洞的定义", "这是一个概念解释", "术语含义解释"],
         QT_NEWS: ["AI行业最新动态", "科技新闻快讯", "行业热点事件", "近期局势变化"],
         QT_TUTORIAL: ["技术架构设计", "框架使用方法", "代码实现步骤", "编程开发实践"],
@@ -126,7 +126,19 @@ class KnowledgeAcquisitionRouter:
         QT_UNKNOWN: ["随便聊聊", "嗯嗯好的", "哈哈", "今天吃什么"],
     }
     _SEM_CONF_THRESHOLD = 0.6
-    _sem_proto_cache: dict[str, Any] = {"vecs": None, "failed": False}
+    # ★493.85 刀2（活账 #32，RUF012 高危）：原为**类级 dict**，但下面
+    #   `self._sem_cache()["failed"] = True` / `["vecs"] = ...` **原地修改**它
+    #   ⇒ 多个 Router 实例共享同一份缓存状态（一个实例失败会毒化其他实例）。
+    #   改为**实例级惰性初始化**（见 `_sem_cache()`）。
+    _sem_proto_cache_default: ClassVar[dict[str, Any]] = {"vecs": None, "failed": False}
+
+    def _sem_cache(self) -> dict[str, Any]:
+        """★493.85 刀2：**实例级**缓存（首次访问时从默认值复制，不共享类级对象）。"""
+        _c = self.__dict__.get("_sem_proto_cache")
+        if _c is None:
+            _c = dict(self._sem_proto_cache_default)
+            self.__dict__["_sem_proto_cache"] = _c
+        return _c
 
     def _semantic_classify(self, query: str) -> tuple[str, float]:
         """语义相似度分类（★A-14 第二路）。不可用/失败 → (QT_UNKNOWN, 0.0)。
@@ -134,14 +146,14 @@ class KnowledgeAcquisitionRouter:
         置信度映射：bge 余弦典型区间 0.3~0.7，conf = clip((sim-0.30)/0.30, 0, 1)；
         阈值 0.6 对应 sim≈0.48。
         """
-        if self._sem_proto_cache.get("failed"):
+        if self._sem_cache().get("failed"):
             return QT_UNKNOWN, 0.0
         try:
             import numpy as _np
 
             from nucleus.semantic.VectorEncoder import VectorEncoder
             _enc = VectorEncoder.get_instance()
-            if self._sem_proto_cache.get("vecs") is None:
+            if self._sem_cache().get("vecs") is None:
                 _protos: list[str] = []
                 _labels: list[str] = []
                 for _t, _texts in self._SEMANTIC_PROTOTYPES.items():
@@ -150,16 +162,16 @@ class KnowledgeAcquisitionRouter:
                         _labels.append(_t)
                 _vecs = _enc.encode(_protos)
                 if _vecs is None:
-                    self._sem_proto_cache["failed"] = True
+                    self._sem_cache()["failed"] = True
                     return QT_UNKNOWN, 0.0
                 import numpy as _np2
                 _norms = _np2.linalg.norm(_vecs, axis=1, keepdims=True)
                 _norms[_norms == 0] = 1.0
-                self._sem_proto_cache["vecs"] = (_vecs / _norms, _labels)
+                self._sem_cache()["vecs"] = (_vecs / _norms, _labels)
             _qv = _enc.encode([query])
             if _qv is None or len(_qv) == 0:
                 return QT_UNKNOWN, 0.0
-            _vecs, _labels = self._sem_proto_cache["vecs"]
+            _vecs, _labels = self._sem_cache()["vecs"]
             _q = _qv[0]
             _qn = float(_np.linalg.norm(_q))
             if _qn == 0:
@@ -170,7 +182,7 @@ class KnowledgeAcquisitionRouter:
             _conf = max(0.0, min(1.0, (_sim - 0.30) / 0.30))
             return _labels[_best], round(_conf, 2)
         except Exception as _e:
-            self._sem_proto_cache["failed"] = True
+            self._sem_cache()["failed"] = True
             self._log(f"语义分类通道不可用（退化为关键词分类）: {_e}")
             return QT_UNKNOWN, 0.0
 
