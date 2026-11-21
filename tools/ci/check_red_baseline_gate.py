@@ -44,7 +44,37 @@ COLLECT_ERR_RE = re.compile(r"ERROR collecting (\S+)", re.MULTILINE)
 COLLECT_COUNT_RE = re.compile(r"(\d+)\s+tests?\s+collected|collected\s+(\d+)\s+(?:item|items|tests?)", re.MULTILINE)
 
 
-def load_baseline(path):
+#: ★493.87 刀6（活账 #13.3）：基线**过期判据**。
+#   红基线是「某一时刻的已知失败快照」；不设过期就会一直用几周前的快照，
+#   期间修好的用例仍被当「已知失败」放过、新坏的不被拦。
+#   过期 ⇒ **fail-closed**（提示重锚），**不自动改基线**（改基线需人裁决）。
+M49387_BASELINE_MAX_AGE_DAYS = 30
+
+
+def _m49387_baseline_age_days(raw: dict, path: str = "") -> float | None:
+    """取基线年龄（天）。优先 `created_at`（epoch 秒或 ISO 字符串），否则文件 mtime。"""
+    import time as _t
+    _ca = raw.get("created_at")
+    if isinstance(_ca, (int, float)) and _ca > 0:
+        return max(0.0, (_t.time() - float(_ca)) / 86400.0)
+    if isinstance(_ca, str) and _ca.strip():
+        for _fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+            try:
+                return max(0.0, (_t.time() - _t.mktime(
+                    _t.strptime(_ca.strip(), _fmt))) / 86400.0)
+            except ValueError as _e:  # noqa: BLE001
+                silent_exc(_e, where="check_red_baseline_gate.created_at_fmt",
+                           level="debug")
+                continue
+    try:
+        import os as _os
+        return max(0.0, (_t.time() - _os.path.getmtime(path)) / 86400.0)
+    except OSError as _e:  # noqa: BLE001
+        silent_exc(_e, where="check_red_baseline_gate.mtime", level="debug")
+        return None
+
+
+def load_baseline(path, max_age_days: float | None = None):
     with open(path, "r", encoding="utf-8") as f:
         d = json.load(f)
     known = set(d.get("known_fail", []))
@@ -52,8 +82,20 @@ def load_baseline(path):
     env = d.get("env_fingerprint", {}) or {}
     collect_baseline = d.get("collect_baseline")
     assert isinstance(known, set), "known_fail 必须为 list"
+    # ★493.87 刀6：过期 fail-closed（不自动改基线）
+    _max_age = (M49387_BASELINE_MAX_AGE_DAYS if max_age_days is None
+                else float(max_age_days))
+    _age = _m49387_baseline_age_days(d, path)
+    _expired = (_age is not None and _max_age > 0 and _age > _max_age)
+    if _expired:
+        raise SystemExit(
+            f"[红基线过期] {os.path.basename(path)} 已 {_age:.1f} 天 > 上限 "
+            f"{_max_age:.0f} 天 ⇒ FAIL（请重锚基线：`--reanchor` 由人工执行，"
+            f"本门禁**不自动改基线**）")
     return {"known_fail": known, "pollution_set": poll,
-            "env_fingerprint": env, "collect_baseline": collect_baseline, "raw": d}
+            "env_fingerprint": env, "collect_baseline": collect_baseline,
+            "age_days": (round(_age, 2) if _age is not None else None),
+            "max_age_days": _max_age, "raw": d}
 
 
 #: pytest 汇总行形态：末尾形如 "27 failed, 40 passed, 4 errors in 110.08s"
