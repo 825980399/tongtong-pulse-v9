@@ -69,6 +69,9 @@ if [ "$SKIP_CODE_GATES" -ne 1 ]; then
   GATE_BC="$ROOT/tools/ci/check_broken_chain_gate.py"
   GATE_AE="$ROOT/tools/ci/check_silent_exc_arity.py"
   GATE_LA="$ROOT/tools/ci/check_legacy_assembly_gate.py"
+  # ★493.86 刀2（活账 #7.2）：依赖一致性两门（此前脚本存在但**未接主闸**）
+  GATE_RQ1="$ROOT/tools/ci/check_requirements_declared_imports.py"
+  GATE_RQ2="$ROOT/tools/ci/check_requirements_lock_consistency.py"
   if [ "${GATE_PARALLEL:-1}" != "0" ]; then
     echo "[pre-commit] GATE_PARALLEL：5 静态门并发执行"
     if [ -f "$GATE_DEP" ]; then "$PY" "$GATE_DEP" >/tmp/_pc_dep.log 2>&1 & pid_dep=$!; else pid_dep=""; fi
@@ -76,11 +79,17 @@ if [ "$SKIP_CODE_GATES" -ne 1 ]; then
     if [ -f "$GATE_BC" ];  then "$PY" "$GATE_BC"  >/tmp/_pc_bc.log 2>&1  & pid_bc=$!;  else pid_bc="";  fi
     if [ -f "$GATE_AE" ];  then "$PY" "$GATE_AE"  >/tmp/_pc_ae.log 2>&1  & pid_ae=$!;  else pid_ae="";  fi
     if [ -f "$GATE_LA" ];  then "$PY" "$GATE_LA"  >/tmp/_pc_la.log 2>&1  & pid_la=$!;  else pid_la="";  fi
+    # ★493.86 刀2：依赖声明对账 + requirements/lock 一致性（fail-closed）
+    if [ -f "$GATE_RQ1" ]; then "$PY" "$GATE_RQ1" >/tmp/_pc_rq1.log 2>&1 & pid_rq1=$!; else pid_rq1=""; fi
+    if [ -f "$GATE_RQ2" ]; then "$PY" "$GATE_RQ2" >/tmp/_pc_rq2.log 2>&1 & pid_rq2=$!; else pid_rq2=""; fi
     if [ -n "$pid_dep" ]; then wait "$pid_dep"; st=$?; [ "$st" -ne 0 ] && fail "弃用 import 门禁未通过（详见 /tmp/_pc_dep.log）"; fi
     if [ -n "$pid_es" ];  then wait "$pid_es";  st=$?; [ "$st" -ne 0 ] && fail "事件字符串门禁未通过（详见 /tmp/_pc_es.log）"; fi
     if [ -n "$pid_bc" ];  then wait "$pid_bc";  st=$?; [ "$st" -ne 0 ] && fail "C-8 断链门禁未通过（详见 /tmp/_pc_bc.log）"; fi
     if [ -n "$pid_ae" ];  then wait "$pid_ae";  st=$?; [ "$st" -ne 0 ] && fail "silent_exc arity 门禁未通过（详见 /tmp/_pc_ae.log）"; fi
     if [ -n "$pid_la" ];  then wait "$pid_la";  st=$?; [ "$st" -ne 0 ] && fail "legacy 装配段防回潮门禁未通过（详见 /tmp/_pc_la.log）"; fi
+    # ★493.86 刀2：两门 fail-closed（脚本本身 rc!=0 即阻断）
+    if [ -n "$pid_rq1" ]; then wait "$pid_rq1"; st=$?; [ "$st" -ne 0 ] && fail "依赖声明对账门禁未通过：生产代码有未声明第三方 import（详见 /tmp/_pc_rq1.log，或 python tools/ci/check_requirements_declared_imports.py）"; fi
+    if [ -n "$pid_rq2" ]; then wait "$pid_rq2"; st=$?; [ "$st" -ne 0 ] && fail "requirements/lock 一致性门禁未通过：lock 缺条目或文件缺失（详见 /tmp/_pc_rq2.log，或 python tools/ci/check_requirements_lock_consistency.py）"; fi
   else
     # 串行回退
     if [ -f "$GATE_DEP" ]; then "$PY" "$GATE_DEP"; st=$?; [ "$st" -ne 0 ] && fail "弃用 import 门禁未通过（新增非豁免 hybrid/structured scheduler import，应改用 parallel_scheduler.get_parallel_scheduler）"; fi
