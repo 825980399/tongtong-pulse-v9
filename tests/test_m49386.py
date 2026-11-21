@@ -152,3 +152,72 @@ def test_m49386_knife4_write_still_blocked():
     _s = io.open(os.path.join(_ROOT, 'nucleus', 'self_index', 'action_executor.py'),
                  encoding='utf-8').read()
     assert '写类动作本阶段只登记不执行' in _s
+
+
+# ══════════ 刀5（P1）：伦理异步分层 ══════════
+
+def _m49386_ethics():
+    import types as _t
+    from organs.identity.PulseEthics import PulseEthics
+    _e = PulseEthics.__new__(PulseEthics)
+    _e._forbidden_count = 0
+    _e._review_count = 0
+    _e._warning_keywords = []
+    _e._privacy_patterns = []
+    _e.info_field = None
+    _e.pulse_core = None
+    _e._logger = _t.SimpleNamespace(
+        log=lambda *a, **k: None, debug=lambda *a, **k: None,
+        info=lambda *a, **k: None, warning=lambda *a, **k: None,
+        error=lambda *a, **k: None)
+    _e._check_forbidden = lambda c: {'blocked': ('违禁' in c), 'keyword': '违禁'}
+    _e._check_privacy = lambda c: {'issues': []}
+    _e._seen = []
+
+    def _emit(cid, st, ok, **kw):
+        _e._seen.append((cid, st, ok))
+
+    _e._emit_review_result = _emit
+    return _e
+
+
+def test_m49386_knife5_hard_gate_stays_sync():
+    """硬规则必须**同步**拦截（不能转异步）。"""
+    _e = _m49386_ethics()
+    _r = _e._on_review({'content': '违禁词', 'correlation_id': 'c2'})
+    assert _r['status'] == 'blocked' and _r['passed'] is False
+    assert _r.get('async') is not True, "硬闸不该走异步"
+
+
+def test_m49386_knife5_long_content_deferred_not_pass():
+    """长内容转异步，**先回 deferred 且 passed=False**（不伪造 PASS）。"""
+    _e = _m49386_ethics()
+    _r = _e._on_review({'content': '长' * 2500, 'correlation_id': 'c3'})
+    assert _r['status'] == 'deferred'
+    assert _r['passed'] is False, "deferred 不得伪造 PASS"
+    assert _r.get('async') is True
+
+
+def test_m49386_knife5_async_result_backfilled():
+    """异步线程跑完必须发 REVIEW_RESULT（结果回填）。"""
+    import time as _t
+    _e = _m49386_ethics()
+    _e._on_review({'content': '长' * 2500, 'correlation_id': 'c4'})
+    for _ in range(50):
+        if _e._seen:
+            break
+        _t.sleep(0.1)
+    assert _e._seen, "异步结果未回填"
+    assert _e._seen[-1][0] == 'c4'
+
+
+def test_m49386_knife5_gate_error_fail_closed():
+    """硬闸自身异常 ⇒ fail-closed（宁可拦，不放过）。"""
+    _e = _m49386_ethics()
+
+    def _boom(_c):
+        raise RuntimeError('gate broken')
+
+    _e._check_forbidden = _boom
+    _g = _e._m49386_fast_gate('x')
+    assert _g['blocked'] is True and _g['kind'] == 'gate_error'
