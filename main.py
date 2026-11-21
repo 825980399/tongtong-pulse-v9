@@ -1490,7 +1490,39 @@ class PulseFramework:
                         from nucleus.self_awareness.DailyScheduler import (
                             get_daily_scheduler as _m49389_get_sched)
                         _m49389_sched = _m49389_get_sched()
-                        _m49389_heart = (getattr(self, "organs", None) or {}).get("心脏")
+                        # ★493.91 刀6（补 493.89 偏差8）：器官名「心脏」改**按类型查找**。
+                        #   背景：`.get("心脏")` 在器官改名（i18n/重命名）后会**静默失效**
+                        #   （getattr 保护不崩，但调度器永远不注入）。
+                        #   开关 `ENABLE_M49391_ORGAN_LOOKUP_BY_TYPE=False`（默认）⇒ 逐字走旧逻辑；
+                        #   True ⇒ 先遍历 organs 找 `isinstance(v, PulseHeart)`，
+                        #   **未命中仍回退字符串「心脏」**（红线：不得删回退）。
+                        _m49391_organs = getattr(self, "organs", None) or {}
+                        _m49389_heart = None
+                        _m49391_how = "name"
+                        if bool(getattr(_cfg, "ENABLE_M49391_ORGAN_LOOKUP_BY_TYPE",
+                                        False)):
+                            try:
+                                from organs.body.PulseHeart import PulseHeart as _PH91
+                                for _nm91, _ob91 in _m49391_organs.items():
+                                    if isinstance(_ob91, _PH91):
+                                        _m49389_heart = _ob91
+                                        _m49391_how = f"type({_nm91})"
+                                        break
+                            except Exception as _m49391_te:  # noqa: BLE001
+                                silent_exc(
+                                    _m49391_te,
+                                    where="main.py::organ_lookup_by_type",
+                                    level="debug")
+                            if _m49389_heart is None:
+                                _m49391_how = "fallback_name"
+                        if _m49389_heart is None:
+                            _m49389_heart = _m49391_organs.get("心脏")
+                        # 节流日志（只在 type 路径或回退时打一条，避免每次启动刷屏）
+                        if _m49391_how != "name":
+                            self._log(
+                                LogLevel.INFO,
+                                f"[493.91 刀6] heart 查找={_m49391_how} "
+                                f"命中={_m49389_heart is not None}")
                         if _m49389_heart is not None and _m49389_sched is not None:
                             setattr(_m49389_heart, "_m49387_daily_scheduler",
                                     _m49389_sched)
