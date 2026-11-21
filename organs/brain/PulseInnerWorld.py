@@ -3562,6 +3562,20 @@ class PulseInnerWorld(
 
         命中后调用_multi_step_execute进行分步执行。
         """
+        # ★493.88 刀1（E1-A，P0）：**只加 DEBUG 埋点，不改判定逻辑/优先级**。
+        #   目的：证明「QICA → _detect_multi_step_task → _multi_step_execute_v2」
+        #   这条链在活体上真的通（E1-A 承诺只是「验证现有链」，不重写）。
+        try:
+            _ctxp = getattr(ctx, "payload", {}) or {}
+            _qica = str(_ctxp.get("qica_method")
+                        or _ctxp.get("suggested_method") or "") or "<none>"
+            self._log(LogLevel.DEBUG,
+                      f"[E1-A] 多步检测入口 qica_method={_qica} "
+                      f"plan_source={'qica' if _qica != '<none>' else 'detector'} "
+                      f"q_len={len(str(getattr(ctx, 'question', '') or ''))}")
+        except Exception as _e_e1a:  # noqa: BLE001
+            silent_exc(_e_e1a, where="PulseInnerWorld::_detect_multi_step_task.e1a",
+                       level="debug")
         # ★v22.0修复：组合模式优先检测——直接匹配"区别+对比""整理""查一下"等组合
         _combo_patterns = [
             (["区别", "对比"], "对比分析"),
@@ -15991,8 +16005,20 @@ class PulseInnerWorld(
         if not _plan or len(_plan) < 2:
             return None   # 简单问题不强行多步（验收：不增加不必要开销）
 
+        # ★493.88 刀1（E1-A，P0）：**只加日志**，证明链路可追溯（不改逻辑）。
+        #   `plan_id` 用 question 哈希 + 步数，便于把同一次推理的
+        #   「计划」与「每步结果」在日志里串起来（跨进程也能对上）。
+        _m49388_plan_id = ""
+        try:
+            import hashlib as _hl
+            _m49388_plan_id = _hl.sha1(
+                f"{question}|{len(_plan)}".encode("utf-8")).hexdigest()[:12]
+        except Exception as _e_pid:  # noqa: BLE001
+            silent_exc(_e_pid, where="PulseInnerWorld::_multi_step_execute_v2.plan_id",
+                       level="debug")
         self._log(LogLevel.INFO,
-                  f"真多步推理·计划: {len(_plan)}步 - {[_s['name'] for _s in _plan]}")
+                  f"真多步推理·计划: {len(_plan)}步 - {[_s['name'] for _s in _plan]}"
+                  f" [plan_id={_m49388_plan_id or 'na'}]")
 
         # 原问题核心词（复用原路径的防漂移逻辑）
         # ★主线第31批 T2（P2-184）：关键词提取替代定长切片（见 _m31_extract_key_terms）
@@ -16133,8 +16159,15 @@ class PulseInnerWorld(
                 "fail_reason": _fail_reason,
                 "dep_context": _dep_ctx[:60],
             })
+            # ★493.88 刀1（E1-A）：每步补 `plan_id/step_id/status/expected_evidence`
+            #   （任务书要求「3 步问题 trace 有 step_id/status/expected_evidence」）。
+            #   **只加字段，不改任何判定/合成逻辑**。
             self._log(LogLevel.INFO,
                       f"真多步推理·步骤{_i + 1}/{len(_plan)} [{_name}] "
+                      f"plan_id={_m49388_plan_id or 'na'} "
+                      f"step_id={_step.get('step_id') or f'S{_i + 1}'} "
+                      f"status={'ok' if _ok else _fail_reason} "
+                      f"expected_evidence={str(_step.get('expected_evidence') or '')[:40]} "
                       f"来源={_source} {'成功' if _ok else '失败: ' + _fail_reason} "
                       f"耗时{time.time() - _t_step:.1f}s "
                       f"输入=\"{_prompt[:36]}\" 输出=\"{str(_result)[:36]}\"")
