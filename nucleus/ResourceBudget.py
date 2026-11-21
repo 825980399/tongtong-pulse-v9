@@ -140,12 +140,33 @@ class ResourceBudget:
                 }
                 for n, c in self._consumers.items()
             }
+            _lvl = self._load_probe() or "light"
+            _limit = self._budget_table.get(_lvl)
+            _in_use = sum(
+                float(c["weight"]) * self._active.get(n, 0)
+                for n, c in self._consumers.items())
+            _denied = dict(self._blocked)
             return {
-                "load_level": self._load_probe() or "light",
-                "budget_limit": self._budget_table.get(self._load_probe() or "light"),
+                "load_level": _lvl,
+                "budget_limit": _limit,
                 "consumers": _consumers,
                 "total_consumers": len(_consumers),
                 "uptime_seconds": time.time() - self._created_at,
+                # ★493.87 刀1（活账 #7.3）：**统一资源快照**（接 health 用）。
+                #   原报告只有 per-consumer 明细，没有「当前负载档 / 上限 / 已用 /
+                #   被拒次数」这四项全局读数 ⇒ 高负载时「为什么这个动作被拒」
+                #   无法从快照上直接看出。**不改变任何 acquire/release 行为**。
+                "snapshot": {
+                    "load": _lvl,
+                    "limit": _limit,
+                    "in_use": round(_in_use, 3),
+                    "utilization": (round(_in_use / _limit, 4)
+                                    if isinstance(_limit, (int, float)) and _limit > 0
+                                    else None),
+                    "denied": _denied,
+                    "denied_total": int(sum(_denied.values())),
+                    "is_high_load": _lvl in ("heavy", "critical"),
+                },
             }
 
 
