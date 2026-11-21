@@ -84,6 +84,9 @@ class ChannelHealthTracker:
                 s["fail"] += 1
                 s["consecutive_fail"] += 1
                 if s["consecutive_fail"] >= self.circuit_break_threshold:
+                    # ★493.90 刀4：记录本次是否为**首次**打开（原 open_until<=0），
+                    #   用于「同一渠道一次打开只记 1 条软伤」。
+                    _m49390_first_open = float(s.get("open_until") or 0.0) <= 0.0
                     # ★493.82 刀7：熔断到**次日 0 点**（不再固定 300 秒）
                     if self.circuit_break_until_next_day:
                         s["open_until"] = _m49382_next_day_zero_ts()
@@ -95,6 +98,22 @@ class ChannelHealthTracker:
                         s["break_reason"] = (
                             f"连续失败 {s['consecutive_fail']} 次熔断，"
                             f"{self.circuit_break_seconds:.0f}s 后半开")
+                    # ★493.90 刀4（补 493.88 偏差9）：熔断置位喂 G3 软伤。
+                    #   只在**首次打开**（原 open_until<=0）时记 1 条，避免每轮重记。
+                    if _m49390_first_open:
+                        try:
+                            import config as _c49390
+                            if bool(getattr(_c49390,
+                                            "ENABLE_M49390_SOFT_REPORT_WIRING",
+                                            False)):
+                                from nucleus.soft_injury import note_soft as _ns
+                                _ns("channel_health", "soft_degraded",
+                                    _evidence=(f"channel={name} "
+                                               f"reason={s.get('break_reason')}"))
+                        except Exception as _e49390:  # noqa: BLE001
+                            silent_exc(_e49390,
+                                       where="channel_health::note_soft",
+                                       level="debug")
 
     # ---------- 读 ----------
     def is_available(self, name: str) -> bool:

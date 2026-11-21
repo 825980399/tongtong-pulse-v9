@@ -323,6 +323,102 @@ def test_m49390_knife3_config_defaults():
     assert config.ENABLE_M49390_CREATIVE_GENERATOR is False
 
 
+# ══════════ 刀4（P2）：G3 软伤主动上报点接线（补 493.88 偏差9） ══════════
+
+def test_m49390_knife4_switch_off_zero_calls(monkeypatch):
+    """开关关 ⇒ 三处零调用。"""
+    import config
+    import nucleus.soft_injury as _SI
+    import nucleus._silent_except as _S
+    monkeypatch.setattr(config, "ENABLE_M49390_SOFT_REPORT_WIRING", False,
+                        raising=False)
+    _calls = []
+    monkeypatch.setattr(_SI, "note_soft", lambda *a, **k: _calls.append(a))
+    _S._M49390_SOFT_LAST.clear()
+    _S.silent_exc(ValueError("x"), where="probe.off", level="warning")
+    assert not _calls
+
+
+def test_m49390_knife4_silent_exc_warning_notes_soft(monkeypatch):
+    """开关开 + warning ⇒ 写 1 条。"""
+    import config
+    import nucleus.soft_injury as _SI
+    import nucleus._silent_except as _S
+    monkeypatch.setattr(config, "ENABLE_M49390_SOFT_REPORT_WIRING", True,
+                        raising=False)
+    _calls = []
+
+    def _fake(*a, **k):
+        _calls.append((a, k))
+
+    monkeypatch.setattr(_SI, "note_soft", _fake)
+    _S._M49390_SOFT_LAST.clear()
+    _S.silent_exc(ValueError("x"), where="probe.on", level="warning")
+    assert len(_calls) == 1
+    assert "ValueError" in str(_calls[0][1].get("_evidence"))
+
+
+def test_m49390_knife4_same_where_throttled_60s(monkeypatch):
+    """同 where 60s 内最多 1 条。"""
+    import config
+    import nucleus.soft_injury as _SI
+    import nucleus._silent_except as _S
+    monkeypatch.setattr(config, "ENABLE_M49390_SOFT_REPORT_WIRING", True,
+                        raising=False)
+    _calls = []
+    monkeypatch.setattr(_SI, "note_soft", lambda *a, **k: _calls.append(a))
+    _S._M49390_SOFT_LAST.clear()
+    for _ in range(5):
+        _S.silent_exc(ValueError("x"), where="probe.same", level="warning")
+    assert len(_calls) == 1, _calls
+
+
+def test_m49390_knife4_debug_info_not_reported(monkeypatch):
+    """debug/info 一律不报（量太大）。"""
+    import config
+    import nucleus.soft_injury as _SI
+    import nucleus._silent_except as _S
+    monkeypatch.setattr(config, "ENABLE_M49390_SOFT_REPORT_WIRING", True,
+                        raising=False)
+    _calls = []
+    monkeypatch.setattr(_SI, "note_soft", lambda *a, **k: _calls.append(a))
+    _S._M49390_SOFT_LAST.clear()
+    _S.silent_exc(ValueError("x"), where="probe.d", level="debug")
+    _S.silent_exc(ValueError("x"), where="probe.i", level="info")
+    assert not _calls
+
+
+def test_m49390_knife4_no_recursion_when_note_soft_raises(monkeypatch):
+    """防递归：note_soft 抛异常时不得回调 silent_exc（否则无限递归）。"""
+    import config
+    import nucleus.soft_injury as _SI
+    import nucleus._silent_except as _S
+    monkeypatch.setattr(config, "ENABLE_M49390_SOFT_REPORT_WIRING", True,
+                        raising=False)
+
+    def _boom(*a, **k):
+        raise RuntimeError("note_soft boom")
+
+    monkeypatch.setattr(_SI, "note_soft", _boom)
+    _S._M49390_SOFT_LAST.clear()
+    # 不抛、不递归（跑通即通过）
+    _S.silent_exc(ValueError("x"), where="probe.rec", level="warning")
+
+
+def test_m49390_knife4_three_wiring_points_present():
+    """三处埋点都在。"""
+    assert "ENABLE_M49390_SOFT_REPORT_WIRING" in _read("nucleus/_silent_except.py")
+    assert "ENABLE_M49390_SOFT_REPORT_WIRING" in _read(
+        "nucleus/reasoning/ReasoningWorkerPool.py")
+    assert "ENABLE_M49390_SOFT_REPORT_WIRING" in _read(
+        "nucleus/llm/channel_health.py")
+
+
+def test_m49390_knife4_config_default_off():
+    import config
+    assert config.ENABLE_M49390_SOFT_REPORT_WIRING is False
+
+
 def test_m49390_knife3_tick_returns_no_generator_by_design():
     """tick 未传 generator ⇒ `{generated:0, reason:"no_generator"}`（设计如此）。"""
     import config

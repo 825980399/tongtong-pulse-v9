@@ -723,6 +723,18 @@ class ReasoningWorkerPool:
                 f"(并行度{self._parallelism_at_init}→{_cur_p})")
         except Exception as _e:
             _module_logger.warning(f"推理进程池重建失败: {_e}，保留原池")
+            # ★493.90 刀4（补 493.88 偏差9）：池重建失败 = 降级但主流程可用
+            #   ⇒ `soft_degraded`（**不是** hard_fault：进程没死、池还在用旧的）。
+            try:
+                import config as _c49390
+                if bool(getattr(_c49390, "ENABLE_M49390_SOFT_REPORT_WIRING",
+                                False)):
+                    from nucleus.soft_injury import note_soft as _ns
+                    _ns("reasoning_pool", "soft_degraded",
+                        _evidence=f"rebuild_failed:{type(_e).__name__}")
+            except Exception as _e49390b:  # noqa: BLE001
+                silent_exc(_e49390b, where="ReasoningWorkerPool::note_soft",
+                           level="debug")
             self._pool = _old_pool
             return
         if _old_pool:
