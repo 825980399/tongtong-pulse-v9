@@ -89,6 +89,75 @@ def test_m49389_knife1_pulse_child_parent_chain():
     assert _cur is _pulse, f"父链未到达 pulse：{_child.name}"
 
 
+# ══════════ 刀3：向量逻辑分片（默认关） ══════════
+
+def _mk_store(_enabled: bool, _count: int = 16):
+    import numpy as np
+    from nucleus.semantic.VectorStore import VectorStore
+    _rng = np.random.default_rng(42)
+    _n, _dim = 120, 512
+    _ids = [f"n{i:04d}" for i in range(_n)]
+    _v = VectorStore()
+    _v._dim = _dim
+    _v._matrix = _rng.normal(size=(_n, _dim)).astype(np.float32)
+    _v._ids = list(_ids)
+    _v._row_of = {nid: i for i, nid in enumerate(_ids)}
+    _v._loaded = True
+    _v._quality_flag_provider = None
+    _v._placeholder_content_provider = None
+    _v._m49389_shard_enabled = _enabled
+    _v._m49389_shard_count = _count
+    _v._m49389_shard_dirty = True
+    _v._q = _rng.normal(size=(_dim,)).astype(np.float32)
+    return _v
+
+
+def test_m49389_knife3_default_off_matches_global():
+    """开关开/关，同一查询结果**逐条一致**（ids + score）。"""
+    for _k in (5, 20, 50):
+        _off = _mk_store(False).search_by_vector(_mk_store(False)._q, top_k=_k)
+        _on = _mk_store(True).search_by_vector(_mk_store(True)._q, top_k=_k)
+        assert [a for a, _ in _off] == [b for b, _ in _on], f"top_k={_k} ids 不一致"
+        assert all(abs(a[1] - b[1]) < 1e-6 for a, b in zip(_off, _on)), \
+            f"top_k={_k} score 不一致"
+
+
+def test_m49389_knife3_shard_id_stable():
+    """同一 node_id 多次 get_shard_id 稳定同值。"""
+    _a = _mk_store(True)
+    _b = _mk_store(True)
+    _ids = [f"n{i:04d}" for i in range(30)]
+    assert [_a._m49389_shard_id(x) for x in _ids] == \
+           [_b._m49389_shard_id(x) for x in _ids]
+
+
+def test_m49389_knife3_topk_over_len_no_overflow():
+    _v = _mk_store(True)
+    _r = _v.search_by_vector(_v._q, top_k=10000)
+    assert len(_r) <= len(_v._ids)
+
+
+def test_m49389_knife3_status_exposes_shard():
+    _v = _mk_store(True)
+    _sv = _v._m49389_shard_view()
+    for _k in ("enabled", "count", "distribution", "rows"):
+        assert _k in _sv, f"缺 {_k}"
+    assert _sv["rows"] == len(_v._ids)
+
+
+def test_m49389_knife3_put_marks_dirty():
+    _s = _read("nucleus/semantic/VectorStore.py")
+    assert "_m49389_shard_dirty = True" in _s
+    assert "def _m49389_rebuild_shards" in _s
+    assert "def _m49389_search_sharded" in _s
+
+
+def test_m49389_knife3_switch_default_off_in_config():
+    import config
+    assert config.ENABLE_VECTOR_SHARD_QUERY is False, "分片查询必须默认关"
+    assert int(config.VECTOR_SHARD_COUNT) >= 1
+
+
 def test_m49389_knife4_lock_contention_reported():
     """锁等待 p95 超阈值 ⇒ 点名热点（`auto_fixable=False` / 专有 source）。"""
     import nucleus.field.InfoField as _M

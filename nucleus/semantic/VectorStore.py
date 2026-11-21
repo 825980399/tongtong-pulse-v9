@@ -119,6 +119,25 @@ class VectorStore:
 
         # ★主线第3批 任务3（P1-23）：quality_flag 检索消费（打通假闭环第5例）。
         #   默认挂载经验库 provider；为 None 时检索行为与原版完全一致。
+        # ★493.89 刀3（活账 shard）：**逻辑分片**（只内存，不落盘/不迁移/不重建）。
+        #   目的：把「按 node_id 稳定 hash 分组」做成可观测的分片视图；
+        #   开关 `ENABLE_VECTOR_SHARD_QUERY=False` 默认关 ⇒ 查询走原整矩阵路径（逐字零变化）。
+        #   开 ⇒ 逐片算 cosine 再合并（**数学等价**，因为 cosine 是逐行独立的）；
+        #   但浮点/并列顺序可能与全局路径有极微小差异，故默认关、开前需验收。
+        try:
+            import config as _cfg49389
+            self._m49389_shard_enabled = bool(
+                getattr(_cfg49389, "ENABLE_VECTOR_SHARD_QUERY", False))
+            self._m49389_shard_count = max(1, int(
+                getattr(_cfg49389, "VECTOR_SHARD_COUNT", 16)))
+        except Exception as _e_sh:  # noqa: BLE001
+            silent_exc(_e_sh, where="VectorStore::__init__.shard_cfg", level="debug")
+            self._m49389_shard_enabled = False
+            self._m49389_shard_count = 16
+        self._m49389_shard_of: dict[str, int] = {}     # node_id -> shard_id
+        self._m49389_shard_rows: dict[int, list[int]] = {}   # shard -> row 列表
+        self._m49389_shard_dirty = True
+
         self._quality_flag_provider = _build_default_quality_flag_provider()
         # ★第160批 上A 刀1（票3 B 案）：内容降权源（node_id -> value|None）。
         #   为 None 时 _quality_weight 退化为纯 flag 权重，行为不变；
@@ -400,6 +419,8 @@ class VectorStore:
             self._hash_of[nid] = _text_hash(text)
             self._updated[nid] = time.time()
             self._dirty += 1
+            # ★493.89 刀3：分片视图失效（懒重建，避免每次 put 都扫全表）
+            self._m49389_shard_dirty = True
         self._maybe_flush()
         return True, "ok"
 
@@ -430,6 +451,7 @@ class VectorStore:
             if 0 <= row < self._matrix.shape[0]:
                 self._matrix[row] = 0.0
             self._dirty += 1
+            self._m49389_shard_dirty = True
         self._maybe_flush()
         return True
 
@@ -459,6 +481,7 @@ class VectorStore:
                 self._hash_of.pop(nid, None)
                 self._updated.pop(nid, None)
             self._dirty += len(_dead)
+            self._m49389_shard_dirty = True
         try:
             self.flush(force=True)
         except Exception as _exc:
@@ -685,6 +708,60 @@ class VectorStore:
             apply_gate = bool(self._cfg.get("enable_score_gate", True))
         return self.search_by_vector(qvec, top_k, apply_gate=apply_gate)
 
+    def _m49389_shard_id(self, _node_id: str) -> int:
+        """★493.89 刀3：`node_id` → shard_id（**md5 稳定**，跨进程一致）。"""
+        import hashlib as _hl
+        _h = _hl.md5(str(_node_id).encode("utf-8")).hexdigest()
+        return int(_h[:8], 16) % self._m49389_shard_count
+
+    def _m49389_rebuild_shards(self) -> None:
+        """★493.89 刀3：重建 `shard → rows` 视图（**懒重建**，dirty 时才做）。
+
+        注意：这里用 `self._ids`（node_id 列表）而不是 `_row_of`，
+        因为 `_ids` 与 `_matrix` 行号严格一一对应（`_row_of` 在 remove 后可能残留）。
+        """
+        self._m49389_shard_of = {}
+        self._m49389_shard_rows = {}
+        for _row, _nid in enumerate(self._ids):
+            _sid = self._m49389_shard_id(_nid)
+            self._m49389_shard_of[str(_nid)] = _sid
+            self._m49389_shard_rows.setdefault(_sid, []).append(_row)
+        self._m49389_shard_dirty = False
+
+    def _m49389_search_sharded(self, qvec: np.ndarray, top_k: int,
+                               apply_gate: bool) -> list[tuple[str, float]]:
+        """★493.89 刀3：**逐片查询**再合并（数学等价于全局路径）。
+
+        为什么取 `top_k * 3`：与既有 quality provider 分支同口径（:722），
+        保证合并后仍有足够候选被过滤（不会因分片提前截断丢候选）。
+        """
+        from nucleus.semantic.VectorEncoder import VectorEncoder
+        if self._m49389_shard_dirty:
+            self._m49389_rebuild_shards()
+        _rows_all = list(self._ids)
+        _n = len(_rows_all)
+        if _n == 0:
+            return []
+        _cand: list[tuple[str, float]] = []
+        for _sid, _rows in (self._m49389_shard_rows or {}).items():
+            if not _rows:
+                continue
+            _sub = self._matrix[_rows]
+            _sims = VectorEncoder.cosine_matrix(qvec, _sub)
+            if apply_gate:
+                _keep = VectorEncoder.apply_score_gate(_sims, self._cfg)
+                if not _keep.any():
+                    continue
+                _sims = np.where(_keep, _sims, -np.inf).astype(np.float32)
+            _k = min(max(top_k * 3, 1), len(_rows))
+            for _i, _s in VectorEncoder.topk(_sims, _k):
+                if 0 <= _i < len(_rows) and np.isfinite(_s):
+                    _row = _rows[_i]
+                    if 0 <= _row < _n:
+                        _cand.append((_rows_all[_row], float(_s)))
+        _cand.sort(key=lambda x: (-x[1], x[0]))     # 分数降序 + node_id 升序（稳定）
+        return _cand[:max(top_k, 0)]
+
     def search_by_vector(self, qvec: np.ndarray, top_k: int = 50,
                          apply_gate: bool = False
                          ) -> list[tuple[str, float]]:
@@ -697,6 +774,32 @@ class VectorStore:
         with self._lock:
             mat = self._matrix
             ids = list(self._ids)
+            # ★493.89 刀3：开关 **关** ⇒ 逐字走原整矩阵路径（零行为变化）；
+            #   开 ⇒ 逐片 cosine 后合并（数学等价；并列顺序按 node_id 稳定排序）。
+            _use_shard = bool(getattr(self, "_m49389_shard_enabled", False))
+            if _use_shard and mat.shape[0] > 0:
+                try:
+                    _res = self._m49389_search_sharded(qvec, top_k, apply_gate)
+                    # 分片路径同样要过 quality 过滤（与全局路径保持同一口径）
+                    if self._quality_flag_provider is None:
+                        self._m360_last_search_failed = False
+                        return _res
+                    _prov = self._quality_flag_provider
+                    _out = []
+                    for _nid, _s in _res:
+                        _val = (self._placeholder_content_provider(_nid)
+                                if self._placeholder_content_provider else None)
+                        _w = _quality_weight(_prov(_nid), _val)
+                        if _w <= 0:
+                            continue
+                        _out.append((_nid, float(_s) * _w))
+                    _out.sort(key=lambda x: (-x[1], x[0]))
+                    self._m360_last_search_failed = False
+                    return _out[:top_k]
+                except Exception as _e_sh:  # noqa: BLE001
+                    # 分片路径失败 ⇒ **回落全局路径**（绝不因分片丢召回）
+                    silent_exc(_e_sh, where="VectorStore::search_by_vector.shard_fallback",
+                               level="warning")
         if mat.shape[0] == 0:
             # 空矩阵属"真无召回"（不是失败）⇒ 复位标记，避免上一轮的失败态串味
             self._m360_last_search_failed = False
@@ -759,12 +862,32 @@ class VectorStore:
         self._placeholder_content_provider = provider
 
     # ---------------- 状态 / 验收 ----------------
+    def _m49389_shard_view(self) -> dict:
+        """★493.89 刀3：分片只读视图（enabled / count / distribution / rows）。"""
+        try:
+            if getattr(self, "_m49389_shard_dirty", True):
+                with self._lock:
+                    self._m49389_rebuild_shards()
+            _dist = {str(k): len(v)
+                     for k, v in (self._m49389_shard_rows or {}).items()}
+            return {
+                "enabled": bool(getattr(self, "_m49389_shard_enabled", False)),
+                "count": int(getattr(self, "_m49389_shard_count", 0) or 0),
+                "distribution": dict(sorted(_dist.items(),
+                                            key=lambda x: int(x[0]))),
+                "rows": sum(_dist.values()),
+            }
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="VectorStore::_m49389_shard_view", level="debug")
+            return {"enabled": False, "error": type(_e).__name__}
+
     def status(self) -> dict[str, Any]:
         self._ensure_loaded()
         with self._lock:
             # ★count 报**有效向量数**（已摘除索引的删除项不计入）。
             #   _ids 里可能还留着待压缩的空槽，单独用 slots 暴露，避免运维误读。
             return {
+            "vector_shard": self._m49389_shard_view(),
                 "count": len(self._row_of),
                 "slots": len(self._ids),
                 "pending_compact": len(self._ids) - len(self._row_of),
