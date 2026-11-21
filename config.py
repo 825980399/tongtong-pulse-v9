@@ -9779,3 +9779,18 @@ ENABLE_M49388_SELF_REFUTATION = False
 #   第 3 层「LLM 反例」是否启用（高风险才用；默认关，避免额外模型调用与延迟）。
 M49388_REFUTE_LLM = False
 M49388_REFUTE_LLM_TIMEOUT_SEC = 8.0
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.88 E3 主动联想循环（默认**全关** ⇒ 关闭时零候选/零写盘/零发言）
+# ═══════════════════════════════════════════════════════════════════
+#   开 ⇒ 节拍钩子按「间隔/日上限/idle」三条件生成候选，过价值闸+重复闸后**只入队**
+#   （`data/monitor/creative_candidates.jsonl`）；**绝不直接发言**。
+ENABLE_M49388_CREATIVE_LOOP = False
+#   是否允许「候选被仲裁后真的发 ChatEvent.INITIATIVE」（默认关 = 只落盘不发言）。
+#   候选由 493.86 刀3 的 `PulseMouth._m49386_arbitrate` 消费。
+ENABLE_CREATIVE_SPEAK = False
+#   节拍间隔（秒）/ 每日上限 / 用户 idle 判定 / 启动宽限
+CREATIVE_TICK_INTERVAL_SEC = 1800
+CREATIVE_MAX_PER_DAY = 3
+CREATIVE_IDLE_SEC = 900
+CREATIVE_STARTUP_GRACE_SEC = 600
