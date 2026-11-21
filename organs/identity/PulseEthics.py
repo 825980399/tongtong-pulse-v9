@@ -22,6 +22,8 @@ from typing import Any
 import config
 from base.BasePulseOrgan import BasePulseOrgan
 from nucleus.const import EthicsEvent, RiskEvent, SecurityEvent, SystemEvent
+# ★493.86 刀5 补：本模块用到 silent_exc（异步复核/hard gate 异常兜底），此前未导入
+from nucleus._silent_except import silent_exc
 
 # ★第169批 C7'：危机词表单一来源（与 PulseRiskPerception 共引同一常量）
 from nucleus.security.crisis_keywords import CRISIS_SELF_HARM_KEYWORDS, crisis_self_harm_keywords
