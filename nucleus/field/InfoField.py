@@ -134,8 +134,28 @@ _LOCK_WAIT_BY_NAME: dict[str, float] = {}
 _LOCK_WAIT_BY_NAME_LOCK = threading.Lock()
 
 
+# ★493.87 刀3（活账 #10.1）：**锁等待直方图**（纯旁路增量）。
+#   原实现只有「按锁名累计毫秒」，看不到分布 —— 无法回答「p95 到底多少」。
+#   bucket 口径：<1 / 1-5 / 5-20 / 20-100 / >100 ms；采样上限防止无限增长。
+_LOCK_WAIT_BUCKETS = ("<1ms", "1-5ms", "5-20ms", "20-100ms", ">100ms")
+_LOCK_WAIT_HIST: dict[str, dict[str, int]] = {}
+_LOCK_WAIT_HIST_MAX_KEYS = 64
+
+
+def _m49387_bucket(_ms: float) -> str:
+    if _ms < 1:
+        return "<1ms"
+    if _ms < 5:
+        return "1-5ms"
+    if _ms < 20:
+        return "5-20ms"
+    if _ms < 100:
+        return "20-100ms"
+    return ">100ms"
+
+
 def _accumulate_lock_wait_by_name(detail: dict[str, float]) -> None:
-    """把单次 publish 的按锁名等待时长并入模块级累计器。"""
+    """把单次 publish 的按锁名等待时长并入模块级累计器（+ 直方图 bucket）。"""
     if not detail:
         return
     try:
@@ -143,8 +163,57 @@ def _accumulate_lock_wait_by_name(detail: dict[str, float]) -> None:
             for _name, _ms in detail.items():
                 if _ms > 0:
                     _LOCK_WAIT_BY_NAME[_name] = _LOCK_WAIT_BY_NAME.get(_name, 0.0) + _ms
+                    # ★493.87 刀3：直方图桶（纯增量，不改变任何语义）
+                    if (len(_LOCK_WAIT_HIST) < _LOCK_WAIT_HIST_MAX_KEYS
+                            or _name in _LOCK_WAIT_HIST):
+                        _h = _LOCK_WAIT_HIST.setdefault(
+                            _name, {b: 0 for b in _LOCK_WAIT_BUCKETS})
+                        _h[_m49387_bucket(float(_ms))] += 1
     except Exception as _exc:
         _module_logger.debug(f"[异常已忽略] type={type(_exc).__name__} {_exc}")
+
+
+def get_lock_wait_histogram(reset: bool = False) -> dict:
+    """★493.87 刀3：锁等待直方图 + p50/p95（用桶累计近似，**不改变 publish 语义**）。
+
+    p50/p95 是「桶内线性插值」的近似值：桶粒度粗（1/5/20/100ms），
+    但足够回答「有没有长尾」；要精确值需逐样本保留（会占内存且影响热路径，不做）。
+
+    `reset=True` 时读取后清零（与 `get_lock_wait_by_name` 的周期采样口径一致）。
+    """
+    try:
+        with _LOCK_WAIT_BY_NAME_LOCK:
+            _snap = {k: dict(v) for k, v in _LOCK_WAIT_HIST.items()}
+            if reset:
+                _LOCK_WAIT_HIST.clear()
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="InfoField::get_lock_wait_histogram", level="debug")
+        return {"buckets": {}, "total": 0, "p50": None, "p95": None}
+    _bounds = {"<1ms": (0.0, 1.0), "1-5ms": (1.0, 5.0), "5-20ms": (5.0, 20.0),
+               "20-100ms": (20.0, 100.0), ">100ms": (100.0, 300.0)}
+    _all = {b: 0 for b in _LOCK_WAIT_BUCKETS}
+    for _v in _snap.values():
+        for _b, _n in _v.items():
+            _all[_b] = _all.get(_b, 0) + int(_n)
+    _tot = sum(_all.values())
+
+    def _pct(_p: float) -> float | None:
+        if _tot <= 0:
+            return None
+        _target = _tot * _p
+        _acc = 0
+        for _b in _LOCK_WAIT_BUCKETS:
+            _n = _all.get(_b, 0)
+            if _acc + _n >= _target and _n > 0:
+                _lo, _hi = _bounds[_b]
+                # 桶内线性插值
+                _frac = ((_target - _acc) / _n) if _n else 0.0
+                return round(_lo + (_hi - _lo) * _frac, 2)
+            _acc += _n
+        return 300.0
+
+    return {"buckets": _all, "per_name": _snap, "total": _tot,
+            "p50": _pct(0.50), "p95": _pct(0.95)}
 def get_lock_wait_by_name(reset: bool = False) -> dict[str, float]:
     """返回各锁名的累计等待时长(ms)；reset=True 时读取后清零（用于周期性采样）。
 
