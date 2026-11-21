@@ -90,3 +90,34 @@ def test_m49386_knife1_mock_psutil_two_levels(monkeypatch):
     assert _r["sys_read_bytes"] == 99999
     assert _r["sys_write_bytes"] == 88888
     assert _r["status"] == "ok"
+
+
+# ══════════ 刀3（P1）：发言仲裁 ══════════
+
+def _m49386_mouth():
+    from organs.motor.PulseMouth import PulseMouth
+    _m = PulseMouth.__new__(PulseMouth)
+    _m._log = lambda *a, **k: None
+    return _m
+
+
+def test_m49386_knife3_concurrent_only_one_enters():
+    _m = _m49386_mouth()
+    assert _m._m49386_arbitrate('ChatEvent.INITIATIVE')[0] is True
+    assert _m._m49386_arbitrate('ChatEvent.INITIATIVE')[0] is False
+
+
+def test_m49386_knife3_high_priority_preempts():
+    _m = _m49386_mouth()
+    _m._m49386_arbitrate('ChatEvent.INITIATIVE')
+    _ok, _why = _m._m49386_arbitrate('MouthEvent.SPEAK')
+    assert _ok is True and '抢占' in _why, _why
+
+
+def test_m49386_knife3_audit_traceable():
+    _m = _m49386_mouth()
+    _m._m49386_arbitrate('MouthEvent.SPEAK')
+    _m._m49386_arbitrate('ChatEvent.INITIATIVE')
+    _r = _m._m49386_arb_report()
+    assert _r['total'] == 2 and _r['rejected'] == 1
+    assert _r['recent'][-1]['winner'] == 'MouthEvent.SPEAK'
