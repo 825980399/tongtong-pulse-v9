@@ -1462,6 +1462,32 @@ class PulseFramework:
             try:
                 from nucleus.self_awareness.DailyScheduler import start_daily_schedule
                 _sched_ok = start_daily_schedule()
+                # ★493.89 刀7（补 493.88 偏差10）：**把 scheduler 注入 PulseHeart**。
+                #   493.88 刀12 已在 `PulseHeart.on_pulse` 的 BEAT 分支写好
+                #   `trigger_tick_hooks(reason=HeartEvent.BEAT)`，但那里用
+                #   `getattr(self, "_m49387_daily_scheduler", None)` 拿不到东西
+                #   —— **PulseHeart 从来没有这个属性，接线了但没通电**。
+                #   这里在心跳**已经启动之后**（本段在器官装配完成后）注入，
+                #   不中途换 scheduler；注入失败只记 debug，绝不影响启动。
+                if _sched_ok:
+                    try:
+                        from nucleus.self_awareness.DailyScheduler import (
+                            get_daily_scheduler as _m49389_get_sched)
+                        _m49389_sched = _m49389_get_sched()
+                        _m49389_heart = (getattr(self, "organs", None) or {}).get("心脏")
+                        if _m49389_heart is not None and _m49389_sched is not None:
+                            setattr(_m49389_heart, "_m49387_daily_scheduler",
+                                    _m49389_sched)
+                            self._log(
+                                LogLevel.INFO,
+                                "[493.89 刀7] DailyScheduler 已注入 PulseHeart"
+                                "（BEAT → trigger_tick_hooks 通电；"
+                                "M49388_HB_TICK_HOOK 可一键关）")
+                    except Exception as _m49389_e:  # noqa: BLE001
+                        silent_exc(
+                            _m49389_e,
+                            where="main.py::PulseFramework.daily_schedule.inject_heart",
+                            level="debug")
                 # ★210批 刀1：对照拍件生产注册（第200批仅建函数未接线；挂入 DailyScheduler 每日调度点）。
                 #   复用本 try 的 except，不新增静默 handler（cw2 门禁友好）。
                 from tools.lfi_self_awareness_compare import register_with_daily_schedule

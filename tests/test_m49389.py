@@ -89,6 +89,55 @@ def test_m49389_knife1_pulse_child_parent_chain():
     assert _cur is _pulse, f"父链未到达 pulse：{_child.name}"
 
 
+def test_m49389_knife7_scheduler_injected_in_main():
+    """刀7：main.py 装配处必须把 scheduler 注入 PulseHeart（补 493.88 偏差10）。"""
+    _s = _read("main.py")
+    assert 'setattr(_m49389_heart, "_m49387_daily_scheduler"' in _s
+    assert "get_daily_scheduler" in _s
+
+
+def test_m49389_knife7_beat_triggers_after_injection(monkeypatch):
+    """注入后 BEAT 必须真触发 `trigger_tick_hooks`，且心跳返回值不变。"""
+    import config
+    monkeypatch.setattr(config, "M49388_HB_TICK_HOOK", True, raising=False)
+    from organs.body.PulseHeart import PulseHeart
+    _h = PulseHeart.__new__(PulseHeart)
+    _h._on_heartbeat = lambda _p: "HB_OK"
+    _h._log = lambda *a, **k: None
+    _hit = []
+
+    class _S:
+        def trigger_tick_hooks(self, reason="event"):
+            _hit.append(reason)
+            return 1
+
+    # 模拟装配注入（与 main.py 同写法）
+    setattr(_h, "_m49387_daily_scheduler", _S())
+    assert _h._m49387_daily_scheduler is not None
+    assert _h.on_pulse({"event_type": "heart.beat", "payload": {}}) == "HB_OK"
+    assert _hit, "注入后仍未通电"
+
+
+def test_m49389_knife7_switch_off_still_no_trigger(monkeypatch):
+    """`M49388_HB_TICK_HOOK=False` ⇒ 即使注入了也不触发（逐字回 493.87）。"""
+    import config
+    monkeypatch.setattr(config, "M49388_HB_TICK_HOOK", False, raising=False)
+    from organs.body.PulseHeart import PulseHeart
+    _h = PulseHeart.__new__(PulseHeart)
+    _h._on_heartbeat = lambda _p: "HB_OK"
+    _h._log = lambda *a, **k: None
+    _hit = []
+
+    class _S:
+        def trigger_tick_hooks(self, reason="event"):
+            _hit.append(reason)
+            return 1
+
+    setattr(_h, "_m49387_daily_scheduler", _S())
+    assert _h.on_pulse({"event_type": "heart.beat", "payload": {}}) == "HB_OK"
+    assert not _hit
+
+
 def test_m49389_knife6_business_logic_registered():
     """F1 已注册进主检测表（补 493.88 偏差8）。"""
     _s = _read("nucleus/self_inspector.py")
