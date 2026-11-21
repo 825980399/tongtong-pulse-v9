@@ -221,3 +221,56 @@ def test_m49386_knife5_gate_error_fail_closed():
     _e._check_forbidden = _boom
     _g = _e._m49386_fast_gate('x')
     assert _g['blocked'] is True and _g['kind'] == 'gate_error'
+
+
+# ══════════ 刀7（P2）：eval 尺子（可复算） ══════════
+
+def _m49386_ruler():
+    if os.path.join(_ROOT, "tools") not in sys.path:
+        sys.path.insert(0, os.path.join(_ROOT, "tools"))
+    from m49386_eval_ruler import measure
+    return measure
+
+
+def test_m49386_knife7_same_score_twice():
+    """同一输入两次跑必须同分（可复算）。"""
+    _m = _m49386_ruler()
+    _rows = [{'query': 'q1', 'human_label': 'true', 'criteria_version': '335.cg.v1'},
+             {'query': 'q2', 'human_label': 'false', 'criteria_version': '335.cg.v1'},
+             {'query': 'q3', 'human_label': 'partial', 'criteria_version': '335.cg.v1'}]
+    _a = _m(_rows, '335.cg.v1', 3625.0)
+    _b = _m(_rows, '335.cg.v1', 3625.0)
+    assert _a['score'] == _b['score']
+    assert _a['input_hash'] == _b['input_hash']
+    assert _a['score']['error'] == round((1 + 0.5 * 1) / 3, 6)
+
+
+def test_m49386_knife7_denominator_auditable():
+    """分母必须可审计（剔除原因 + 公式）。"""
+    _m = _m49386_ruler()
+    _rows = [{'query': 'a', 'human_label': 'true', 'criteria_version': '335.cg.v1'},
+             {'query': 'b', 'human_label': '', 'criteria_version': '335.cg.v1'}]
+    _r = _m(_rows, '335.cg.v1', 3625.0)
+    _d = _r['denominator']
+    assert _d['total'] == 2 and _d['valid'] == 1
+    assert _d['excluded'].get('no_label') == 1
+    assert 'formula' in _d
+
+
+def test_m49386_knife7_cross_version_refused():
+    """跨 criteria_version 必须拒绝混算。"""
+    _m = _m49386_ruler()
+    _r = _m([{'query': 'x', 'human_label': 'true',
+              'criteria_version': '335.cg.v1'}], '999.unknown', 3625.0)
+    assert 'error' in _r
+    assert 'known_versions' in _r
+
+
+def test_m49386_knife7_failure_list():
+    _m = _m49386_ruler()
+    _rows = [{'query': 'q1', 'human_label': 'false', 'criteria_version': '335.cg.v1'},
+             {'query': 'q2', 'human_label': 'partial', 'criteria_version': '335.cg.v1'},
+             {'query': 'q3', 'human_label': 'true', 'criteria_version': '335.cg.v1'}]
+    _r = _m(_rows, '335.cg.v1', 3625.0)
+    assert _r['failure_count'] == 2
+    assert {f['query'] for f in _r['failures']} == {'q1', 'q2'}
