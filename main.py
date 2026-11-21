@@ -486,6 +486,22 @@ class PulseFramework:
     def __init__(self):
         # ===== 初始化框架专用日志器 =====
         self._logger = init_framework_logger()
+        # ★493.91 刀1（P1，活账 #35）：**print 第二通道** —— 紧接日志系统初始化之后、
+        #   业务模块导入之前安装 tee。开关关（默认）⇒ install() 立即返回
+        #   `{installed:False, reason:"disabled"}`，**不替换任何流，逐字零行为**。
+        #   护栏：handler 里有指向 stdout/stderr 的 StreamHandler 就**拒绝安装**
+        #   （装了就死循环）；类内还有 `_writing` 重入标志兜底。
+        try:
+            from nucleus.stdout_tee import install as _m49391_tee_install
+            _m49391_tee = _m49391_tee_install()
+            if not _m49391_tee.get("installed"):
+                self._logger.debug(
+                    "[493.91 刀1] stdout tee 未安装：%s",
+                    _m49391_tee.get("reason"))
+        except Exception as _m49391_e:  # noqa: BLE001
+            silent_exc(_m49391_e,
+                       where="main.py::PulseFramework.init.stdout_tee",
+                       level="debug")
         self._logger.info(f"初始化 {config.SYSTEM_NAME} {config.SYSTEM_VERSION}...")
 
         # ===== 运行状态标记 =====
