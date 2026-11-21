@@ -131,6 +131,78 @@ class PulseEthics(BasePulseOrgan):
 
     # ========== 事件处理 ==========
 
+    # ★493.86 刀5（活账 #8.6）：**伦理审查分层**。
+    #   原实现 `on_pulse` 同步跑完整 `_on_review`（含价值冲突/长文本扫描），
+    #   长内容会把 L0/L1 脉冲线程占住。
+    #   分层原则（**硬闸不可绕过**）：
+    #     ① 快规则（禁词/隐私）**始终同步**在主路径先跑 —— 命中即拦；
+    #     ② 快规则通过后，若内容超阈值 → **转异步复核**（本线程先回 `deferred`）；
+    #     ③ 异步**不得伪造 PASS**：超时/失败就标 `deferred`，绝不写 passed=True。
+    _M49386_ASYNC_CONTENT_LEN = 2000
+    _M49386_ASYNC_TIMEOUT_SEC = 20.0
+
+    def _m49386_fast_gate(self, content: str) -> dict:
+        """★493.86 刀5：**同步硬闸**（禁词 + 隐私），必须在主路径跑。"""
+        try:
+            _f = self._check_forbidden(content)
+            if _f.get("blocked"):
+                return {"blocked": True, "kind": "forbidden", "detail": _f}
+            _p = self._check_privacy(content)
+            _issues = list((_p or {}).get("issues") or [])
+            if _issues:
+                return {"blocked": False, "kind": "privacy",
+                        "warnings": _issues, "detail": _p}
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseEthics::_m49386_fast_gate", level="warning")
+            # 硬闸自身异常 ⇒ **fail-closed**（宁可拦，不放过）
+            return {"blocked": True, "kind": "gate_error",
+                    "detail": {"error": type(_e).__name__}}
+        return {"blocked": False, "kind": "pass", "warnings": []}
+
+    def _m49386_defer_review(self, payload: dict, correlation_id: str,
+                             gate: dict) -> dict:
+        """★493.86 刀5：异步复核（先回 deferred，后台线程跑完再发真结果）。
+
+        **不伪造 PASS**：异步失败/超时 ⇒ `status="deferred_*"` + `passed=False`。
+        """
+        import threading as _th86
+        import time as _t86
+
+        _content = str(payload.get("content") or "")
+        _t0 = _t86.time()
+
+        def _worker() -> None:
+            try:
+                _res = self._on_review({**payload, "_m49386_skip_defer": True})
+                _el = round(_t86.time() - _t0, 3)
+                _ok = bool((_res or {}).get("passed", False))
+                _st = str((_res or {}).get("status") or "unknown")
+                _w = list((_res or {}).get("warnings") or [])
+                if _el > self._M49386_ASYNC_TIMEOUT_SEC:
+                    self._emit_review_result(
+                        correlation_id, "deferred_timeout", False,
+                        warnings=_w + [f"异步复核耗时 {_el}s 超 "
+                                       f"{self._M49386_ASYNC_TIMEOUT_SEC}s"])
+                else:
+                    self._emit_review_result(correlation_id, _st, _ok, warnings=_w)
+            except Exception as _e:  # noqa: BLE001
+                silent_exc(_e, where="PulseEthics::_m49386_defer_review.worker",
+                           level="warning")
+                try:
+                    self._emit_review_result(
+                        correlation_id, "deferred_error", False,
+                        warnings=[f"异步复核失败: {type(_e).__name__}"])
+                except Exception as _e2:  # noqa: BLE001
+                    silent_exc(_e2, where="PulseEthics::_m49386_defer_review.emit",
+                               level="debug")
+
+        _th86.Thread(target=_worker, name="m49386-ethics-async", daemon=True).start()
+        return {"status": "deferred", "passed": False,
+                "reason": (f"内容 {len(_content)} 字 ≥ {self._M49386_ASYNC_CONTENT_LEN}，"
+                           f"已转异步复核"),
+                "warnings": list(gate.get("warnings") or []),
+                "correlation_id": correlation_id, "async": True}
+
     def _on_review(self, payload: dict) -> dict[str, Any]:
         """执行伦理审查"""
         content = payload.get("content", "")
@@ -140,6 +212,24 @@ class PulseEthics(BasePulseOrgan):
 
         if not content:
             return {"status": "skipped", "reason": "空内容"}
+
+        # ★493.86 刀5：长文本先跑**同步硬闸**，通过后转异步（worker 内跳过防递归）
+        if not payload.get("_m49386_skip_defer"):
+            _gate86 = self._m49386_fast_gate(str(content))
+            if _gate86.get("blocked"):
+                try:
+                    self._forbidden_count += 1
+                except Exception as _e_ic:  # noqa: BLE001
+                    silent_exc(_e_ic, where="PulseEthics::_m49386_defer.count",
+                               level="debug")
+                self._emit_review_result(
+                    correlation_id, "blocked", False,
+                    warnings=[f"同步硬闸拦截（{_gate86.get('kind')}）"])
+                return {"status": "blocked", "passed": False,
+                        "reason": f"同步硬闸拦截：{_gate86.get('kind')}",
+                        "detail": _gate86.get("detail")}
+            if len(str(content)) >= self._M49386_ASYNC_CONTENT_LEN:
+                return self._m49386_defer_review(payload, correlation_id, _gate86)
 
         # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
         self._review_count += 1
