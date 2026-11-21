@@ -121,3 +121,34 @@ def test_m49386_knife3_audit_traceable():
     _r = _m._m49386_arb_report()
     assert _r['total'] == 2 and _r['rejected'] == 1
     assert _r['recent'][-1]['winner'] == 'MouthEvent.SPEAK'
+
+
+# ══════════ 刀4（P1）：行动闭环真实回读 ══════════
+
+def test_m49386_knife4_reason_codes():
+    from nucleus.self_index.action_executor import _m49386_reason_code as _c
+    assert _c('TimeoutError: x') == 'TIMEOUT'
+    assert _c('PermissionError: 权限拒绝') == 'PERMISSION'
+    assert _c('not found 未找到') == 'NOT_FOUND'
+    assert _c('未登记的白名单') == 'NOT_ALLOWLISTED'
+    assert _c('ValueError 异常') == 'EXCEPTION'
+
+
+def test_m49386_knife4_empty_readback_not_verified():
+    """空回执**不算** verified（防「空回执冒充成功」）。"""
+    from nucleus.self_index.action_executor import _m49386_readback as _rb
+    _r = _rb(lambda **k: None, {}, {}, {})
+    assert _r['reason_code'] == 'EMPTY_RESULT'
+    assert _r['changed'] is False
+
+
+def test_m49386_knife4_nonempty_readback_stable():
+    from nucleus.self_index.action_executor import _m49386_readback as _rb
+    _r = _rb(lambda **k: {'a': 1}, {}, {}, {})
+    assert _r['attempted'] is True and _r['stable'] is True
+
+
+def test_m49386_knife4_write_still_blocked():
+    _s = io.open(os.path.join(_ROOT, 'nucleus', 'self_index', 'action_executor.py'),
+                 encoding='utf-8').read()
+    assert '写类动作本阶段只登记不执行' in _s
