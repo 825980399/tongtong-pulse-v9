@@ -149,6 +149,22 @@ _CRITERIA_GAP_PREFIXES = ("mastery.", "handbook.", "a4.", "a4_", "manual.")
 #: real_violation，直接压进裁判分母、把通过率压低。新写断言必须命中其一，
 #: 或在 `_mk(...)` 里**显式带 gap_reason**。
 _ASSERT_ID_PREFIXES = ("mastery.", "a4.", "a4_", "handbook.", "manual.", "loop.")
+#: ★493.92 刀4（P2）：**已登记的豁免族**（有专门前缀机制度、但不在
+#: `_ASSERT_ID_PREFIXES` 里的族）。带 reason，逐条可审计。
+#:
+#: `a1.cluster.` 为什么要豁免：
+#:   · 它是 `collect_assertions` 的**第 1 源**（`:684`）自动生成的实测断言 id；
+#:   · `_prefix_of()`（`:441-442`）**已对它做专门特判**，`_A1_UNCALIBRATED_PREFIX`
+#:     （`:413`）与 violated 复核清单（`:1090`）都依赖这个前缀 ⇒ **不能改生成处**；
+#:   · 而小林裁决②（`:415`）明确「`a1.` 暂不入 `_CRITERIA_GAP_PREFIXES`」
+#:     ⇒ 也**不能靠加 `a1.` 到前缀表来解决**（会顺带改变口径推断）。
+#:   ⇒ 唯一安全做法：**只豁免命名校验告警**，不改 verdict、不改 gap_reason、
+#:     不改任何口径统计（本函数原本就「只告警」）。
+_ASSERT_ID_EXEMPT_PREFIXES = {
+    "a1.cluster.": ("493.92 刀4：collect_assertions 自动生成的实测断言族；"
+                    "`_prefix_of` 已特判（:441）、`_A1_UNCALIBRATED_PREFIX` 依赖它，"
+                    "改名会断链；小林裁决②禁入 _CRITERIA_GAP_PREFIXES"),
+}
 #: 已告警过的断言 id（同一条只告一次，避刷屏）
 _PREFIX_MISS_SEEN: set = set()
 
@@ -162,7 +178,11 @@ def _m321_check_prefix(assertion_id: str, gap_reason: str = "") -> bool:
     本函数不推断、不抦圆：只对“对不上前缀且没现成 gap_reason”的断言告一次警。
     """
     _aid = str(assertion_id or "")
-    _ok = any(_aid.startswith(_p) for _p in _ASSERT_ID_PREFIXES) or bool(gap_reason)
+    # ★493.92 刀4：先查**已登记豁免族**（`a1.cluster.` 等）——豁免只影响「是否告警」，
+    #   **不改变 return 语义之外的任何东西**（本函数本来就不改 verdict/gap_reason）。
+    _exempt = any(_aid.startswith(_p) for _p in _ASSERT_ID_EXEMPT_PREFIXES)
+    _ok = _exempt or any(
+        _aid.startswith(_p) for _p in _ASSERT_ID_PREFIXES) or bool(gap_reason)
     if not _ok and _aid not in _PREFIX_MISS_SEEN:
         _PREFIX_MISS_SEEN.add(_aid)
         _logger.warning(

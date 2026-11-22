@@ -84,6 +84,67 @@ def test_m49392_knife3_exec_path_already_guarded():
     assert "max(0.0, _now - float(_paused_at))" in _s
 
 
+# ══════════ 刀4（P2）：断言缺前缀 · 规范收口 ══════════
+
+def _el():
+    from nucleus.world_model import expectation_ledger as _e
+    return _e
+
+
+def test_m49392_knife4_a1_cluster_exempt_no_warning(monkeypatch):
+    """`a1.cluster.*` 已登记豁免 ⇒ 返回 True 且**不告警**。"""
+    _m = _el()
+    _m._PREFIX_MISS_SEEN.clear()
+    _buf = io.StringIO()
+    _h = logging.StreamHandler(_buf)
+    _lg = logging.getLogger("pulse")
+    _lg.addHandler(_h)
+    _old = _lg.level
+    _lg.setLevel(logging.DEBUG)
+    try:
+        assert _m._m321_check_prefix(
+            "a1.cluster.Foo.zero_in_degree_ratio") is True
+    finally:
+        _lg.removeHandler(_h)
+        _lg.setLevel(_old)
+    assert "a1.cluster" not in _buf.getvalue(), "豁免族仍在告警"
+
+
+def test_m49392_knife4_unknown_prefix_still_warns():
+    """真缺前缀的仍要告警（不许一豁免就全放过）。"""
+    _m = _el()
+    _m._PREFIX_MISS_SEEN.clear()
+    assert _m._m321_check_prefix("weird.thing.without_prefix") is False
+
+
+def test_m49392_knife4_existing_prefixes_unaffected():
+    _m = _el()
+    for _aid in ("mastery.x", "a4.coverage.X", "a4_old", "handbook.y",
+                 "manual.z", "loop.w"):
+        assert _m._m321_check_prefix(_aid) is True, _aid
+
+
+def test_m49392_knife4_gap_reason_still_ok():
+    _m = _el()
+    assert _m._m321_check_prefix("whatever", "no_measurement_source") is True
+
+
+def test_m49392_knife4_exempt_has_reason():
+    """豁免必须带 reason（可审计）。"""
+    _m = _el()
+    assert "a1.cluster." in _m._ASSERT_ID_EXEMPT_PREFIXES
+    _reason = _m._ASSERT_ID_EXEMPT_PREFIXES["a1.cluster."]
+    assert "493.92" in _reason and len(_reason) > 20
+
+
+def test_m49392_knife4_generator_prefix_unchanged():
+    """红线：不改生成处前缀（`a1.cluster.` 仍由 collect_assertions 产出）。"""
+    _s = _read("nucleus/world_model/expectation_ledger.py")
+    assert '"a1.cluster.%s.zero_in_degree_ratio" % _cname' in _s
+    # 小林裁决②：a1. 仍不得进 _CRITERIA_GAP_PREFIXES
+    assert '_CRITERIA_GAP_PREFIXES = ("mastery.", "handbook.", "a4.", "a4_", "manual.")' in _s
+
+
 def test_m49392_knife3_no_threshold_change():
     """红线：不改降频判定阈值/暂停恢复逻辑。"""
     _s = _read("nucleus/runtime_metrics.py")
