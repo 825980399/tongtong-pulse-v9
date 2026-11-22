@@ -9935,3 +9935,15 @@ ENABLE_M49391_ORGAN_LOOKUP_BY_TYPE = False
 #   <原文件>.failed_YYYYMMDD.jsonl（不覆盖/不删除原文件）+ WARNING。
 #   False ⇒ 单次尝试（旧行为），不写 failed 文件。
 ENABLE_M49392_PERSIST_RETRY = True
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.92 项1（P0，补 493.92 刀5 的「锁持有者测不到」）：**持有者追踪**
+# ═══════════════════════════════════════════════════════════════════
+#   背景：_m479_note_lock_wait 只记「等锁多久」，不记「谁持有」
+#   ⇒ 55.8min 锁等待无法归因；且 m491_deadlock.note_acquired 此前
+#   **零调用点**（491 批半接线），_OWNERS 恒空、owner_of() 恒 None。
+#   True ⇒ 每次 acquire 成功后记 {tid, thread, stack_top3, event, acquired_at}，
+#   release 时算持有时长；**≥5s 打一条 WARNING**（长持有点名，tick 停摆嫌疑）。
+#   成本约 20–40µs/handler（一次 current_thread + extract_stack(limit=6)）。
+#   默认 False ⇒ 活体零行为（只多一次 bool 判断）。
+ENABLE_M49392_LOCK_HOLDER_TRACE = False

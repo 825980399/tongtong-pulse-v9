@@ -55,30 +55,154 @@ def reset_for_tests() -> None:
         _REPORTED.clear()
 
 
-def note_acquired(organ: str) -> None:
-    """acquire 成功后：清自身等待边 + 登记 owner。"""
-    if not on():
+#: ★493.92 项1：**锁持有者追踪**（独立开关，与死锁检测解耦）。
+#:   `ENABLE_M49392_LOCK_HOLDER_TRACE=True` 时，即使死锁检测关着也采 holder。
+#:   为什么独立：holder 是**低成本观测**（20–40µs），死锁检测是**诊断**（建图+找环）；
+#:   493.92 刀5 的结论是「没有 holder 就看不出 55.8min 是谁持有」。
+_HOLDERS: dict[str, dict] = {}     # organ -> {tid, thread, stack, acquired_at, event}
+#: 长持有阈值（秒）—— 超过即点名一条 WARNING
+_LONG_HOLD_SEC = 5.0
+#: 已点名的长持有计数（供 report 读）
+_LONG_HOLD_COUNT = 0
+_LONG_HOLD_SEEN: dict[str, int] = {}
+
+
+def holder_trace_on() -> bool:
+    """★493.92 项1：持有者追踪开关（默认 False，活体零行为）。"""
+    return bool(_cfg("ENABLE_M49392_LOCK_HOLDER_TRACE", False))
+
+
+def _trace_on() -> bool:
+    """任一开关开 ⇒ 需要采 holder。"""
+    return on() or holder_trace_on()
+
+
+def _stack_top3() -> str:
+    """取当前调用栈 top3（`file:func:line`），只取不存整帧。"""
+    try:
+        import traceback as _tb
+        _frames = _tb.extract_stack(limit=6)
+        _parts = []
+        for _f in _frames[-4:-1]:
+            _fn = str(_f.filename).replace("\\", "/").rsplit("/", 1)[-1]
+            _parts.append(f"{_fn}:{_f.name}:{_f.lineno}")
+        return " < ".join(_parts)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="m491_deadlock::_stack_top3", level="debug")
+        return ""
+
+
+def note_acquired(organ: str, event_type: str = "") -> None:
+    """acquire 成功后：清自身等待边 + 登记 owner（★493.92 项1 加 holder 明细）。"""
+    if not _trace_on():
         return
     try:
         _tid = threading.get_ident()
         with _LOCK:
             _WAITS.pop(_tid, None)
             _OWNERS[str(organ)] = _tid
+            if holder_trace_on():
+                _HOLDERS[str(organ)] = {
+                    "tid": _tid,
+                    "thread": threading.current_thread().name,
+                    "stack": _stack_top3(),
+                    "acquired_at": time.time(),
+                    "event": str(event_type or ""),
+                }
     except Exception as _e:
         silent_exc(_e, where="m491_deadlock::note_acquired", level="debug")
 
 
 def note_released(organ: str) -> None:
-    """release 前：删 owner 登记。"""
-    if not on():
+    """release 前：删 owner 登记 + ★493.92 项1 **长持有点名**。"""
+    if not _trace_on():
         return
     try:
         _tid = threading.get_ident()
+        _long_ms = 0.0
+        _ev = ""
+        _th = ""
         with _LOCK:
+            if holder_trace_on():
+                _h = _HOLDERS.get(str(organ))
+                if isinstance(_h, dict) and _h.get("tid") == _tid:
+                    _long_ms = (time.time()
+                                - float(_h.get("acquired_at") or 0.0)) * 1000.0
+                    _ev = str(_h.get("event") or "")
+                    _th = str(_h.get("thread") or "")
+                    _HOLDERS.pop(str(organ), None)
             if _OWNERS.get(str(organ)) == _tid:
                 _OWNERS.pop(str(organ), None)
+        # ★长持有点名（在锁外打日志，避免持锁写盘）
+        if _long_ms >= _LONG_HOLD_SEC * 1000.0:
+            global _LONG_HOLD_COUNT
+            _LONG_HOLD_COUNT += 1
+            _key = f"{organ}|{_ev}"
+            _LONG_HOLD_SEEN[_key] = int(_LONG_HOLD_SEEN.get(_key) or 0) + 1
+            _warn_long_hold(organ, _ev, _th, _long_ms)
     except Exception as _e:
         silent_exc(_e, where="m491_deadlock::note_released", level="debug")
+
+
+def _warn_long_hold(organ: str, event: str, thread: str, ms: float) -> None:
+    """★493.92 项1：长持有点名（WARNING，走 pulse 命名空间确保落盘）。"""
+    try:
+        import logging
+        logging.getLogger("pulse").getChild("lock_holder").warning(
+            "[493.92 项1][长持有] organ=%s event=%s thread=%s 持有 %.1fs"
+            "（≥%.0fs 阈值；tick 停摆的直接嫌疑）",
+            organ, event or "-", thread or "-", ms / 1000.0, _LONG_HOLD_SEC)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="m491_deadlock::_warn_long_hold", level="debug")
+
+
+def holder_of(organ: str) -> dict:
+    """★493.92 项1：当前持锁者明细（`{}` = 无持有/未开追踪）。"""
+    try:
+        with _LOCK:
+            _h = _HOLDERS.get(str(organ))
+            return dict(_h) if isinstance(_h, dict) else {}
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="m491_deadlock::holder_of", level="debug")
+        return {}
+
+
+def holders_snapshot() -> dict:
+    """★493.92 项1：全部持有者快照（供 health / 诊断用）。"""
+    try:
+        with _LOCK:
+            _now = time.time()
+            _out = {}
+            for _o, _h in _HOLDERS.items():
+                if not isinstance(_h, dict):
+                    continue
+                _out[_o] = {
+                    "tid": _h.get("tid"),
+                    "thread": _h.get("thread"),
+                    "event": _h.get("event"),
+                    "stack": _h.get("stack"),
+                    "held_sec": round(
+                        _now - float(_h.get("acquired_at") or _now), 3),
+                }
+            return {
+                "enabled": holder_trace_on(),
+                "long_hold_threshold_sec": _LONG_HOLD_SEC,
+                "long_hold_count": _LONG_HOLD_COUNT,
+                "long_hold_by_key": dict(_LONG_HOLD_SEEN),
+                "holders": _out,
+            }
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="m491_deadlock::holders_snapshot", level="debug")
+        return {"enabled": False, "error": type(_e).__name__}
+
+
+def reset_holders_for_tests() -> None:
+    """★493.92 项1：单测用清空（不动 `_OWNERS`/`_WAITS` 的 491 语义）。"""
+    global _LONG_HOLD_COUNT
+    with _LOCK:
+        _HOLDERS.clear()
+        _LONG_HOLD_SEEN.clear()
+        _LONG_HOLD_COUNT = 0
 
 
 def note_wait(organ: str, owner_tid: int | None, wait_ms: float) -> dict | None:

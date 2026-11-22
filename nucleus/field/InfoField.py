@@ -1805,6 +1805,19 @@ class InfoField(SilentLogMixin):
                 _wait_ms = (time.perf_counter() - _wt0) * 1000.0
                 if _wait_ms >= 1.0:
                     self._m479_note_lock_wait(organ_name, _wait_ms)
+                # ★493.92 项1（P0，补 491 批半接线）：**登记持有者**。
+                #   `m491_deadlock.note_acquired` 此前**零调用点** ⇒ `_OWNERS` 恒空、
+                #   `owner_of()` 恒 None ⇒ 死锁检测的 owner 一直是 None（半接线 bug）。
+                #   同时开启 `ENABLE_M49392_LOCK_HOLDER_TRACE` 时采
+                #   线程名 + 栈 top3 + event（20–40µs，内部自己判开关）。
+                try:
+                    from nucleus import m491_deadlock as _m491_dl2
+                    _m491_dl2.note_acquired(organ_name,
+                                            pulse.get("event_type", ""))
+                except Exception as _e492h:  # noqa: BLE001
+                    silent_exc(_e492h,
+                               where="InfoField::_dispatch_handler:49392holder",
+                               level="debug")
                 if _m491_on:
                     try:
                         from nucleus import m491_deadlock as _m491_dl
@@ -1815,13 +1828,15 @@ class InfoField(SilentLogMixin):
                 try:
                     self._call_handler_safe(pulse, handler, organ_name, pulse.get("event_type", ""))
                 finally:
-                    if _m491_on:
-                        try:
-                            from nucleus import m491_deadlock as _m491_dl
-                            _m491_dl.note_released(organ_name)
-                        except Exception as _e491r:
-                            silent_exc(_e491r, where="InfoField::_dispatch_handler:491release",
-                                       level="debug")
+                    # ★493.92 项1：`note_released` **不再依赖 `_m491_on`**——
+                    #   它内部自己判（`_trace_on()`），这样 holder trace 单独开也能正常清账
+                    #   + 长持有点名。
+                    try:
+                        from nucleus import m491_deadlock as _m491_dl
+                        _m491_dl.note_released(organ_name)
+                    except Exception as _e491r:
+                        silent_exc(_e491r, where="InfoField::_dispatch_handler:491release",
+                                   level="debug")
                     _lk.release()
                 # ★491-6：环告警在锁外发（照 BasePulseOrgan 锁外发射纪律），绝不自动重启。
                 if _m491_ring:
