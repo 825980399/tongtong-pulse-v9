@@ -2964,7 +2964,14 @@ class PulseController(BasePulseOrgan):
         self._last_url_open_time = now
 
         try:
-            self._open_browser_url(url)
+            # ★493.96 刀3：**检查返回值**——改前 `_open_browser_url` 返回 None，
+            #   这里无条件记 success（假成功）。现在 False ⇒ 记 open_failed + 审计。
+            _m49396_browser_ok = self._open_browser_url(url)
+            if _m49396_browser_ok is False:
+                self._write_audit("open_url", url, "error",
+                                  detail="open_browser_failed",
+                                  reason="open_failed",
+                                  source_organ="PulseController")
             self._write_audit("open_url", url, "success", detail=reason,
                               reason=reason, source_organ="PulseController")
             # ★493.94 刀1（裁决 §三，H30）：**日志始终含 URL（脱敏后）**。
@@ -3582,15 +3589,23 @@ class PulseController(BasePulseOrgan):
         """
         _u = str(url or "").strip()
 
-        # ---- ① 入口三层守卫（这是关键：拦 file:// 与本地 exe 路径）----
-        _ok, _why = self._m49395_outbound_allowed(_u, "open_browser")
+        # ---- ① 入口守卫（这是关键：拦 file:// 与本地 exe 路径）----
+        #   ★493.96 刀3（H2S-05 补丁）：两处收紧。
+        #   (a) `enforce_whitelist=False` —— `_open_browser_url` 主要服务
+        #       `_search_deep` 的**搜索页与文章链接**（任意域），
+        #       若走 5 域白名单会全拒（刀2 已把搜索路径放开，这里必须同口径）；
+        #       **但 SSRF 静态检查一条不少**（协议/端口/userinfo/IP/localhost/元数据）。
+        #   (b) **返回 bool** —— 改前返回 None，调用方无法知道「到底开没开」，
+        #       于是 `_on_open_url` 无条件记 success（假成功）。
+        _ok, _why = self._m49395_outbound_allowed(
+            _u, "open_browser", enforce_whitelist=False)
         if not _ok:
             self._write_audit("open_browser", _u, "denied", detail=_why,
-                              reason="outbound_guard",
+                              reason="open_browser_guard",
                               source_organ="PulseController")
             self._log(LogLevel.WARNING,
-                      f"[493.95 刀3] 拒绝打开浏览器（{_why}）：{_u[:120]}")
-            return
+                      f"[493.96 刀3] 有头浏览器入口拒绝（{_why}）：{_u[:120]}")
+            return False
 
         use_subprocess = self._get_config("use_subprocess_browser", True)
         _browser_path = self._permission_config.get("preferred_browser_path", "")
@@ -3610,7 +3625,7 @@ class PulseController(BasePulseOrgan):
                 self._write_audit("open_browser", _u, "success",
                                   detail=f"pid={proc.pid}",
                                   source_organ="PulseController")
-                return
+                return True     # ★493.96 刀3：返回 bool（调用方据此判 success）
             except (OSError, ValueError) as e:
                 # ★**不静默降级**：WARN + 审计；宁可这次打不开，也不偷偷用默认浏览器
                 self._write_audit("open_browser", _u, "error",
@@ -3621,7 +3636,7 @@ class PulseController(BasePulseOrgan):
                           f"[493.95 刀3] Popen 打开浏览器失败"
                           f"（{type(e).__name__}: {e}）⇒ 本次放弃，"
                           f"**不回退 webbrowser/os.startfile**：{_u[:120]}")
-                return
+                return False    # ★493.96 刀3：失败返回 False（不假报 success）
 
         # ---- ② 没有可用 browser_path / 非 win32 ----
         # 也不再静默 `webbrowser.open`：那等于用「用户默认浏览器 + 全部 cookie」
@@ -3633,6 +3648,7 @@ class PulseController(BasePulseOrgan):
         self._log(LogLevel.WARNING,
                   f"[493.95 刀3] 未配置可用浏览器（preferred_browser_path={_browser_path!r}）"
                   f"⇒ 本次不打开：{_u[:120]}")
+        return False            # ★493.96 刀3：无可用浏览器也算失败
 
     def _cleanup_browser_windows(self):
         """关闭搜索打开的浏览器窗口（★328刀5：不再新建清窗线程）。

@@ -152,3 +152,106 @@ def test_m49396_knife2_wired_in_search_deep_only():
     _k = _s.find("\n    def ", _j + 10)
     assert _code_calls(_s[_j:_k if _k > 0 else len(_s)]) == 1, \
         "_search_deep 必须有一处传 enforce_whitelist=False"
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 刀3：_open_browser_url 入口守卫（返回 bool + enforce_whitelist=False）
+# ══════════════════════════════════════════════════════════════════════
+
+def _browser_ctl(tmp_path, monkeypatch):
+    """构造 controller + mock Popen（**不真开浏览器**）。"""
+    import subprocess
+    import threading
+    import config
+
+    _calls = []
+
+    class _Proc:
+        pid = 77777
+
+    def _fake(args, **kw):
+        _calls.append({"args": args, "kw": kw})
+        return _Proc()
+
+    monkeypatch.setattr(subprocess, "Popen", _fake)
+    from organs.motor.PulseController import PulseController
+    _c = PulseController.__new__(PulseController)
+    _c._permission_config = dict(config.CONTROLLER_PERMISSION)
+    _c._permission_config["audit_log_path"] = str(tmp_path / "audit.log")
+    _c._permission_config["preferred_browser_path"] = os.sys.executable
+    _c._audit_log = []
+    _c._audit_lock = threading.RLock()
+    _c._current_load_level = lambda: "L1"
+    _c._browser_windows = []
+    _c._log = lambda *a, **k: None
+    _c._get_config = lambda k, d=None: {
+        "use_subprocess_browser": True, "max_browser_windows": 3}.get(k, d)
+    return _c, _calls
+
+
+def test_m49396_knife3_dangerous_urls_rejected_no_popen(tmp_path, monkeypatch):
+    """★核心：file:// / 本地 exe / 内网 IP / 元数据 ⇒ False 且**0 次 Popen**。"""
+    _c, _calls = _browser_ctl(tmp_path, monkeypatch)
+    for _u in ("file:///C:/Windows/win.ini",
+               r"C:\Windows\System32\calc.exe",
+               "http://127.0.0.1:1/",
+               "https://169.254.169.254/latest/meta-data/"):
+        _calls.clear()
+        _r = _c._open_browser_url(_u)
+        assert _r is False, f"{_u} 应返回 False，实际 {_r}"
+        assert not _calls, f"{_u} 不应调 Popen"
+
+
+def test_m49396_knife3_arbitrary_domain_allowed(tmp_path, monkeypatch):
+    """搜索页/文章是任意域 ⇒ enforce=False 放行（不被 5 域白名单拒）。"""
+    _c, _calls = _browser_ctl(tmp_path, monkeypatch)
+    for _u in ("https://www.baidu.com/",
+               "https://www.sogou.com/web?query=x",
+               "https://example.org/article/123"):
+        _calls.clear()
+        _r = _c._open_browser_url(_u)
+        assert _r is True, f"{_u} 应放行，实际 {_r}"
+        assert len(_calls) == 1, f"{_u} 应调 1 次 Popen"
+
+
+def test_m49396_knife3_popen_fail_returns_false(tmp_path, monkeypatch):
+    """Popen 失败 ⇒ 返回 False（不假报 success），且不降级。"""
+    import subprocess
+    _c, _ = _browser_ctl(tmp_path, monkeypatch)
+
+    def _boom(*a, **k):
+        raise OSError("fake failure")
+
+    monkeypatch.setattr(subprocess, "Popen", _boom)
+    assert _c._open_browser_url("https://www.baidu.com/") is False
+
+
+def test_m49396_knife3_returns_bool_and_audits(tmp_path, monkeypatch):
+    """返回值是 bool；拒绝走 `open_browser_guard` 审计。"""
+    _c, _ = _browser_ctl(tmp_path, monkeypatch)
+    _r = _c._open_browser_url("http://127.0.0.1:1/")
+    assert isinstance(_r, bool) and _r is False
+    _p = str(tmp_path / "audit.log")
+    _txt = io.open(_p, encoding="utf-8").read()
+    assert "denied" in _txt
+    assert "open_browser_guard" in _txt
+
+
+def test_m49396_knife3_source_checks():
+    """源码：入口用 enforce_whitelist=False、三个分支都 return bool。"""
+    _s = _read("organs/motor/PulseController.py")
+    _i = _s.find("def _open_browser_url(self")
+    assert _i > 0
+    _k = _s.find("\n    def ", _i + 10)
+    _body = _s[_i:_k if _k > 0 else len(_s)]
+    assert "enforce_whitelist=False" in _body
+    assert "return False" in _body
+    assert "return True" in _body
+    assert "open_browser_guard" in _body
+
+
+def test_m49396_knife3_caller_checks_result():
+    """`_on_open_url` 必须检查返回值（改前是 None ⇒ 假报 success）。"""
+    _s = _read("organs/motor/PulseController.py")
+    assert "_m49396_browser_ok" in _s
+    assert "open_browser_failed" in _s
