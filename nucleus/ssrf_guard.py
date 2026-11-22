@@ -181,6 +181,167 @@ def is_safe_http_url(url: str) -> tuple[bool, str]:
     return True, ""
 
 
+# ══════════════════════════════════════════════════════════════════════
+# ★493.94 刀2（P0，H2S-02）：**统一出站 URL 守卫**（所有「打开/抓取」出口唯一守门）
+# ══════════════════════════════════════════════════════════════════════
+#
+# 与 `is_safe_http_url` 的分工（**本批不接线，接线是 B1 / H2S-04**）：
+#   · `is_safe_http_url`：既有实现，做 DNS 解析 + `is_global` 判定，
+#     **不校验白名单**，且被 40+ 处调用（模型端点/下载等），不能随便改语义；
+#   · `validate_outbound_url`：**新增**，面向「用户可控 URL 的出站访问」
+#     （open_url / deep_search），做**静态**校验 + **严格白名单**，
+#     **不做 DNS**（可离线单测；DNS 层由调用方按需叠加 is_safe_http_url）。
+#
+# 洞鉴指出的三个绕过点，这里逐条堵住：
+#   H32 `split("/")[2]` 取 host → 改用 `urlparse(url).hostname`
+#   `_wildcard_match` 的 `re.search` 子串匹配 → 改为**精确 host 或 `.suffix`**
+#   `https://allowed@evil/` userinfo → 显式拒绝
+#
+# **fail-closed**：白名单为空 ⇒ **全部拒绝**（刀3 的语义「空即拒」）。
+
+#: 本批新增：默认拒绝的 IP 字面量族（其实整个「IP 字面量」都拒，见 :_is_ip_literal）
+_M49394_HARD_BLOCK_HOSTS = {
+    "169.254.169.254",     # AWS/阿里云元数据
+    "0.0.0.0",             # 未指定
+    "::", "::1",           # IPv6 未指定 / 环回
+    "metadata.google.internal",
+}
+
+
+def _m49394_host_in_list(host: str, patterns) -> bool:
+    """★493.94 刀2：**精确 host 或 `.suffix` 后缀**匹配（**禁止子串匹配**）。
+
+    语义（与任务书一致）：
+      · `pattern == "baidu.com"` ⇒ 命中 `baidu.com` 与 `www.baidu.com`；
+      · 命中要求**点边界**：`evilbaidu.com` **不命中** `baidu.com`；
+      · pattern 写成 `.baidu.com` 与 `baidu.com` **等价**（前导点会被剥掉）。
+
+    为什么不用 `re.search`：`re.search("baidu.com", "evil.example/?next=https://a.baidu.com/")`
+    会命中——子串匹配把「查询串里提到白名单域名」当成「主机是白名单」，这正是
+    洞鉴 §4.1 第 7 条用例要防的绕过。
+    """
+    _h = str(host or "").strip().lower().rstrip(".")
+    if not _h:
+        return False
+    for _p in (patterns or ()):
+        _pp = str(_p or "").strip().lower().lstrip(".").rstrip(".")
+        if not _pp:
+            continue
+        if _h == _pp or _h.endswith("." + _pp):
+            return True
+    return False
+
+
+def _m49394_is_ip_literal(host: str) -> bool:
+    """★493.94 刀2：host 是否为 **IP 字面量**（v4 或 v6，含方括号包裹的 v6）。"""
+    _h = str(host or "").strip()
+    if _h.startswith("[") and _h.endswith("]"):
+        _h = _h[1:-1]
+    if not _h:
+        return False
+    try:
+        ipaddress.ip_address(_h)
+        return True
+    except ValueError as _e:
+        # 不是 IP 字面量（最常见路径：普通域名）——**做一次计数**而不是空 return，
+        # 既让 cw2 静默门禁可识别「这里不是吞异常」，也让 `ssrf_block_stats()`
+        # 能看出「有多少次走了字面量检测」（含域名，属正常）。
+        _m382_bump("NOT_IP_LITERAL")
+        silent_exc(_e, where="ssrf_guard::_m49394_is_ip_literal", level="debug")
+        return False
+
+
+def validate_outbound_url(url: str,
+                          whitelist=None,
+                          blacklist=None) -> tuple[bool, str]:
+    """★493.94 刀2（P0，H2S-02）：**统一出站 URL 校验**（所有「打开/抓取」出口唯一守门）。
+
+    返回 `(是否允许, 拒绝原因)`——与 `is_safe_http_url` 同签名，便于 B1 接线时直接替换。
+
+    参数：
+      · `whitelist` / `blacklist`：显式传入优先；`None` 时读
+        `config.CONTROLLER_PERMISSION["url_whitelist" / "url_blacklist"]`。
+
+    判定顺序（**任一不过即拒**）：
+      1. `urlparse(url).hostname` 取 host（**不用** `split("/")[2]`，堵 H32）；
+      2. 协议只允许 `http` / `https`（`file:` / `\\\\host\\share` / `javascript:` 全拒）；
+      3. 拒绝 **userinfo**（`https://allowed@evil/` → host 是 evil，不能靠 user 混过去）；
+      4. 拒绝 **IP 字面量**（含 `127.0.0.1` / `192.168.1.1` / `169.254.169.254`）；
+      5. 拒绝硬黑名单（云元数据 / 未指定 / `::1`）；
+      6. 黑名单命中 ⇒ 拒绝（**黑优先于白**）；
+      7. **白名单为空 ⇒ 拒绝**（fail-closed；这是刀3「空即拒」的落地点）；
+      8. 白名单命中（精确 / `.suffix`）⇒ 放行；否则拒绝。
+
+    **不做 DNS**：本函数是**静态**校验，可离线单测、不会因 DNS 污染误判。
+    DNS 层的 `is_global` 判定由调用方按需叠加 `is_safe_http_url`（B1 会两层都过）。
+    """
+    # ---- 读白/黑名单 ----
+    _wl = whitelist
+    _bl = blacklist
+    if _wl is None or _bl is None:
+        try:
+            import config as _c
+            _perm = getattr(_c, "CONTROLLER_PERMISSION", {}) or {}
+            if _wl is None:
+                _wl = _perm.get("url_whitelist") or []
+            if _bl is None:
+                _bl = _perm.get("url_blacklist") or []
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="ssrf_guard::validate_outbound_url.cfg",
+                       level="debug")
+            _wl = _wl if _wl is not None else []
+            _bl = _bl if _bl is not None else []
+
+    # ---- ① hostname（不是 split）----
+    _raw = str(url or "").strip()
+    if not _raw:
+        return False, "空 URL"
+    try:
+        _p = urlparse(_raw)
+    except ValueError as _e:  # noqa: BLE001
+        silent_exc(_e, where="ssrf_guard::validate_outbound_url.parse",
+                   level="debug")
+        return False, "URL 解析失败"
+
+    # ---- ② 协议 ----
+    _scheme = str(_p.scheme or "").lower()
+    if _scheme not in _ALLOWED_SCHEMES:
+        return False, f"不支持的协议: {_scheme or '<无>'}（仅允许 http/https）"
+
+    # ---- ③ userinfo ----
+    # `https://zhihu.com@evil.example/` ⇒ username="zhihu.com", hostname="evil.example"
+    # 这类 URL 在浏览器里会把 zhihu.com 当「用户名」、真正访问 evil.example，
+    # 但人眼容易误读成「访问知乎」⇒ 一律拒绝，不给「看起来像白名单」的机会。
+    if _p.username is not None or _p.password is not None:
+        return False, "拒绝含 userinfo 的 URL（形如 https://allowed@evil/）"
+
+    _host = str(_p.hostname or "").strip().lower().rstrip(".")
+    if not _host:
+        return False, "缺少主机名"
+
+    # ---- ④ IP 字面量 ----
+    if _m49394_is_ip_literal(_host):
+        return False, f"拒绝 IP 字面量: {_host}"
+
+    # ---- ⑤ 硬黑名单 ----
+    if _host in _M49394_HARD_BLOCK_HOSTS:
+        return False, f"拒绝云元数据/保留地址: {_host}"
+
+    # ---- ⑥ 黑名单（黑优先于白）----
+    if _m49394_host_in_list(_host, _bl):
+        return False, f"命中黑名单: {_host}"
+
+    # ---- ⑦ 白名单为空 ⇒ 全拒（fail-closed，刀3「空即拒」）----
+    _wl_clean = [str(x).strip() for x in (_wl or []) if str(x or "").strip()]
+    if not _wl_clean:
+        return False, "白名单为空 ⇒ 全拒（fail-closed）"
+
+    # ---- ⑧ 白名单命中 ----
+    if _m49394_host_in_list(_host, _wl_clean):
+        return True, ""
+    return False, f"主机不在白名单: {_host}"
+
+
 def _m473_timeout_as_result_on() -> bool:
     """★473刀10 灰度开关：读超时是否按「失败结果」返回（True=新行为）。
 
