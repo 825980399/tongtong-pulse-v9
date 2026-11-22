@@ -70,8 +70,23 @@ class ChannelHealthTracker:
         )
 
     # ---------- 写 ----------
-    def record(self, name: str, success: bool, latency: float = 0.0) -> None:
-        """记录一次调用结果并更新健康度。"""
+    def record(self, name: str, success: bool, latency: float = 0.0,
+               detail: str = "", status_code: int | None = None) -> None:
+        """记录一次调用结果并更新健康度。
+
+        ★493.92 项2（P1，治 493.92 刀1 的 E 类缺口）：
+        原实现**根本不写 `last_error`**——`llm_channel_state.json` 里的
+        `last_error=http_error` 是**别的组件**写的，只记了分类名，
+        **看不出是 400/401/403/429/5xx 哪种**（刀1 的 E 类 7 条全卡在这）。
+
+        现在：失败时若传了 `detail` / `status_code`，写进
+        `last_error`（形如 `http=400 Access denied for model ...`）与
+        `last_status_code`；**不传则行为不变**（旧调用零影响）。
+
+        参数：
+          · `detail`：错误体前 N 字（调用方自行脱敏，**不要传 key**）；
+          · `status_code`：HTTP 状态码（能拿到就传，拿不到留 None）。
+        """
         with self._lock:
             s = self._slot(name)
             s["calls"] += 1
@@ -80,9 +95,21 @@ class ChannelHealthTracker:
                 s["success"] += 1
                 s["consecutive_fail"] = 0
                 s["open_until"] = 0.0
+                s["last_error"] = ""        # ★成功即清（保持「最近一次」语义）
+                s["last_status_code"] = None
             else:
                 s["fail"] += 1
                 s["consecutive_fail"] += 1
+                # ★493.92 项2：把错误明细落进 last_error（**不再只有分类名**）
+                if status_code is not None or detail:
+                    _parts = []
+                    if status_code is not None:
+                        _parts.append(f"http={int(status_code)}")
+                    if detail:
+                        _parts.append(str(detail)[:160])
+                    s["last_error"] = " ".join(_parts)
+                    s["last_status_code"] = (int(status_code)
+                                             if status_code is not None else None)
                 if s["consecutive_fail"] >= self.circuit_break_threshold:
                     # ★493.90 刀4：记录本次是否为**首次**打开（原 open_until<=0），
                     #   用于「同一渠道一次打开只记 1 条软伤」。
@@ -186,6 +213,9 @@ class ChannelHealthTracker:
                     "available": _avail,
                     "open_until": _ou,
                     "break_reason": v.get("break_reason", ""),
+                    # ★493.92 项2：暴露最近一次错误明细（刀1 的 E 类缺口靠这两个字段解）
+                    "last_error": v.get("last_error", ""),
+                    "last_status_code": v.get("last_status_code"),
                 }
             return _out
 

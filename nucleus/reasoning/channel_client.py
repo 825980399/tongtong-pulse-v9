@@ -230,7 +230,7 @@ def call_channel(channel: dict, prompt: str, *, api_key: str | None = None,
             except Exception as _e491s:
                 silent_exc(_e491s, where="channel_client::call_channel:491state",
                            level="debug")
-            _report_health(_name, False, 0.0)
+            _report_health(_name, False, 0.0, _out)
         return _out
     except Exception as exc:
         if _m360_rid:
@@ -241,7 +241,7 @@ def call_channel(channel: dict, prompt: str, *, api_key: str | None = None,
                 silent_exc(_m360fe, where="channel_client::call_channel 埋点 finish", level="debug")
         silent_exc(exc, where="channel_client::call_channel", level="debug")
         _out["error"] = "%s: %s" % (type(exc).__name__, exc)
-        _report_health(_name, False, 0.0)
+        _report_health(_name, False, 0.0, _out)
         return _out
 
     try:
@@ -249,7 +249,7 @@ def call_channel(channel: dict, prompt: str, *, api_key: str | None = None,
     except Exception as exc:
         silent_exc(exc, where="channel_client::call_channel", level="debug")
         _out["error"] = "parse_response 失败: %s" % type(exc).__name__
-        _report_health(_name, False, 0.0)
+        _report_health(_name, False, 0.0, _out)
         return _out
     try:
         _usage = _adapter.extract_usage(_data) or {}
@@ -257,7 +257,7 @@ def call_channel(channel: dict, prompt: str, *, api_key: str | None = None,
         silent_exc(_se, where="channel_client::call_channel", level="debug")
         _usage = {}
 
-    _report_health(_name, bool(_text), 0.0)
+    _report_health(_name, bool(_text), 0.0, _out)
     if _m360_rid:
         try:
             from nucleus.llm.paid_api_trace import finish as _m360_finish
@@ -271,11 +271,26 @@ def call_channel(channel: dict, prompt: str, *, api_key: str | None = None,
     return _out
 
 
-def _report_health(name: str, ok: bool, latency: float) -> None:
+def _report_health(name: str, ok: bool, latency: float,
+                   out: dict | None = None) -> None:
     """健康度上报（同源 channel_health；失败不影响主流程）。"""
     try:
         from nucleus.llm.channel_health import get_channel_health
-        get_channel_health().record(name, ok, latency)
+        _detail = ""
+        _code = None
+        if isinstance(out, dict):
+            _c = out.get("status_code")
+            _code = int(_c) if isinstance(_c, (int, float)) and _c else None
+            _parts = []
+            _err = str(out.get("error") or "").strip()
+            if _err:
+                _parts.append(_err[:100])
+            _head = str(out.get("body_head") or "").strip()
+            if _head:
+                _parts.append(_head[:80])
+            _detail = " | ".join(_parts)
+        get_channel_health().record(name, ok, latency,
+                                    detail=_detail, status_code=_code)
     except Exception as exc:
         silent_exc(exc, where="channel_client::call_channel", level="debug")
         _L.debug("[channel_client] 健康度上报跳过: %s", type(exc).__name__)
