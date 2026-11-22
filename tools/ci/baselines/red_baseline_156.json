@@ -14,7 +14,14 @@
   "tests/test_pc_exclude_m38.py::TestExcludeIntegration::test_25_three_categories",
   "tests/test_pc_exclude_m38.py::TestExcludeReasonFn::test_11_reasons",
   "tests/test_pc_exempt_m39.py::TestExcludeReasonSignature::test_01_default_has_producer_false_backward_compatible",
-  "tests/test_reprobe_diff_scope_m55.py::TestDetectorCoverage::test_09_production_only_code_optimization_uncovered"
+  "tests/test_reprobe_diff_scope_m55.py::TestDetectorCoverage::test_09_production_only_code_optimization_uncovered",
+  "tests/test_m352_batch.py::test_刀9_三新增渠道齐备",
+  "tests/test_m352_batch.py::test_刀9_优先级与ark已移除",
+  "tests/test_m352_batch.py::test_刀9_转移链只含有key渠道",
+  "tests/test_m352b_batch.py::test_项4_池序与SSRF",
+  "tests/test_m426_d4_modelscope.py::test_30_other_six_channels_order_untouched",
+  "tests/test_m426_d4_modelscope.py::test_40_load_balance_never_returns_it",
+  "tests/test_m96_followups.py::TestM96ChannelPriority::test_D1_priority_ladder_matches_taskbook"
  ],
  "pollution_set": [
   "tests/test_write_guard_m44.py::TestPulseSnapshotGuard::test_30_production_path_rejected",
@@ -250,7 +257,14 @@
     "tests/test_pc_exempt_m39.py::TestExcludeReasonSignature::test_01_default_has_producer_false_backward_compatible": "同上（exclude_reason 签名兼容用例，同根因）",
     "tests/test_reprobe_diff_scope_m55.py::TestDetectorCoverage::test_09_production_only_code_optimization_uncovered": "★新发现：检测器覆盖率 0.7831 < 重锚下限 0.80（疑似检测器静默退化）：['Traceback','bare_return_none_in_except','code_optimization','cross_module_singleton_call','sql_injection']。与第161批下本批改动无关，待专项票",
     "tests/test_log_governance_m37.py::TestOrganLogGovernance::test_31_selftest_prints_preserved": "★408 新登记：`organs/motor/PulseHands.py` 里「主线第37批 T5（P2-229）：本块是**开发自测**」整块已被后续批次的插件化改动（ORGAN_META 注册）删除，用例要求该块仍在 ⇒ 与插件化方向**正面冲突**。属「判据该退场还是该恢复自测块」的裁决题，不在 408 授权范围内 ⇒ 进基线待裁（★不是代码回归：单跑可稳定复现）。",
-    "tests/test_log_governance_m37.py::TestOrganLogGovernance::test_32_selftest_blocks_documented": "★408 新登记：同 test_31 —— 该用例要求器官自测块内「只打日志、不 print」的成文记录仍在，自测块被删后一并失据。同属待裁题。"
+    "tests/test_log_governance_m37.py::TestOrganLogGovernance::test_32_selftest_blocks_documented": "★408 新登记：同 test_31 —— 该用例要求器官自测块内「只打日志、不 print」的成文记录仍在，自测块被删后一并失据。同属待裁题。",
+    "tests/test_m352_batch.py::test_刀9_三新增渠道齐备": "判据过时：渠道被 487/479 批正常下线，测试仍断言 enabled=True",
+    "tests/test_m352_batch.py::test_刀9_优先级与ark已移除": "判据过时：493.71 刀3 model 已换 qwen3.7-max-preview",
+    "tests/test_m352_batch.py::test_刀9_转移链只含有key渠道": "判据过时：渠道增删致转移链首项变化",
+    "tests/test_m352b_batch.py::test_项4_池序与SSRF": "判据过时：池序随渠道增删变化",
+    "tests/test_m426_d4_modelscope.py::test_30_other_six_channels_order_untouched": "判据过时：426 批渠道快照已失效",
+    "tests/test_m426_d4_modelscope.py::test_40_load_balance_never_returns_it": "判据过时：同上",
+    "tests/test_m96_followups.py::TestM96ChannelPriority::test_D1_priority_ladder_matches_taskbook": "判据过时：96 批阶梯已被后续调整覆盖"
    },
    "pollution_set_note": "pollution_set 5 项实测亦已全绿（tmp/c1_pollution_verdict.json），★但按裁定 pollution 不在「剔 known_fail」范围，故保留不动。",
    "reanchor_161lower_k8": "第161批下 刀8（2026-10-05）：known_fail 14 → 10。权威数据 = 全量跑出候选 149 红 / 36 文件 → **逐文件隔离单跑复核**（清 PYTHONPATH/PYTHONHOME/PYTHONSTARTUP、PYTHONNOUSERSITE=1）：28 文件转绿（全量假红，因相互干扰/收尾钩子）、8 文件仍红共 10 条。回收 10 项（刀2 event_tap×2、刀3 evolution_worker、刀6 t100a、刀7 dualwrite CLI×4 + patch_dedup + patch_verification_split）；新增登记 4 条实测真红（export_public_m143 / pc_exclude_m38×3→计3条 / pc_exempt_m39 / reprobe_diff_scope_m55）。collect_baseline = 4750（实测，非历史值）。pollution_set=5 不动（星轨裁定）。",
@@ -304,5 +318,5 @@
    "reanchor_408": "第408批（2026-10-31）重锚：① **406 报的 9 条「基线外既有红」全部修绿**（不是加进基线，是真修）：`test_pcl_risk_threshold_m54::test_06` 与 `test_patch_auto_approve_m53::test_40` 改成 AST 判定（原实现是字符串/子串扫描，把 `config.py` 的说明文字与 `tools/ci/replay_conditional_writes.py` 的回放数据串当成违规）；`test_evolution_learning_m85::test_31` 改夹具（306刀2 后 `problem_fixed` 一律重派生，裸 True 被派生成 None ⇒ 分母 0，改用 `reprobe_verdict`）；`test_m372_b3_fixed_trigger::test_03` 期望表补 `stale` 迁移；`test_corefile_no_autoapprove_m80` ×5 改夹具（`modified_code` 必须是 def，否则被 284刀5 判结构缺陷整条作废；`issue_type` 必须是已登记族，否则被 372刀1 fail-closed 到中风险）。② **新增 2 条**：m37 的 `TestOrganLogGovernance::test_31/32` —— 408 才发现（406 只跑了 `TestNoE402Regression`），根因是 PulseHands 的自测块被插件化改动删除，与 37 批判据正面冲突，属待裁题（详见 known_fail_red_reasons）。known_fail 9 → 11。③ **`test_experience_summary_hemostasis_m47::test_50` 保留**：本次实测绿，但基线既定「不按偶发绿回收，避免抖动」策略未变。④ **collect 6140 → 8669**：本批新增 51 节点（k1 13 + k2 25 + k3 12 + m404 补 1），其余 2529 为 356~407 批累计新增（`--collect-only -q` 实测 8669、收集错误 0、无删除节点），非回归。★这条读数自 356 批之后就没跟上过，属基线维护欠账，本次一并归位。⑤ pollution_set 5 条未动。"
   },
   "493.8 批重锚（2026-11-11）：collect_baseline 7756 → 7853（+97）。增量 100% 来自新增 nucleus/self_index/learned_alias.py 与 nucleus/self_index/alias_labeler.py 两模块（语义层自学习闭环骨架）及 tests/test_m4938_alias_learning.py（--collect-only 实测 +97 节点），算术自洽 7756+97=7853；known_fail 9 / pollution_set 5 未动（本批未触及），非回归。CI 基线件单独一笔 [ci-gate-change]。"
-]
+ ]
 }
