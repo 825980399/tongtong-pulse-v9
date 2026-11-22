@@ -4977,7 +4977,26 @@ def _apply_pending_patches_and_restart(framework, defer_spawn: bool = False) -> 
                 try:
                     from nucleus.reasoning.SelfVerifier import SelfVerifier
                     _verifier = SelfVerifier(os.path.dirname(os.path.abspath(__file__)))
-                    _verifier.mark_pending(_patch_result["applied"])
+                    # ★493.92 项3（P1，补烛微 S25 的半接线）：**补传 files**。
+                    #   `mark_pending(applied_count, files=None)` 的 `files` 决定
+                    #   `pending_files` 是否非空；`SelfVerifier` 里 `if files:` 才联动写
+                    #   `auto_commit_own_patches` 的 `pending_commit_marker.json`
+                    #   （`:53`）—— **只传 applied 时 marker 永不写** ⇒ apply 成功的
+                    #   补丁永远进不了收口链（补丁链 degraded 的候选卡点 ②）。
+                    #   这里传「实际应用成功」的文件列表（`status` 含 applied）。
+                    _m49392_files = []
+                    try:
+                        for _d92 in (_patch_result.get("details") or []):
+                            _f92 = _d92.get("file")
+                            _st92 = str(_d92.get("status") or "")
+                            if _f92 and ("applied" in _st92 or "success" in _st92):
+                                _m49392_files.append(str(_f92))
+                    except Exception as _e92f:  # noqa: BLE001
+                        silent_exc(_e92f,
+                                   where="main.py::patch.mark_pending.files",
+                                   level="debug")
+                    _verifier.mark_pending(_patch_result["applied"],
+                                           files=_m49392_files or None)
                     _logger.info("[自验证] 已写入待验证标记")
                 except Exception as _ve:
                     _logger.info(f"[自验证] 标记写入失败: {_ve}")
