@@ -311,10 +311,62 @@ class PulseController(BasePulseOrgan):
     def set_qica(self, qica):
         self.qica = qica
     def _load_permission_config(self):
-        """从config加载权限配置"""
+        """从config加载权限配置（★493.95 刀7 加 desktop opt-in 通道）。
+
+        ### 为什么不是「直接覆盖」（任务书内部矛盾的处理）
+
+        任务书 §刀7 给了三段代码，但**这三条不能同时成立**：
+          ① `ENABLE_M49394_DESKTOP_CONTROL_OPT_IN = False`（默认关）；
+          ② `self._permission_config["desktop_control_enabled"] = _base and _opt`；
+          ③ 验收锚点 3「**本刀不改变活体现在行为**（desktop 仍 True）」。
+
+        若照抄 ②，`_opt=False` ⇒ `_base and _opt = False` ⇒ **desktop 立刻变 False**
+        ⇒ 一键锁死 open_url / read / launch（烛微明确警告过这个后果）⇒ **违反 ③**。
+
+        ### 本批做法（满足「建通道」+「不改行为」）
+
+        · **计算** `_base and _opt` 并存到 `_m49395_desktop_optin_ready`（只读可见）；
+        · **只有** `M49395_DESKTOP_OPTIN_ENFORCE=True`（默认 **False**）时才**真覆盖**
+          `desktop_control_enabled`；
+        · 默认路径下 `desktop_control_enabled` **逐字不变**（活体零行为）。
+
+        将来要翻 False 时：先把 `ENABLE_M49394_DESKTOP_CONTROL_OPT_IN=True`
+        （显式 opt-in），再把 `M49395_DESKTOP_OPTIN_ENFORCE=True` —— 两步分开，
+        每步都可回滚，不会「一次误配就锁死」。
+        """
         try:
             import config
             self._permission_config = getattr(config, 'CONTROLLER_PERMISSION', {})
+            # ★493.95 刀7（H2S-11）：**desktop opt-in 通道**（只建通道，不翻 False）
+            try:
+                _base = bool(self._permission_config.get(
+                    "desktop_control_enabled", False))
+                _opt = bool(getattr(
+                    config, "ENABLE_M49394_DESKTOP_CONTROL_OPT_IN", False))
+                _enforce = bool(getattr(
+                    config, "M49395_DESKTOP_OPTIN_ENFORCE", False))
+                self._m49395_desktop_optin_base = _base
+                self._m49395_desktop_optin_flag = _opt
+                self._m49395_desktop_optin_ready = bool(_base and _opt)
+                if _enforce:
+                    # 显式启用才真覆盖（默认不走这里 ⇒ 活体行为不变）
+                    self._permission_config["desktop_control_enabled"] = (
+                        self._m49395_desktop_optin_ready)
+                    self._log(
+                        LogLevel.WARNING,
+                        f"[493.95 刀7] desktop opt-in **已生效**："
+                        f"base={_base} opt_in={_opt} "
+                        f"⇒ desktop_control_enabled={self._m49395_desktop_optin_ready}")
+                else:
+                    self._log(
+                        LogLevel.DEBUG,
+                        f"[493.95 刀7] desktop opt-in 通道就绪但未生效"
+                        f"（base={_base} opt_in={_opt} ready={_base and _opt}；"
+                        f"enforce=False ⇒ desktop_control_enabled 保持原值）")
+            except Exception as _e_opt:  # noqa: BLE001
+                silent_exc(_e_opt,
+                           where="PulseController::_load_permission_config.optin",
+                           level="debug")
             self._log(LogLevel.INFO, "权限配置已加载")
         except Exception as e:
             self._log(LogLevel.WARNING, f"加载权限配置失败: {e}")

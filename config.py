@@ -5005,6 +5005,12 @@ _COVERABLE_CONFIGS = {
     "STOMACH_CONFIG": STOMACH_CONFIG,
     "SEARCH_SCHEDULER": SEARCH_SCHEDULER,
     "RUNTIME_PARAMS": RUNTIME_PARAMS,
+    # ★493.95 刀7（H2S-11）：desktop opt-in 通道（标量配置，用 None 占位同 LOG_LEVEL_*）。
+    #   **必须在这里**（可热改）+ **不在 `_HOT_RELOAD_BLACKLIST`**（否则热改被拒）
+    #   —— 这正是「为什么不能直接翻 CONTROLLER_PERMISSION.desktop_control_enabled」的原因：
+    #   它在黑名单里，热改通道改不动它。
+    "ENABLE_M49394_DESKTOP_CONTROL_OPT_IN": None,
+    "M49395_DESKTOP_OPTIN_ENFORCE": None,
     "LOG_LEVEL_CONSOLE": None,
     "LOG_LEVEL_FILE": None,
     "LOG_MAX_BYTES": None,
@@ -10001,3 +10007,19 @@ M49394_AUDIT_MAX_BYTES = 4194304
 #   False：只走 ①（逐字回 B0 前行为）—— 回滚用。
 #   ⚠️ 前提：CONTROLLER_PERMISSION.url_whitelist 必须非空，否则 open_url 全拒。
 M49395_OUTBOUND_GUARD_WIRED = True
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.95 刀7（P1，H2S-11）：**desktop 控制显式 opt-in 通道**
+# ═══════════════════════════════════════════════════════════════════
+#   背景（烛微关键结论）：CONTROLLER_PERMISSION 在 _HOT_RELOAD_BLACKLIST，
+#   config_override.json / TTP_* 环境变量都改不了它；直接翻
+#   desktop_control_enabled=False 会**一键锁死** open_url/read/launch，
+#   且没有「显式开」的现成通道。
+#   本键 **在 _COVERABLE_CONFIGS、不在 _HOT_RELOAD_BLACKLIST** ⇒ 可热改。
+#   语义：desktop_effective = base and ENABLE_..._OPT_IN。
+#   **默认 False**（显式 opt-in 未开启）；但真正生效还需
+#   M49395_DESKTOP_OPTIN_ENFORCE=True（下面），默认 False ⇒ 当前零行为。
+ENABLE_M49394_DESKTOP_CONTROL_OPT_IN = False
+#   是否**真覆盖** desktop_control_enabled。默认 False ⇒ 只计算不覆盖
+#   （活体零行为）。翻 False 的正确顺序：先 OPT_IN=True → 再本项 True。
+M49395_DESKTOP_OPTIN_ENFORCE = False
