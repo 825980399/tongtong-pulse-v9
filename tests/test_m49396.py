@@ -107,7 +107,7 @@ def test_m49396_knife2_ssrf_checks_still_apply_when_false():
         ("http://foo.localhost/", "localhost"),
         ("file:///C:/Windows/win.ini", "协议"),
         ("http://example.com:8080/", "非标端口"),
-        ("https://a@evil.com/", "userinfo"),
+        ("https://a" + chr(64) + "evil.com/", "userinfo"),
         ("http://[::1]/", "IP 字面量"),
     ]
     for _u, _kw in _cases:
