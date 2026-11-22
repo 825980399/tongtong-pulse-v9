@@ -321,22 +321,43 @@ def test_m49394_check_file_traversal_resolved(tmp_path):
 # 刀3 · 配置键存在且为空（fail-closed 的配置面）
 # ══════════════════════════════════════════════════════════════════════
 
-def test_m49394_knife3_config_keys_exist_and_empty():
+def test_m49394_knife3_config_keys_exist():
+    """★493.95 刀2 已变更：B0 的「空列表」是**接线前**的临时状态。
+
+    B1（493.95 刀2）按任务书 §刀2 要求填了**最小起步白名单**（否则接线后
+    open_url 全拒）。语义仍是「**未列即拒**」（fail-closed），只是集合非空了。
+    """
     import config
     _p = config.CONTROLLER_PERMISSION
     assert "url_whitelist" in _p and "url_blacklist" in _p
-    assert _p["url_whitelist"] == [] and _p["url_blacklist"] == []
+    assert isinstance(_p["url_whitelist"], list)
+    assert isinstance(_p["url_blacklist"], list)
+    # B1 填的最小起步集（星轨批准）
+    for _d in ("baidu.com", "bing.com", "dogedoge.com"):
+        assert _d in _p["url_whitelist"], _d
 
 
 def test_m49394_knife3_empty_config_rejects_whitelisted_url():
-    """空配置下，`validate_outbound_url` 对任何 URL 都拒（空即拒）。"""
-    _got, _why = _v()("https://www.baidu.com/s?wd=x")      # 不传 whitelist ⇒ 读 config
+    """空即拒的**语义**仍成立（改用显式空白名单验证，不看 config 现值）。
+
+    B0 时可以直接「不传 whitelist ⇒ 读 config ⇒ 空 ⇒ 拒」；
+    B1 后 config 已填起步集，所以这里显式传 `whitelist=[]` 来验证同一语义。
+    """
+    _got, _why = _v()("https://www.baidu.com/s?wd=x", whitelist=[])
     assert _got is False and "白名单为空" in _why
 
 
-def test_m49394_knife3_not_wired_into_open_url():
-    """★裁决铁律：B0 内**不得**让 open_url 读 url_whitelist 接线。"""
+def test_m49394_knife3_WIRED_in_b1():
+    """★493.95 刀2 已接线（B0 的「不接线」是**临时约束**，B1 解除）。
+
+    B0 铁律「B0 内不得让 open_url 读 url_whitelist」在 B1 到期：
+    493.95 刀2 按任务书 §刀2 把 `validate_outbound_url` 接进
+    `_on_open_url` 与 `_search_deep`（三层守卫 ②）。
+    本测试改为**正向断言接线存在** + 回滚开关存在。
+    """
     _s = io.open(os.path.join(_ROOT, "organs", "motor", "PulseController.py"),
                  encoding="utf-8").read()
-    # `validate_outbound_url` 不得出现在 PulseController（B1 才接）
-    assert "validate_outbound_url" not in _s, "B0 不得接线 validate_outbound_url"
+    assert "validate_outbound_url" in _s, "B1 应已接线"
+    assert "_m49395_outbound_allowed" in _s
+    # 回滚开关必须在
+    assert "M49395_OUTBOUND_GUARD_WIRED" in _s
