@@ -10034,3 +10034,13 @@ M49395_DESKTOP_OPTIN_ENFORCE = False
 #   True（默认）：逐跳校验；False ⇒ 回退旧行为（allow_redirects=True），
 #   供观察一天 / 一键回滚。
 M49395_FETCH_REDIRECT_STRICT = True
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.96 刀6（P1，H2S-10）：**sidecar 子进程 stdout/stderr 有界采集**
+# ═══════════════════════════════════════════════════════════════════
+#   改前：encoder_sidecar 握手读一行后**再也不读 PIPE** ⇒ 管道写满会让
+#   sidecar 阻塞；崩溃时 stdout 诊断丢失。
+#   改后：daemon drain 线程把后续内容追加到有界文件（单次 ≤4KB，
+#   1MB 轮转到 `.1` 只保 1 份历史）。
+#   True（默认）：开采集；False ⇒ start_drain 返回 None（等价改前）。
+ENABLE_M49396_SUBPROCESS_DRAIN = True

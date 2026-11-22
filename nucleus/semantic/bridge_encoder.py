@@ -168,6 +168,23 @@ class BridgeEncoder:
             return False
         self._base = f"http://127.0.0.1:{self._port}"
         self._dim = int(_h.get("dim") or _EXPECT_DIM)
+        # ★493.96 刀6（H2S-10）：**stdout 有界采集**。
+        #   改前：握手读一行后**再也不读 PIPE** ⇒ ① 管道写满会让 sidecar 阻塞；
+        #   ② 崩溃时 stdout 里的诊断永久丢失。
+        #   现在起 daemon drain 线程，把**后续内容**追加到有界文件
+        #   （单次 ≤4KB、1MB 轮转到 `.1`）。`first_line_consumed=True`
+        #   表示握手已消费第一行，drain 从第二行开始。
+        try:
+            from nucleus import subprocess_drain as _drain96
+            _drain96.start_drain(
+                getattr(self._proc, "stdout", None),
+                "encoder.stdout",
+                os.path.join(os.path.dirname(self._err_log),
+                             "encoder_sidecar_out.log"),
+                first_line_consumed=True)
+        except Exception as _e_d96:  # noqa: BLE001
+            silent_exc(_e_d96, where="bridge_encoder::spawn.drain",
+                       level="debug")
         self._ready = True
         self._state_reason = (f"就绪（model={_h.get('model')}, dim={self._dim}, "
                              f"port={self._port}, load={_h.get('load_cost')}s）")

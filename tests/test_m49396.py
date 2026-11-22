@@ -528,3 +528,93 @@ def test_m49396_knife5_switch_config_exists():
     assert config.M49395_FETCH_REDIRECT_STRICT is True
     from nucleus.ssrf_guard import m49395_fetch_redirect_strict
     assert m49395_fetch_redirect_strict() is True
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 刀6：子进程 stdout/stderr 有界采集
+# ══════════════════════════════════════════════════════════════════════
+
+def _drain():
+    from nucleus import subprocess_drain
+    return subprocess_drain
+
+
+def test_m49396_knife6_drains_to_file(tmp_path):
+    """管道内容落盘 + stats 计数。"""
+    import os
+    _d = _drain()
+    _d.reset_for_tests()
+    _p = str(tmp_path / "out.log")
+    _r, _w = os.pipe()
+    _rf = os.fdopen(_r, "r", encoding="utf-8", errors="replace")
+    _t = _d.start_drain(_rf, "probe.stdout", _p, max_bytes=4096,
+                        first_line_consumed=True)
+    assert _t is not None
+    os.write(_w, b"lineA\nlineB\n")
+    os.close(_w)
+    _t.join(timeout=5)
+    _txt = io.open(_p, encoding="utf-8").read()
+    assert "lineA" in _txt and "lineB" in _txt
+    _st = _d.get_drain_stats()["pipes"]["probe.stdout"]
+    assert _st["lines"] >= 2 and _st["bytes"] > 0
+
+
+def test_m49396_knife6_rotation_bounded(tmp_path):
+    """超 `max_bytes` ⇒ 轮转到 `.1`（不无限膨胀）。"""
+    import os
+    _d = _drain()
+    _d.reset_for_tests()
+    _p = str(tmp_path / "rot.log")
+    _r, _w = os.pipe()
+    _rf = os.fdopen(_r, "r", encoding="utf-8", errors="replace")
+    _t = _d.start_drain(_rf, "probe.rot", _p, max_bytes=200,
+                        first_line_consumed=True)
+    # 注意：`_write_bounded` 是**写前**检查轮转 ⇒ 要写到**超过** max_bytes
+    # 之后的**下一次写**才轮转。三行 90B 足够跨过 200B。
+    os.write(_w, (("x" * 90 + "\n") * 3).encode())
+    os.close(_w)
+    _t.join(timeout=5)
+    assert os.path.isfile(_p + ".1"), (
+        f"未轮转；size={os.path.getsize(_p) if os.path.isfile(_p) else 0}")
+
+
+def test_m49396_knife6_switch_off_returns_none(tmp_path, monkeypatch):
+    """开关关 ⇒ 返回 None（调用方保持原状）。"""
+    import config
+    monkeypatch.setattr(config, "ENABLE_M49396_SUBPROCESS_DRAIN", False,
+                        raising=False)
+    _d = _drain()
+    _d.reset_for_tests()
+    assert _d.start_drain(object(), "x", str(tmp_path / "a.log")) is None
+    assert _d.drain_enabled() is False
+
+
+def test_m49396_knife6_none_pipe_returns_none():
+    _d = _drain()
+    assert _d.start_drain(None, "x", "a.log") is None
+
+
+def test_m49396_knife6_stats_shape():
+    _d = _drain()
+    _st = _d.get_drain_stats()
+    for _k in ("enabled", "chunk_max_bytes", "default_max_bytes", "pipes",
+               "live", "note"):
+        assert _k in _st
+    assert "握手第一行" in _st["note"]
+
+
+def test_m49396_knife6_wired_in_bridge_encoder():
+    _s = _read("nucleus/semantic/bridge_encoder.py")
+    assert "subprocess_drain" in _s
+    assert "encoder.stdout" in _s
+    assert "first_line_consumed=True" in _s
+
+
+def test_m49396_knife6_sensory_stdout_dumped():
+    _s = _read("nucleus/senses/sensory_bridge.py")
+    assert "[stdout]" in _s
+
+
+def test_m49396_knife6_config_default_on():
+    import config
+    assert config.ENABLE_M49396_SUBPROCESS_DRAIN is True

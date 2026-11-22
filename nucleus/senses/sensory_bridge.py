@@ -110,6 +110,17 @@ def run(cmd: str, timeout: float | None = None, **kwargs) -> dict:
     try:
         if _cp.stderr:
             _m49389_dump_stderr(cmd, str(_cp.stderr))
+        # ★493.96 刀6（H2S-10）：**stdout 也落盘**（改前只有 stderr）。
+        #   `sensory_bridge` 用 `subprocess.run(capture_output=True)` ⇒ 不会
+        #   阻塞（会读完），但**崩溃时 stdout 里的原生库杂讯会丢**。
+        #   落到同一有界文件的 `[stdout]` 段（复用 4KB/次 + 1MB 滚动）。
+        if _cp.stdout:
+            try:
+                _m49389_dump_stderr(cmd + " [stdout]", str(_cp.stdout))
+            except Exception as _e_d96b:  # noqa: BLE001
+                silent_exc(_e_d96b,
+                           where="sensory_bridge::run.dump_stdout",
+                           level="debug")
     except Exception as _e_d:  # noqa: BLE001
         silent_exc(_e_d, where="sensory_bridge::run.dump_stderr", level="debug")
     return {"ok": False, "error": "no_json_output", "cmd": cmd,
