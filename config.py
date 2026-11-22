@@ -9946,4 +9946,4 @@ ENABLE_M49392_PERSIST_RETRY = True
 #   release 时算持有时长；**≥5s 打一条 WARNING**（长持有点名，tick 停摆嫌疑）。
 #   成本约 20–40µs/handler（一次 current_thread + extract_stack(limit=6)）。
 #   默认 False ⇒ 活体零行为（只多一次 bool 判断）。
-ENABLE_M49392_LOCK_HOLDER_TRACE = False
+ENABLE_M49392_LOCK_HOLDER_TRACE = True
