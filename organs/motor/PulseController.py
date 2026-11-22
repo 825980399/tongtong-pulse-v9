@@ -3481,27 +3481,82 @@ class PulseController(BasePulseOrgan):
         return "\n".join(content_lines)
 
     def _open_browser_url(self, url: str):
-        """统一的浏览器打开方法，支持窗口追踪"""
+        """统一的浏览器打开方法，支持窗口追踪（★493.95 刀3 重写，H2S-05）。
+
+        ### 修掉的两个隐患
+
+        | # | 改前 | 后果 |
+        |---|---|---|
+        | **Popen bug** | `subprocess.Popen([...], timeout=EXTERNAL_CALL_TIMEOUTS[...])` | `Popen.__init__` **没有 `timeout` 参数** ⇒ **必抛 `TypeError`** ⇒ 每次都落到回退分支 |
+        | **静默回退** | `except Exception` 只记 DEBUG，然后 `webbrowser.open(url)` / `os.startfile` | `file:///C:/Windows/win.ini`、`C:\\Windows\\System32\\calc.exe` 这类 URL **绕过所有校验**被交给系统打开 |
+
+        ### 改后
+
+        1. **入口先过三层守卫**（`_m49395_outbound_allowed`）：白名单 + DNS；
+           不过即拒 + 审计（**不再交给 `os.startfile` / `webbrowser`**）；
+        2. `Popen` **去掉 `timeout=`**（`Popen` 本就异步返回，不需要它）；
+        3. `Popen` 失败 ⇒ **WARN + 审计，不静默降级**（宁可这次打不开，也不偷偷用默认浏览器）；
+        4. **删掉 `webbrowser.open` 回退**。
+
+        ### 已知风险（如实登记，本批未改）
+
+        有头打开用的是**系统默认浏览器 profile**（会带该用户的 cookie/登录态）。
+        若要隔离，需用 `--user-data-dir=<临时目录>` 起独立 profile —— 但那会让
+        「用户已登录的站点」失效，属产品决策，**留给 B2/星轨拍板**。
+        """
+        _u = str(url or "").strip()
+
+        # ---- ① 入口三层守卫（这是关键：拦 file:// 与本地 exe 路径）----
+        _ok, _why = self._m49395_outbound_allowed(_u, "open_browser")
+        if not _ok:
+            self._write_audit("open_browser", _u, "denied", detail=_why,
+                              reason="outbound_guard",
+                              source_organ="PulseController")
+            self._log(LogLevel.WARNING,
+                      f"[493.95 刀3] 拒绝打开浏览器（{_why}）：{_u[:120]}")
+            return
+
         use_subprocess = self._get_config("use_subprocess_browser", True)
+        _browser_path = self._permission_config.get("preferred_browser_path", "")
+        _use_sub = bool(use_subprocess and sys.platform == "win32"
+                        and _browser_path and os.path.exists(_browser_path))
 
-        if use_subprocess and sys.platform == "win32":
+        if _use_sub:
             try:
-                browser_path = self._permission_config.get("preferred_browser_path", "")
-                if browser_path and os.path.exists(browser_path):
-                    proc = subprocess.Popen(
-                        [browser_path, "--new-window", url],
-                        creationflags=subprocess.CREATE_NO_WINDOW
-                    , timeout=EXTERNAL_CALL_TIMEOUTS["subprocess_medium"], )
-                    self._browser_windows.append(proc.pid)
-                    max_windows = self._get_config("max_browser_windows", 3)
-                    if len(self._browser_windows) > max_windows:
-                        self._cleanup_browser_windows()
-                    return
-            except Exception as e:
-                self._log(LogLevel.DEBUG, f"外部依赖异常已忽略: {type(e).__name__}: {e}")
+                # ★去掉 `timeout=` —— `Popen.__init__` 无此参数，传了必抛 TypeError。
+                proc = subprocess.Popen(
+                    [_browser_path, "--new-window", _u],
+                    creationflags=subprocess.CREATE_NO_WINDOW)
+                self._browser_windows.append(proc.pid)
+                max_windows = self._get_config("max_browser_windows", 3)
+                if len(self._browser_windows) > max_windows:
+                    self._cleanup_browser_windows()
+                self._write_audit("open_browser", _u, "success",
+                                  detail=f"pid={proc.pid}",
+                                  source_organ="PulseController")
+                return
+            except (OSError, ValueError) as e:
+                # ★**不静默降级**：WARN + 审计；宁可这次打不开，也不偷偷用默认浏览器
+                self._write_audit("open_browser", _u, "error",
+                                  detail=f"{type(e).__name__}: {e}",
+                                  reason="popen_failed",
+                                  source_organ="PulseController")
+                self._log(LogLevel.WARNING,
+                          f"[493.95 刀3] Popen 打开浏览器失败"
+                          f"（{type(e).__name__}: {e}）⇒ 本次放弃，"
+                          f"**不回退 webbrowser/os.startfile**：{_u[:120]}")
+                return
 
-        import webbrowser
-        webbrowser.open(url, new=2)
+        # ---- ② 没有可用 browser_path / 非 win32 ----
+        # 也不再静默 `webbrowser.open`：那等于用「用户默认浏览器 + 全部 cookie」
+        # 打开一个刚被守卫放行的 URL，绕过了「哪个浏览器」的显式决策。
+        self._write_audit("open_browser", _u, "error",
+                          detail="no_browser_path",
+                          reason="browser_unavailable",
+                          source_organ="PulseController")
+        self._log(LogLevel.WARNING,
+                  f"[493.95 刀3] 未配置可用浏览器（preferred_browser_path={_browser_path!r}）"
+                  f"⇒ 本次不打开：{_u[:120]}")
 
     def _cleanup_browser_windows(self):
         """关闭搜索打开的浏览器窗口（★328刀5：不再新建清窗线程）。
