@@ -4,10 +4,17 @@
 
 ## 一、现状读数
 
-- **测不到**：未找到 `patch_chain*` 状态文件（`data/monitor/`、`data/patches/` 均无）。任务书所述 `state=degraded / apply=0 / pending=1` 来自星轨侧读数。
+- **测不到 `patch_chain*`**：全仓文件名 **0 命中**（`data/`、`nucleus/`、`tools/`、`docs/` 全扫，含 `patch_chain.json` / `patch_chain_state.json` / `chain_state.json` / `patch_state.json`）。
+- **但找到了两个真实的状态文件**（项4 全盘扫结论）：
+  | 文件 | 位置 | 作用 |
+  |---|---|---|
+  | `pending_commit_marker.json` | `data/state/` | auto_commit 的「待收口」marker（`auto_commit_own_patches.py:148`） |
+  | `pending_verification.json` | `data/patches/` | SelfVerifier 的验证状态（`SelfVerifier.py:29`） |
+- **两者当前均不存在**（本轮清理后）——说明**没有任何待收口/待验证条目**，与「`apply=0`、整夜无 apply」一致。
+- 任务书所述 `patch_chain.state=degraded` 在本仓**找不到对应文件**，可能是对上述两者的统称，或来自另一个组件。**不臆断**。
 
 - `pulse.log` 中 `apply ... applied=N` 匹配：**0 条**
-- `pending=N` 匹配：**18 条**
+- `pending=N` 匹配：**33 条**
 - `marker` 出现：**0** 次；`receipt` 出现：**0** 次
 - 「候选=0 / 生成 0 条」类匹配：**1 条**
 - `SelfVerifier` 出现：**1** 次
@@ -51,7 +58,7 @@
 
 ## 五、证据位置
 
-- `logs/pulse.log`（1,908,101 字符）
+- `logs/pulse.log`（2,837,261 字符）
 - `nucleus/self_awareness/SelfVerifier.py:32-62`
 - `main.py:4980`（`applied` 半接线）
 - `tools/evolution/auto_commit_own_patches.py`

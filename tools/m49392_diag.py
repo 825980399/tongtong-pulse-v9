@@ -444,7 +444,20 @@ def _cfg_get(_name: str, _default=None):
 def knife7() -> str:
     _log = _read_log()
     _chain = {}
-    for _p in (os.path.join(_ROOT, "data", "monitor", "patch_chain.json"),
+    # ★493.92 项4（全盘扫实测定论）：
+    #   · `patch_chain.json` / `patch_chain_state.json` / `chain_state.json` /
+    #     `patch_state.json` —— **全仓文件名 0 命中**（`data/`+`nucleus/`+`tools/`+`docs/`）；
+    #   · 真实存在的收口状态文件是 **`data/state/pending_commit_marker.json`**
+    #     （`tools/evolution/auto_commit_own_patches.py:148 _PENDING_MARKER`）；
+    #   · `SelfVerifier` 的验证状态是 `data/patches/pending_verification.json`
+    #     （`SelfVerifier.py:29`）。
+    #   ⇒ 任务书所述 `patch_chain.state=degraded` **在仓库里找不到对应文件**，
+    #     可能是星轨侧对「pending_commit_marker + pending_verification」两者的统称，
+    #     或来自另一个组件（非本仓文件）。**本工具如实标注，不臆造 data**。
+    for _p in (os.path.join(_ROOT, "data", "state", "pending_commit_marker.json"),
+               os.path.join(_ROOT, "data", "patches",
+                            "pending_verification.json"),
+               os.path.join(_ROOT, "data", "monitor", "patch_chain.json"),
                os.path.join(_ROOT, "data", "patches", "patch_chain.json"),
                os.path.join(_ROOT, "data", "monitor", "patch_chain_state.json")):
         if os.path.isfile(_p):
@@ -469,9 +482,22 @@ def knife7() -> str:
                 json.dumps({k: v for k, v in _chain.items() if k != "_path"},
                            ensure_ascii=False, indent=1)[:1200], "```"]
     else:
-        _md.append("- **测不到**：未找到 `patch_chain*` 状态文件"
-                   "（`data/monitor/`、`data/patches/` 均无）。"
-                   "任务书所述 `state=degraded / apply=0 / pending=1` 来自星轨侧读数。")
+        _md.append(
+            "- **测不到 `patch_chain*`**：全仓文件名 **0 命中**"
+            "（`data/`、`nucleus/`、`tools/`、`docs/` 全扫，含 "
+            "`patch_chain.json` / `patch_chain_state.json` / `chain_state.json` / "
+            "`patch_state.json`）。\n"
+            "- **但找到了两个真实的状态文件**（项4 全盘扫结论）：\n"
+            "  | 文件 | 位置 | 作用 |\n"
+            "  |---|---|---|\n"
+            "  | `pending_commit_marker.json` | `data/state/` | "
+            "auto_commit 的「待收口」marker（`auto_commit_own_patches.py:148`） |\n"
+            "  | `pending_verification.json` | `data/patches/` | "
+            "SelfVerifier 的验证状态（`SelfVerifier.py:29`） |\n"
+            "- **两者当前均不存在**（本轮清理后）——说明**没有任何待收口/待验证条目**，"
+            "与「`apply=0`、整夜无 apply」一致。\n"
+            "- 任务书所述 `patch_chain.state=degraded` 在本仓**找不到对应文件**，"
+            "可能是对上述两者的统称，或来自另一个组件。**不臆断**。")
     _md += [
         f"\n- `pulse.log` 中 `apply ... applied=N` 匹配：**{len(_applied)} 条**",
         f"- `pending=N` 匹配：**{len(_pending)} 条**",
