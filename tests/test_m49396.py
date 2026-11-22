@@ -417,3 +417,114 @@ def test_m49396_knife4_no_pollution_judgement():
     _i = _s.find("node_untrusted")
     _seg = _s[_i:_i + 2000] if _i > 0 else ""
     assert 'polluted' not in _seg, "untrusted 不得触发污染判定"
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 刀5：禁自动重定向（逐跳校验）
+# ══════════════════════════════════════════════════════════════════════
+
+class _Resp:
+    def __init__(self, code, loc=""):
+        self.status_code = code
+        self.headers = {"Location": loc} if loc else {}
+
+
+class _Sess:
+    def __init__(self, table):
+        self.table = table
+        self.calls = []
+
+    def get(self, url, **kw):
+        self.calls.append((url, kw.get("allow_redirects")))
+        return self.table.get(url, _Resp(404))
+
+
+def _safe_get(table, url, max_hops=3):
+    """调 safe_get_with_hops，**DNS 层 mock 掉**（本测试只验逐跳逻辑）。"""
+    import nucleus.ssrf_guard as _g
+    _orig = _g.is_safe_http_url
+    _g.is_safe_http_url = lambda _u: (True, "")
+    try:
+        _s = _Sess(table)
+        _r, _fin, _why = _g.safe_get_with_hops(_s, url, max_hops=max_hops,
+                                               timeout=1)
+        return _r, _fin, _why, _s
+    finally:
+        _g.is_safe_http_url = _orig
+
+
+def test_m49396_knife5_always_no_auto_redirect():
+    """★核心：必须传 `allow_redirects=False`。"""
+    _r, _f, _w, _s = _safe_get({"https://a.com/ok": _Resp(200)},
+                               "https://a.com/ok")
+    assert _r is not None
+    assert all(_kw is False for _, _kw in _s.calls), _s.calls
+
+
+def test_m49396_knife5_302_to_loopback_rejected():
+    """302 到 127.0.0.1 ⇒ 拒（不管是「降级」还是「IP」拦的，**必须拒**）。"""
+    _r, _f, _w, _s = _safe_get(
+        {"https://a.com/r": _Resp(302, "http://127.0.0.1:8080/admin")},
+        "https://a.com/r")
+    assert _r is None, "302 到回环必须拒"
+    assert _w, "必须给拒绝原因"
+
+
+def test_m49396_knife5_302_to_metadata_rejected():
+    _r, _f, _w, _s = _safe_get(
+        {"https://a.com/r": _Resp(302, "http://169.254.169.254/x")},
+        "https://a.com/r")
+    assert _r is None
+
+
+def test_m49396_knife5_relative_location_same_host_ok():
+    _r, _f, _w, _s = _safe_get(
+        {"https://a.com/r": _Resp(302, "/next"),
+         "https://a.com/next": _Resp(200)}, "https://a.com/r")
+    assert _r is not None
+    assert _f == "https://a.com/next"
+
+
+def test_m49396_knife5_https_to_http_downgrade_rejected():
+    _r, _f, _w, _s = _safe_get(
+        {"https://a.com/r": _Resp(302, "http://a.com/plain")}, "https://a.com/r")
+    assert _r is None and "downgrade" in _w, _w
+
+
+def test_m49396_knife5_http_to_https_allowed():
+    _r, _f, _w, _s = _safe_get(
+        {"http://a.com/x": _Resp(301, "https://a.com/x"),
+         "https://a.com/x": _Resp(200)}, "http://a.com/x")
+    assert _r is not None and _f == "https://a.com/x"
+
+
+def test_m49396_knife5_redirect_loop_rejected():
+    _u = "https://a.com/r"
+    _r, _f, _w, _s = _safe_get(
+        {_u: _Resp(302, "https://a.com/b"),
+         "https://a.com/b": _Resp(302, _u)}, _u)
+    assert _r is None and "loop" in _w, _w
+
+
+def test_m49396_knife5_too_many_hops_rejected():
+    _u = "https://a.com/r"
+    _tab = {_u: _Resp(302, "https://a.com/2"),
+            "https://a.com/2": _Resp(302, "https://a.com/3"),
+            "https://a.com/3": _Resp(302, "https://a.com/4"),
+            "https://a.com/4": _Resp(302, "https://a.com/5"),
+            "https://a.com/5": _Resp(200)}
+    _r, _f, _w, _s = _safe_get(_tab, _u, max_hops=3)
+    assert _r is None and "too_many_hops" in _w, _w
+
+
+def test_m49396_knife5_file_scheme_rejected_at_first_hop():
+    _r, _f, _w, _s = _safe_get({}, "file:///C:/Windows/win.ini")
+    assert _r is None and "validate_reject" in _w, _w
+
+
+def test_m49396_knife5_switch_config_exists():
+    """`M49395_FETCH_REDIRECT_STRICT` 默认 True（回滚开关）。"""
+    import config
+    assert config.M49395_FETCH_REDIRECT_STRICT is True
+    from nucleus.ssrf_guard import m49395_fetch_redirect_strict
+    assert m49395_fetch_redirect_strict() is True

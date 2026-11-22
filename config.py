@@ -9829,7 +9829,7 @@ M49387_EVENT_MIN_INTERVAL_SEC = 5.0
 # ★493.88 E2 自反驳引擎（默认**全关** ⇒ 关闭时逐字零行为）
 # ═══════════════════════════════════════════════════════════════════
 #   开 ⇒ PulseInnerWorld._on_inference_request 收口处对答案做四层风险打分 + 三层反例；
-#   关 ⇒ pply_to_result 直接原样返回（不写盘、不改答案，零回归）。
+
 ENABLE_M49388_SELF_REFUTATION = False
 #   第 3 层「LLM 反例」是否启用（高风险才用；默认关，避免额外模型调用与延迟）。
 M49388_REFUTE_LLM = False
@@ -10023,3 +10023,14 @@ ENABLE_M49394_DESKTOP_CONTROL_OPT_IN = False
 #   是否**真覆盖** desktop_control_enabled。默认 False ⇒ 只计算不覆盖
 #   （活体零行为）。翻 False 的正确顺序：先 OPT_IN=True → 再本项 True。
 M49395_DESKTOP_OPTIN_ENFORCE = False
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.96 刀5（P1，H2S-07）：**抓取禁自动重定向**（逐跳校验）
+# ═══════════════════════════════════════════════════════════════════
+#   背景：requests 默认 allow_redirects=True ⇒ 首跳合法、服务端 302 到
+#   127.0.0.1 / 169.254.169.254 时**自动跟过去**（完整 SSRF）。
+#   改后：每跳都过 validate_outbound_url(enforce_whitelist=False) +
+#   is_safe_http_url，最多 3 跳、seen 防循环、https→http 拒。
+#   True（默认）：逐跳校验；False ⇒ 回退旧行为（allow_redirects=True），
+#   供观察一天 / 一键回滚。
+M49395_FETCH_REDIRECT_STRICT = True

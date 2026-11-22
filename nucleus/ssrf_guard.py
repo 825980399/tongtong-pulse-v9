@@ -408,6 +408,105 @@ def validate_outbound_url(url: str,
     return False, f"主机不在白名单: {_host}"
 
 
+#: ★493.96 刀5（H2S-07）：抓取最多跟几跳重定向
+M49396_MAX_REDIRECT_HOPS = 3
+
+#: 视为「重定向」的状态码
+_REDIRECT_CODES = (301, 302, 303, 307, 308)
+
+
+def m49395_fetch_redirect_strict() -> bool:
+    """★493.96 刀5：逐跳校验开关（默认 True；False ⇒ 回退旧「允许自动跟随」）。"""
+    try:
+        import config as _c
+        return bool(getattr(_c, "M49395_FETCH_REDIRECT_STRICT", True))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="ssrf_guard::m49395_fetch_redirect_strict",
+                   level="debug")
+        return True
+
+
+def safe_get_with_hops(session, url: str, max_hops: int = M49396_MAX_REDIRECT_HOPS,
+                       timeout: float = 5.0, **kwargs):
+    """★493.96 刀5（H2S-07）：**逐跳校验**的 GET（堵 302 到内网的 SSRF 绕过）。
+
+    返回 `(resp | None, final_url: str, reason: str)`。
+    `reason == ""` 表示成功；否则是被拒原因（调用方应 WARN/审计，**不得回退**到自动跟随）。
+
+    ### 为什么必须逐跳
+
+    `requests` 默认 `allow_redirects=True`：首跳是 `https://public.com/r`（合法），
+    服务端 302 到 `http://127.0.0.1:8080/admin` —— **首跳校验看不出问题**，
+    但 requests 会自动跟过去 ⇒ 完整 SSRF。所以必须
+    `allow_redirects=False` + **每一跳都重新校验**。
+
+    ### 校验顺序（**不能反**）
+
+    1. `validate_outbound_url(..., enforce_whitelist=False)` —— 静态层：
+       协议/端口/userinfo/IP 字面量/localhost/云元数据/黑名单；
+    2. `is_safe_http_url(...)` —— DNS 层：解析后 `is_global`（补 nip.io 这类）
+
+    先 1 后 2：静态层能拦掉的（`file://`、`127.0.0.1`）不必浪费一次 DNS 查询。
+
+    ### 红线
+
+    · 最多 `max_hops` 跳（默认 3），超出即拒；
+    · `seen` 集合防 A→B→A 循环；
+    · **https → http 拒绝**（降级会泄漏已加密的查询/凭据）；http → https 允许；
+    · 失败返回 `None` + reason，**绝不回退到 `allow_redirects=True`**。
+    """
+    from urllib.parse import urljoin
+
+    _cur = str(url or "").strip()
+    if not _cur:
+        return None, "", "empty_url"
+
+    _seen: set[str] = set()
+    for _hop in range(max_hops + 1):
+        # ---- 每跳都要过两道校验 ----
+        _ok1, _why1 = validate_outbound_url(_cur, enforce_whitelist=False)
+        if not _ok1:
+            return None, _cur, f"validate_reject: {_why1}"
+        _ok2, _why2 = is_safe_http_url(_cur)
+        if not _ok2:
+            return None, _cur, f"dns_reject: {_why2}"
+
+        if _cur in _seen:
+            return None, _cur, "redirect_loop"
+        _seen.add(_cur)
+
+        try:
+            _resp = session.get(_cur, allow_redirects=False,
+                                timeout=timeout, **kwargs)
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="ssrf_guard::safe_get_with_hops.request",
+                       level="warning")
+            return None, _cur, f"request_error: {type(_e).__name__}"
+
+        _code = int(getattr(_resp, "status_code", 0) or 0)
+        if _code not in _REDIRECT_CODES:
+            return _resp, _cur, ""
+
+        # ---- 重定向：取 Location 并校验下一跳 ----
+        _loc = ""
+        try:
+            _loc = str((getattr(_resp, "headers", {}) or {}).get("Location") or "")
+        except Exception as _e_h:  # noqa: BLE001
+            silent_exc(_e_h, where="ssrf_guard::safe_get_with_hops.location",
+                       level="debug")
+            _loc = ""
+        if not _loc:
+            return None, _cur, f"redirect_{_code}_without_location"
+
+        _nxt = urljoin(_cur, _loc)
+        # ※ https → http 拒绝（降级）；http → https 允许
+        if _cur.lower().startswith("https://") and _nxt.lower().startswith("http://"):
+            return None, _cur, f"https_to_http_downgrade: {_nxt[:120]}"
+        _cur = _nxt
+
+    return None, _cur, f"too_many_hops(>{max_hops})"
+
+
 def _m473_timeout_as_result_on() -> bool:
     """★473刀10 灰度开关：读超时是否按「失败结果」返回（True=新行为）。
 
