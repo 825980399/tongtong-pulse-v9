@@ -9924,3 +9924,14 @@ M49391_LOCK_WAIT_WARN_MS = 50.0
 #   True ⇒ 先按类型找（isinstance(v, PulseHeart)），未命中再回退字符串「心脏」；
 #   False（默认）⇒ 逐字走旧逻辑。
 ENABLE_M49391_ORGAN_LOOKUP_BY_TYPE = False
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.92 刀2（P1）：**写盘失败兜底**（数据安全，默认开）
+# ═══════════════════════════════════════════════════════════════════
+#   背景：data/verification_learning.json（2 次）、
+#   data/evolution/lesson_strategies.json（1 次）报 WinError 5 拒绝访问；
+#   原实现失败后只在内存，进程退出即丢。
+#   True（默认）⇒ 重试 3 次（0.5/1/2s）；仍失败则 append 到
+#   <原文件>.failed_YYYYMMDD.jsonl（不覆盖/不删除原文件）+ WARNING。
+#   False ⇒ 单次尝试（旧行为），不写 failed 文件。
+ENABLE_M49392_PERSIST_RETRY = True

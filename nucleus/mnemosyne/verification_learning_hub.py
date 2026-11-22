@@ -263,10 +263,18 @@ class VerificationLearningHub:
                 "updated_at": time.time(),
                 "entries": _merged,
             }
-            tmp_file = self._file_path + ".tmp"
-            with open(tmp_file, 'w', encoding='utf-8') as f:
-                json.dump(snapshot, f, ensure_ascii=False, indent=2)
-            os.replace(tmp_file, self._file_path)
+            # ★493.92 刀2（P1）：**写盘走统一兜底**（重试 3 次 + 失败 append failed）。
+            #   原实现单次 `open + os.replace`；`WinError 5 拒绝访问`（11-22 夜里 2 次）
+            #   时整批吸收结果只在内存，进程一退就丢。
+            from nucleus.data.persist_retry import save_json_with_retry as _sv492
+            _wr = _sv492(self._file_path, snapshot, indent=2,
+                         who="VerificationLearningHub::_save")
+            if not _wr.get("ok"):
+                self._log(
+                    LogLevel.WARNING,
+                    f"[493.92 刀2] verification_learning 保存失败"
+                    f"（尝试 {_wr.get('attempts')} 次）：{_wr.get('error')}"
+                    f" ⇒ 载荷已落 {_wr.get('failed_path') or '<未落>'}")
         except Exception as e:
             self._log(LogLevel.WARNING, f"[VerificationLearningHub] 保存失败: {e}")
 
@@ -796,15 +804,25 @@ class VerificationLearningHub:
         return _d
 
     def _m335_save_strategies(self, data: dict, path: str | None = None) -> str:
-        """原子写：同目录 tmp 文件 + `os.replace`（半个 JSON 比不写更糟）。"""
+        """原子写：同目录 tmp 文件 + `os.replace`（半个 JSON 比不写更糟）。
+
+        ★493.92 刀2（P1）：**改为走 `save_json_with_retry` 兜底**。
+        原实现 `WinError 5 拒绝访问`（11-22 夜里实测 1 次）时直接抛 `OSError`，
+        调用方 `_m335_persist_batch` 只打一条 WARNING 就返回 `write_failed`
+        ⇒ **本批吸收结果只在内存，进程一退就丢**。
+        现在：重试 3 次（0.5/1/2s）；仍失败则把载荷 append 到
+        `lesson_strategies.json.failed_YYYYMMDD.jsonl` + WARNING，
+        **原文件不被破坏**（仍走 tmp + `os.replace` 原子写）。
+        兜底全失败时**仍然抛 OSError**——保持原签名语义（调用方按 `write_failed` 处理）。
+        """
         _p = path or self._m335_strategy_file()
-        _dir = os.path.dirname(os.path.abspath(_p))
-        if not os.path.isdir(_dir):
-            os.makedirs(_dir, exist_ok=True)
-        _tmp = _p + ".tmp335"
-        with open(_tmp, "w", encoding="utf-8") as _f:
-            json.dump(data, _f, ensure_ascii=False, indent=2)
-        os.replace(_tmp, _p)
+        from nucleus.data.persist_retry import save_json_with_retry as _sv
+        _r = _sv(_p, data, indent=2, who="verification_learning_hub::lesson_strategies")
+        if not _r.get("ok"):
+            # 保持原语义：写失败抛 OSError（但不静默——兜底已 append 到 failed 文件）
+            raise OSError(
+                f"写 {_p} 失败（尝试 {_r.get('attempts')} 次）：{_r.get('error')}"
+                f"；载荷已落 {_r.get('failed_path') or '<未落>'}")
         return _p
 
     def _m409_annotate_entry(self, entry: dict, key: str, is_new: bool) -> None:

@@ -84,6 +84,102 @@ def test_m49392_knife3_exec_path_already_guarded():
     assert "max(0.0, _now - float(_paused_at))" in _s
 
 
+# ══════════ 刀2（P1）：WinError 5 写盘失败兜底 ══════════
+
+def _pr():
+    from nucleus.data import persist_retry as _p
+    return _p
+
+
+def test_m49392_knife2_normal_write_ok(tmp_path):
+    import json
+    _p = str(tmp_path / "ok.json")
+    _r = _pr().save_json_with_retry(_p, {"a": 1}, who="t")
+    assert _r["ok"] is True and _r["attempts"] == 1
+    assert json.load(io.open(_p, encoding="utf-8")) == {"a": 1}
+
+
+def test_m49392_knife2_permission_retries_then_failed(tmp_path, monkeypatch):
+    """写入被拒 → 重试 3 次 → 落 failed，**原文件未破坏**。"""
+    import json
+    _p = str(tmp_path / "vl.json")
+    io.open(_p, "w", encoding="utf-8").write('{"old": "KEEP"}')
+
+    _calls = [0]
+    _real = os.replace
+
+    def _bad(_s, _d):
+        _calls[0] += 1
+        raise PermissionError(13, "Access is denied", _d)
+
+    monkeypatch.setattr(os, "replace", _bad)
+    _r = _pr().save_json_with_retry(_p, {"new": "X"}, who="t.fail")
+    monkeypatch.setattr(os, "replace", _real)
+
+    assert _r["ok"] is False
+    assert _r["attempts"] == 4, _r           # 1 首次 + 3 重试
+    assert _calls[0] == 4
+    # 原文件未破坏
+    assert json.load(io.open(_p, encoding="utf-8")) == {"old": "KEEP"}
+    # failed 落盘且载荷完整
+    _fp = _r["failed_path"]
+    assert _fp and os.path.isfile(_fp)
+    _row = json.loads(io.open(_fp, encoding="utf-8").read().strip().splitlines()[-1])
+    assert _row["payload"] == {"new": "X"}
+    assert _row["error_type"] == "PermissionError"
+    assert _row["path"] == _p
+
+
+def test_m49392_knife2_failed_is_append_not_overwrite(tmp_path, monkeypatch):
+    """failed 文件必须 **append**（第二次失败不覆盖第一次）。"""
+    _p = str(tmp_path / "x.json")
+
+    def _bad(_s, _d):
+        raise PermissionError(13, "denied", _d)
+
+    monkeypatch.setattr(os, "replace", _bad)
+    _r1 = _pr().save_json_with_retry(_p, {"n": 1}, who="t1")
+    _r2 = _pr().save_json_with_retry(_p, {"n": 2}, who="t2")
+    _fp = _r1["failed_path"]
+    assert _fp == _r2["failed_path"]
+    _lines = [l for l in io.open(_fp, encoding="utf-8").read().strip().splitlines() if l]
+    assert len(_lines) == 2, _lines
+
+
+def test_m49392_knife2_switch_off_single_attempt(tmp_path, monkeypatch):
+    """开关关 ⇒ 单次尝试、不写 failed 文件。"""
+    import config
+    _p = str(tmp_path / "y.json")
+    monkeypatch.setattr(config, "ENABLE_M49392_PERSIST_RETRY", False, raising=False)
+
+    def _bad(_s, _d):
+        raise PermissionError(13, "denied", _d)
+
+    monkeypatch.setattr(os, "replace", _bad)
+    _r = _pr().save_json_with_retry(_p, {"x": 1}, who="t.off")
+    assert _r["attempts"] == 1
+    assert _r["failed_path"] is None
+    assert not [f for f in os.listdir(str(tmp_path)) if ".failed_" in f]
+
+
+def test_m49392_knife2_two_call_sites_wired():
+    """两处写盘都必须走兜底。"""
+    _s = _read("nucleus/mnemosyne/verification_learning_hub.py")
+    assert _s.count("save_json_with_retry") >= 2, "lesson + verification 两处都要接"
+
+
+def test_m49392_knife2_config_default_on():
+    import config
+    assert config.ENABLE_M49392_PERSIST_RETRY is True, "数据安全兜底必须默认开"
+
+
+def test_m49392_knife2_stats_exposed():
+    _st = _pr().get_stats()
+    for _k in ("enabled", "retry_backoff_sec", "failed_suffix", "note"):
+        assert _k in _st
+    assert _st["retry_backoff_sec"] == [0.5, 1.0, 2.0]
+
+
 # ══════════ 刀4（P2）：断言缺前缀 · 规范收口 ══════════
 
 def _el():
