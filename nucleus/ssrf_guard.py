@@ -303,10 +303,33 @@ def validate_outbound_url(url: str,
                    level="debug")
         return False, "URL 解析失败"
 
+    # ---- ①b 长度上限（★493.94 裁决1 补3）----
+    if len(_raw) > 2048:
+        return False, f"URL 过长（{len(_raw)} > 2048）"
+
+    # ---- ①c 控制字符（★493.94 裁决1 补3）----
+    # 控制字符（0x00-0x1f、0x7f）在浏览器/urllib 里可能被截断或解释成别的语义
+    # （如 `%00` 之后的路径被忽略），是典型的解析器差异绕过面。
+    if any(ord(_ch) < 0x20 or ord(_ch) == 0x7f for _ch in _raw):
+        return False, "URL 含控制字符"
+
     # ---- ② 协议 ----
     _scheme = str(_p.scheme or "").lower()
     if _scheme not in _ALLOWED_SCHEMES:
         return False, f"不支持的协议: {_scheme or '<无>'}（仅允许 http/https）"
+
+    # ---- ②b 端口（★493.94 裁决1 补1）----
+    # 只允许默认端口（None）/ 80 / 443。非标端口（:8080/:0/:99999）一律拒——
+    # 内网服务大多跑在非标端口，放行等于给 SSRF 开侧门。
+    # 注意：`parsed.port` 对 `:99999` 会抛 ValueError（超出 0-65535），必须捕获。
+    try:
+        _port = _p.port
+    except ValueError as _e_port:
+        silent_exc(_e_port, where="ssrf_guard::validate_outbound_url.port",
+                   level="debug")
+        return False, "端口非法（超出 0-65535）"
+    if _port is not None and int(_port) not in (80, 443):
+        return False, f"拒绝非标端口: {_port}（只允许默认/80/443）"
 
     # ---- ③ userinfo ----
     # `https://zhihu.com@evil.example/` ⇒ username="zhihu.com", hostname="evil.example"
@@ -319,11 +342,36 @@ def validate_outbound_url(url: str,
     if not _host:
         return False, "缺少主机名"
 
+    # ---- ③b host 长度 / label / IDNA（★493.94 裁决1 补3）----
+    # 253 = DNS 全名上限；63 = 单 label 上限。超限的 host 在不同解析器里
+    # 行为不一致（截断/报错），是绕过面。
+    if len(_host) > 253:
+        return False, f"host 过长（{len(_host)} > 253）"
+    if _host.startswith(".") or _host.endswith("."):
+        return False, f"host 首尾有点号: {_host}"
+    for _label in _host.split("."):
+        if not (1 <= len(_label) <= 63):
+            return False, f"host label 长度非法（{len(_label)}）: {_label[:20]}"
+    # IDNA 编码：把 Unicode 域名转 punycode，失败即说明是畸形/伪造域名。
+    # 成功时**用 punycode 形态继续判定**（避免「Unicode 看起来像白名单」）。
+    try:
+        _host_ascii = _host.encode("idna").decode("ascii")
+    except (UnicodeError, UnicodeDecodeError) as _e_idna:
+        silent_exc(_e_idna, where="ssrf_guard::validate_outbound_url.idna",
+                   level="debug")
+        return False, "host IDNA 编码失败（畸形/伪造域名）"
+    if _host_ascii != _host:
+        _host = _host_ascii.lower()
+
     # ---- ④ IP 字面量 ----
     if _m49394_is_ip_literal(_host):
         return False, f"拒绝 IP 字面量: {_host}"
 
-    # ---- ⑤ 硬黑名单 ----
+    # ---- ⑤ 硬黑名单 + localhost（★493.94 裁决1 补2）----
+    # `localhost` / `foo.localhost` 必须硬拒：它按 RFC6761 恒解析到回环，
+    # 白名单若误配 `localhost` 就等于把回环放进来。
+    if _host == "localhost" or _host.endswith(".localhost"):
+        return False, f"拒绝 localhost: {_host}"
     if _host in _M49394_HARD_BLOCK_HOSTS:
         return False, f"拒绝云元数据/保留地址: {_host}"
 
