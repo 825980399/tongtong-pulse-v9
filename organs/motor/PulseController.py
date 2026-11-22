@@ -2871,6 +2871,19 @@ class PulseController(BasePulseOrgan):
                               source_organ="PulseController")
             return {"status": "blocked", "reason": "权限拒绝"}
 
+        # ★493.95 刀2（P0，H2S-04）：**三层守卫**（① 已在上面，这里补 ②③）。
+        #   ② validate_outbound_url —— 白名单/协议/端口/userinfo/IP字面量
+        #   ③ is_safe_http_url —— DNS + is_global（补 nip.io 这类解析到回环）
+        #   拒绝也写审计（沿用 B0 刀1 的 `_write_audit`）。
+        _m49395_ok, _m49395_why = self._m49395_outbound_allowed(
+            url, "open_url", reason_hint=reason)
+        if not _m49395_ok:
+            self._write_audit("open_url", url, "denied",
+                              detail=_m49395_why,
+                              reason="outbound_guard",
+                              source_organ="PulseController")
+            return {"status": "blocked", "reason": _m49395_why}
+
         # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
         self._operation_count += 1
         # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
@@ -3056,6 +3069,19 @@ class PulseController(BasePulseOrgan):
                               detail="权限拒绝", reason="permission_denied",
                               source_organ="PulseController")
             return {"status": "blocked", "reason": "权限拒绝"}
+
+        # ★493.95 刀2（P0，H2S-04）：**三层守卫**（① 已在上面，这里补 ②③）。
+        #   ② validate_outbound_url —— 白名单/协议/端口/userinfo/IP字面量
+        #   ③ is_safe_http_url —— DNS + is_global（补 nip.io 这类解析到回环）
+        #   拒绝也写审计（沿用 B0 刀1 的 `_write_audit`）。
+        _m49395_ok, _m49395_why = self._m49395_outbound_allowed(
+            url, "open_url", reason_hint=reason)
+        if not _m49395_ok:
+            self._write_audit("open_url", url, "denied",
+                              detail=_m49395_why,
+                              reason="outbound_guard",
+                              source_organ="PulseController")
+            return {"status": "blocked", "reason": _m49395_why}
 
         # ===== 异步线程检测：非主线程时提交到 Playwright 专用线程池执行 =====
         if threading.current_thread() is not threading.main_thread():
@@ -3938,6 +3964,75 @@ class PulseController(BasePulseOrgan):
             return re.search(regex, text) is not None
         except re.error:
             return pattern in text
+
+    # ══════════════════════════════════════════════════════════════════
+    # ★493.95 刀2（P0，H2S-04）：**出站 URL 三层守卫接线**
+    # ══════════════════════════════════════════════════════════════════
+    #
+    # 三层（**逐层都过才放行**，任一不过即拒 + 审计）：
+    #   ① `_check_permission(op, url)`  —— 总开关 + 命令黑名单（原有）
+    #   ② `validate_outbound_url(url)`  —— B0 刀2 的**白名单守卫**（静态）
+    #   ③ `is_safe_http_url(url)`       —— **DNS + is_global**（补 nip.io 这类
+    #      「域名解析到 127.0.0.1」的绕过；B0 静态层拦不住）
+    #
+    # 为什么必须叠 ③：B0 刀2 明确「静态不校验 DNS」，`127.0.0.1.nip.io`
+    # 在白名单含 `nip.io` 时会被静态层放行 —— 这里用 DNS 层补上。
+    #
+    # 回滚：`M49395_OUTBOUND_GUARD_WIRED=False` ⇒ 只走 ①（逐字回 B0 前行为）。
+
+    def _m49395_guard_wired(self) -> bool:
+        """★493.95 刀2：接线开关（默认 True；关 ⇒ 只走 `_check_permission`）。"""
+        try:
+            import config as _c
+            return bool(getattr(_c, "M49395_OUTBOUND_GUARD_WIRED", True))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseController::_m49395_guard_wired",
+                       level="debug")
+            return True
+
+    def _m49395_outbound_allowed(self, url: str, operation: str = "open_url",
+                                 reason_hint: str = "") -> tuple[bool, str]:
+        """★493.95 刀2：**出站 URL 三层守卫**（open_url / 深度搜索 / 有头浏览器共用）。
+
+        返回 `(是否放行, 拒绝原因)`。**拒绝时调用方负责写审计**（本函数不写，
+        避免「守卫自己写审计 → 审计又触发守卫」的递归面）。
+        """
+        _u = str(url or "").strip()
+        if not _u:
+            return False, "空 URL"
+
+        # ① 总开关 + 命令黑名单（原有行为，逐字保留）
+        if not self._check_permission(operation, _u):
+            return False, f"权限拒绝（{operation}）"
+
+        if not self._m49395_guard_wired():
+            # 回滚路径：只走 ①（与 B0 前完全一致）
+            return True, ""
+
+        # ② 白名单守卫（静态：协议/端口/userinfo/IP字面量/localhost/白名单）
+        try:
+            from nucleus.ssrf_guard import validate_outbound_url as _v
+            _ok2, _why2 = _v(_u)
+            if not _ok2:
+                return False, f"URL 白名单拒绝: {_why2}"
+        except Exception as _e2:  # noqa: BLE001
+            silent_exc(_e2, where="PulseController::_m49395_outbound_allowed.v",
+                       level="warning")
+            # 守卫自身异常 ⇒ **fail-closed**（安全方向正确，且留痕）
+            return False, f"白名单守卫异常: {type(_e2).__name__}"
+
+        # ③ DNS + is_global（补 nip.io 这类解析到回环的域名）
+        try:
+            from nucleus.ssrf_guard import is_safe_http_url as _s
+            _ok3, _why3 = _s(_u)
+            if not _ok3:
+                return False, f"DNS/公网校验拒绝: {_why3}"
+        except Exception as _e3:  # noqa: BLE001
+            silent_exc(_e3, where="PulseController::_m49395_outbound_allowed.s",
+                       level="warning")
+            return False, f"DNS 校验异常: {type(_e3).__name__}"
+
+        return True, ""
 
     # ========== 审计日志 ==========
 

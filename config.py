@@ -3108,7 +3108,17 @@ CONTROLLER_PERMISSION = {
     #
     # 回滚：删两键即回滚（本刀**不改变任何现有行为**——接线在 B1/H2S-04，
     #   当前 `_check_permission` / `_on_open_url` 都不读这两个键）。
-    "url_whitelist": [],
+    # ★493.95 刀2（H2S-04）：**最小起步白名单**（接线后必须非空，否则 open_url 全拒）。
+    #   这 5 个是星轨批准的最小集；后续按审计流量（`controller_audit.log`）
+    #   的真实 host 逐个增补。语义仍是「**未列即拒**」。
+    "url_whitelist": [
+        "baidu.com",
+        "bing.com",
+        "dogedoge.com",
+        "wikipedia.org",
+        "baike.baidu.com",
+    ],
+    # 黑优先于白；命中即拒
     "url_blacklist": [],
     # 网络可达性检测节点
     "network_check_hosts": [
@@ -9980,3 +9990,14 @@ ENABLE_M49392_LOCK_HOLDER_TRACE = True
 M49394_AUDIT_PERSIST_ENABLED = True
 #   单文件大小上限（字节），超过轮转到 <path>.1（只保 1 份历史）
 M49394_AUDIT_MAX_BYTES = 4194304
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.95 刀2（P0，H2S-04）：**出站 URL 三层守卫接线**开关
+# ═══════════════════════════════════════════════════════════════════
+#   三层：① _check_permission（总开关+命令黑名单，原有）
+#         ② validate_outbound_url（B0 刀2 白名单守卫，静态）
+#         ③ is_safe_http_url（DNS + is_global，补 nip.io 类绕过）
+#   True（默认）：open_url 与 _search_deep 都走三层，任一层不过即拒 + 审计。
+#   False：只走 ①（逐字回 B0 前行为）—— 回滚用。
+#   ⚠️ 前提：CONTROLLER_PERMISSION.url_whitelist 必须非空，否则 open_url 全拒。
+M49395_OUTBOUND_GUARD_WIRED = True
