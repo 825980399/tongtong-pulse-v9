@@ -328,3 +328,92 @@ def test_m49396_knife7_sensitive_query_still_redacted(tmp_path):
     assert "LEAK" not in _out and "ZZZ" not in _out
     assert "<redacted>" in _out
     assert "keep" in _out
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 刀4：来源标记（source_url / untrusted）
+# ══════════════════════════════════════════════════════════════════════
+
+def _node():
+    from nucleus.mnemosyne.PulseNode import PulseNode
+    return PulseNode
+
+
+def test_m49396_knife4_node_default_untrusted_false():
+    assert _node()("x").untrusted is False
+
+
+def test_m49396_knife4_node_explicit_untrusted():
+    _n = _node()("x", source_url="https://a.com/p", untrusted=True)
+    assert _n.untrusted is True
+    assert _n.source_url == "https://a.com/p"
+
+
+def test_m49396_knife4_node_roundtrip():
+    """`to_dict` / `from_dict` 往返保留 `untrusted` 与 `source_url`。"""
+    _n = _node()("x", source_url="https://a.com/p", untrusted=True)
+    _d = _n.to_dict()
+    assert _d["untrusted"] is True
+    _n2 = _node().from_dict(_d)
+    assert _n2.untrusted is True
+    assert _n2.source_url == "https://a.com/p"
+
+
+def test_m49396_knife4_old_snapshot_compat():
+    """旧快照（无 `untrusted` 键）⇒ 自动 False，不报错。"""
+    _n = _node()("x", source_url="https://a.com/p", untrusted=True)
+    _d = dict(_n.to_dict())
+    _d.pop("untrusted")
+    _n2 = _node().from_dict(_d)
+    assert _n2.untrusted is False
+
+
+def test_m49396_knife4_emit_digest_optional_params():
+    """`_emit_digest` 必须支持 source_url / untrusted 且默认空/False。"""
+    import inspect
+    from organs.motor.PulseController import PulseController
+    _p = inspect.signature(PulseController._emit_digest).parameters
+    assert "source_url" in _p and _p["source_url"].default == ""
+    assert "untrusted" in _p and _p["untrusted"].default is False
+
+
+def test_m49396_knife4_payload_only_when_present():
+    """空/False 时**不写** payload 键（保持旧 payload 逐字一致）。"""
+    _s = _read("organs/motor/PulseController.py")
+    assert 'if source_url:' in _s
+    assert '_payload["untrusted"] = True' in _s
+    # 不得无条件写（否则旧调用点 payload 变了）
+    assert '_payload["untrusted"] = bool(untrusted)' not in _s
+
+
+def test_m49396_knife4_stomach_reads_both_fields():
+    """PulseStomach 读两字段并透传给 `_do_digest`。"""
+    _s = _read("organs/body/PulseStomach.py")
+    assert 'payload.get("source_url"' in _s
+    assert 'payload.get("untrusted"' in _s
+    assert "source_url=node_source_url" in _s
+    assert "untrusted=node_untrusted" in _s
+
+
+def test_m49396_knife4_do_digest_signature():
+    import inspect
+    from organs.body.PulseStomach import PulseStomach
+    _p = inspect.signature(PulseStomach._do_digest).parameters
+    assert "source_url" in _p and _p["source_url"].default == ""
+    assert "untrusted" in _p and _p["untrusted"].default is False
+
+
+def test_m49396_knife4_web_path_marks_untrusted():
+    """web 抓取路径传 `untrusted=True` + `source_url`。"""
+    _s = _read("organs/motor/PulseController.py")
+    assert "source_url=url, untrusted=True" in _s
+
+
+def test_m49396_knife4_no_pollution_judgement():
+    """红线：只**标记**不**判定**（不得写 `quality_flag="polluted"`）。"""
+    _s = _read("organs/body/PulseStomach.py")
+    assert 'untrusted' in _s
+    # 不得因为 untrusted 就置 polluted
+    _i = _s.find("node_untrusted")
+    _seg = _s[_i:_i + 2000] if _i > 0 else ""
+    assert 'polluted' not in _seg, "untrusted 不得触发污染判定"

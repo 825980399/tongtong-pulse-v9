@@ -2990,6 +2990,7 @@ class PulseController(BasePulseOrgan):
             if web_content:
                 # ★任务C-4：网页抓取后即时提取发布时间（灰度关闭时返回 0.0）
                 self._emit_digest(web_content, f"controller.search:{reason or url}",
+                           source_url=url, untrusted=True,
                                   source_timestamp=self._extract_web_time(web_content, url))
 
             return {"status": "success", "url": url}
@@ -3741,7 +3742,17 @@ class PulseController(BasePulseOrgan):
         except Exception:
             return default
 
-    def _emit_digest(self, content: str, trigger_reason: str, source_timestamp: float = 0.0):
+    def _emit_digest(self, content: str, trigger_reason: str,
+                     source_timestamp: float = 0.0,
+                     source_url: str = "",
+                     untrusted: bool = False):
+        """把内容作为 digest 知识发出。
+
+        ★493.96 刀4（H2S-08）：**来源标记**（全部可选，向后兼容）。
+          · `source_url`：内容来自哪个 URL（网页抓取时有值，框架自构造为空）；
+          · `untrusted`：是否来自**外部不可信源**（网页=True、自构造=False）。
+        只**标记**不判定——供后续高/低信任分流，不做污染判定。
+        """
         safe_prefix = "深度搜索·知识学习"
         _payload = {
             "content": f"[{safe_prefix}] {content[:2000]}",
@@ -3753,6 +3764,11 @@ class PulseController(BasePulseOrgan):
         # ★任务C-4：仅在提取到网页时间时附带字段（未提取到时 payload 与改造前一致）
         if float(source_timestamp or 0.0) > 0:
             _payload["source_timestamp"] = float(source_timestamp)
+        # ★493.96 刀4：来源标记（**空/False 时不写**，保持旧 payload 逐字一致）
+        if source_url:
+            _payload["source_url"] = str(source_url)[:500]
+        if untrusted:
+            _payload["untrusted"] = True
         self._emit(DigestEvent.KNOWLEDGE, _payload, priority=3, layer="L2")
 
     def _fallback_single_search(self, url: str, reason: str, payload: dict) -> dict[str, Any]:

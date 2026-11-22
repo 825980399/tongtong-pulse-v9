@@ -109,6 +109,7 @@ class PulseNode:
                  abstraction: float = 0.0,
                  space_path: str = "/",
                  source_url: str = "",
+                 untrusted: bool = False,
                  _restore: bool = False):
         """
         创建一个脉冲知识节点。
@@ -126,6 +127,9 @@ class PulseNode:
             abstraction: 抽象度 0.0-1.0
             space_path: 知识树空间路径
             source_url: 来源URL（R1新增，可追溯，空串表示无外部来源）
+            untrusted: ★493.96 刀4：内容来自**外部不可信源**（网页抓取）标记。
+                       只**标记**不判定——`quality_flag="polluted"` 是污染扫描器语义，
+                       两者不要混用（本字段供后续高/低信任分流用）。
         """
         # ===== 核心标识 =====
         if _restore:
@@ -167,6 +171,8 @@ class PulseNode:
         self.space_path = space_path
         self.state = "active"                 # active / dormant / locked
         self.source_organ = source_organ
+        # ★493.96 刀4：外部来源标记（默认 False，旧快照自动 False）
+        self.untrusted = bool(untrusted)
         self.source_url = self._sanitize_source_url(source_url)  # ★R1：来源URL结构化标记（脏数据清洗）
         self.trigger_reason = ""              # 触发原因（首次创建时为空）
         # 第290批 刀1：想象加冕——来源类型（imagination/observation/...）与验证状态（hypothesis/verified）
@@ -336,6 +342,8 @@ class PulseNode:
         if _blanked and _keep:
             _m80_blanked_warn()
         return {
+            # ★493.96 刀4：外部不可信标记（`to_dict/from_dict` 往返保留）
+            "untrusted": bool(getattr(self, "untrusted", False)),
             "node_id": self.node_id,
             "value": (_keep.get("value") if (_blanked and _keep) else self.value),
             "keywords": self.keywords,
@@ -423,6 +431,9 @@ class PulseNode:
             importance=data.get("importance", cls.IMPORTANCE_C),
             abstraction=data.get("abstraction", 0.0),
             space_path=data.get("space_path", "/"),
+            source_url=data.get("source_url", ""),
+            # ★493.96 刀4：旧快照无 `untrusted` ⇒ 自动 False（向后兼容）
+            untrusted=bool(data.get("untrusted", False)),
             _restore=True,  # 恢复模式：跳过冗余哈希和清洗
         )
         node.node_id = data.get("node_id", node.node_id)

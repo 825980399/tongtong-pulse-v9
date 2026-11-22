@@ -348,6 +348,10 @@ class PulseStomach(BasePulseOrgan):
         # 第290批 刀1：想象加冕——读取来源类型与验证状态（仅想象 emit 会带）
         node_source = payload.get("source", "")
         node_verification_status = payload.get("verification_status", "")
+        # ★493.96 刀4（H2S-08）：读**来源标记**（旧 payload 无这两字段 ⇒ 默认空/False，
+        #   不报错、不改变任何既有字段）。
+        node_source_url = str(payload.get("source_url", "") or "")[:500]
+        node_untrusted = bool(payload.get("untrusted", False))
 
         if not content:
             return {"status": "skipped", "reason": "空内容"}
@@ -446,6 +450,9 @@ class PulseStomach(BasePulseOrgan):
             source_time=source_time,
             source=node_source,
             verification_status=node_verification_status,
+            # ★493.96 刀4：来源标记透传（旧 payload ⇒ 空/False）
+            source_url=node_source_url,
+            untrusted=node_untrusted,
         )
 
     def _do_digest(self, content: str, source_organ: str, trigger_reason: str,
@@ -454,7 +461,9 @@ class PulseStomach(BasePulseOrgan):
                    source_timestamp: float = 0.0,
                    source_time: float = 0.0,
                    source: str = "",
-                   verification_status: str = "") -> dict[str, Any]:
+                   verification_status: str = "",
+                   source_url: str = "",
+                   untrusted: bool = False) -> dict[str, Any]:
         """执行知识消化（核心逻辑，可在异步线程中运行）"""
         # ===== 243批 档一：子代理通电观测窗（零行为探针） =====
         # 把消化任务作为子代理潜在调用方登记：开关不翻（ENABLE_SUBAGENT_RUNNER 仍 False），
@@ -993,6 +1002,9 @@ class PulseStomach(BasePulseOrgan):
             importance=adjusted_importance,
             abstraction=adjusted_abstraction,
             space_path=space_path,
+            # ★493.96 刀4：来源标记（默认空/False ⇒ 框架自构造内容不带标记）
+            source_url=source_url,
+            untrusted=untrusted,
         )
         node.trigger_reason = trigger_reason
 
