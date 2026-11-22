@@ -1366,12 +1366,30 @@ class AdaptiveFrequencyController:
         try:
             import logging
             _logger = logging.getLogger("pulse.module.runtime_metrics")
+            # ★493.92 刀3（P1）：**`duration=-s` 负值显示修复**。
+            #
+            # 根因不是「时间戳算负」（`:1344` 已有 `max(0.0, ...)` 保护），
+            # 而是**格式串把 None 渲染成了负数形态**：
+            #   旧：`_fmt = "... duration=%ss 因=%s"`，`duration_s=None` 时
+            #       值位填 `"-"` ⇒ 拼出 `duration=-s`（看着像负数，实际是「无时长」）。
+            # 修法（任务书要求：`pause` 时刻无时长则打印 `duration=进行中`）：
+            #   · `None` ⇒ `duration=进行中`（暂停/观察类，尚未结束，无时长可言）；
+            #   · 有值 ⇒ `duration=1370.5s`（单位由值自带，**不再在格式串里写死 `s`**）；
+            #   · 负数（理论不该出现）⇒ 归零并标注 `(clamped)`，不静默藏起来。
+            _dur = _rec["duration_s"]
+            if _dur is None:
+                _dur_txt = "进行中"
+            else:
+                _dv = float(_dur)
+                if _dv < 0:
+                    _dur_txt = "0s(clamped)"
+                else:
+                    _dur_txt = f"{_dv:g}s"
             _fmt = ("[自适应降频] %s scope=%s name=%s %s→%s"
-                    " duration=%ss 因=%s")
+                    " duration=%s 因=%s")
             _msg = _fmt % (_rec["event"], _rec["scope"], _rec["name"],
                            _rec["from_level"] or "-", _rec["to_level"] or "-",
-                           _rec["duration_s"] if _rec["duration_s"] is not None else "-",
-                           _rec["reason"] or "-")
+                           _dur_txt, _rec["reason"] or "-")
             # 解除类事件用 INFO（要能在常规日志里看到），暂停类用 WARNING
             if _rec["event"] == "pause":
                 _logger.warning(_msg)
