@@ -36,6 +36,16 @@ _EXHAUSTED = "exhausted"
 _RATE_LIMITED = "rate_limited"
 _AUTH_FAILED = "auth_failed"
 _DEAD = "dead"
+#: ★493.93 刀1（P0）：**人工下线**（区别于 `dead`）。
+#:   `dead` = 连续 3 月探测失败（客观证据）；`retired` = 人工裁决下线
+#:   （如 493.90 刀5 的 `bailian-deepseek-v41-flash`：0/21 成功、content 恒空）。
+#:
+#:   为什么必须单独一个状态、且**不能被 smoke 归一恢复**：
+#:   `retired` 是**人的决定**，不是「额度暂时没了」——smoke 探测只要 HTTP 200
+#:   就会把 `exhausted/dead` 归一成 `ok`（493.81 刀3），但人工下线的渠道
+#:   **即使探针通了也不该自动复活**（可能是模型行为不可用，如 content 恒空）。
+#:   恢复只能靠人工把状态改回 `ok`。
+_RETIRED = "retired"
 
 
 def _cfg(name: str, default: Any) -> Any:
@@ -220,6 +230,11 @@ def mark_http_error(name: str, status_code: int,
             _load_locked()
             _r = _row_locked(str(name))
             _now = time.time()
+            # ★493.93 刀1（P0）：**`retired` 不被任何 HTTP 状态改写**。
+            #   人工下线的渠道即使偶尔返回 429/401，也仍保持 `retired`
+            #   （否则一次 429 就把它降级成「限流」，到期自动复活）。
+            if str(_r.get("state") or "") == _RETIRED:
+                return dict(_r)
             _r["last_error"] = str(error_type or status_code)
             if status_code == 429:
                 _r["state"] = _RATE_LIMITED
@@ -248,6 +263,43 @@ def mark_http_error(name: str, status_code: int,
         return None
 
 
+def mark_retired(name: str, reason: str = "") -> dict | None:
+    """★493.93 刀1（P0）：**人工下线**某渠道（走内存 + 落盘，活体立即生效）。
+
+    为什么必须走这个 API 而**不是直接改磁盘文件**：
+    活体进程 `_LOADED=True` 后**不再读盘**，`_STATES` 内存里仍是旧状态；
+    任何后续 `_save_locked()` 都会用内存值**覆盖磁盘** —— 这正是 493.90 刀5
+    把文件改成 `retired` 后**又被写回 `exhausted`** 的病根
+    （与 493.79/493.80「声称已刷新但文件没变」同源）。
+
+    语义：
+      · 置 `state="retired"` + `retired_reason` + `retired_at`；
+      · **保留** `fail_count` / `last_error`（历史证据，不归零）；
+      · `next_revive_at=0.0`（retired 不依赖到期时间复活，靠人工）；
+      · 之后 `mark_success` / `mark_http_error` 一律**不改它**（已加保护）；
+      · `filter_candidates` 会跳过它（刀1 核心）。
+
+    恢复：调 `mark_success(name)` 之外，需人工把 `state` 改回 `ok`
+    （本函数不提供「复活」API —— 下线是人的决定，恢复也该是）。
+    """
+    if not persist_on():
+        return None
+    try:
+        with _LOCK:
+            _load_locked()
+            _r = _row_locked(str(name))
+            _r["state"] = _RETIRED
+            _r["retired_reason"] = str(reason or "")[:300]
+            _r["retired_at"] = round(time.time(), 3)
+            _r["next_revive_at"] = 0.0
+            # 保留 fail_count / last_error（不归零，作历史证据）
+            _save_locked()
+            return dict(_r)
+    except Exception as _e:
+        silent_exc(_e, where="m491_channel_state::mark_retired", level="debug")
+        return None
+
+
 def mark_success(name: str) -> None:
     """调用成功 → 恢复 ok 并清零计数（不置顶、不动 priority）。"""
     if not persist_on():
@@ -256,6 +308,13 @@ def mark_success(name: str) -> None:
         with _LOCK:
             _load_locked()
             _r = _row_locked(str(name))
+            # ★493.93 刀1（P0）：**`retired` 不因成功而复活**。
+            #   `retired` 是**人工裁决下线**（不是额度问题）；一次「成功」
+            #   不能推翻人的决定——v41-flash 的失败形态正是「HTTP 200 但
+            #   content 恒空」，上层若按 HTTP 码判 success，自动复活会立刻
+            #   又烧一轮配额。恢复只能人工把状态改回 `ok`。
+            if str(_r.get("state") or "") == _RETIRED:
+                return                  # ★人工下线：成功也不复活
             _r.update({"state": _OK, "fail_count": 0, "next_revive_at": 0.0,
                        "probe_fail_months": 0, "last_error": ""})
             _save_locked()
@@ -286,7 +345,14 @@ def state_of(name: str) -> str:
 
 
 def filter_candidates(candidates: list) -> list:
-    """491-3 选路接线：跳过 exhausted/dead/auth_failed/未到期 rate_limited。
+    """491-3 选路接线：跳过 exhausted/dead/auth_failed/未到期 rate_limited/**retired**。
+
+    ★493.93 刀1（P0，补 493.90 刀5 未闭环）：**`retired` 此前不被跳过**——
+    493.90 刀5 把 `bailian-deepseek-v41-flash` 标了 `state="retired"`，
+    但本函数的跳过集合只有 4 个状态，**不含 `retired`** ⇒ 491-3 选路链
+    仍会调用这条死渠道（0/21 成功、content 恒空），白烧配额与延迟。
+    现在把 `_RETIRED` 加入跳过集合，**不改任何渠道定义**（name/priority/
+    model/enabled 逐字不动），只在「状态消费」层跳过。
 
     关开关时**原样返回**（逐字回改前），且不读状态文件。
     """
@@ -297,7 +363,7 @@ def filter_candidates(candidates: list) -> list:
         for _c in candidates or []:
             _name = str(_c.get("name", "")) if isinstance(_c, dict) else ""
             if _name and state_of(_name) in (
-                    _EXHAUSTED, _DEAD, _AUTH_FAILED, _RATE_LIMITED):
+                    _EXHAUSTED, _DEAD, _AUTH_FAILED, _RATE_LIMITED, _RETIRED):
                 continue
             _out.append(_c)
         return _out
