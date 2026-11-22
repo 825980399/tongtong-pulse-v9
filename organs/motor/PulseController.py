@@ -2147,26 +2147,80 @@ class PulseController(BasePulseOrgan):
 
     # [批次4·深度体检][MAINT-2] 空白名单默认拒绝
     def _check_domain_permission(self, url: str) -> bool:
-        """域名黑白名单检查"""
+        """域名黑白名单检查（★493.95 刀1 加固，H2S-06）。
+
+        ### 修掉的 3 个缺陷（B0 批挂账的 3 个 xfail）
+
+        | # | 改前 | 后果 |
+        |---|---|---|
+        | **H32 通配绕过** | `url.split("/")[2]` 取 host + `_wildcard_match` 用 `re.search` 子串 | `*baidu.com*` 放行 `baidu.com.evil` |
+        | **userinfo 绕过** | 同上，`http://baidu.com@evil/` 的 `split("/")[2]` = `baidu.com@evil` | 通配命中「看起来像白名单」 |
+        | **空 host 绕过** | 无 scheme ⇒ `domain=""`，`re.search('[^/\\\\]*','')` **匹配空串** | 通配白名单放行没有 host 的畸形 URL |
+
+        ### 改后（三条一起修）
+
+        · `urlparse(url).hostname` 取 host（**不用** `split`）；
+        · 显式拒 **userinfo**（`username`/`password` 非 None）；
+        · 显式拒 **空 host**；
+        · 白/黑匹配改用 `hostname`，语义与 B0 的 `_m49394_host_in_list` **完全一致**
+          （**精确 host 或 `.suffix` 点边界**，禁 `re.search` 子串）；
+        · 兼容既有配置里的 `*` 通配写法：`"*.duckduckgo.com"` / `"*baidu.com*"`
+          归一成 `duckduckgo.com` / `baidu.com` 后再按点边界匹配
+          —— **注意这会让 `*baidu.com*` 不再放行 `baidu.com.evil`**（这正是修复目的）。
+        """
+        _raw = str(url or "").strip()
+        if not _raw:
+            self._log(LogLevel.WARNING, "域名检查：空 URL，默认拒绝")
+            return False
+
+        # ---- ① hostname（不是 split）----
         try:
-            domain = url.split("/")[2] if "://" in url else ""
-        except IndexError as e:
-            silent_exc(e, where="organs.motor.PulseController::_check_domain_permission L1997", level="debug")
+            from urllib.parse import urlparse as _m49395_up
+            _p = _m49395_up(_raw)
+        except ValueError as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseController::_check_domain_permission.parse",
+                       level="debug")
+            return False
+
+        # ---- ② 拒 userinfo（`https://baidu.com@evil/`）----
+        if _p.username is not None or _p.password is not None:
+            self._log(LogLevel.WARNING,
+                      f"域名检查：拒绝含 userinfo 的 URL（{_raw[:120]}）")
+            return False
+
+        _domain = str(_p.hostname or "").strip().lower().rstrip(".")
+        # ---- ③ 拒空 host / 畸形 URL（无 scheme、只有路径等）----
+        if not _domain:
+            self._log(LogLevel.WARNING,
+                      f"域名检查：无 host 的畸形 URL，默认拒绝（{_raw[:120]}）")
+            return False
+
+        def _match(_patterns) -> bool:
+            """★点边界匹配（与 B0 `_m49394_host_in_list` 同语义）。
+
+            先把配置里的 `*`/`*.` 前缀归一，再用「精确 host 或 `.suffix`」判定。
+            """
+            for _pat in (_patterns or ()):
+                _pp = str(_pat or "").strip().lower().lstrip("*").lstrip(".")
+                # 尾部通配（`baidu.com*`）同样归一成 host 后缀
+                _pp = _pp.rstrip("*").rstrip(".")
+                if not _pp:
+                    continue
+                if _domain == _pp or _domain.endswith("." + _pp):
+                    return True
             return False
 
         blacklist = self._get_headless_config("domain_blacklist", [])
-        for pattern in blacklist:
-            if self._wildcard_match(pattern, domain.lower()):
-                return False
-
-        whitelist = self._get_headless_config("domain_whitelist", [])
-        # ★MAINT-2修复: 域名白名单为空时默认拒绝（与 URL/文件检查一致，fail-closed），
-        #   原逻辑默认放行，存在安全配置遗漏时任意域名可被访问
-        if not whitelist:
-            self._log(LogLevel.WARNING, f"域名白名单为空，默认拒绝访问: {domain}")
+        if _match(blacklist):
             return False
 
-        return any(self._wildcard_match(pattern, domain.lower()) for pattern in whitelist)
+        whitelist = self._get_headless_config("domain_whitelist", [])
+        # ★MAINT-2修复（保留）：域名白名单为空时默认拒绝（fail-closed）
+        if not whitelist:
+            self._log(LogLevel.WARNING, f"域名白名单为空，默认拒绝访问: {_domain}")
+            return False
+
+        return _match(whitelist)
 
     def _close_headless_browser(self):
         """关闭无头浏览器实例。

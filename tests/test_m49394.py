@@ -247,37 +247,33 @@ def test_m49394_check_domain_malformed_url_no_crash():
     assert _c._check_domain_permission("not-a-url") is False
 
 
-@pytest.mark.xfail(strict=True,
-                   reason="★实测发现的第 2 个 H32 同类缺陷（本批不冒充已修）："
-                          "`not-a-url` 之类无 scheme 输入使 `domain=\"\"`，"
-                          "而 `_wildcard_match('*', '')` 的 `re.search('[^/\\\\]*','')` "
-                          "**匹配空串** ⇒ 通配白名单会把「没有 host 的畸形 URL」"
-                          "判为命中并放行。B3 批修（应在 domain 为空时直接拒）。")
-def test_m49394_check_domain_empty_host_with_wildcard_bypass_xfail():
+def test_m49394_check_domain_empty_host_bypass_fixed():
+    """★493.95 刀1 已修（原 B0 xfail 转绿）：无 host 的畸形 URL 一律拒。"""
     _c = _ctl(headless={"domain_whitelist": ["*"]})
-    # 期望「拒」（无 host 不该被任何白名单命中），实际「放行」⇒ xfail
     assert _c._check_domain_permission("not-a-url") is False
+    assert _c._check_domain_permission("") is False
+    assert _c._check_domain_permission("///") is False
 
 
-@pytest.mark.xfail(strict=True,
-                   reason="★H32 绕过真实存在：`_check_domain_permission` 用 "
-                          "`url.split('/')[2]` 取 host + `_wildcard_match` 用 "
-                          "`re.search` 子串匹配 ⇒ `*baidu.com*` 会放行 "
-                          "`baidu.com.evil`。B3 批清理（本批**不冒充已修**）")
-def test_m49394_check_domain_h32_wildcard_bypass_xfail():
+def test_m49394_check_domain_h32_wildcard_bypass_fixed():
+    """★493.95 刀1 已修（原 B0 xfail 转绿）：通配不再放行 `baidu.com.evil`。
+
+    改法：`split("/")[2]` → `urlparse().hostname`；`re.search` 子串 →
+    **精确 host 或 `.suffix` 点边界**（`*baidu.com*` 归一成 `baidu.com`）。
+    """
     _c = _ctl(headless={"domain_whitelist": ["*baidu.com*"]})
-    # 期望「拒」（evil 域不该过），实际会「放行」⇒ xfail
     assert _c._check_domain_permission("http://baidu.com.evil/") is False
+    # 正常子域仍要放行（不能修过头）
+    assert _c._check_domain_permission("https://www.baidu.com/") is True
 
 
-@pytest.mark.xfail(strict=True,
-                   reason="★H32 同类：`split('/')[2]` 对 "
-                          "`http://evil/baidu.com/x` 取到 'evil'（正确），"
-                          "但对 userinfo 形态 `http://baidu.com@evil/` 取到 "
-                          "'baidu.com@evil' ⇒ 通配 `*baidu.com*` 会放行。B3 修")
-def test_m49394_check_domain_userinfo_bypass_xfail():
+def test_m49394_check_domain_userinfo_bypass_fixed():
+    """★493.95 刀1 已修（原 B0 xfail 转绿）：userinfo 形态显式拒绝。"""
     _c = _ctl(headless={"domain_whitelist": ["*baidu.com*"]})
     assert _c._check_domain_permission("http://baidu.com@evil.example/") is False
+    # 真实 host 是 evil.example，即便白名单写成 baidu.com 也不许过
+    _c2 = _ctl(headless={"domain_whitelist": ["baidu.com"]})
+    assert _c2._check_domain_permission("http://baidu.com@evil.example/") is False
 
 
 # ---- _check_file_permission（3809-3846）----
