@@ -3067,15 +3067,12 @@ CONTROLLER_PERMISSION = {
         r"**\.env",
         r"**\password*",
     ],
-    # 文件写入白名单（仅允许在此范围内写入）
-    "write_whitelist": [
-        os.path.join(_PROJECT_ROOT, "workspace"),
-    ],
-    # 软件启动白名单（仅允许启动列表内程序）
+    # ★493.95 刀6（H2S-09）：**已移除 `write_whitelist`**（全仓 runtime 0 引用，
+    #   属「纸面门禁」）。活账已记「B6 重新引入」——真正接线时再补，届时必须带消费点。
+    # ★493.95 刀6（H2S-09）：**已删 `explorer.exe` / `cmd.exe`**（runtime 0 引用）。
+    #   保留 `notepad.exe` 并标注未接线（B5 接线前不得当"已生效门禁"）。
     "app_whitelist": [
-        "notepad.exe",
-        "explorer.exe",
-        "cmd.exe",
+        "notepad.exe",          # UNWIRED (B5)：当前无消费点，勿当已生效
     ],
     # 危险命令黑名单（永久拦截）
     "command_blacklist": [
@@ -3121,7 +3118,7 @@ CONTROLLER_PERMISSION = {
     "preferred_browser_path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
     "operation_cooldown_seconds": 15,
     "max_url_opens_per_hour": 30,
-    "full_system_access": False,
+    # ★493.95 刀6：**已移除 `full_system_access`**（runtime 0 引用）
     "max_file_read_bytes": 80000,
     "audit_log_path": "data/monitor/controller_audit.log",
     # ===== 深度搜索配置 =====
@@ -4219,12 +4216,17 @@ HEADLESS_BROWSER = {
     "headless_owner_thread_mode": True,
 
     # ── 资源拦截风控 ──
-    "block_media": True,
-    "block_third_party_track": True,
-    "block_auto_download": True,
+    # ★493.95 刀6（H2S-09）：**已移除 `block_media` / `block_third_party_track` /
+    #   `block_auto_download`**（全仓 runtime 0 引用）。其中 `block_auto_download`
+    #   是最危险的假保证——配置写着 True 但**没有任何代码执行它**，
+    #   会让人误以为「自动下载已被拦截」。真正需要时按 B6 立项接消费点。
 
     # ── 域名安全风控 ──
     "domain_whitelist": [
+        # ★493.95 刀4（H2S-19，烛微方案 A）：DuckDuckGo 与国际引擎一致性——
+        #   它此前**只在黑名单**里（导致「引擎列表 vs 黑名单」自相矛盾）。
+        #   现移入白名单（保留该引擎），并从黑名单删除（见下）。
+        "*.duckduckgo.com",
         "*.bing.com", "*.dogedoge.com", "*.baidu.com",
         "zhihu.com", "*.zhihu.com",
         "csdn.net", "*.csdn.net",
@@ -4239,7 +4241,9 @@ HEADLESS_BROWSER = {
         "gov.cn", "*.gov.cn",
     ],
     "domain_blacklist": [
-        "*.duckduckgo.com", "pay.*", "admin.*", "login.*",
+        # ★493.95 刀4：**已删 `*.duckduckgo.com`**（它同时在国际引擎列表里，
+        #   黑名单会把它自己的引擎拒掉）。其余保持原顺序不变。
+        "pay.*", "admin.*", "login.*",
         "*.facebook.com", "*.twitter.com", "*.instagram.com",
     ],
 
@@ -4260,7 +4264,6 @@ HEADLESS_BROWSER = {
     "stealth_args": [
         "--disable-blink-features=AutomationControlled",
         "--disable-dev-shm-usage",
-        "--no-sandbox",
     ],
     "human_behavior": {
         "think_time_min": 0.5,
