@@ -2248,14 +2248,33 @@ class PulseController(BasePulseOrgan):
             return False
 
         def _match(_patterns) -> bool:
-            """★点边界匹配（与 B0 `_m49394_host_in_list` 同语义）。
+            """★点边界匹配（与 B0 `_m49394_host_in_list` 同语义）+ **前缀通配**。
 
-            先把配置里的 `*`/`*.` 前缀归一，再用「精确 host 或 `.suffix`」判定。
+            ### 两种模式（★493.96 刀1 补回前缀通配）
+
+            | 配置形态 | 语义 | 例 |
+            |---|---|---|
+            | `pay.*`（**前缀通配**） | 命中 `pay` 与 `pay.xxx` | `pay.bing.com` ✅、`pay.com` ✅ |
+            | `*.bing.com` / `bing.com` / `*bing.com*`（**后缀/点边界**） | 命中 `bing.com` 与其子域 | `www.bing.com` ✅、`bing.com.evil` ❌ |
+
+            **为什么必须分两支**（493.95 刀1 的回归）：
+            原实现把所有 `*` 一律当「通配符」剥掉 ⇒ `pay.*` 被归一成 `pay`，
+            再按「精确 host 或 `.suffix`」匹配 ⇒ `pay.bing.com`.endswith(".pay") = False
+            ⇒ **前缀黑名单完全失效**（`pay.bing.com` 被白名单放行）。
+            `pay.*` 的语义是「**以 pay. 开头的子域**」——方向与 `*.bing.com` **相反**，
+            必须单独一支，不能共用「`.suffix`」逻辑。
             """
             for _pat in (_patterns or ()):
-                _pp = str(_pat or "").strip().lower().lstrip("*").lstrip(".")
-                # 尾部通配（`baidu.com*`）同样归一成 host 后缀
-                _pp = _pp.rstrip("*").rstrip(".")
+                _pp = str(_pat or "").strip().lower()
+                # ---- ① 前缀通配：`pay.*` ⇒ 拦 `pay` 与 `pay.example.com` ----
+                if _pp.endswith(".*"):
+                    _prefix = _pp[:-2].strip().lstrip("*").lstrip(".").rstrip(".")
+                    if _prefix and (_domain == _prefix
+                                    or _domain.startswith(_prefix + ".")):
+                        return True
+                    continue
+                # ---- ② 后缀/点边界：`*.bing.com` / `bing.com` / `*bing.com*` ----
+                _pp = _pp.lstrip("*").lstrip(".").rstrip("*").rstrip(".")
                 if not _pp:
                     continue
                 if _domain == _pp or _domain.endswith("." + _pp):
