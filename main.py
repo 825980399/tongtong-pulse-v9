@@ -2576,10 +2576,19 @@ class PulseFramework:
                  cond_ids_new, rolled_back}`
         """
         import os as _os
+        import time as _t92                    # ★493.93 刀3：elapsed_ms
+        _t0_92 = _t92.perf_counter()
         _res: dict = {"ok": False, "reason": "", "organ": str(name),
                       "old_pid": None, "new_pid": None, "gen": None,
                       "registry_ok": False, "cond_ids_old": 0,
-                      "cond_ids_new": 0, "rolled_back": False}
+                      "cond_ids_new": 0, "rolled_back": False,
+                      # ★493.93 刀3（P1，补 493.92 刀6 的判据缺失）：
+                      #   器官是**同进程对象** ⇒ `old_pid == new_pid == os.getpid()`
+                      #   恒等，单靠 pid **无法区分「真崩重建」与「被长任务锁住」**。
+                      #   真正能证明「是新对象」的是 `id(instance)`（同进程内唯一）。
+                      #   所以补 `old_gen` / `new_gen`（拆自 `gen`）与 `elapsed_ms`。
+                      "old_gen": None, "new_gen": None,
+                      "elapsed_ms": None}
         _name = str(name or "").strip()
         if not _name:
             _res["reason"] = "empty_name"
@@ -2595,6 +2604,7 @@ class PulseFramework:
         _res["old_pid"] = int(_os.getpid())      # 器官在**本进程**内，pid 同进程
         # 旧实例的「代际标识」：实例 id + 创建序号（pid 不变时用于证明是**新对象**）
         _res["gen"] = f"old:{id(_old)}"
+        _res["old_gen"] = f"old:{id(_old)}"      # ★493.93 刀3
         _specs = getattr(self, "_organ_specs", None) or {}
         _spec = _specs.get(_name)
         if _spec is None:
@@ -2631,6 +2641,7 @@ class PulseFramework:
             _res["registry_ok"] = bool(_organs.get(_name) is _new and _new_ids)
             _res["new_pid"] = int(_os.getpid())
             _res["gen"] = f"{_res['gen']} -> new:{id(_new)}"
+            _res["new_gen"] = f"new:{id(_new)}"   # ★493.93 刀3
             _res["ok"] = bool(_res["registry_ok"] and id(_new) != id(_old))
             if not _res["ok"]:
                 _res["reason"] = "rebuilt_but_registry_check_failed"
@@ -2654,6 +2665,13 @@ class PulseFramework:
                       f"[493.81 K1a] {_name} 真重建成功："
                       f"cond_ids {_res['cond_ids_old']}→{_res['cond_ids_new']}，"
                       f"gen={_res['gen']}")
+        # ★493.93 刀3：重建总耗时（区分「慢 vs 崩」的关键判据）
+        try:
+            _res["elapsed_ms"] = round(
+                (_t92.perf_counter() - _t0_92) * 1000.0, 2)
+        except Exception as _e_el:  # noqa: BLE001
+            silent_exc(_e_el, where="main.py::restart_organ.elapsed",
+                       level="debug")
         return _res
 
     # ========================================================================

@@ -336,8 +336,19 @@ class PulseEmergencyHandler(BasePulseOrgan):
                 except Exception as _e_rd:  # noqa: BLE001
                     silent_exc(_e_rd, where="PulseEmergencyHandler::k1a.read",
                                level="debug")
-            _rows.append({"ts": round(time.time(), 3),
-                          "alarm": "organ_failure", **_out})
+            # ★493.93 刀3（P1，补 493.92 刀6 判据缺失）：**落盘前兜底补齐 6 个判据字段**。
+            #   `restart_organ` 正常返回时已含这 6 个键；但下面三种早退路径
+            #   （`framework_handle_unavailable` / `framework_has_no_restart_organ` /
+            #   `restart_organ` 抛异常）里 `_out` 只有 `{ok, reason, organ}`
+            #   ⇒ 落盘会**缺字段**，事后看 `recovery_result.json` 无法区分
+            #   「真崩重建」与「被长任务锁住」。这里统一补 None，保证 schema 稳定。
+            _m49393_row = {"ts": round(time.time(), 3),
+                           "alarm": "organ_failure"}
+            _m49393_row.update(_out if isinstance(_out, dict) else {})
+            for _k93 in ("old_pid", "new_pid", "old_gen", "new_gen",
+                         "registry_ok", "elapsed_ms"):
+                _m49393_row.setdefault(_k93, None)
+            _rows.append(_m49393_row)
             # ★493.85 刀5（活账 #30）：**原子写**——旧实现裸 `open("w")`，
             #   写到一半崩/被杀会把 recovery_result.json 截成半个 JSON（下次读直接失败）。
             #   改用项目已有 `safe_write_json`（tmp + os.replace，失败返回 False 不抛）。
