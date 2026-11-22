@@ -253,7 +253,8 @@ def _m49394_is_ip_literal(host: str) -> bool:
 
 def validate_outbound_url(url: str,
                           whitelist=None,
-                          blacklist=None) -> tuple[bool, str]:
+                          blacklist=None,
+                          enforce_whitelist: bool = True) -> tuple[bool, str]:
     """★493.94 刀2（P0，H2S-02）：**统一出站 URL 校验**（所有「打开/抓取」出口唯一守门）。
 
     返回 `(是否允许, 拒绝原因)`——与 `is_safe_http_url` 同签名，便于 B1 接线时直接替换。
@@ -378,6 +379,23 @@ def validate_outbound_url(url: str,
     # ---- ⑥ 黑名单（黑优先于白）----
     if _m49394_host_in_list(_host, _bl):
         return False, f"命中黑名单: {_host}"
+
+    # ---- ⑥.5 ★493.96 刀2：搜索/抓取路径**跳过白名单**（只做 ①-⑥ SSRF 静态检查）----
+    #
+    # 为什么需要：`url_whitelist` 只有 5 个起步域，但**搜索入口**
+    # （sogou/google/lite.duckduckgo）和**深度搜索的文章链接**是**任意域**
+    # ⇒ 白名单 fail-closed 会把它们**全拒**（刀2 的断流）。
+    #
+    # 语义边界（必须说清）：
+    #   · `enforce_whitelist=True`（默认，用于 `open_url`）：
+    #     「用户可控的出站打开」⇒ 必须白名单，未列即拒；
+    #   · `enforce_whitelist=False`（用于搜索/抓取）：
+    #     「系统自己要读的页面」⇒ **不做域名白名单**，但**仍然**：
+    #     只允许 http/https、拒非标端口、拒 userinfo、拒 IP 字面量、
+    #     拒 localhost、拒云元数据、拒黑名单 —— SSRF 该拦的一条不少。
+    #   两层的差别**只是**「要不要域名白名单」，不是「要不要安全」。
+    if not enforce_whitelist:
+        return True, ""
 
     # ---- ⑦ 白名单为空 ⇒ 全拒（fail-closed，刀3「空即拒」）----
     _wl_clean = [str(x).strip() for x in (_wl or []) if str(x or "").strip()]

@@ -3145,8 +3145,13 @@ class PulseController(BasePulseOrgan):
         #   ② validate_outbound_url —— 白名单/协议/端口/userinfo/IP字面量
         #   ③ is_safe_http_url —— DNS + is_global（补 nip.io 这类解析到回环）
         #   拒绝也写审计（沿用 B0 刀1 的 `_write_audit`）。
+        # ★493.96 刀2：`_search_deep` 的搜索入口/文章链接是**任意域**，
+        #   白名单 fail-closed 会把它们全拒（刀2 的断流）⇒ 这里只做
+        #   SSRF 静态检查（enforce_whitelist=False），**不做域名白名单**。
+        #   注意：`_on_open_url` 的那处仍用默认 True（用户可控打开必须白名单）。
         _m49395_ok, _m49395_why = self._m49395_outbound_allowed(
-            url, "open_url", reason_hint=reason)
+            url, "search_deep", reason_hint=reason,
+            enforce_whitelist=False)
         if not _m49395_ok:
             self._write_audit("open_url", url, "denied",
                               detail=_m49395_why,
@@ -4117,7 +4122,9 @@ class PulseController(BasePulseOrgan):
             return True
 
     def _m49395_outbound_allowed(self, url: str, operation: str = "open_url",
-                                 reason_hint: str = "") -> tuple[bool, str]:
+                                 reason_hint: str = "",
+                                 enforce_whitelist: bool = True,
+                                 ) -> tuple[bool, str]:
         """★493.95 刀2：**出站 URL 三层守卫**（open_url / 深度搜索 / 有头浏览器共用）。
 
         返回 `(是否放行, 拒绝原因)`。**拒绝时调用方负责写审计**（本函数不写，
@@ -4138,7 +4145,9 @@ class PulseController(BasePulseOrgan):
         # ② 白名单守卫（静态：协议/端口/userinfo/IP字面量/localhost/白名单）
         try:
             from nucleus.ssrf_guard import validate_outbound_url as _v
-            _ok2, _why2 = _v(_u)
+            # ★493.96 刀2：搜索/抓取路径传 enforce_whitelist=False
+            #   （只跳过域名白名单，SSRF 静态检查 ①-⑥ 一条不少）。
+            _ok2, _why2 = _v(_u, enforce_whitelist=enforce_whitelist)
             if not _ok2:
                 return False, f"URL 白名单拒绝: {_why2}"
         except Exception as _e2:  # noqa: BLE001
