@@ -694,6 +694,14 @@ class KnowledgeAccessLayer:
         return self._node_pool.add(*args, **kwargs)
 
     def remove_node(self, *args, **kwargs):
+        """★493.93 刀4：从知识节点池移除一个节点（**委托 `_node_pool.remove`**）。
+
+        用途：知识淘汰/去重时摘除节点。
+        副作用：真实移除由 `_node_pool` 执行（可能连带清理索引）；
+        本层只是**透传**，`_node_pool is None` 时静默返回 `None`（不报错）。
+        注意：返回 `None` 既可能是「池不可用」也可能是「池返回 None」，
+        上层不要用返回值判断「是否真的删掉了」。
+        """
         if self._node_pool is None:
             return None
         return self._node_pool.remove(*args, **kwargs)

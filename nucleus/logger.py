@@ -85,6 +85,16 @@ class _M473NonBlockingQueueHandler(logging.handlers.QueueHandler):
     """
 
     def enqueue(self, record):
+        """★493.93 刀4：把一条日志记录放进异步队列（**有丢弃路径**）。
+
+        用途：日志热路径的入口——`put_nowait` 不阻塞。
+        副作用：队列满时**丢弃该条**并累加 `_M473_QUEUE_DROPPED`，
+        同时按 `_M473_DROP_WARN_INTERVAL` 节流打 WARNING。
+        **注意**：本方法其实**已有观测**（`_M473_QUEUE_DROPPED` 计数 +
+        节流告警），493.91 刀4 把它判成「三无」是**误报**——
+        因为它的计数字段名不含 `_count`/`_metrics`/`stats` 等 token。
+        参见 `docs/架构说明/三无A类高频观测补全_49393.md` §三。
+        """
         try:
             self.queue.put_nowait(record)
             return

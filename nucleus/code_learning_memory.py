@@ -147,5 +147,22 @@ class CheckedIssueMemory:
         return len(self._data.get("issues", {}))
 
     def clear(self) -> None:
+        """★493.93 刀4：清空全部学习到的代码问题记忆（**有副作用：立即写盘**）。
+
+        用途：重置「代码学习记忆」到初始态（`{"issues": {}}`）。
+        副作用：**会调 `_save()` 写盘**——这是高频方法（全仓约 124 处调用），
+        若在热路径上被反复调用会产生大量磁盘写。**调用方应确认这是"重置"语义，
+        不是"每轮清理"**。
+        """
+        # ★493.93 刀4：**低频计数观测**（零锁、1 次整数加）
+        #   为什么这里要补：`clear()` 全仓约 124 处调用且**每次触发写盘**
+        #   （`_save()`），是「写盘风暴」的高嫌疑点。原来没有任何计数，
+        #   事后无法回答「这轮到底清了多少次」。用 `getattr` 兜底，
+        #   **不改 `__init__`**（避免影响既有实例化路径/测试）。
+        try:
+            self._m49393_clear_count = int(
+                getattr(self, "_m49393_clear_count", 0)) + 1
+        except Exception as _e_c:  # noqa: BLE001
+            silent_exc(_e_c, where="CodeLearningMemory::clear.count", level="debug")
         self._data = {"issues": {}}
         self._save()
