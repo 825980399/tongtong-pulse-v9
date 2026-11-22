@@ -9964,3 +9964,16 @@ ENABLE_M49392_PERSIST_RETRY = True
 #   成本约 20–40µs/handler（一次 current_thread + extract_stack(limit=6)）。
 #   默认 False ⇒ 活体零行为（只多一次 bool 判断）。
 ENABLE_M49392_LOCK_HOLDER_TRACE = True
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.94 刀1（P0，H2S-01，星轨裁决 §四）：**控制器审计落盘**开关
+# ═══════════════════════════════════════════════════════════════════
+#   改前：H1 控制器审计只在内存（500→250 截断），**重启清空**，出事查不到。
+#   改后：append-only 落盘到 CONTROLLER_PERMISSION.audit_log_path
+#   （data/monitor/controller_audit.log，此前 0 消费）。
+#   **默认 True**（裁决 §四）：审计是安全底座；写失败已降级为
+#   「内存环形保留 + WARN + 失败计数」，不阻塞主流程。
+#   False ⇒ 逐字回内存模式（回滚用）。
+M49394_AUDIT_PERSIST_ENABLED = True
+#   单文件大小上限（字节），超过轮转到 <path>.1（只保 1 份历史）
+M49394_AUDIT_MAX_BYTES = 4194304

@@ -2809,6 +2809,12 @@ class PulseController(BasePulseOrgan):
             return {"status": "skipped", "reason": f"每小时最多{max_per_hour}次网页操作"}
 
         if not self._check_permission("open_url", url):
+            # ★493.94 刀1（P0，H2S-01）：**拒绝分支也必须写审计**。
+            #   改前这里直接 return，拒绝行为**不留任何痕迹**（洞鉴点名缺口）。
+            #   `target` 由 `_write_audit` 内部脱敏（host/path 留、敏感 query 值换）。
+            self._write_audit("open_url", url, "denied",
+                              detail="权限拒绝", reason="permission_denied",
+                              source_organ="PulseController")
             return {"status": "blocked", "reason": "权限拒绝"}
 
         # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
@@ -2821,8 +2827,19 @@ class PulseController(BasePulseOrgan):
 
         try:
             self._open_browser_url(url)
-            self._write_audit("open_url", url, "success", reason)
-            self._log(LogLevel.INFO, f"已打开网页: {url[:80]}" if not reason else f"已打开网页 ({reason})")
+            self._write_audit("open_url", url, "success", detail=reason,
+                              reason=reason, source_organ="PulseController")
+            # ★493.94 刀1（裁决 §三，H30）：**日志始终含 URL（脱敏后）**。
+            #   改前是 `f"已打开网页: {url[:80]}" if not reason else
+            #   f"已打开网页 ({reason})"` ⇒ **只要有 reason 就丢掉 URL**，
+            #   导致 37 次打开 0 条 URL 入日志，事后无法定位「打开了什么」。
+            #   现在：URL（host/path 全留 + 敏感 query 值 `<redacted>`）**必打**，
+            #   reason 作为附加信息跟在后面。
+            _m49394_url_txt = self._m49394_redact_url(str(url or ""))[:200]
+            self._log(
+                LogLevel.INFO,
+                f"已打开网页: {_m49394_url_txt}"
+                + (f"（{reason}）" if reason else ""))
 
             web_content = self._fetch_url_text(url)
             if web_content:
@@ -2978,6 +2995,12 @@ class PulseController(BasePulseOrgan):
             return {"status": "skipped", "reason": "系统负载临界"}
 
         if not self._check_permission("open_url", url):
+            # ★493.94 刀1（P0，H2S-01）：**拒绝分支也必须写审计**。
+            #   改前这里直接 return，拒绝行为**不留任何痕迹**（洞鉴点名缺口）。
+            #   `target` 由 `_write_audit` 内部脱敏（host/path 留、敏感 query 值换）。
+            self._write_audit("open_url", url, "denied",
+                              detail="权限拒绝", reason="permission_denied",
+                              source_organ="PulseController")
             return {"status": "blocked", "reason": "权限拒绝"}
 
         # ===== 异步线程检测：非主线程时提交到 Playwright 专用线程池执行 =====
@@ -3864,20 +3887,162 @@ class PulseController(BasePulseOrgan):
 
     # ========== 审计日志 ==========
 
-    def _write_audit(self, operation: str, target: str, result: str, detail: str = ""):
-        """写入操作审计日志"""
+    #: ★493.94 刀1（P0，H2S-01）：审计敏感 query 键（值替换为 `<redacted>`）。
+    #   与星轨裁决 §三「口径定死」逐字一致：
+    #   host/path **完整保留**（可定位），敏感 query **值**替换。
+    M49394_SENSITIVE_QUERY_KEYS = (
+        "token", "key", "secret", "password", "passwd", "auth",
+        "sign", "signature", "session", "code",
+    )
+    #: 单文件大小上限（字节）。超过即轮转到 `<path>.1`（只保 1 份历史，够定位）。
+    M49394_AUDIT_MAX_BYTES = 4 * 1024 * 1024
+
+    @classmethod
+    def _m49394_redact_url(cls, url: str) -> str:
+        """★493.94 刀1（裁决 §三口径）：URL 脱敏——**host/path 全留，敏感 query 值替换**。
+
+        为什么这样定：洞鉴 H30 要「完整 URL」（可定位到具体页面），
+        刀1 又要「脱敏」（别把 token 写进日志）。两者不冲突的正确切法就是
+        「**结构保留、值脱敏**」——host/path 能定位，`?token=xxx` 的值才是敏感面。
+
+        注意：**不脱敏 path**（`/s?wd=x` 的 path 是 `/s`，无害；某些系统把 token
+        放 path 里，但那种形态本函数不做猜测，保持可定位优先）。
+        """
+        try:
+            from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+            _p = urlparse(str(url or ""))
+            if not _p.query:
+                return str(url or "")
+            _pairs = parse_qsl(_p.query, keep_blank_values=True)
+            _low = {k.lower() for k in cls.M49394_SENSITIVE_QUERY_KEYS}
+            _new = [(k, "<redacted>" if k.lower() in _low else v)
+                    for k, v in _pairs]
+            return urlunparse(_p._replace(query=urlencode(_new, safe="<>")))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseController::_m49394_redact_url",
+                       level="debug")
+            # 脱敏失败 ⇒ **保守**只保留到 host（宁可不定位，也不漏 token）。
+            # 内层失败也**不静默**：把异常类型拼进返回值，审计里能看出「为什么只剩 host」。
+            try:
+                from urllib.parse import urlparse as _up
+                _p2 = _up(str(url or ""))
+                return f"{_p2.scheme}://{_p2.netloc}/<redact_failed>"
+            except Exception as _e2:  # noqa: BLE001
+                silent_exc(_e2, where="PulseController::_m49394_redact_url.fallback",
+                           level="warning")
+                return f"<redact_failed:{type(_e2).__name__}>"
+
+    def _m49394_audit_path(self) -> str:
+        """★493.94 刀1：审计文件路径（读 `config.CONTROLLER_PERMISSION.audit_log_path`）。"""
+        try:
+            _rel = (self._permission_config or {}).get(
+                "audit_log_path") or "data/monitor/controller_audit.log"
+            if os.path.isabs(_rel):
+                return _rel
+            _root = os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))))
+            return os.path.join(_root, _rel)
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseController::_m49394_audit_path",
+                       level="debug")
+            return os.path.join("data", "monitor", "controller_audit.log")
+
+    def _m49394_audit_persist_on(self) -> bool:
+        """★493.94 刀1（裁决 §四）：审计落盘开关，**默认 True**。
+
+        默认开的原因：审计是安全底座，写失败已做降级（内存环形保留 + WARN + 计数），
+        不阻塞主流程；关掉才是「出事查不到」。
+        """
+        try:
+            import config as _c
+            return bool(getattr(_c, "M49394_AUDIT_PERSIST_ENABLED", True))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseController::_m49394_audit_persist_on",
+                       level="debug")
+            return True
+
+    def _m49394_rotate_if_needed(self, _path: str) -> None:
+        """★493.94 刀1：单文件超上限 ⇒ 轮转到 `<path>.1`（**只保 1 份历史**）。"""
+        try:
+            if not os.path.isfile(_path):
+                return
+            if os.path.getsize(_path) < self.M49394_AUDIT_MAX_BYTES:
+                return
+            _bak = _path + ".1"
+            if os.path.isfile(_bak):
+                os.remove(_bak)
+            os.replace(_path, _bak)
+        except OSError as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseController::_m49394_rotate_if_needed",
+                       level="warning")
+
+    def _write_audit(self, operation: str, target: str, result: str,
+                     detail: str = "", reason: str = "",
+                     source_organ: str = ""):
+        """★493.94 刀1（P0，H2S-01）：写入操作审计 —— **内存 + append-only 落盘**。
+
+        改前：只有内存列表（500→250 截断，**重启清空**）⇒ 出事查不到（洞鉴 H2S-01）。
+        改后：**复用** `nucleus/self_index/action_executor._audit` 的 JSONL append 范式
+        （`os.makedirs` + `open("a")`），落到 `config.CONTROLLER_PERMISSION.audit_log_path`
+        （此前 **0 消费**，洞鉴 H10）。
+
+        红线（逐条）：
+          · **允许与拒绝都记** —— 拒绝分支必须显式调本方法（`:2811` 已补）；
+          · `target` 走 `_m49394_redact_url`（host/path 留、敏感 query 值换 `<redacted>`）；
+          · 轮转：单文件超 `M49394_AUDIT_MAX_BYTES` 轮转到 `.1`；
+          · 写失败**降级不静默**：WARN + `_m49394_audit_write_failures` 计数，
+            内存环形仍保留（可 `get_stats()` 读）；
+          · **不递归**：本方法只做 `open/log`，不调用任何被审计的公开动作
+            （`open_url`/`read_file` 等），且不经过 `_check_permission`。
+        """
+        _target_red = self._m49394_redact_url(str(target or ""))
         entry = {
             "timestamp": time.time(),
+            "ts_iso": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "operation": operation,
-            "target": target,
+            # ★裁决 §三：host/path 完整保留（可定位），敏感 query 值已脱敏
+            "target": _target_red,
             "result": result,
-            "detail": detail,
+            "detail": str(detail or "")[:500],
+            "reason": str(reason or "")[:300],
+            "source_organ": str(source_organ or ""),
             "load_level": self._current_load_level(),
         }
+        # ① 内存环形（保留原语义：500 截断到 250）
         with self._audit_lock:
             self._audit_log.append(entry)
             if len(self._audit_log) > 500:
                 self._audit_log = self._audit_log[-250:]
+
+        # ② append-only 落盘（失败降级不静默）
+        if not self._m49394_audit_persist_on():
+            return
+        _p = self._m49394_audit_path()
+        try:
+            os.makedirs(os.path.dirname(_p) or ".", exist_ok=True)
+            self._m49394_rotate_if_needed(_p)
+            import json as _m49394_json     # 本模块把 json 导成 `_json`，这里显式局部导入
+            with open(_p, "a", encoding="utf-8", errors="replace") as _f:
+                _f.write(_m49394_json.dumps(entry, ensure_ascii=False) + "\n")
+        except OSError as _e:  # noqa: BLE001
+            # 降级：不阻塞主流程，但**必须留痕**（WARN + 计数），不能静默吞
+            try:
+                self._m49394_audit_write_failures = int(
+                    getattr(self, "_m49394_audit_write_failures", 0)) + 1
+            except Exception as _e2:  # noqa: BLE001
+                silent_exc(_e2, where="PulseController::_write_audit.counter",
+                           level="debug")
+            silent_exc(_e, where="PulseController::_write_audit.persist",
+                       level="warning")
+            try:
+                self._log(
+                    LogLevel.WARNING,
+                    f"[493.94 刀1] 审计落盘失败（{type(_e).__name__}: {_e}）"
+                    f" ⇒ 本条仅内存保留；累计失败 "
+                    f"{getattr(self, '_m49394_audit_write_failures', 1)} 次")
+            except Exception as _e3:  # noqa: BLE001
+                silent_exc(_e3, where="PulseController::_write_audit.warn",
+                           level="debug")
 
     def _on_status_request(self) -> dict[str, Any]:
         return self.get_stats()
