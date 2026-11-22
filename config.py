@@ -3096,6 +3096,23 @@ CONTROLLER_PERMISSION = {
         "https://lite.duckduckgo.com/lite/?q={query}",
         "https://www.google.com/search?q={query}",
     ],
+    # ★493.94 刀3（P0，H2S-03）：**出站 URL 白/黑名单**（洞鉴 H07：此前连定义都没有）。
+    #
+    # 语义（与 `nucleus/ssrf_guard.validate_outbound_url` 严格一致）：
+    #   · 匹配规则 = **精确 host 或 `.suffix` 后缀**（点边界），**禁止子串匹配**；
+    #     例：`"baidu.com"` 命中 `baidu.com` / `www.baidu.com`，但**不命中** `evilbaidu.com`；
+    #   · `url_blacklist` **优先于** `url_whitelist`（黑命中即拒）；
+    #   · **空列表 = 全拒**（fail-closed）。这是刻意设计：先「全拒」跑一天，
+    #     确认真实出站流量后由星轨逐个放行，避免「默认全放」的历史教训。
+    #
+    # 起始值按洞鉴意见**先空着跑**（不预填）。候选（待星轨逐个放，勿直接粘贴启用）：
+    #   bing.com / baidu.com / dogedoge.com / wikipedia.org / baike.baidu.com
+    #   + 实际学习源（需从 `data/monitor/action_audit.jsonl` 统计真实 host 后确定）
+    #
+    # 回滚：删两键即回滚（本刀**不改变任何现有行为**——接线在 B1/H2S-04，
+    #   当前 `_check_permission` / `_on_open_url` 都不读这两个键）。
+    "url_whitelist": [],
+    "url_blacklist": [],
     # 网络可达性检测节点
     "network_check_hosts": [
         ("www.baidu.com", 3),      # 国内节点，超时3秒
