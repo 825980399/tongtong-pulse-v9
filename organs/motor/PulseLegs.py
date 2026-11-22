@@ -1048,7 +1048,22 @@ class PulseLegs(BasePulseOrgan):
             if _session is None:
                 _session = self._create_session()
                 self._session = _session
-            response = _session.get(url, timeout=TIMEOUT_CONFIG['http_get'], verify=True)  # ★SEC-4修复: 开启证书校验
+            # ★493.96 刀5（H2S-07）：**逐跳校验**（禁自动跟随重定向）。
+            #   `PulseLegs` 复用 `_session` 保 cookie；helper 也是同一个。
+            from nucleus.ssrf_guard import (
+                safe_get_with_hops as _m49396_safe_get,
+                m49395_fetch_redirect_strict as _m49396_strict,
+            )
+            if _m49396_strict():
+                _m49396_resp, _m49396_fin, _m49396_why = _m49396_safe_get(
+                    _session, url, timeout=TIMEOUT_CONFIG['http_get'])
+                if _m49396_resp is None:
+                    self._log(LogLevel.WARNING,
+                              f"[493.96 刀5] 抓取被拒(逐跳校验): {_m49396_why}")
+                    return None
+                response = _m49396_resp
+            else:
+                response = _session.get(url, timeout=TIMEOUT_CONFIG['http_get'], verify=True)
             response.raise_for_status()
 
             # 自动检测编码

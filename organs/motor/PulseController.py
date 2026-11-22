@@ -3821,7 +3821,30 @@ class PulseController(BasePulseOrgan):
                     "Accept-Encoding": "gzip, deflate",
                 })
 
-                response = session.get(url, timeout=TIMEOUT_CONFIG["http_get"], verify=True)  # ★SEC-4修复: 开启证书校验，防 MITM / 内网自签证书
+                # ★493.96 刀5（H2S-07）：**逐跳校验**（禁自动跟随重定向）。
+                #   改前 `session.get(...)` 默认 `allow_redirects=True` ⇒ 首跳合法、
+                #   服务端 302 到 127.0.0.1 / 169.254.169.254 时会**自动跟过去**
+                #   （完整 SSRF，首跳校验完全看不出问题）。
+                #   开关 `M49395_FETCH_REDIRECT_STRICT=False` ⇒ 回退旧行为。
+                from nucleus.ssrf_guard import (
+                    safe_get_with_hops as _m49396_safe_get,
+                    m49395_fetch_redirect_strict as _m49396_strict,
+                )
+                if _m49396_strict():
+                    _m49396_resp, _m49396_fin, _m49396_why = _m49396_safe_get(
+                        session, url, timeout=TIMEOUT_CONFIG["http_get"])
+                    if _m49396_resp is None:
+                        self._log(LogLevel.WARNING,
+                                  f"[493.96 刀5] 抓取被拒(逐跳校验): {_m49396_why}")
+                        self._write_audit("fetch_url", url, "denied",
+                                          detail=_m49396_why,
+                                          reason="redirect_denied",
+                                          source_organ="PulseController")
+                        return None
+                    response = _m49396_resp
+                else:
+                    response = session.get(
+                        url, timeout=TIMEOUT_CONFIG["http_get"], verify=True)
                 if response.status_code != 200:
                     return None
 
