@@ -10044,3 +10044,35 @@ M49395_FETCH_REDIRECT_STRICT = True
 #   1MB 轮转到 `.1` 只保 1 份历史）。
 #   True（默认）：开采集；False ⇒ start_drain 返回 None（等价改前）。
 ENABLE_M49396_SUBPROCESS_DRAIN = True
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.97 刀1（B5 只读试点，H2S-12）：**docs-only 只读试点**
+# ═══════════════════════════════════════════════════════════════════
+#   总口径（烛微结论 + 星轨批准）：
+#     · **不改 `read_whitelist`**（保持 [] 全拒）；试点用**独立开关 + 试点目录**；
+#     · 首轮只开 3 个 docs 子目录（约 4MB），**绝不开** data/ logs/ docs/台账；
+#     · 试点 read **默认不 emit 知识库**（否则「只读」变「读进 L2」）；
+#     · 补 H2S-12 四件套：打开后复核 / 拒 reparse / 拒 8.3 / list 逐项审计。
+#
+#   ⚠️ 必须在**顶层**（不进 `CONTROLLER_PERMISSION`）——后者在
+#   `_HOT_RELOAD_BLACKLIST`（见本文件末尾集合），config_override/TTP_* 改不了。
+#
+#   回滚：把 ENABLE_M49397_READ_PILOT 设回 False（逐字回当前「全拒」）。
+ENABLE_M49397_READ_PILOT = False          # 默认关；打开后只允许 pilot roots
+
+#   试点根目录（**空 = 全拒**）。首轮只填 3 个 docs 子目录，**不填整个 docs/**。
+#   用 `os.path.join(_PROJECT_ROOT, ...)` 拼，避免硬编码绝对路径（跨机器）。
+M49397_READ_PILOT_ROOTS = [
+    os.path.join(_PROJECT_ROOT, "docs", "架构说明"),
+    os.path.join(_PROJECT_ROOT, "docs", "01_活跃路线图"),
+    os.path.join(_PROJECT_ROOT, "docs", "烛微与星轨对话", "分析报告"),
+] if False else []                    # ★首轮默认空（fail-closed）；由星轨按需填
+
+#   单次读取上限（对齐 CONTROLLER_PERMISSION.max_file_read_bytes）
+M49397_READ_PILOT_MAX_BYTES = 80000
+
+#   允许的扩展名（试点只读文档，不读可执行/脚本）
+M49397_READ_PILOT_ALLOW_EXT = (".md", ".txt", ".json", ".yaml", ".yml")
+
+#   试点 read 是否**注入知识库**（默认 False ⇒ 只审计 + 返回内容，不 emit）
+M49397_READ_PILOT_EMIT = False

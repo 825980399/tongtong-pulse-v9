@@ -3960,6 +3960,394 @@ class PulseController(BasePulseOrgan):
         self._log(LogLevel.DEBUG, "国内网络不可达，使用国际搜索引擎")
         return False
 
+    # ══════════════════════════════════════════════════════════════════
+    # ★493.97 刀2/3（B5 只读试点，H2S-12）：**docs-only 试点校验**
+    # ══════════════════════════════════════════════════════════════════
+    #
+    # 总口径（烛微结论 + 星轨批准）：
+    #   · 不改 `read_whitelist`（保持 [] 全拒）；试点用**独立开关 + 试点目录**；
+    #   · 试点 read 默认**不 emit** 知识库；
+    #   · 补 H2S-12 四件套：打开后复核 / 拒 reparse / 拒 8.3 / list 逐项审计。
+    #
+    # **红线**：本组方法只在 `ENABLE_M49397_READ_PILOT=True` 时被走到；
+    # 开关关 ⇒ `_on_read_file` / `_on_list_directory` 逐字走原逻辑。
+
+    @staticmethod
+    def _m49397_pilot_on() -> bool:
+        """★493.97：试点开关（默认 False ⇒ 逐字回当前全拒）。"""
+        try:
+            import config as _c
+            return bool(getattr(_c, "ENABLE_M49397_READ_PILOT", False))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseController::_m49397_pilot_on",
+                       level="debug")
+            return False
+
+    @staticmethod
+    def _m49397_pilot_roots() -> list:
+        """★493.97：试点根目录（已 `realpath` 归一，便于 commonpath）。"""
+        try:
+            import config as _c
+            _r = getattr(_c, "M49397_READ_PILOT_ROOTS", ()) or ()
+            _out = []
+            for _p in _r:
+                if not _p:
+                    continue
+                try:
+                    _out.append(os.path.realpath(str(_p)))
+                except OSError as _e:  # noqa: BLE001
+                    silent_exc(_e, where="PulseController::_m49397_pilot_roots",
+                               level="debug")
+            return _out
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseController::_m49397_pilot_roots.outer",
+                       level="debug")
+            return []
+
+    @staticmethod
+    def _m49397_allow_ext() -> tuple:
+        try:
+            import config as _c
+            _v = getattr(_c, "M49397_READ_PILOT_ALLOW_EXT",
+                         (".md", ".txt", ".json", ".yaml", ".yml"))
+            return tuple(str(x).lower() for x in (_v or ()))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseController::_m49397_allow_ext",
+                       level="debug")
+            return (".md", ".txt", ".json", ".yaml", ".yml")
+
+    #: Windows `FILE_ATTRIBUTE_REPARSE_POINT`（junction / symlink / mount point）
+    _M49397_REPARSE_FLAG = 0x400
+    #: Windows 设备名（大小写不敏感；带扩展名也不算普通文件）
+    _M49397_DEVICE_NAMES = {
+        "CON", "PRN", "AUX", "NUL",
+        *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+    }
+
+    def _m49397_path_shape_ok(self, path: str) -> tuple:
+        """★493.97：**路径形状**静态校验（不碰磁盘）。
+
+        返回 `(ok, reason)`。逐条对应洞鉴 H2S-12 的四类绕过：
+          1. 只允许**本地盘符绝对路径**（拒 UNC `\\\\host\\share`、拒 `\\\\?\\` / `\\\\.\\` 长路径前缀）；
+          2. 拒 **ADS**（`x.md:secret`）——去掉盘符冒号后仍含 `:`；
+          3. 拒 **设备名**（`CON` / `NUL` / `COM1` …）；
+          4. 拒**尾点/尾空格**（Windows 会静默去掉，导致「校验的是 A、打开的是 B」）。
+        """
+        _p = str(path or "")
+        if not _p:
+            return False, "空路径"
+        # ① 本地盘符绝对路径
+        if _p.startswith("\\\\") or _p.startswith("//"):
+            return False, "拒绝 UNC 路径"
+        if _p.startswith("\\\\?\\") or _p.startswith("\\\\.\\"):
+            return False, "拒绝长路径/设备前缀"
+        if ":" in _p:
+            # 盘符必须是**第一个**冒号，且形如 `X:`
+            _head, _rest = _p.split(":", 1)
+            if len(_head) != 1 or not _head.isalpha():
+                return False, f"拒绝非盘符冒号（疑似 ADS）: {_p[:80]}"
+            if ":" in _rest:
+                return False, f"拒绝 ADS（备用数据流）: {_p[:80]}"
+        if not os.path.isabs(_p):
+            return False, f"拒绝相对路径: {_p[:80]}"
+        # ③ 设备名
+        _base = os.path.basename(_p).split(".")[0].strip().upper()
+        if _base in self._M49397_DEVICE_NAMES:
+            return False, f"拒绝设备名: {_base}"
+        # ④ 尾点/尾空格
+        if _p != _p.rstrip(" ."):
+            return False, "拒绝尾点/尾空格（Windows 会静默归一）"
+        return True, ""
+
+    def _m49397_is_reparse(self, path: str) -> bool:
+        """★493.97：是否 reparse point（junction / symlink / mount）。
+
+        **不能只看 `os.path.islink`** —— Windows junction **不是** symlink
+        （`islink` 返回 False），必须看 `st_file_attributes & 0x400`。
+        非 Windows ⇒ 退化为 `os.path.islink`。
+        """
+        try:
+            _st = os.lstat(path)
+        except OSError as _e:
+            silent_exc(_e, where="PulseController::_m49397_is_reparse.lstat",
+                       level="debug")
+            return True         # 取不到属性 ⇒ 保守拒绝
+        _attr = int(getattr(_st, "st_file_attributes", 0) or 0)
+        if _attr & self._M49397_REPARSE_FLAG:
+            return True
+        try:
+            if os.path.islink(path):
+                return True
+        except OSError as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseController::_m49397_is_reparse.islink",
+                       level="debug")
+            return True
+        return False
+
+    def _m49397_is_8dot3(self, path: str) -> bool:
+        """★493.97：是否 8.3 短名（`PROGRA~1` 形态）。
+
+        做法：`GetLongPathNameW` 拿到长路径，与输入 case-insensitive 比较；
+        不一致 ⇒ 输入是短名（或含短名段）⇒ 拒（**不静默归一**）。
+        非 Windows ⇒ 退化为「basename 含 `~` 且长度≤12」的保守判定。
+        """
+        _p = str(path or "")
+        if os.name != "nt":
+            _b = os.path.basename(_p)
+            return "~" in _b and len(_b) <= 12
+        try:
+            import ctypes
+            from ctypes import wintypes
+            _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            _k32.GetLongPathNameW.argtypes = [
+                wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+            _k32.GetLongPathNameW.restype = wintypes.DWORD
+            _buf = ctypes.create_unicode_buffer(32768)
+            _n = _k32.GetLongPathNameW(_p, _buf, 32768)
+            if _n <= 0:
+                # 取不到长名（文件不存在等）⇒ 交给后续 commonpath/reparse 判
+                return False
+            return _buf.value.lower() != _p.lower()
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseController::_m49397_is_8dot3",
+                       level="debug")
+            return False
+
+    def _m49397_final_path(self, fd: int) -> str:
+        """★493.97：由**已打开的 fd** 反查最终路径（TOCTOU 复核用）。
+
+        `GetFinalPathNameByHandleW` 拿到的是**内核解析后**的真实路径
+        （已展开 junction / symlink / 8.3），是「打开后复核」的唯一可靠依据。
+        非 Windows / 失败 ⇒ 返回空串（调用方按「复核不可用」保守处理）。
+        """
+        if os.name != "nt":
+            return ""
+        try:
+            import ctypes
+            import msvcrt
+            from ctypes import wintypes
+            _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            _k32.GetFinalPathNameByHandleW.argtypes = [
+                wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+            _k32.GetFinalPathNameByHandleW.restype = wintypes.DWORD
+            _h = msvcrt.get_osfhandle(fd)
+            _buf = ctypes.create_unicode_buffer(32768)
+            _n = _k32.GetFinalPathNameByHandleW(_h, _buf, 32768, 0)
+            if _n <= 0:
+                return ""
+            _v = _buf.value
+            # 去掉 `\\?\` / `\\?\UNC\` 前缀
+            if _v.startswith("\\\\?\\"):
+                _v = _v[4:]
+            return _v
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseController::_m49397_final_path",
+                       level="debug")
+            return ""
+
+    def _m49397_read_allowed(self, path: str) -> tuple:
+        """★493.97：**试点读**是否允许（返回 `(ok, reason)`）。
+
+        判定顺序（任一不过即拒）：
+          1. 开关开（关 ⇒ 拒，调用方应走原逻辑）；
+          2. 路径形状（本地盘符/非 ADS/非设备名/无尾点）；
+          3. 扩展名在白名单；
+          4. **`commonpath` 在试点 roots 内**（**不用 `startswith`**——
+             `docs_evil` 会被 `startswith(docs)` 误放，commonpath 不会）；
+          5. 非 reparse（junction/symlink/mount）；
+          6. 非 8.3 短名。
+
+        **注意**：本方法**只做静态校验**，真正的 TOCTOU 兜底在
+        `_on_read_file` 的「打开后复核」（`GetFinalPathNameByHandleW`）。
+        """
+        if not self._m49397_pilot_on():
+            return False, "试点未开启"
+        _ok, _why = self._m49397_path_shape_ok(path)
+        if not _ok:
+            return False, _why
+        # 扩展名：**目录不需要扩展名**（`_on_list_directory` 也要能列试点目录）。
+        # 文件则必须在 ALLOW_EXT 内（试点只读文档，不读可执行/脚本）。
+        try:
+            _is_dir_now = os.path.isdir(str(path))
+        except OSError as _e_isd:  # noqa: BLE001
+            silent_exc(_e_isd, where="PulseController::pilot.isdir",
+                       level="debug")
+            _is_dir_now = False
+        if not _is_dir_now:
+            _ext = os.path.splitext(str(path))[1].lower()
+            if _ext not in self._m49397_allow_ext():
+                return False, f"扩展名不在试点白名单: {_ext or '<无>'}"
+        _roots = self._m49397_pilot_roots()
+        if not _roots:
+            return False, "试点根目录为空 ⇒ 全拒（fail-closed）"
+        try:
+            _rp = os.path.realpath(str(path))
+        except OSError as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseController::_m49397_read_allowed.realpath",
+                       level="debug")
+            return False, "realpath 失败"
+        _inside = False
+        for _root in _roots:
+            try:
+                if os.path.commonpath([_rp, _root]) == _root:
+                    _inside = True
+                    break
+            except ValueError as _e:  # noqa: BLE001
+                # 不同盘符 ⇒ commonpath 抛 ValueError ⇒ 不在该 root 内
+                silent_exc(_e, where="PulseController::_m49397_read_allowed.commonpath",
+                           level="debug")
+                continue
+        if not _inside:
+            return False, f"路径不在试点根目录内: {_rp[:120]}"
+        if self._m49397_is_reparse(str(path)):
+            return False, "拒绝 reparse point（junction/symlink/mount）"
+        if self._m49397_is_8dot3(str(path)):
+            return False, "拒绝 8.3 短名（请用长路径）"
+        return True, ""
+
+    def _m49397_read_file_pilot(self, path: str) -> dict:
+        """★493.97 刀2：**试点读**主流程（只在 `ENABLE_M49397_READ_PILOT=True` 时进入）。
+
+        三段式（洞鉴要的「opens-after-check」补偿）：
+
+          ① **先检查**：`_m49397_read_allowed`（形状/扩展名/commonpath/reparse/8.3）；
+          ② **再打开**：`os.open(path, O_RDONLY | O_BINARY)`（**只读、不跟随写入**）；
+          ③ **打开后复核**：`os.fstat(fd)` + `GetFinalPathNameByHandleW(fd)`
+             —— 拿到**内核解析后**的真实路径，再判一次是否在 pilot roots 内。
+             不在 ⇒ 拒 + 审计 `toctou_recheck`。这是 TOCTOU 的核心补偿：
+             检查用路径 A，攻击者在检查与 open 之间把 A 换成 junction 指向 B，
+             此时 ③ 看到的 final path 是 B ⇒ 拦得住。
+
+        **不 emit**：`M49397_READ_PILOT_EMIT=False`（默认）时**不发** `DigestEvent.KNOWLEDGE`
+        ——否则「只读」会变成「读进 L2」。
+
+        **审计**：blocked / denied / success / error **全记**（`operation="read_file"`）。
+        """
+        _p = str(path or "")
+
+        # ---- ① 先检查 ----
+        _ok, _why = self._m49397_read_allowed(_p)
+        if not _ok:
+            self._write_audit("read_file", _p, "blocked", detail=_why,
+                              reason="pilot_reject",
+                              source_organ="PulseController")
+            return {"status": "blocked", "reason": _why}
+
+        # ---- ② 打开（只读）----
+        _fd = -1
+        try:
+            _fd = os.open(_p, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        except OSError as _e:
+            self._write_audit("read_file", _p, "error",
+                              detail=f"open: {type(_e).__name__}: {_e}",
+                              reason="pilot_open_failed",
+                              source_organ="PulseController")
+            return {"status": "error", "error": str(_e)}
+
+        try:
+            # ---- ③ 打开后复核（TOCTOU）----
+            try:
+                _st = os.fstat(_fd)
+            except OSError as _e_fs:
+                silent_exc(_e_fs, where="PulseController::pilot.fstat",
+                           level="warning")
+                _st = None
+            if _st is not None:
+                _attr = int(getattr(_st, "st_file_attributes", 0) or 0)
+                if _attr & self._M49397_REPARSE_FLAG:
+                    self._write_audit("read_file", _p, "denied",
+                                      detail="fstat 命中 REPARSE_POINT",
+                                      reason="toctou_recheck",
+                                      source_organ="PulseController")
+                    return {"status": "blocked",
+                            "reason": "打开后复核：目标是 reparse point"}
+            _final = self._m49397_final_path(_fd)
+            if _final:
+                _roots = self._m49397_pilot_roots()
+                _inside2 = False
+                try:
+                    _rf = os.path.realpath(_final)
+                except OSError as _e_rf:  # noqa: BLE001
+                    silent_exc(_e_rf, where="PulseController::pilot.finalreal",
+                               level="debug")
+                    _rf = _final
+                for _root in _roots:
+                    try:
+                        if os.path.commonpath([_rf, _root]) == _root:
+                            _inside2 = True
+                            break
+                    except ValueError as _e_cp:  # noqa: BLE001
+                        silent_exc(_e_cp,
+                                   where="PulseController::pilot.final.commonpath",
+                                   level="debug")
+                        continue
+                if not _inside2:
+                    self._write_audit(
+                        "read_file", _p, "denied",
+                        detail=f"final_path 不在 roots 内: {_rf[:200]}",
+                        reason="toctou_recheck",
+                        source_organ="PulseController")
+                    return {"status": "blocked",
+                            "reason": "打开后复核：真实路径不在试点根目录内"}
+
+            # ---- ④ 读（有上限）----
+            try:
+                import config as _c
+                _max = int(getattr(_c, "M49397_READ_PILOT_MAX_BYTES", 80000))
+            except Exception as _e_mx:  # noqa: BLE001
+                silent_exc(_e_mx, where="PulseController::pilot.max_bytes",
+                           level="debug")
+                _max = 80000
+            try:
+                _raw = os.read(_fd, max(0, _max))
+            except OSError as _e_rd:
+                self._write_audit("read_file", _p, "error",
+                                  detail=f"read: {type(_e_rd).__name__}: {_e_rd}",
+                                  reason="pilot_read_failed",
+                                  source_organ="PulseController")
+                return {"status": "error", "error": str(_e_rd)}
+            try:
+                _content = _raw.decode("utf-8", errors="replace")
+            except Exception as _e_dec:  # noqa: BLE001
+                silent_exc(_e_dec, where="PulseController::pilot.decode",
+                           level="debug")
+                _content = ""
+
+            self._write_audit(
+                "read_file", _p, "success",
+                detail=f"pilot bytes={len(_raw)} emit=False",
+                source_organ="PulseController")
+
+            # ---- ⑤ 不 emit（默认）----
+            _emit_ok = False
+            try:
+                import config as _c2
+                _emit_ok = bool(getattr(_c2, "M49397_READ_PILOT_EMIT", False))
+            except Exception as _e_em:  # noqa: BLE001
+                silent_exc(_e_em, where="PulseController::pilot.emit_cfg",
+                           level="debug")
+                _emit_ok = False
+            if _emit_ok:
+                try:
+                    self._emit_digest(
+                        _content, f"pilot.read:{_p}",
+                        source_url="", untrusted=False)
+                except Exception as _e_ed:  # noqa: BLE001
+                    silent_exc(_e_ed, where="PulseController::pilot.emit",
+                               level="warning")
+
+            return {"status": "success", "path": _p,
+                    "content": _content, "bytes": len(_raw),
+                    "emitted": _emit_ok}
+        finally:
+            # 关 fd（**不静默**：关失败只记 debug，不影响返回）
+            try:
+                os.close(_fd)
+            except OSError as _e_cl:
+                silent_exc(_e_cl, where="PulseController::pilot.close",
+                           level="debug")
+
     def _on_read_file(self, payload: dict) -> dict[str, Any]:
         """读取文件内容"""
         path = payload.get("path", "")
@@ -3968,6 +4356,12 @@ class PulseController(BasePulseOrgan):
 
         if self._current_load_level() == "critical":
             return {"status": "skipped", "reason": "系统负载临界，暂停文件操作"}
+
+        # ★493.97 刀2（B5 只读试点）：**试点分支在权限检查之前**。
+        #   开关关（默认）⇒ 完全跳过，逐字走下面的原逻辑（全拒）。
+        #   开关开 ⇒ 只允许 pilot roots 内的文档，且走「打开后复核」。
+        if self._m49397_pilot_on():
+            return self._m49397_read_file_pilot(path)
 
         if not self._check_file_permission(path):
             self._write_audit("read_file", path, "blocked", "权限拒绝")
@@ -3999,9 +4393,88 @@ class PulseController(BasePulseOrgan):
             self._log(LogLevel.ERROR, f"读取文件失败: {e}")
             return {"status": "error", "error": str(e)}
 
+    def _m49397_list_dir_pilot(self, path: str) -> dict:
+        """★493.97 刀3：**试点 list**（只在 `ENABLE_M49397_READ_PILOT=True` 时进入）。
+
+        与改前的差别（洞鉴 H2S-12 + 任务书 §刀3）：
+
+        | 改前 | 改后 |
+        |---|---|
+        | `os.listdir` + `os.path.isdir`（**会跟随链接**） | `os.scandir` + `entry.is_dir(follow_symlinks=False)` |
+        | 不检查 entry 是否在试点内 | **每个 entry 都过** `_m49397_read_allowed`（reparse/8.3 跳过并计入 `rejected`） |
+        | **完全没有审计** | success/blocked/error **全记** `_write_audit("list_directory", ...)` |
+        | 无上限说明 | `entries[:100]` + detail 带 `total/rejected` |
+        """
+        _p = str(path or "")
+
+        # ---- ① 目录本身先过试点校验 ----
+        _ok, _why = self._m49397_read_allowed(_p)
+        if not _ok:
+            self._write_audit("list_directory", _p, "blocked", detail=_why,
+                              reason="pilot_reject",
+                              source_organ="PulseController")
+            return {"status": "blocked", "reason": _why}
+
+        # ---- ② scandir + 逐项校验 ----
+        _entries = []
+        _rejected = 0
+        _total = 0
+        try:
+            with os.scandir(_p) as _it:
+                for _e in _it:
+                    _total += 1
+                    _full = _e.path
+                    _eok, _ewhy = self._m49397_read_allowed(_full)
+                    # 目录本身扩展名不在白名单（如 `架构说明/` 无扩展名）⇒ 允许列出，
+                    # 但**内容仍受试点约束**（子项各自再校验）。
+                    if not _eok and "扩展名不在试点白名单" not in _ewhy:
+                        _rejected += 1
+                        continue
+                    try:
+                        _is_dir = bool(_e.is_dir(follow_symlinks=False))
+                        _st = _e.stat(follow_symlinks=False)
+                        _size = 0 if _is_dir else int(
+                            getattr(_st, "st_size", 0) or 0)
+                    except OSError as _e_st:
+                        silent_exc(_e_st,
+                                   where="PulseController::pilot_list.stat",
+                                   level="debug")
+                        _rejected += 1
+                        continue
+                    # reparse / 8.3 的 entry **跳过**（不列其目标内容）
+                    if self._m49397_is_reparse(_full):
+                        _rejected += 1
+                        continue
+                    if not _is_dir and self._m49397_is_8dot3(_full):
+                        _rejected += 1
+                        continue
+                    _entries.append({
+                        "name": _e.name,
+                        "type": "dir" if _is_dir else "file",
+                        "size": _size,
+                    })
+        except OSError as _e_sc:
+            self._write_audit("list_directory", _p, "error",
+                              detail=f"scandir: {type(_e_sc).__name__}: {_e_sc}",
+                              reason="pilot_scandir_failed",
+                              source_organ="PulseController")
+            return {"status": "error", "error": str(_e_sc)}
+
+        self._write_audit(
+            "list_directory", _p, "success",
+            detail=f"entries={len(_entries)} rejected={_rejected} total={_total}",
+            source_organ="PulseController")
+
+        return {"status": "success", "path": _p,
+                "entries": _entries[:100],
+                "total": _total, "rejected": _rejected}
+
     def _on_list_directory(self, payload: dict) -> dict[str, Any]:
         """遍历目录"""
         path = payload.get("path", os.getcwd())
+        # ★493.97 刀3（B5 只读试点）：开关关 ⇒ 逐字走原逻辑（全拒）。
+        if self._m49397_pilot_on():
+            return self._m49397_list_dir_pilot(path)
         if not self._check_file_permission(path):
             return {"status": "blocked", "reason": "权限拒绝"}
 
