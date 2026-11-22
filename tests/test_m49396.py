@@ -255,3 +255,76 @@ def test_m49396_knife3_caller_checks_result():
     _s = _read("organs/motor/PulseController.py")
     assert "_m49396_browser_ok" in _s
     assert "open_browser_failed" in _s
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 刀7：审计脱敏补全（用户名）+ 轮转确认
+# ══════════════════════════════════════════════════════════════════════
+
+def test_m49396_knife7_redact_user_paths():
+    """路径里的用户名替换为 `<user>`（4 种常见形态）。"""
+    from organs.motor.PulseController import PulseController
+    _cases = [
+        (r"C:\Users\Administrator\x.txt", "<user>"),
+        ("C:/Users/admin/y.txt", "<user>"),
+        ("/home/zhangsan/z", "<user>"),
+        ("/Users/bob/w", "<user>"),
+    ]
+    for _src, _must in _cases:
+        _out = PulseController._m49396_redact_user(_src)
+        assert _must in _out, f"{_src} -> {_out}"
+        assert "Administrator" not in _out
+        assert "zhangsan" not in _out
+        assert "bob" not in _out
+
+
+def test_m49396_knife7_non_user_paths_untouched():
+    """非用户目录的路径**不许**被改（避免失真）。"""
+    from organs.motor.PulseController import PulseController
+    for _src in ("/data/monitor/a.log", "D:/repo/nucleus/x.py",
+                 "https://a.com/path?token=X", "relative/file.txt"):
+        assert PulseController._m49396_redact_user(_src) == _src, _src
+
+
+def test_m49396_knife7_write_audit_redacts_both_fields(tmp_path):
+    """`_write_audit` 里 target 与 detail **都要**过用户名脱敏。"""
+    import json
+    import threading
+    import config
+    from organs.motor.PulseController import PulseController
+
+    _p = str(tmp_path / "audit.log")
+    _c = PulseController.__new__(PulseController)
+    _c._permission_config = dict(config.CONTROLLER_PERMISSION)
+    _c._permission_config["audit_log_path"] = _p
+    _c._audit_log = []
+    _c._audit_lock = threading.RLock()
+    _c._current_load_level = lambda: "L1"
+    _c._log = lambda *a, **k: None
+
+    _c._write_audit("read_file", r"C:\Users\SecretUser\a.txt", "success",
+                    detail=r"opened C:\Users\SecretUser\b.txt")
+    _row = json.loads(io.open(_p, encoding="utf-8").read().strip().splitlines()[-1])
+    assert "SecretUser" not in _row["target"], _row["target"]
+    assert "SecretUser" not in _row["detail"], _row["detail"]
+    assert "<user>" in _row["target"]
+    assert "<user>" in _row["detail"]
+
+
+def test_m49396_knife7_rotation_still_configured():
+    """4MB 轮转仍在（B0 刀1 已做，本刀只确认没被破坏）。"""
+    from organs.motor.PulseController import PulseController
+    assert PulseController.M49394_AUDIT_MAX_BYTES == 4 * 1024 * 1024
+    _s = _read("organs/motor/PulseController.py")
+    assert "def _m49394_rotate_if_needed" in _s
+    assert ".1" in _s
+
+
+def test_m49396_knife7_sensitive_query_still_redacted(tmp_path):
+    """B0 的 query 脱敏不回退（10 个敏感键）。"""
+    from organs.motor.PulseController import PulseController
+    _u = "https://a.com/p?token=LEAK&wd=keep&signature=ZZZ"
+    _out = PulseController._m49394_redact_url(_u)
+    assert "LEAK" not in _out and "ZZZ" not in _out
+    assert "<redacted>" in _out
+    assert "keep" in _out

@@ -4276,6 +4276,32 @@ class PulseController(BasePulseOrgan):
             silent_exc(_e, where="PulseController::_m49394_rotate_if_needed",
                        level="warning")
 
+    @classmethod
+    def _m49396_redact_user(cls, text: str) -> str:
+        """★493.96 刀7（H2S-17）：**路径里的用户名脱敏**。
+
+        B0 刀1 的 `_m49394_redact_url` 只处理 URL query（host/path 保留是**刻意**的，
+        为了可定位）。但**文件路径**里的用户名属于**隐私面**：
+          `C:\\Users\\Administrator\\...` → `C:\\Users\\<user>\\...`
+          `/home/zhangsan/...` → `/home/<user>/...`
+        两者不冲突——URL 的 path 是「网页路径」（公开），文件路径的家目录是「本机用户」（私密）。
+
+        只做**结构性替换**（`Users/<x>`、`home/<x>` 两种最常见形态），
+        不猜其它形态（猜错会把正常路径改成 `<user>`，反而失真）。
+        """
+        try:
+            import re as _re
+            _t = str(text or "")
+            # Windows: C:\Users\<name>\  或 C:/Users/<name>/
+            _t = _re.sub(r"(?i)([\\/]Users[\\/])([^\\/\s\"']+)", r"\1<user>", _t)
+            # POSIX: /home/<name>/  或  /Users/<name>/（macOS）
+            _t = _re.sub(r"(/home/)([^/\s\"']+)", r"\1<user>", _t)
+            return _t
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseController::_m49396_redact_user",
+                       level="warning")
+            return str(text or "")
+
     def _write_audit(self, operation: str, target: str, result: str,
                      detail: str = "", reason: str = "",
                      source_organ: str = ""):
@@ -4296,14 +4322,18 @@ class PulseController(BasePulseOrgan):
             （`open_url`/`read_file` 等），且不经过 `_check_permission`。
         """
         _target_red = self._m49394_redact_url(str(target or ""))
+        # ★493.96 刀7（H2S-17）：**再过一次用户名脱敏**（URL query 之外，
+        #   文件路径里的 `C:\Users\<name>` / `/home/<name>` 也属隐私面）。
+        _target_red = self._m49396_redact_user(_target_red)
         entry = {
             "timestamp": time.time(),
             "ts_iso": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "operation": operation,
-            # ★裁决 §三：host/path 完整保留（可定位），敏感 query 值已脱敏
+            # ★B0 裁决 §三：host/path 完整保留（可定位），敏感 query 值已脱敏；
+            #   ★493.96 刀7：路径用户名再脱敏
             "target": _target_red,
             "result": result,
-            "detail": str(detail or "")[:500],
+            "detail": self._m49396_redact_user(str(detail or ""))[:500],
             "reason": str(reason or "")[:300],
             "source_organ": str(source_organ or ""),
             "load_level": self._current_load_level(),
