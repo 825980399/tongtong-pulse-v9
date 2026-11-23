@@ -443,22 +443,6 @@
   "note": "177批刀13 UP031 块体内字符串改写致指纹漂移，重锚（非新增静默except）"
  },
  {
-  "path": "organs/body/PulseLung.py",
-  "qualname": "_call_via_channels",
-  "nth": 1,
-  "sha16": "1ebaed51a319a1a5",
-  "tname": "Exception",
-  "kind": "assign",
-  "has_log": true,
-  "has_reraise": false,
-  "lineno": 2225,
-  "legacy_lineno": 1818,
-  "match": "migrated(A5五元组)",
-  "scope": "prod",
-  "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）",
-  "note": "177批刀13 UP031 块体内字符串改写致指纹漂移，重锚（非新增静默except）"
- },
- {
   "path": "tests/test_llm_indent_contract_m91.py",
   "qualname": "_gate2",
   "nth": 0,
