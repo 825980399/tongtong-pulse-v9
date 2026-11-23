@@ -16,6 +16,7 @@ import json
 import logging
 import socket
 import threading
+import time                    # ★493.98 刀9：DNS 缓存 TTL / 熔断计时
 import urllib.error
 import urllib.request
 from typing import Any
@@ -123,6 +124,164 @@ def _trusted_hosts() -> set:
     return _hosts
 
 
+#: ★493.98 刀9：DNS 解析超时（秒）——`getaddrinfo` 本身无 timeout，靠线程池兜
+_M49398_DNS_TIMEOUT_S = 3.0
+#: 负缓存 TTL（秒）——同一 host 的成功/失败都缓存，避免 26 次重复解析
+_M49398_DNS_TTL_S = 60.0
+#: 同 host 连续失败达到此次数 ⇒ 熔断（TTL 内直接拒，不再发 DNS 查询）
+_M49398_DNS_FAIL_THRESHOLD = 3
+
+#: host -> (expire_ts, ok: bool, why: str, addrs: tuple)
+_M49398_DNS_CACHE: dict = {}
+#: host -> (连续失败次数, 最后失败 ts)
+_M49398_DNS_FAIL: dict = {}
+_DNS_CACHE_LOCK = None
+
+
+def _m49398_dns_lock():
+    """懒初始化锁（避免模块导入期建锁带来的 fork 问题）。"""
+    global _DNS_CACHE_LOCK
+    if _DNS_CACHE_LOCK is None:
+        import threading
+        _DNS_CACHE_LOCK = threading.Lock()
+    return _DNS_CACHE_LOCK
+
+
+def _m49398_dns_fast_fail_on() -> bool:
+    """★493.98 刀9：DNS 快速失败开关（默认开；关 ⇒ 逐字回旧的无超时同步解析）。"""
+    try:
+        import config as _c
+        return bool(getattr(_c, "ENABLE_M493100_DNS_FAST_FAIL", True))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="ssrf_guard::_m49398_dns_fast_fail_on", level="debug")
+        return True
+
+
+def _m49398_dns_resolve(host: str):
+    """★493.98 刀9：**有超时 + 负缓存 + 熔断**的 DNS 解析。
+
+    返回 `(ok: bool, why: str, addrs: tuple)`：
+      · ok=True  ⇒ `addrs` 为解析到的地址字符串元组，`why=""`；
+      · ok=False ⇒ `why` 为 **`dns_timeout`** / **`dns_unresolved`** /
+        **`dns_circuit_open`**（细分，不塞一个桶）。
+
+    为什么必须熔断：实测 `lite.duckduckgo.com` 在 TUN 环境下 26 次解析全失败
+    （有时私网 `192.168.50.53`、有时解析不出来），每次都等满 3s ⇒ 单轮被拖到分钟级。
+    """
+    _h = str(host or "").strip().lower()
+    if not _h:
+        return False, "dns_unresolved", ()
+
+    if not _m49398_dns_fast_fail_on():
+        # 回滚路径：旧行为（无 timeout、无缓存）
+        try:
+            _infos = socket.getaddrinfo(_h, None)
+        except socket.gaierror as _e_rb:
+            # 回滚路径也要计数（否则 DNS 失败在 `ssrf_block_stats` 里看不见）
+            _m382_bump("DNS_FAIL")
+            silent_exc(_e_rb, where="ssrf_guard::_m49398_dns_resolve.rollback",
+                       level="debug")
+            return False, "dns_unresolved", ()
+        return True, "", tuple(str(_i[4][0]) for _i in _infos)
+
+    _now = time.time()
+    with _m49398_dns_lock():
+        # ① 缓存命中（成功/失败都缓存）
+        _c = _M49398_DNS_CACHE.get(_h)
+        if _c and float(_c[0]) > _now:
+            return bool(_c[1]), str(_c[2]), tuple(_c[3] or ())
+        # ② 熔断：连续失败达阈值且仍在 TTL 内
+        _f = _M49398_DNS_FAIL.get(_h)
+        if _f and int(_f[0]) >= _M49398_DNS_FAIL_THRESHOLD:
+            return False, "dns_circuit_open", ()
+
+    # ③ 有超时的解析（线程池 + future.result(timeout)）
+    _ok = False
+    _why = "dns_unresolved"
+    _addrs = ()
+    try:
+        import concurrent.futures as _cf
+        global _M49398_DNS_POOL
+        if _M49398_DNS_POOL is None:
+            _M49398_DNS_POOL = _cf.ThreadPoolExecutor(
+                max_workers=2, thread_name_prefix="dns49398")
+        _fut = _M49398_DNS_POOL.submit(socket.getaddrinfo, _h, None)
+        try:
+            _infos = _fut.result(timeout=_M49398_DNS_TIMEOUT_S)
+            _addrs = tuple(str(_i[4][0]) for _i in _infos)
+            _ok = True
+            _why = ""
+        except _cf.TimeoutError as _e_to:
+            silent_exc(_e_to, where="ssrf_guard::_m49398_dns_resolve.timeout",
+                       level="debug")
+            _why = "dns_timeout"
+            _fut.cancel()
+        except socket.gaierror as _e_dns:
+            silent_exc(_e_dns, where="ssrf_guard::_m49398_dns_resolve.gaierror",
+                       level="debug")
+            _why = "dns_unresolved"
+        except Exception as _e_oth:  # noqa: BLE001
+            silent_exc(_e_oth, where="ssrf_guard::_m49398_dns_resolve.other",
+                       level="warning")
+            _why = "dns_unresolved"
+    except Exception as _e_pool:  # noqa: BLE001
+        silent_exc(_e_pool, where="ssrf_guard::_m49398_dns_resolve.pool",
+                   level="warning")
+        # 线程池建不起来 ⇒ 退化同步（宁可慢，不可全拒）
+        try:
+            _infos = socket.getaddrinfo(_h, None)
+            _addrs = tuple(str(_i[4][0]) for _i in _infos)
+            _ok = True
+            _why = ""
+        except socket.gaierror as _e_dg:
+            _m382_bump("DNS_FAIL")
+            silent_exc(_e_dg, where="ssrf_guard::_m49398_dns_resolve.degrade",
+                       level="debug")
+            _ok, _why = False, "dns_unresolved"
+
+    # ④ 写缓存 + 计数
+    with _m49398_dns_lock():
+        _M49398_DNS_CACHE[_h] = (_now + _M49398_DNS_TTL_S, _ok, _why, _addrs)
+        if _ok:
+            _M49398_DNS_FAIL.pop(_h, None)
+        else:
+            _prev = _M49398_DNS_FAIL.get(_h)
+            _n = (int(_prev[0]) + 1) if _prev else 1
+            _M49398_DNS_FAIL[_h] = (_n, _now)
+    return _ok, _why, _addrs
+
+
+#: DNS 解析线程池（模块级单例）
+_M49398_DNS_POOL = None
+
+
+def m49398_dns_stats() -> dict:
+    """★493.98 刀9：DNS 缓存/熔断统计（供 health / 诊断读）。"""
+    with _m49398_dns_lock():
+        _now = time.time()
+        return {
+            "enabled": _m49398_dns_fast_fail_on(),
+            "timeout_s": _M49398_DNS_TIMEOUT_S,
+            "ttl_s": _M49398_DNS_TTL_S,
+            "fail_threshold": _M49398_DNS_FAIL_THRESHOLD,
+            "cache_entries": len(_M49398_DNS_CACHE),
+            "cached_live": sum(1 for _v in _M49398_DNS_CACHE.values()
+                               if float(_v[0]) > _now),
+            "cached_neg": sum(1 for _v in _M49398_DNS_CACHE.values()
+                              if float(_v[0]) > _now and not _v[1]),
+            "fail_streaks": {k: int(v[0]) for k, v in _M49398_DNS_FAIL.items()},
+            "circuit_open_hosts": [k for k, v in _M49398_DNS_FAIL.items()
+                                   if int(v[0]) >= _M49398_DNS_FAIL_THRESHOLD],
+        }
+
+
+def reset_dns_cache_for_tests() -> None:
+    """单测用清空（不动活体状态的其他部分）。"""
+    with _m49398_dns_lock():
+        _M49398_DNS_CACHE.clear()
+        _M49398_DNS_FAIL.clear()
+
+
 def is_safe_http_url(url: str) -> tuple[bool, str]:
     """
     返回 (是否允许, 拒绝原因)。
@@ -154,29 +313,26 @@ def is_safe_http_url(url: str) -> tuple[bool, str]:
     if host in _trusted_hosts():
         return True, ""
 
-    try:
-        infos = socket.getaddrinfo(host, None)
-    except socket.gaierror:
+    # ★493.98 刀9（E-01，G-21）：**DNS 负缓存 + 超时 + 熔断**。
+    #   改前 `socket.getaddrinfo(host, None)` **没有 timeout** —— DNS 卡住就
+    #   阻塞整轮（历史上有 5 条私网解析 + 443 超时，肺锁被放大到 512s）。
+    #   现在走 `_m49398_dns_resolve`：60s 负缓存 + 3s 超时 + 连续 3 次失败熔断。
+    _dns_ok, _dns_why, _dns_addrs = _m49398_dns_resolve(host)
+    if not _dns_ok:
         _m382_bump("DNS_FAIL")
-        return False, f"无法解析主机: {host}"
+        return False, _dns_why
 
-    for info in infos:
-        addr = info[4][0]
+    for addr in (_dns_addrs or ()):
         try:
             ip = ipaddress.ip_address(addr)
         except ValueError as _m369_e:
-            silent_exc(_m369_e, where="nucleus/ssrf_guard.py:is_safe_http_url", level="debug")
+            silent_exc(_m369_e, where="nucleus/ssrf_guard.py:is_safe_http_url",
+                       level="debug")
             continue
-        # ★修复：改用 is_global 作为「是否公网」的主判定依据。
-        # 原逻辑用 is_private 判定，Python 的 ipaddress 对 IPv6 过渡地址段
-        # 的判定语义不清晰（例如 2002::/16 6to4 公网地址 is_private=True）。
-        # is_global 语义更准确：公网 IPv4/IPv6 返回 True，
-        # 私网/环回/链路本地/保留/组播/未指定/文档示例段返回 False。
-        # 注：2001::1（Teredo 占位地址）is_global=False，仍会被正确拦截——
-        # 该地址本身不可通信，是运行环境 DNS 污染导致的异常解析，非 SSRF 误判。
+        # 注：2001::1（Teredo 占位）is_global=False，仍会被正确拦截。
         if not ip.is_global:
             _m382_bump("PRIVATE_ADDR")
-            return False, f"拒绝非公网地址: {host} -> {addr}"
+            return False, f"private_ip: {host} -> {addr}"
 
     return True, ""
 

@@ -3089,10 +3089,14 @@ CONTROLLER_PERMISSION = {
         "https://www.bing.com/search?q={query}",
     ],
     # 国外搜索引擎（网络可达时使用）
-    "search_urls_international": [
-        "https://lite.duckduckgo.com/lite/?q={query}",
-        "https://www.google.com/search?q={query}",
-    ],
+    # ★493.98 刀8（E-01，G-21，**小林拍板①：DuckDuckGo 不再需要**）：
+    #   **清空国际搜索源**。为什么不是「加白名单试试」：
+    #   实测审计 73 行里 26 条 `DNS/公网校验拒绝: 无法解析主机: lite.duckduckgo.com`
+    #   + 6 条 `拒绝非公网地址: lite.duckduckgo.com -> 192.168.50.53`（TUN 接管导致
+    #   解析到私网，且地址 20 分钟漂移）⇒ 白名单只会把 deny 变成 timeout，
+    #   **不减少失败**、反而拖慢整轮。
+    #   键**保留**（消费点都是 `.get(..., [])`，清空安全），只清值。
+    "search_urls_international": [],
     # ★493.94 刀3（P0，H2S-03）：**出站 URL 白/黑名单**（洞鉴 H07：此前连定义都没有）。
     #
     # 语义（与 `nucleus/ssrf_guard.validate_outbound_url` 严格一致）：
@@ -4270,10 +4274,9 @@ HEADLESS_BROWSER = {
         "https://www.dogedoge.com/search?q={query}",
         "https://www.baidu.com/s?wd={query}",
     ],
-    "search_engines_international": [
-        "https://lite.duckduckgo.com/lite/?q={query}",
-        "https://www.bing.com/search?q={query}",
-    ],
+    # ★493.98 刀8：**同上清空**（DuckDuckGo 下线；bing 已在 domestic 队列里）。
+    #   消费点 `PulseController.py:2186` 是 `.get(..., [])` ⇒ 空列表安全。
+    "search_engines_international": [],
     "engine_probe_timeout": 3,
 
     # ── 反爬虫拟人化配置 ──
@@ -10093,3 +10096,40 @@ M49397_READ_PILOT_EMIT = False
 #   True（默认）：失败立即 return（partial/error），**绝不写 success**。
 #   False：逐字回旧行为（含假成功），仅供对比/回滚。
 M49397_OPEN_URL_TERMINAL_ONLY = True
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.98 刀8（E-01，G-21）：**国际搜索总开关**
+# ═══════════════════════════════════════════════════════════════════
+#   小林拍板①：DuckDuckGo 不再需要。Google 在本机同样不可达。
+#   False（默认）：两个 *_international 列表为空，识别到空即跳过国际阶段；
+#   True：恢复原源（仅排障用，**不解决 TUN 私网解析**）。
+#   为什么默认关而不是只清列表：显式开关让「为什么没有国际结果」一眼可见。
+ENABLE_INTERNATIONAL_SEARCH = False
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.98 刀9（E-01，G-21）：**DNS 负缓存 + 快速失败**
+# ═══════════════════════════════════════════════════════════════════
+#   背景：`socket.getaddrinfo` **无 timeout**，DNS 卡住就阻塞整轮；
+#   实测 `lite.duckduckgo.com` 26 次重复解析（TUN 环境时而私网
+#   192.168.50.53、时而解析不出，地址 20 分钟漂移）。
+#   True（默认）：3s 超时 + 60s 负缓存 + 同 host 连续 3 次失败熔断；
+#   reason 细分为 dns_timeout / dns_unresolved / dns_circuit_open / private_ip。
+#   False：逐字回旧的「无超时同步解析」。
+ENABLE_M493100_DNS_FAST_FAIL = True
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.98 刀11（F-01，G-22）：**肺锁总预算**（止血，不拆锁）
+# ═══════════════════════════════════════════════════════════════════
+#   背景：网络失败被同步锁放大 —— 一次 `select_model` 里逐个渠道试，
+#   每个 DNS 失败要等满 timeout，锁持有实测 **315~541s**（峰值 512s）。
+#   小林拍板⑤：**先 F1 总预算止血，不拆锁**。
+#   `LUNG_TOTAL_CALL_BUDGET_S`：单次 select_model **所有渠道累计**上限（秒）。
+#   超预算 ⇒ 立即返回 `lung_total_budget_exceeded`，不再试剩余渠道。
+LUNG_TOTAL_CALL_BUDGET_S = 20.0
+#   锁持有告警阈值（秒）——超过即打 WARNING（便于定位是否又变长）
+LUNG_LOCK_HOLD_WARN_S = 5.0
+
+# ★493.98 刀11 灰度开关：**默认 False（影子模式）**。
+#   False ⇒ 只记录「20s 会截断几次」到 `_m49398_budget_shadow`，**不真截断**；
+#   观察一个重启窗确认截断频率可接受后，再由星轨开 True。
+ENABLE_M49397_LUNG_TOTAL_BUDGET = False

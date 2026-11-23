@@ -2628,6 +2628,36 @@ class PulseLung(BasePulseOrgan):
         self._m363_quality_counts = {}
         self._m363_quality_last = {}
 
+        # ══════════════════════════════════════════════════════════════
+        # ★493.98 刀11（F-01，G-22）：**肺锁总预算（跨渠道累计 20s）**
+        # ══════════════════════════════════════════════════════════════
+        #
+        # 与 453 批 `_m453_budget` 的关系（**不重复**）：
+        #   · 453 的 budget 是**分层预算**（`should_try(stage)`），粒度到 stage；
+        #   · 本刀是**一条独立硬上限**：从进入本轮轮询起的**墙钟累计**，
+        #     超了就立即停（不再逐个渠道试）。
+        #   为什么还要它：实测一次 `select_model` 锁持有 **315~541s**（峰值 512s），
+        #   而 DNS 失败**不受 urlopen(timeout) 保护**（红线），单渠道 timeout 管不住。
+        #
+        # 灰度：`ENABLE_M49397_LUNG_TOTAL_BUDGET` **默认 False（影子）** ——
+        #   只记录「20s 会截断几次」到 `_m49398_budget_shadow_hits`，**不真截断**；
+        #   观察一个重启窗后由星轨开 True。
+        _m49398_budget_on = False
+        _m49398_budget_s = 20.0
+        try:
+            import config as _c49398
+            _m49398_budget_on = bool(getattr(
+                _c49398, "ENABLE_M49397_LUNG_TOTAL_BUDGET", False))
+            _m49398_budget_s = float(getattr(
+                _c49398, "LUNG_TOTAL_CALL_BUDGET_S", 20.0) or 20.0)
+        except Exception as _e_b98:  # noqa: BLE001
+            silent_exc(_e_b98, where="PulseLung::_call_via_channels.budget_cfg",
+                       level="debug")
+        _m49398_deadline = ((time.monotonic() + _m49398_budget_s)
+                             if _m49398_budget_on else None)
+        # 影子 deadline：**始终计算**（即使开关关），只用于统计
+        _m49398_shadow_deadline = time.monotonic() + _m49398_budget_s
+
         for _round in range(2):
             # ★453刀7：deadline 必须传进循环 —— 每轮开始前先算剩余预算
             if (_m453_budget is not None
@@ -2644,6 +2674,29 @@ class PulseLung(BasePulseOrgan):
                 time.sleep(_wait_s)
             _tried: set = set()
             for _ch in _candidates:
+                # ★493.98 刀11：**总预算检查**（每个渠道前都查，含影子统计）
+                _m49398_now = time.monotonic()
+                if _m49398_budget_on and _m49398_deadline is not None \
+                        and _m49398_now >= _m49398_deadline:
+                    try:
+                        self._m49398_budget_hits = int(
+                            getattr(self, "_m49398_budget_hits", 0)) + 1
+                    except Exception as _e_bh:  # noqa: BLE001
+                        silent_exc(_e_bh, where="PulseLung::budget.hits", level="debug")
+                    self._log(LogLevel.WARNING,
+                              f"[493.98 刀11] 肺总预算超限（{_m49398_budget_s:.0f}s）"
+                              f"⇒ 停止本轮渠道轮询（reason=lung_total_budget_exceeded）")
+                    return None
+                if _m49398_now >= _m49398_shadow_deadline:
+                    # 影子模式：**不截断**，只记「如果开了会截断」的次数
+                    try:
+                        self._m49398_budget_shadow_hits = int(
+                            getattr(self, "_m49398_budget_shadow_hits", 0)) + 1
+                    except Exception as _e_sh:  # noqa: BLE001
+                        silent_exc(_e_sh, where="PulseLung::budget.shadow", level="debug")
+                    self._log(LogLevel.INFO,
+                              f"[493.98 刀11][影子] 本轮已超 {_m49398_budget_s:.0f}s"
+                              f"（若开 ENABLE_M49397_LUNG_TOTAL_BUDGET 会在此截断）")
                 # ★453刀7：同一轮里 N 个渠道会逐个吃掉预算，每个都要检查
                 if (_m453_budget is not None
                         and not _m453_budget.should_try(stage=_m453_stage)):
