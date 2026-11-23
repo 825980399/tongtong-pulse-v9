@@ -429,6 +429,91 @@ def _m450_funnel_log(funnel: dict) -> None:
         silent_exc(_e, where="PulseMetricsCollector::_m450_funnel_log", level="debug")
 
 
+# ══════════════════════════════════════════════════════════════════════
+# ★493.98 刀2（D-02）：审计读侧 health 接入（**60s TTL 缓存**）
+# ══════════════════════════════════════════════════════════════════════
+#
+# 为什么要 TTL：`health_snapshot` 被高频调用（心跳/日报/健康面），
+# 每次全量解析 39KB JSONL 是浪费；审计文件 mtime 不变时结果也不会变。
+# key = `(window_s, mtime)` —— mtime 变了（活体新写入）才重算。
+#
+# **不缓存 None**：读失败时下次仍重试（否则一次磁盘抖动会让 health 永久空着）。
+
+_M49398_TTL_S = 60.0
+_M49398_CACHE: dict = {"key": None, "ts": 0.0, "summary": None}
+_M49398_CACHE_ALERTS: dict = {"key": None, "ts": 0.0, "alerts": None}
+
+
+def _m49398_audit_mtime() -> float:
+    """审计文件 mtime（`.log` 与 `.1` 取最大；都读不到 ⇒ 0）。"""
+    _m = 0.0
+    try:
+        import config as _c
+        _rel = (getattr(_c, "CONTROLLER_PERMISSION", {}) or {}).get(
+            "audit_log_path") or "data/monitor/controller_audit.log"
+        _p = str(_rel)
+        if not os.path.isabs(_p):
+            _root = os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))))
+            _p = os.path.join(_root, _p)
+        for _f in (_p, _p + ".1"):
+            if os.path.isfile(_f):
+                _m = max(_m, os.path.getmtime(_f))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="PulseMetricsCollector::_m49398_audit_mtime",
+                   level="debug")
+    return _m
+
+
+def _m49398_audit_snapshot(window_s: int = 3600) -> dict | None:
+    """★493.98 刀2：审计瘦身快照（60s TTL）。
+
+    取不到 ⇒ 返回 `{"error": ..., "reason": ...}`（**不返回假 0 结构**）。
+    """
+    global _M49398_CACHE
+    _key = (int(window_s), round(_m49398_audit_mtime(), 3))
+    _now = time.time()
+    if (_M49398_CACHE.get("key") == _key
+            and (_now - float(_M49398_CACHE.get("ts") or 0)) < _M49398_TTL_S
+            and _M49398_CACHE.get("summary") is not None):
+        return _M49398_CACHE["summary"]
+    try:
+        from nucleus.observability.controller_audit_reader import (
+            health_summary as _hs,
+        )
+        _v = _hs(window_s=int(window_s))
+        _M49398_CACHE = {"key": _key, "ts": _now, "summary": _v}
+        return _v
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="PulseMetricsCollector::_m49398_audit_snapshot",
+                   level="debug")
+        # **不缓存失败**（下次仍重试），且**不编 0**
+        return {"error": type(_e).__name__, "reason": str(_e)[:120],
+                "available": False}
+
+
+def _m49398_audit_alerts(window_s: int = 1800) -> list | None:
+    """★493.98 刀3：4 条告警结论（60s TTL）。取不到 ⇒ `None`。"""
+    global _M49398_CACHE_ALERTS
+    _key = (int(window_s), round(_m49398_audit_mtime(), 3))
+    _now = time.time()
+    if (_M49398_CACHE_ALERTS.get("key") == _key
+            and (_now - float(_M49398_CACHE_ALERTS.get("ts") or 0)) < _M49398_TTL_S
+            and _M49398_CACHE_ALERTS.get("alerts") is not None):
+        return _M49398_CACHE_ALERTS["alerts"]
+    try:
+        from nucleus.observability.controller_audit_reader import (
+            check_alerts as _ca,
+        )
+        _v = _ca(window_s=int(window_s))
+        _M49398_CACHE_ALERTS = {"key": _key, "ts": _now, "alerts": _v}
+        return _v
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="PulseMetricsCollector::_m49398_audit_alerts",
+                   level="debug")
+        return None
+
+
 def _m421_patch_chain_read(root: str | None = None) -> dict:
     """读三个源组装 patch_chain 块（★421刀6）。读不到的源记 errors，**不写 0**。"""
     from nucleus.data.DataAccessLayer import safe_read_json
@@ -3312,6 +3397,23 @@ class PulseMetricsCollector(BasePulseOrgan):
         #   `world_model.effect_verify_stale`（验证结论新鲜度）是两个维度。
         #   ★读不到的源写 None + errors，绝不写 0 —— 「0 条」与「读不到」
         #   在排障时处置完全相反。
+        # ★493.98 刀2（D-02）：**审计读侧上 health**（独立 try，不影响 patch_chain）。
+        #   洞鉴 P0：审计写到 73 行，但**没人读、不告警、不进 health** —— 等价没有。
+        #   这里只放**瘦身版**（<2KB：计数 + top reason + 假成功计数），
+        #   **不放整行**（红线：不把 fake_success 明细整行塞进 health）。
+        #   取不到 ⇒ `None`，**不填假 0**。
+        try:
+            snapshot["controller_audit"] = _m49398_audit_snapshot()
+            # 同时把 4 条告警结论放进来（刀3），供上层健康面/日报读。
+            snapshot["controller_audit_alerts"] = _m49398_audit_alerts()
+        except Exception as _e_ca498:  # noqa: BLE001
+            silent_exc(
+                _e_ca498,
+                where="PulseMetricsCollector::_build_observability_snapshot[controller_audit]",
+                level="debug")
+            snapshot["controller_audit"] = None
+            snapshot["controller_audit_alerts"] = None
+
         try:
             snapshot["patch_chain"] = _m421_patch_chain_snapshot()
         except Exception as _e_pc421:
