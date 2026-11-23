@@ -3125,7 +3125,11 @@ CONTROLLER_PERMISSION = {
         ("www.baidu.com", 3),      # 国内节点，超时3秒
         ("www.bing.com", 5),       # 国际节点，超时5秒
     ],
-    "preferred_browser_path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    # ★493.98 刀6（B-01）：**改 Edge**。原值是 Chrome 路径，本机**不存在**，
+    #   导致 `_open_browser_url` 恒走 `no_browser_path` ⇒ 8 条假成功的直接原因。
+    #   实测存在：`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`
+    #   （Chrome 两处路径均缺失）。只改这一个值，不动 `_open_browser_url` 的 bool 逻辑。
+    "preferred_browser_path": r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     "operation_cooldown_seconds": 15,
     "max_url_opens_per_hour": 30,
     # ★493.95 刀6：**已移除 `full_system_access`**（runtime 0 引用）
@@ -4191,7 +4195,10 @@ ENVIRONMENT = {
 HEADLESS_BROWSER = {
     # ── 基础开关与路径 ──
     "enabled": True,
-    "browser_path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    # ★493.98 刀6（B-01）：**此处也硬编码 Chrome，一并改 Edge**（任务书要求列全）。
+    #   原 Chrome 路径本机**不存在** ⇒ 无头/有头浏览器双双不可用。
+    #   实测存在：`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`。
+    "browser_path": r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     "headless": True,
     "user_data_dir": "data/browser_profile",
     "window_size": "1920,1080",
@@ -10076,3 +10083,13 @@ M49397_READ_PILOT_ALLOW_EXT = (".md", ".txt", ".json", ".yaml", ".yml")
 
 #   试点 read 是否**注入知识库**（默认 False ⇒ 只审计 + 返回内容，不 emit）
 M49397_READ_PILOT_EMIT = False
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.98 刀5（B-01，G-01）：**open_url 单终态**灰度开关
+# ═══════════════════════════════════════════════════════════════════
+#   改前：`_open_browser_url` 返回 False 时写 error 审计但**没有 return**，
+#   紧接着又写 success ⇒ 同一次调用先 error 后 success（假成功）。
+#   实测审计 73 行里 8 条假成功（Δ=1.2~1.6ms），全是 `no_browser_path`。
+#   True（默认）：失败立即 return（partial/error），**绝不写 success**。
+#   False：逐字回旧行为（含假成功），仅供对比/回滚。
+M49397_OPEN_URL_TERMINAL_ONLY = True

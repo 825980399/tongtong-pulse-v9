@@ -199,6 +199,40 @@ def _m450_reset_exc(exc: BaseException, where: str) -> None:
         silent_exc(_e, where="PulseController::_m450_reset_exc", level="debug")
 
 
+#: ★493.98 刀7（B-01）：**成功态判定**。
+#:
+#: 为什么需要它：`_on_open_url` 改成**单终态**后多了一个 `partial`
+#: （浏览器没打开、但 HTTP 抓到了内容）。调用方若还用
+#: `status == "success"` 判断，`partial` 会被当**失败**；
+#: 若用 `status != "error"`，`partial` 又会被当**成功**（假成功换个马甲）。
+#:
+#: 语义（**刻意只认 success**）：
+#:   · `is_success("success")` → True
+#:   · `is_success("partial")` → **False**（内容拿到了，但**没打开**——
+#:     「已打开网页」这句话不成立，不能当成功）
+#:   · `is_success("error"/"blocked"/"skipped")` → False
+#:
+#: 需要「内容可用」判定的调用方请用 `has_content(result)`，别混用。
+_M49398_SUCCESS_STATES = frozenset({"success"})
+
+
+def is_success(status) -> bool:
+    """★493.98 刀7：状态是否**确实成功**（`partial` **不算**）。"""
+    return str(status or "").strip().lower() in _M49398_SUCCESS_STATES
+
+
+def has_content(result) -> bool:
+    """★493.98 刀7：结果里是否**有可用内容**（`success` 与 `partial` 都算）。
+
+    与 `is_success` 分开：这是「内容可用」而不是「打开成功」。
+    """
+    if not isinstance(result, dict):
+        return False
+    if str(result.get("status") or "").lower() not in ("success", "partial"):
+        return False
+    return bool(result.get("content"))
+
+
 class PulseController(BasePulseOrgan):
     """脉冲驱动控制器（v9.5 分层脉冲版）"""
 
@@ -2963,23 +2997,65 @@ class PulseController(BasePulseOrgan):
         self._url_open_hour_count += 1
         self._last_url_open_time = now
 
+        # ══════════════════════════════════════════════════════════════
+        # ★493.98 刀5（B-01，G-01）：**单终态**（失败立即 return，不再写 success）
+        # ══════════════════════════════════════════════════════════════
+        #
+        # 改前（493.96 刀3 的半成品）：
+        #   `if browser_ok is False:` 写了 error 审计，**但没有 return** ⇒
+        #   紧接着又写 success ⇒ 同一次调用**先 error 后 success**（假成功）。
+        #   实测审计里 8 条 `error(open_failed)` → 1.x ms 后 `success`，
+        #   全部是 `no_browser_path`（本机没装 Chrome）却报「已打开网页」。
+        #
+        # 改后（三段独立终态）：
+        #   · 浏览器失败 + 抓到内容 ⇒ `partial`（内容可用，但**没打开**）
+        #   · 浏览器失败 + 无内容   ⇒ `error`
+        #   · 浏览器成功 + 有内容   ⇒ `success` + digest
+        #   · 浏览器成功 + 空内容   ⇒ `success` + `content_empty=True`
+        #
+        # 灰度：`M49397_OPEN_URL_TERMINAL_ONLY=False` ⇒ 逐字回旧（含假成功）。
+        _m49398_terminal_only = True
         try:
-            # ★493.96 刀3：**检查返回值**——改前 `_open_browser_url` 返回 None，
-            #   这里无条件记 success（假成功）。现在 False ⇒ 记 open_failed + 审计。
+            import config as _c498
+            _m49398_terminal_only = bool(
+                getattr(_c498, "M49397_OPEN_URL_TERMINAL_ONLY", True))
+        except Exception as _e498cfg:  # noqa: BLE001
+            silent_exc(_e498cfg,
+                       where="PulseController::_on_open_url.terminal_cfg",
+                       level="debug")
+
+        try:
             _m49396_browser_ok = self._open_browser_url(url)
+
+            # ---- 失败分支：写 error 后**立即 return**（绝不继续写 success）----
             if _m49396_browser_ok is False:
                 self._write_audit("open_url", url, "error",
                                   detail="open_browser_failed",
                                   reason="open_failed",
                                   source_organ="PulseController")
+                if _m49398_terminal_only:
+                    # 浏览器没打开 ≠ 内容拿不到：抓取是另一条腿（红线：不删抓取能力）
+                    _content = None
+                    try:
+                        _content = self._fetch_url_text(url)
+                    except Exception as _e_fetch:  # noqa: BLE001
+                        silent_exc(_e_fetch,
+                                   where="PulseController::_on_open_url.fallback_fetch",
+                                   level="warning")
+                    _status = "partial" if _content else "error"
+                    self._log(
+                        LogLevel.WARNING,
+                        f"[493.98 刀5] 浏览器未打开（{_status}）："
+                        f"{self._m49394_redact_url(str(url or ''))[:160]}")
+                    return {"status": _status,
+                            "error": "open_browser_failed",
+                            "url": url,
+                            "content": _content or ""}
+                # 灰度关 ⇒ 逐字回旧行为（继续往下写 success）
+
             self._write_audit("open_url", url, "success", detail=reason,
                               reason=reason, source_organ="PulseController")
             # ★493.94 刀1（裁决 §三，H30）：**日志始终含 URL（脱敏后）**。
-            #   改前是 `f"已打开网页: {url[:80]}" if not reason else
-            #   f"已打开网页 ({reason})"` ⇒ **只要有 reason 就丢掉 URL**，
-            #   导致 37 次打开 0 条 URL 入日志，事后无法定位「打开了什么」。
-            #   现在：URL（host/path 全留 + 敏感 query 值 `<redacted>`）**必打**，
-            #   reason 作为附加信息跟在后面。
             _m49394_url_txt = self._m49394_redact_url(str(url or ""))[:200]
             self._log(
                 LogLevel.INFO,
@@ -2992,8 +3068,10 @@ class PulseController(BasePulseOrgan):
                 self._emit_digest(web_content, f"controller.search:{reason or url}",
                            source_url=url, untrusted=True,
                                   source_timestamp=self._extract_web_time(web_content, url))
-
-            return {"status": "success", "url": url}
+                return {"status": "success", "url": url}
+            # 浏览器成功但内容为空：**仍是 success**（浏览器确实开了），
+            # 但必须显式标 `content_empty=True`，否则「打开成功」被误读成「学到东西」。
+            return {"status": "success", "url": url, "content_empty": True}
         except Exception as e:
             self._write_audit("open_url", url, "error", str(e))
             return {"status": "error", "error": str(e)}
@@ -3248,7 +3326,13 @@ class PulseController(BasePulseOrgan):
             self._log(LogLevel.INFO, f"🔍 深度搜索·阶段1: 精准搜索 '{search_topic or reason}'")
 
             refined_url = self._refine_search_url(url, reason, search_topic)
-            self._open_browser_url(refined_url)
+            # ★493.98 刀7：**检查返回值**（改前忽略 ⇒ partial/error 也当「已打开」）。
+            _m49398_refined_ok = self._open_browser_url(refined_url)
+            if not is_success("success" if _m49398_refined_ok is True
+                              else ("partial" if _m49398_refined_ok is False
+                                    else "error")):
+                self._log(LogLevel.WARNING,
+                          f"[493.98 刀7] 深度搜索·精炼页未打开: {refined_url[:120]}")
             stages_completed += 1
 
             search_page_content = self._fetch_url_text(refined_url)
@@ -3288,7 +3372,11 @@ class PulseController(BasePulseOrgan):
                     link_url = "https:" + link_url if link_url.startswith("//") else url.split("/search")[0] + link_url
 
                 self._log(LogLevel.INFO, f"🔍 深度搜索·阶段3-{i+1}: 打开 '{link_title[:40]}'")
-                self._open_browser_url(link_url)
+                # ★493.98 刀7：同上，检查返回值。
+                _m49398_link_ok = self._open_browser_url(link_url)
+                if _m49398_link_ok is False:
+                    self._log(LogLevel.DEBUG,
+                              f"[493.98 刀7] 深度搜索·文章页未打开: {link_url[:120]}")
                 opened_count += 1
 
                 page_content = self._fetch_url_text(link_url)
