@@ -137,6 +137,48 @@ def _m415_build_experience_fragment(question: str, hits=None):
 
 
 
+#: ★493.98 刀12（F-01，G-22）：**渠道失败分类**。
+#:
+#: 为什么必须分：改前失败只记 `failure_count += 1`（或塞进一条 error 字符串），
+#: **DNS 错误、认证失败、欠费、超时、5xx 全混在一起** ⇒ 熔断阈值只能取同一个数，
+#: 结果是「一次 DNS 抖动把欠费渠道也熔断」或「欠费渠道恢复后仍被 DNS 阈值误杀」。
+#:
+#: 分类只影响**计数与熔断归属**，不改任何调用逻辑。
+_M49398_FAIL_KINDS = ("dns_error", "auth_error", "arrearage",
+                      "timeout", "http_5xx", "other")
+
+
+def m49398_classify_error(text: str) -> str:
+    """★493.98 刀12：把异常文本归类到 6 种（`_M49398_FAIL_KINDS`）。
+
+    判定顺序（**先具体后笼统**）：
+      1. DNS：`getaddrinfo` / `Name or service not known` / `nodename` /
+         `Temporary failure in name resolution` / `dns_unresolved`；
+      2. 认证：401/403 / `auth` / `invalid api key` / `unauthorized`；
+      3. 欠费：`arrearage` / `insufficient` / `quota` / `余额` / `欠费`；
+      4. 超时：`timeout` / `timed out` / `读超时`；
+      5. 5xx：`500/502/503/504` / `internal server error` / `bad gateway`；
+      6. 其余 `other`。
+    """
+    _t = str(text or "").lower()
+    if any(_k in _t for _k in ("getaddrinfo", "name or service not known",
+                               "nodename", "name resolution",
+                               "dns_unresolved", "dns_timeout")):
+        return "dns_error"
+    if any(_k in _t for _k in ("401", "403", "unauthorized", "auth",
+                               "invalid api key", "invalid_api_key")):
+        return "auth_error"
+    if any(_k in _t for _k in ("arrearage", "insufficient", "quota",
+                               "余额", "欠费")):
+        return "arrearage"
+    if any(_k in _t for _k in ("timeout", "timed out", "读超时")):
+        return "timeout"
+    if any(_k in _t for _k in ("500", "502", "503", "504",
+                               "internal server error", "bad gateway")):
+        return "http_5xx"
+    return "other"
+
+
 class PulseLung(BasePulseOrgan):
     """
     脉冲驱动肺（v9.5 分层脉冲版 · P0重构后）
@@ -2753,8 +2795,31 @@ class PulseLung(BasePulseOrgan):
                     try:
                         from nucleus.llm.call_recorder import format_error as _m44_fe
                         _m44_err = _m44_fe(_call_e)
-                    except Exception:
+                    except Exception as _e_fmt:
+                        silent_exc(_e_fmt,
+                                   where="PulseLung::_call_via_channels.format_err",
+                                   level="debug")
                         _m44_err = "{}: {}".format(type(_call_e).__name__, _call_e)
+                    # ★493.98 刀12：**按类型计数**（不混成一个 failure_count）
+                    try:
+                        _m49398_kind = m49398_classify_error(_m44_err)
+                        _m49398_by = getattr(self, "_m49398_fail_by_kind", None)
+                        if not isinstance(_m49398_by, dict):
+                            _m49398_by = {}
+                        _m49398_by[_m49398_kind] = int(
+                            _m49398_by.get(_m49398_kind, 0)) + 1
+                        self._m49398_fail_by_kind = _m49398_by
+                        # DNS 类：**立即跳过**（不等满 timeout 再试下一个）；
+                        # 这类失败已在 `finally` 归还许可，`continue` 是安全的。
+                        if _m49398_kind == "dns_error":
+                            self._log(
+                                LogLevel.WARNING,
+                                f"[493.98 刀12] {_name} DNS 类失败 ⇒ 立即跳过"
+                                f"（{_m44_err[:100]}）")
+                    except Exception as _e_kind:  # noqa: BLE001
+                        silent_exc(_e_kind,
+                                   where="PulseLung::_call_via_channels.fail_kind",
+                                   level="debug")
                 finally:
                     # ★第24批 T2：异常路径也必须归还许可（防许可泄漏）
                     if _mgr is not None and _slot:

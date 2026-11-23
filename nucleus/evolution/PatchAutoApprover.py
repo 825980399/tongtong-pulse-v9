@@ -553,17 +553,47 @@ class EvolutionEffectivenessMonitor:
         self._degrade_count = 0
         self._load()
 
-    def record_round(self, found: int, fixed: int, extra: dict[str, Any] | None = None) -> dict[str, Any]:
-        """记录一轮自主进化：发现 X 个 / 修复 Y 个 / 通过率 Z%。"""
+    def record_round(self, found: int, fixed: int,
+                     extra: dict[str, Any] | None = None,
+                     eligible_found: int | None = None) -> dict[str, Any]:
+        """记录一轮自主进化：发现 X 个 / 修复 Y 个 / 通过率 Z%。
+
+        ★493.98 刀19（A-01，G-20）：**`eligible_found` 分母**（核心）。
+
+        ### 改前的问题
+
+        `fix_rate = fixed / found` —— 分母是**所有发现**，但其中大量是
+        「**无代码可修的业务指标**」（`business_empty_*` / `growth_need`，刀20），
+        它们**永远不可能被修**。结果：18:57 型轮次（found=13 全 business）
+        记为「修复率 0%」，`zero_streak` 一路+1 直到**触发降频** ——
+        而根本不是「进化能力退化」，是**分母错了**。
+
+        ### 改后
+
+        · 新分母 `eligible_found`（本轮**类型可修**的数量）；
+        · `zero_streak` **只在 `eligible_found > 0` 时递增**；
+        · `found > 0 但 eligible_found == 0` ⇒ 记 `no_eligible_round += 1`，
+          **不参与降频**（这是「没料可修」，不是「修不动」）；
+        · `fix_rate` 分母**保留 `found`**（旧看板不变），
+          另加 `eligible_fix_rate = fixed / eligible_found`（新看板用）；
+        · **双写 7 天**：新旧字段都写，过渡期后再切（任务书要求，不重算历史值）。
+        """
         _found = max(0, int(found or 0))
         _fixed = max(0, int(fixed or 0))
         _rate = round(_fixed / _found, 4) if _found > 0 else 0.0
+        # ★493.98 刀19：eligible 分母（None ⇒ 退化用 found，保持旧调用可运行）
+        _eligible = (max(0, int(eligible_found))
+                     if eligible_found is not None else _found)
+        _elig_rate = (round(_fixed / _eligible, 4) if _eligible > 0 else 0.0)
         _rec = {
             "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "ts_epoch": time.time(),
             "found": _found,
             "fixed": _fixed,
             "fix_rate": _rate,
+            # ★493.98 刀19：新分母 + 新速率（**双写**，旧看板不受影响）
+            "eligible_found": _eligible,
+            "eligible_fix_rate": _elig_rate,
         }
         if extra:
             _rec.update(extra)
@@ -577,8 +607,25 @@ class EvolutionEffectivenessMonitor:
             _streak = self._low_streak
             # ★493.40 刀3（Q7）：连续零修复计数；达阈值触发降频，有真实修复即解除。
             #   只影响调度频率（dispatch_on_tick 隔日派单），不影响答案生成路径。
-            if _found > 0 and _rate == 0.0:
+            #
+            # ★493.98 刀19（A-01）：**分母改成 eligible_found**。
+            #   · `eligible > 0` 才可能「该修没修」⇒ 才累加 zero_streak；
+            #   · `found > 0 但 eligible == 0` ⇒ `no_eligible_round += 1`，
+            #     **不参与降频**（这是「没料可修」，不是「修不动」）；
+            #   · 旧行为（`_found > 0 and _rate == 0`）会把「全 business 轮次」
+            #     也算成「进化失败」，这正是 113 轮 0 修复的**口径错误**根因。
+            if _eligible > 0 and _elig_rate == 0.0:
                 self._zero_streak += 1
+            elif _found > 0 and _eligible == 0:
+                # 无 eligible：记一笔，但**不动** zero_streak（也不清零——
+                # 清零会把「确实连续修不动」的证据洗掉）
+                try:
+                    self._no_eligible_round = int(
+                        getattr(self, "_no_eligible_round", 0)) + 1
+                except Exception as _e_ne:  # noqa: BLE001
+                    silent_exc(_e_ne,
+                               where="PatchAutoApprover::record_round.no_eligible",
+                               level="debug")
             else:
                 self._zero_streak = 0
                 if _rate > 0.0:
@@ -609,10 +656,73 @@ class EvolutionEffectivenessMonitor:
                 "low_streak": self._low_streak,
                 # ★493.40 刀3（Q7）：连续零修复 / 降频状态（持久化，供派单降频）
                 "zero_streak": self._zero_streak,
+                # ★493.98 刀19：无 eligible 的轮次数（用于区分「没料」与「修不动」）
+                "no_eligible_round": int(
+                    getattr(self, "_no_eligible_round", 0)),
                 "degraded": self._degraded,
                 "degrade_count": self._degrade_count,
+                # ★493.98 刀21（A-01）：**累计质量**（与「本轮修复率」分栏，禁用单一名词）
+                "ledger_quality": self.ledger_quality(),
                 "last": self._rounds[-1] if self._rounds else None,
                 "history": list(self._rounds[-50:]),
+            }
+
+    def ledger_quality(self) -> dict:
+        """★493.98 刀21（A-01，G-20）：**累计质量**（看板独立一栏）。
+
+        ## 为什么必须与「本轮修复率」分开（小林拍板④）
+
+        `fix_rate` 是**本轮**口径（分母 `found` 或 `eligible_found`），
+        它会因为「这轮没料可修」而瞬间掉到 0，**不能代表「进化能力」**。
+        「68%」这个数字历史上被当成「修复率」和「质量」两用，
+        导致「看起来突然变差」的误读。
+
+        ⇒ 本函数给**累计**口径，看板必须**两栏分开展示**：
+          · **本轮修复率** = `eligible_fix_rate`（或 `fix_rate`）
+          · **累计质量** = `ledger_quality.quality_on_eligible`
+
+        ## ⚠️ 关于 `problem_fixed_true`（如实登记）
+
+        任务书要 `problem_fixed_true`（**人工确认**确实修好的数量）。
+        该数据在**账本**（人工复核记录）里，本类只持有 `_rounds`（自报计数）
+        ⇒ 本函数**不编造** `problem_fixed_true`，显式返回 `None`
+        并在 `note` 里说明「需人工复核数据源（B6/账本批）」。
+
+        ## 字段
+
+        | 字段 | 含义 | 来源 |
+        |---|---|---|
+        | `applied_total` | 累计**应用成功**的补丁数 | `_rounds[].fixed` 求和 |
+        | `eligible_total` | 累计**可修**数量 | `_rounds[].eligible_found` 求和 |
+        | `problem_fixed_true` | 人工确认真修好 | **`None`（未接，见上）** |
+        | `problem_fixed_known` | 系统自报修好 | 同 `applied_total` |
+        | `quality_on_applied` | `fixed/eligible`（自报口径） | 计算 |
+        | `quality_on_known` | 同 `quality_on_applied`（已知口径） | 计算 |
+        """
+        with self._lock:
+            _applied = 0
+            _eligible = 0
+            for _r in self._rounds:
+                try:
+                    _applied += max(0, int(_r.get("fixed") or 0))
+                    _eligible += max(0, int(_r.get("eligible_found")
+                                            if _r.get("eligible_found") is not None
+                                            else _r.get("found") or 0))
+                except (TypeError, ValueError) as _e:
+                    silent_exc(_e, where="PatchAutoApprover::ledger_quality.row",
+                               level="debug")
+                    continue
+            _q = round(_applied / _eligible, 4) if _eligible > 0 else None
+            return {
+                "applied_total": _applied,
+                "eligible_total": _eligible,
+                # ⚠️ 人工确认数据不在本类 ⇒ **不编 0**，显式 None
+                "problem_fixed_true": None,
+                "problem_fixed_known": _applied,
+                "quality_on_applied": _q,
+                "quality_on_known": _q,
+                "note": ("本轮修复率与累计质量是**两栏**（小林拍板④）；"
+                         "problem_fixed_true 需人工复核账本，本批未接（不编造）"),
             }
 
     def is_degraded(self) -> bool:

@@ -410,6 +410,33 @@ class PulseController(BasePulseOrgan):
         """★P3-1公开封装：加载权限配置（替代跨模块对 _load_permission_config 的私有直调）"""
         self._load_permission_config()
 
+    def get_effective_permission_config(self) -> dict:
+        """★493.98 刀15（C-01，G-03）：**有效权限配置的统一入口**。
+
+        为什么需要：`PulseDeviceManager` 此前直接读 `config.CONTROLLER_PERMISSION`
+        （**raw**），而本类在 `_load_permission_config` 里会再叠一层
+        `ENABLE_M49394_DESKTOP_CONTROL_OPT_IN` / `M49395_DESKTOP_OPTIN_ENFORCE`
+        ⇒ **同一个 `desktop_control_enabled` 两处算出不同值**，
+        设备能力广播与控制器实际行为可能相反。
+
+        契约：
+          · 返回**浅拷贝**（调用方改副本不影响本类状态）；
+          · `desktop_control_enabled` 是**经 opt-in 计算后**的有效值；
+          · `desktop_launch_enabled` 是 493.98 新键（真实 GUI 开关，默认 False）；
+          · 本类**尚未加载**配置时先尝试加载一次（避免返回空 dict）。
+        """
+        _cfg = getattr(self, "_permission_config", None)
+        if not isinstance(_cfg, dict) or not _cfg:
+            try:
+                self._load_permission_config()
+                _cfg = getattr(self, "_permission_config", None)
+            except Exception as _e_l:  # noqa: BLE001
+                silent_exc(_e_l,
+                           where="PulseController::get_effective_permission_config.load",
+                           level="debug")
+                _cfg = None
+        return dict(_cfg or {})
+
     def _get_playwright_executor(self) -> ThreadPoolExecutor:
         """获取 Playwright 专用线程池（延迟初始化，线程安全）"""
         if self._playwright_executor is None:
@@ -4621,20 +4648,49 @@ class PulseController(BasePulseOrgan):
     # ========== 权限校验 ==========
 
     def _check_permission(self, operation: str, target: str) -> bool:
-        """通用权限校验入口"""
+        """通用权限校验入口（★493.98 刀13：**拆掉 desktop 总门闩**）。
+
+        ### 改前的问题（洞鉴 G-03）
+
+        ```python
         if not self._permission_config.get("desktop_control_enabled", True):
-            self._log(LogLevel.WARNING, f"桌面控制总开关关闭，拒绝操作: {operation}")
-            return False
+            return False        # ← 一刀切：open_url / read_file / launch_app 全拒
+        ```
+
+        `desktop_control_enabled` 本是「**桌面 GUI 启动**」的开关，但它被当成了
+        **所有控制器操作的总统门闩**。而真实 GUI 是桩 ⇒ 直接翻 False 会
+        **锁死搜索与读文件**（小林红线）。
+
+        ### 改后（拆门闩，按操作分流）
+
+        | operation | 受哪个开关约束 |
+        |---|---|
+        | `launch_app` | **`desktop_launch_enabled`**（默认 **False** = 拒，小林拍板②短期不做 GUI） |
+        | `open_url` / `read_file` / 其它 | **不再受 `desktop_control_enabled` 约束**，各走自己的白名单 |
+
+        `desktop_control_enabled` 保留为**兼容键**（不再作总门闩），
+        避免外部脚本/日报读不到它而报 KeyError。
+        """
+        # ★493.98 刀13：**只有 launch_app 受桌面开关约束**
+        if operation == "launch_app":
+            if not self._permission_config.get("desktop_launch_enabled", False):
+                self._log(LogLevel.WARNING,
+                          f"桌面启动开关关闭，拒绝操作: {operation}"
+                          f"（target={str(target)[:80]}）")
+                return False
+        # 其它操作（open_url / read_file / …）**有意不做总开关检查**：
+        #   open_url 有 `_m49395_outbound_allowed` 三层守卫 + url_whitelist；
+        #   read_file 有 `_check_file_permission` 的 read_whitelist（空即全拒）。
 
         target_lower = target.lower()
         blacklist = self._permission_config.get("command_blacklist", [])
         for cmd in blacklist:
+
             if cmd.lower() in target_lower:
                 self._log(LogLevel.WARNING, f"命令黑名单拦截: {target}")
                 return False
 
         return True
-
     def _check_url_permission(self, url: str) -> bool:
         """网页URL权限校验（SEC-2: 默认拒绝，白名单为空即拒绝，不再放行）"""
         if not self._check_permission("open_url", url):

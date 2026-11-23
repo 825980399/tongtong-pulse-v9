@@ -821,6 +821,76 @@ _LOCAL_FIXABLE_TYPES = frozenset({
     "bare_return_none_in_except",
 })
 
+# ══════════════════════════════════════════════════════════════════════
+# ★493.98 刀20（A-01，G-20）：**「非代码自动修复」类型**（小林拍板③）
+# ══════════════════════════════════════════════════════════════════════
+#
+# 洞鉴关键发现：最近 113 轮「进化」喂进去的全是**业务指标**（无 method、无代码），
+# 本地规则与 LLM 都**不可能**产出补丁，但它们占满了 `found` 分母
+# ⇒ 「修复率 0%」被误读成「进化能力退化」。
+#
+# 这些类型只能**告警 / 人工单**，**不进自动修复池**：
+#   · `business_empty_aggregate` / `business_empty_index` /
+#     `business_duplicate_side_effect` —— 业务聚合/索引/副作用指标；
+#   · `growth_need` —— 成长需求（不是缺陷）。
+#
+# ⚠️ **红线（烛微 §12.7 第 2 条）**：**绝不给 `business_empty_*` 硬加本地规则**。
+#   它们没有 `method`，硬补会把**文件级指标**误改成**代码补丁**
+#   （产出「改了一个不存在的函数」的假补丁）。
+#
+# ⚠️ **不动 `_LOCAL_FIXABLE_TYPES`**（13 类既有内容一字不改）——本集合是**独立**的。
+_M49398_NON_CODE_FIXABLE = frozenset({
+    "business_empty_aggregate",
+    "business_empty_index",
+    "business_duplicate_side_effect",
+    "growth_need",
+})
+
+
+#: ★493.98 刀18（A-01，G-20）：**LLM 阶段计数**（进程级累计）。
+#:
+#: 为什么要单独计：改前漏斗只有 `submitted`（且实际写的是 `_repaired`），
+#: **看不出 LLM 到底试了几次、验过几个** —— 于是「LLM 未调用 / 无方案 /
+#: JSON 解析失败 / 补丁验证失败」四种完全不同的卡点被压成一个数。
+_M49398_LLM_STATS = {"attempted": 0, "verified": 0}
+
+
+def m49398_bump_llm(kind: str) -> None:
+    """★493.98 刀18：累加 LLM 阶段计数（`attempted` / `verified`）。"""
+    _k = str(kind or "").strip()
+    if _k in _M49398_LLM_STATS:
+        _M49398_LLM_STATS[_k] = int(_M49398_LLM_STATS[_k]) + 1
+
+
+def m49398_llm_stats(reset: bool = False) -> dict:
+    """★493.98 刀18：读（可选清零）LLM 阶段计数，供漏斗 `note()` 写入。"""
+    _v = dict(_M49398_LLM_STATS)
+    if reset:
+        _M49398_LLM_STATS["attempted"] = 0
+        _M49398_LLM_STATS["verified"] = 0
+    return _v
+
+
+def m49398_is_code_fixable(item_type: str) -> bool:
+    """★493.98 刀20：该问题类型是否**可能被代码补丁修复**。
+
+    用途：计算 `eligible_found`（刀19 的分母）时**排除**业务指标类。
+
+    ```python
+    eligible = sum(1 for it in found_items
+                   if m49398_is_code_fixable(it.get("type")))
+    ```
+    """
+    _t = str(item_type or "").strip()
+    if not _t:
+        return False
+    if _t in _M49398_NON_CODE_FIXABLE:
+        return False
+    # 前缀兜底：`business_empty_*` 未来新增子类型也一并排除
+    if _t.startswith("business_empty_"):
+        return False
+    return True
+
 # ★PHASE12-P1-2（2026-09-06）：问题类型名别名映射（跨模块笔误补全）。
 #   背景（实测）：self_inspector 产出的类型名与下游 SafeEvolutionExecutor
 #   期望的类型名存在两处不一致，导致这两类问题「永远匹配不上」：
@@ -4091,6 +4161,13 @@ class SafeEvolutionExecutor:
                 continue
             if _local_verify_passed or _llm_verify_passed:
                 _bump_reason("已修复提交")
+                # ★493.98 刀18：记「LLM 验证通过」（此处是**已提交**，含本地+LLM）
+                try:
+                    m49398_bump_llm("verified")
+                except Exception as _e_lv:  # noqa: BLE001
+                    silent_exc(_e_lv,
+                               where="SafeEvolutionExecutor::llm.verified",
+                               level="debug")
             elif _type in _HIGH_RISK_NON_FIXABLE:
                 # ★PHASE13-P1-1（2026-09-07）：安全边界的归类必须**优先于**
                 #   片段可用性。原链条把 `not _local_ok and not _snippet`
@@ -4117,6 +4194,13 @@ class SafeEvolutionExecutor:
                 #     高危·安全拦截(X)   = 故意不修，防线在工作，属健康信号
                 #     本地无规则·转LLM(X) = 设计如此，本地只做高置信度文本替换
                 _bump_reason(f"本地无规则·转LLM({_type})")
+                # ★493.98 刀18：记「LLM 尝试」
+                try:
+                    m49398_bump_llm("attempted")
+                except Exception as _e_la:  # noqa: BLE001
+                    silent_exc(_e_la,
+                               where="SafeEvolutionExecutor::llm.attempted",
+                               level="debug")
             elif not _snippet:
                 _bump_reason("无代码片段")
             elif _local_patch is None and _llm_suggestion is None:

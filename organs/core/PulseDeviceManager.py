@@ -51,11 +51,71 @@ class PulseDeviceManager(BasePulseOrgan):
         """注入躯体硬件层 Sensor 实例"""
         self._sensor = sensor
     def load_permission_config(self):
+        """★493.98 刀15（C-01，G-03）：**读「有效」权限配置，不再读 raw**。
+
+        ### 改前的双源问题
+
+        `PulseDeviceManager` 直接读 `config.CONTROLLER_PERMISSION`（**raw**），
+        而 `PulseController._load_permission_config` 会再叠一层
+        `ENABLE_M49394_DESKTOP_CONTROL_OPT_IN` / `M49395_DESKTOP_OPTIN_ENFORCE`
+        （493.95 刀7）⇒ **同一个 `desktop_control_enabled` 在两处算出不同值**，
+        设备能力广播与控制器实际行为可能相反。
+
+        ### 改后
+
+        优先调用 `PulseController.get_effective_permission_config()`（统一入口，
+        由 controller 提供同一份算法）；拿不到（独立实例化/未接 controller）
+        ⇒ **退化为本文件内同一算法**（`_m49398_effective_permission`），
+        保证两边**算法一致**、不会各算各的。
+        """
         try:
-            import config
-            self._permission_config = getattr(config, 'CONTROLLER_PERMISSION', {})
-        except Exception:
-            self._permission_config = {}
+            import config as _c
+            _raw = getattr(_c, "CONTROLLER_PERMISSION", {}) or {}
+        except Exception as _e_cfg:  # noqa: BLE001
+            silent_exc(_e_cfg, where="PulseDeviceManager::load_permission_config.cfg",
+                       level="debug")
+            _raw = {}
+        # ★优先走 controller 的统一入口（若已被注入）
+        _ctl = getattr(self, "_controller_ref", None)
+        if _ctl is not None:
+            try:
+                _fn = getattr(_ctl, "get_effective_permission_config", None)
+                if callable(_fn):
+                    _eff = _fn()
+                    if isinstance(_eff, dict) and _eff:
+                        self._permission_config = _eff
+                        self._m49398_eff_source = "controller"
+                        return
+            except Exception as _e_ctl:  # noqa: BLE001
+                silent_exc(_e_ctl,
+                           where="PulseDeviceManager::load_permission_config.controller",
+                           level="debug")
+        self._permission_config = self._m49398_effective_permission(_raw)
+        self._m49398_eff_source = "local_algo"
+
+    @staticmethod
+    def _m49398_effective_permission(raw: dict) -> dict:
+        """★493.98 刀15：与 `PulseController._load_permission_config` **同一算法**。
+
+        （两处必须逐条对齐，否则「双源一致」只是口号。）
+        """
+        _p = dict(raw or {})
+        try:
+            import config as _c2
+            _base = bool(_p.get("desktop_control_enabled", False))
+            _opt = bool(getattr(
+                _c2, "ENABLE_M49394_DESKTOP_CONTROL_OPT_IN", False))
+            _enforce = bool(getattr(
+                _c2, "M49395_DESKTOP_OPTIN_ENFORCE", False))
+            if _enforce:
+                _p["desktop_control_enabled"] = bool(_base and _opt)
+            # launch 开关直读（不受 opt-in 影响：它是 493.98 新键）
+            _p["desktop_launch_enabled"] = bool(
+                _p.get("desktop_launch_enabled", False))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseDeviceManager::_m49398_effective_permission",
+                       level="debug")
+        return _p
     def on_pulse(self, pulse: dict[str, Any]) -> dict[str, Any] | None:
         event_type = pulse.get("event_type", "")
         payload = pulse.get("payload", {})
@@ -234,7 +294,13 @@ class PulseDeviceManager(BasePulseOrgan):
         # --- 网络 ---
         caps["network.available"] = True
         # 控制器能力
-        caps["desktop.control.enabled"] = self._permission_config.get("desktop_control_enabled", True)
+        # ★493.98 刀15：**读有效值**（不再是 raw），并新增 launch 能力位。
+        #   `desktop.control.enabled` 保留（兼容外部读），但值来自**经 opt-in
+        #   计算后**的配置；`desktop.launch.enabled` 是 493.98 新键（真实 GUI 开关）。
+        caps["desktop.control.enabled"] = bool(
+            self._permission_config.get("desktop_control_enabled", True))
+        caps["desktop.launch.enabled"] = bool(
+            self._permission_config.get("desktop_launch_enabled", False))
 
         # --- 计算能力等级 ---
         caps["compute.level"] = self._calculate_compute_level(caps)

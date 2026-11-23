@@ -58,9 +58,27 @@ def note(counts: dict, *, root: str | None = None,
     _now = float(now if now is not None else time.time())
     _row = {"at": _now, "schema": SCHEMA,
             "at_str": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(_now))}
+    # ★493.98 刀17（A-01，G-20）：**漏斗字段增列**（append-only，旧字段保留兼容）。
+    #
+    # 为什么加：洞鉴指出「最近 113 轮喂进去的全是无代码可修的业务指标」，
+    # 但漏斗里只有含混的 `submitted=0`，看不出**卡在哪一段**：
+    #   · `local_eligible`：本轮**类型可本地修**的数量（`_LOCAL_FIXABLE_TYPES` 内）；
+    #   · `local_generated`：本地规则**真的生成补丁**的数量（`_local_patched`）；
+    #   · `local_verified`：本地补丁**验证通过**的数量；
+    #   · `llm_attempted` / `llm_verified`：LLM 尝试 / 验证通过（刀18 的计数器）；
+    #   · `submitted_to_approval`：真正**提交审批**的数量（本地 + LLM）；
+    #   · `repaired`：**真的修好**（`_repaired`）——旧字段 `submitted` 名不副实；
+    #   · `eligible_found`（刀19）：**分母**——可修数量；
+    #   · `no_eligible_round`（刀19）：found>0 但 eligible=0 的轮次计数。
+    #
+    # **兼容**：`submitted` 字段**保留**（读侧用 `.get()`），但新写入同时给 `repaired`。
     for _k in ("candidate", "filtered", "cooldown_skipped", "forced_recheck",
                "admitted", "planned", "processed", "submitted",
-               "cool_skipped_by_policy", "cooldown_registered"):
+               "cool_skipped_by_policy", "cooldown_registered",
+               # ★493.98 刀17/19 新增
+               "local_eligible", "local_generated", "local_verified",
+               "llm_attempted", "llm_verified", "submitted_to_approval",
+               "repaired", "eligible_found", "no_eligible_round"):
         _v = (counts or {}).get(_k, 0)
         try:
             _row[_k] = int(_v)

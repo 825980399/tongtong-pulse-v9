@@ -3080,7 +3080,14 @@ CONTROLLER_PERMISSION = {
         "regedit", "taskkill", "diskpart",
     ],
     # 全局开关
+    # ★493.98 刀14（C-01，G-03）：**拆总门闩**。
+    #   `desktop_control_enabled` 保留为**兼容键**（不再作总门闩）——
+    #   外部脚本/日报仍在读它，删了会 KeyError；但代码侧已不再用它一刀切。
     "desktop_control_enabled": True,
+    #   **真实桌面启动开关**（`launch_app` 专用），默认 **False**（小林拍板②：
+    #   短期不做 GUI）。只有它控制 launch_app；open_url / read_file 各走白名单，
+    #   不再被 desktop 开关锁死。
+    "desktop_launch_enabled": False,
     "search_url_enabled": True,
     # 国内搜索引擎（优先使用）
     "search_urls_domestic": [
