@@ -4,14 +4,17 @@
 
 ## 一、现状读数
 
-- `pulse.log` 中 `world_model` + 「实例不可达/崩溃」匹配：**1 条**
-- `pulse.log` 中 `K1b` 相关行：**1 条**
+- `pulse.log` 中 `world_model` + 「实例不可达/崩溃」匹配：**4 条**
+- `pulse.log` 中 `K1b` 相关行：**8 条**
 - `data/monitor/recovery_result.json` 存在：**True**
 - `M49350_K1A_REBUILD_FLAG` 当前值：**False**（False ⇒ 从未真重建）
 
 ### 采样（最多 10 条原始行）
 
 ```
+world_model 实例不可达（崩溃）⇒ 软恢复不可行，需人工介入  pid=30076 gen=pid30076@20261122-004930
+world_model 实例不可达（崩溃）⇒ 软恢复不可行，需人工介入  pid=30076 gen=pid30076@20261122-004930
+world_model 实例不可达（崩溃）⇒ 软恢复不可行，需人工介入  pid=30076 gen=pid30076@20261122-004930
 world_model 实例不可达（崩溃）⇒ 软恢复不可行，需人工介入  pid=30076 gen=pid30076@20261122-004930
 ```
 
@@ -64,7 +67,7 @@ main.py::PulseFramework.restart_organ  →  反注册旧 cond_ids → stop 旧
 
 ## 五、证据位置
 
-- `logs/pulse.log`（1,908,101 字符）
+- `logs/pulse.log`（2,837,261 字符）
 - `organs/core/PulseEmergencyHandler.py:250-284`
 - `main.py::PulseFramework.restart_organ`
 - `data/monitor/recovery_result.json`（存在）
