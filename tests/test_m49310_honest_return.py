@@ -17,6 +17,8 @@ import nucleus.self_index.fastpath as _fp
 @pytest.fixture(autouse=True)
 def _switch_on(monkeypatch):
     monkeypatch.setattr(_cfg, "ENABLE_M49310_HONEST_RETURN", True, raising=False)
+    # 493.101 刀5：动作审计默认 False 停写；本文件要验证审计落盘，显式打开。
+    monkeypatch.setattr(_cfg, "ENABLE_ACTION_AUDIT", True, raising=False)
 
 
 # ───────────── 493.10-6 read 新契约 ─────────────

@@ -136,6 +136,19 @@ def _m49310_honest_on() -> bool:
         return False
 
 
+def _action_audit_on() -> bool:
+    """493.101 刀5（G-15）：动作审计总闸（默认 False 停写，不删代码）。
+
+    历史样本已归档 data/archive/，重开需显式设 config.ENABLE_ACTION_AUDIT=True。
+    """
+    try:
+        import config
+        return bool(getattr(config, "ENABLE_ACTION_AUDIT", False))
+    except Exception as _e:
+        silent_exc(_e, where="action_executor._action_audit_on", level="debug")
+        return False
+
+
 def _m49310_effective(a, params):
     """493.10-5：开关开时把带 filter_target 的动作改派到过滤版入口 + 收紧型 verify。
 
@@ -600,7 +613,12 @@ def _verify_control_delta(before, after, target):
 
 
 def _audit(a, params, verified, ok):
-    """审计：control 必写；read 异常/失败时写。追加 data/monitor/action_audit.jsonl。"""
+    """审计：control 必写；read 异常/失败时写。追加 data/monitor/action_audit.jsonl。
+
+    493.101 刀5（G-15）：加 ENABLE_ACTION_AUDIT 总闸（默认 False 停写，不删代码）。
+    """
+    if not _action_audit_on():
+        return
     try:
         _row = {
             "ts": round(time.time(), 3),

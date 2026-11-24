@@ -81,12 +81,20 @@ class SelfIndexStore:
         return _data
 
     def _dump(self, kind: str, data: dict) -> None:
-        """落盘 data/self_index/{kind}.json（含 generated_at 时间戳，不累积历史文件名）。"""
+        """落盘 data/self_index/{kind}.json（含 generated_at 时间戳，不累积历史文件名）。
+
+        493.101 刀4（G-14）：原子写——先写 ``*.tmp`` 再 ``os.replace``，避免进程中途
+        被杀留下半截 JSON（module_graph.json 是关系路由消费的静态数据，半截会污染路由）。
+        """
         try:
             os.makedirs(self._root, exist_ok=True)
             _p = os.path.join(self._root, f"{kind}.json")
-            with open(_p, "w", encoding="utf-8") as _f:
+            _tmp = _p + ".tmp"
+            with open(_tmp, "w", encoding="utf-8") as _f:
                 json.dump(data, _f, ensure_ascii=False, indent=2)
+                _f.flush()
+                os.fsync(_f.fileno())
+            os.replace(_tmp, _p)
         except (OSError, TypeError) as _e:
             silent_exc(_e, where="SelfIndexStore._dump", level="debug")
 

@@ -97,6 +97,8 @@ def test_m4936_exec_read_verify_fail(monkeypatch, tmp_path):
 
     _patch_organs(monkeypatch, {"胃": _Empty()})
     import nucleus.self_index.action_executor as ae
+    import config as _cfg
+    monkeypatch.setattr(_cfg, "ENABLE_ACTION_AUDIT", True, raising=False)  # 493.101 刀5：审计默认关，测试显式开
     monkeypatch.setattr(ae, "_AUDIT_PATH", str(tmp_path / "action_audit.jsonl"))
     from nucleus.self_index.action_executor import execute_action
     r = execute_action("stomach.stats", {"organ": "胃"})

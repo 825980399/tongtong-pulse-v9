@@ -3070,10 +3070,10 @@ CONTROLLER_PERMISSION = {
     # ★493.95 刀6（H2S-09）：**已移除 `write_whitelist`**（全仓 runtime 0 引用，
     #   属「纸面门禁」）。活账已记「B6 重新引入」——真正接线时再补，届时必须带消费点。
     # ★493.95 刀6（H2S-09）：**已删 `explorer.exe` / `cmd.exe`**（runtime 0 引用）。
-    #   保留 `notepad.exe` 并标注未接线（B5 接线前不得当"已生效门禁"）。
-    "app_whitelist": [
-        "notepad.exe",          # UNWIRED (B5)：当前无消费点，勿当已生效
-    ],
+    # ★493.101 刀2（G-12）：**移除 `app_whitelist` 活动键**（notepad.exe 实测全仓 0 消费点，
+    #   属「纸面门禁」UNWIRED）。B7（launch_app）任务书再重新引入，届时必须带消费点 + 单元测试。
+    #   草案（勿直接粘贴启用）：
+    #   B7_APP_WHITELIST_DRAFT = ["notepad.exe"]
     # 危险命令黑名单（永久拦截）
     "command_blacklist": [
         "format", "del /f", "rm -rf", "shutdown",
@@ -3090,9 +3090,10 @@ CONTROLLER_PERMISSION = {
     "desktop_launch_enabled": False,
     "search_url_enabled": True,
     # 国内搜索引擎（优先使用）
+    # ★493.101 刀2（G-12）：**删除 sogou 源**。sogou 不支持：不在 url_whitelist，
+    #   且无审计流量（未被选中的第三模板，templates[0]=baidu）。保留 baidu/bing。
     "search_urls_domestic": [
         "https://www.baidu.com/s?wd={query}",
-        "https://www.sogou.com/web?query={query}",
         "https://www.bing.com/search?q={query}",
     ],
     # 国外搜索引擎（网络可达时使用）
@@ -9751,7 +9752,9 @@ M49345_FASTPATH_GRAY_PERCENT = 100   # 刀6：fastpath 灰度比例（切主笔�
 
 # ── 493.46 批 四条断线修复（每条独立回滚开关；关 → 逐字回旧行为）──
 M49346_SILENT_RECOVERY_FLAG = True   # 刀1：静默器官（organ.silent）→ 触发恢复尝试
-M49346_ACTION_AUDIT_REPORT_FLAG = True   # 刀2：日报加动作审计统计段
+M49346_ACTION_AUDIT_REPORT_FLAG = False  # 刀2：日报动作审计段——493.101 刀5 归档后关闭（历史已归档 data/archive/）
+# 493.101 刀5（G-15）：动作审计总闸（默认 False 停写；历史样本已归档 data/archive/）。
+ENABLE_ACTION_AUDIT = False
 # ★493.79 刀3（烛微 493.78 #8）：**死开关已收口删除**（原 493.46 刀3 的自污染降权开关）。
 #   该开关全仓无调用点——自污染降权的真实实现走 `M49347_DOWNWEIGHT_FIX_FLAG`
 #   （见 nucleus/knowledge_access_layer.py），两个开关并存只会让人误以为改它有效。
@@ -10075,15 +10078,14 @@ ENABLE_M49396_SUBPROCESS_DRAIN = True
 #   `_HOT_RELOAD_BLACKLIST`（见本文件末尾集合），config_override/TTP_* 改不了。
 #
 #   回滚：把 ENABLE_M49397_READ_PILOT 设回 False（逐字回当前「全拒」）。
-ENABLE_M49397_READ_PILOT = False          # 默认关；打开后只允许 pilot roots
+ENABLE_M49397_READ_PILOT = True           # 493.101 刀3（G-11）：启用 B5 只读试点（只开 1 root）
 
-#   试点根目录（**空 = 全拒**）。首轮只填 3 个 docs 子目录，**不填整个 docs/**。
-#   用 `os.path.join(_PROJECT_ROOT, ...)` 拼，避免硬编码绝对路径（跨机器）。
+#   试点根目录（**空 = 全拒**）。用 `os.path.join(_PROJECT_ROOT, ...)` 拼，避免硬编码绝对路径（跨机器）。
+#   ★493.101 刀3（G-11）：只开 1 个 root（docs/架构说明，实测 13 文件/93,620 字节）。
+#     重启后由星轨/小林观察 24h，再决定是否放 3 roots（其余两个见烛微报告 §1.2）。
 M49397_READ_PILOT_ROOTS = [
     os.path.join(_PROJECT_ROOT, "docs", "架构说明"),
-    os.path.join(_PROJECT_ROOT, "docs", "01_活跃路线图"),
-    os.path.join(_PROJECT_ROOT, "docs", "烛微与星轨对话", "分析报告"),
-] if False else []                    # ★首轮默认空（fail-closed）；由星轨按需填
+]
 
 #   单次读取上限（对齐 CONTROLLER_PERMISSION.max_file_read_bytes）
 M49397_READ_PILOT_MAX_BYTES = 80000

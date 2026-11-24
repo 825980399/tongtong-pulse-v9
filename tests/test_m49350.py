@@ -101,7 +101,9 @@ def test_m49350_knife2_soft_recover_no_framework():
 
 # ── 刀3：动作执行扩到 ≥10 个 action_id 成功 ──
 
-def test_m49350_knife3_drill_ten_actions(tmp_path):
+def test_m49350_knife3_drill_ten_actions(tmp_path, monkeypatch):
+    import config as _cfg
+    monkeypatch.setattr(_cfg, "ENABLE_ACTION_AUDIT", True, raising=False)  # 493.101 刀5：审计默认关，显式开
     import nucleus.field.InfoField as _IF
     import nucleus.self_index.action_executor as _ae
     from tools.m49350_action_drill import run

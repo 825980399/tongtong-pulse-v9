@@ -57,8 +57,10 @@ def ws(tmp_path):
 
 def test_m49397_knife1_config_keys():
     import config
-    assert config.ENABLE_M49397_READ_PILOT is False
-    assert config.M49397_READ_PILOT_ROOTS == []
+    # 493.101 刀3（G-11）启用 B5 只读试点：只开 1 root（docs/架构说明），其余不变量不变
+    assert config.ENABLE_M49397_READ_PILOT is True
+    assert len(config.M49397_READ_PILOT_ROOTS) == 1
+    assert config.M49397_READ_PILOT_ROOTS[0].endswith(os.path.join("docs", "架构说明"))
     assert int(config.M49397_READ_PILOT_MAX_BYTES) == 80000
     assert ".md" in config.M49397_READ_PILOT_ALLOW_EXT
     assert config.M49397_READ_PILOT_EMIT is False
