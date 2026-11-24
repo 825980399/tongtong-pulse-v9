@@ -145,8 +145,15 @@ def probe(limit: int = 5536) -> dict:
     _stats = []
     for _st in _s1.compare_to(_s0, "lineno")[:12]:
         _fr = _st.traceback[0]
+        try:
+            _f = os.path.relpath(_fr.filename, ROOT).replace("\\", "/")
+        except ValueError as _e:
+            # 跨盘符（如 C: 盘的标准库/第三方库）relpath 抛 ValueError，
+            # 兜底用绝对路径，仅影响展示字段，不影响测量。
+            silent_exc(_e, where="m49332_native_probe.relpath_guard", level="debug")
+            _f = _fr.filename.replace("\\", "/")
         _stats.append({
-            "file": os.path.relpath(_fr.filename, ROOT).replace("\\", "/"),
+            "file": _f,
             "line": _fr.lineno,
             "size_delta_mb": round(_st.size_diff / 1048576.0, 3),
             "size_mb": round(_st.size / 1048576.0, 3),
