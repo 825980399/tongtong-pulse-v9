@@ -1478,6 +1478,12 @@ class PulseFramework:
             try:
                 from nucleus.self_awareness.DailyScheduler import start_daily_schedule
                 _sched_ok = start_daily_schedule()
+                # ★493.103 刀1（G-23/25）：补 _cfg 局部别名。
+                #   493.90 刀3 在本 try 块内 :1502/:1546 用了 getattr(_cfg,...)，
+                #   但 _cfg 从未定义 → 启动抛 NameError → 每日调度装配中途断。
+                #   顶层 main.py:251 已有 import config；此处局部别名补上即可，
+                #   不改任何判据/开关名/默认值（默认 False 是既有安全语义）。
+                import config as _cfg
                 # ★493.89 刀7（补 493.88 偏差10）：**把 scheduler 注入 PulseHeart**。
                 #   493.88 刀12 已在 `PulseHeart.on_pulse` 的 BEAT 分支写好
                 #   `trigger_tick_hooks(reason=HeartEvent.BEAT)`，但那里用

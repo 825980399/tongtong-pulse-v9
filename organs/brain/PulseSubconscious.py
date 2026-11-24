@@ -86,6 +86,7 @@ class PulseSubconscious(BasePulseOrgan):
         self._active_learning_plan = False
         self._cognitive_play_prob = 0.0
         self._dream_in_progress = False
+        self._exploration_in_progress = False  # ★493.103 刀3：好奇心探索防重入标志
         self._framework_ref = None
         self._free_assoc_prob = 0.0
         self._growth_goals = []
@@ -3469,9 +3470,22 @@ class PulseSubconscious(BasePulseOrgan):
             _actual_interval = max(self._min_interval, self._current_interval * _tempo)
         except Exception as e:
             self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
+        # ★493.103 刀3（G-24 真问题）：防重入守卫。
+        #   探索回调若执行超时，下一次 Timer 触发会并发重入同一方法；
+        #   用 _exploration_in_progress 标志挡住（进入即置位，finally 复位）。
+        #   闭包定义须严格缩进在类方法体内（本次起因就是旧补丁把 def dedent 坏）。
+        def _m493103_guarded_exploration():
+            if getattr(self, "_exploration_in_progress", False):
+                return
+            self._exploration_in_progress = True
+            try:
+                self._trigger_exploration()
+            finally:
+                self._exploration_in_progress = False
+
         self._next_timer = threading.Timer(
             _actual_interval,
-            self._trigger_exploration
+            _m493103_guarded_exploration
         )
         self._next_timer.daemon = True
         self._next_timer.start()
