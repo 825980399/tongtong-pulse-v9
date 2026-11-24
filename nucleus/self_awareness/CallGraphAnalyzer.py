@@ -1063,6 +1063,9 @@ class CallGraphAnalyzer:
         _size = max(1, int(shard_size or 120))
         _shards = [_files[_i:_i + _size] for _i in range(0, len(_files), _size)]
 
+        # ★493.102 刀1（M1-0）：分段计时起点 —— pass1 = 分片 AST 解析+采集
+        _t_pass1 = time.perf_counter()
+
         def _do_shard(_group: list) -> tuple:
             """单分片：逐文件先查缓存，未命中才解析。纯解析，不碰主实例状态。"""
             _w = CallGraphAnalyzer(self.project_root, self.scan_dirs)
@@ -1097,6 +1100,9 @@ class CallGraphAnalyzer:
         else:
             _results = [_do_shard(_g) for _g in _shards]
 
+        _pass1_ms = round((time.perf_counter() - _t_pass1) * 1000.0, 2)
+        # merge = 主线程按文件顺序合并分片结果
+        _t_merge = time.perf_counter()
         _pairs: list = []
         _hit_files = 0
         for _list, _h, _bad in _results:
@@ -1106,8 +1112,13 @@ class CallGraphAnalyzer:
         # 主线程按文件顺序合并：`_defs` 首次命中口径与 `analyze()` 逐文件合并完全一致
         for _rel, _snap in _pairs:
             self._merge_snapshot(_rel, _snap)
+        _merge_ms = round((time.perf_counter() - _t_merge) * 1000.0, 2)
+        # pass2 = 全库跨文件解析
+        _t_pass2 = time.perf_counter()
         self._pass2_resolve([])
-
+        _pass2_ms = round((time.perf_counter() - _t_pass2) * 1000.0, 2)
+        # materialize = 物化 nodes/edges
+        _t_materialize = time.perf_counter()
         _nodes = [dict(v) for v in self._defs.values()]
         _edges = []
         for _caller, _targets in self._graph.items():
@@ -1116,6 +1127,7 @@ class CallGraphAnalyzer:
                                "count": int(_cnt),
                                "kind": self._edge_kinds.get((_caller, _callee),
                                                             "static")})
+        _materialize_ms = round((time.perf_counter() - _t_materialize) * 1000.0, 2)
         _elapsed_ms = round((time.perf_counter() - _t0) * 1000.0, 2)
         self._graph_data = {
             "nodes": _nodes,
@@ -1132,6 +1144,12 @@ class CallGraphAnalyzer:
                 "external_calls": int(self._external),
                 "parse_errors": len(self._parse_errors),
                 "elapsed_ms": _elapsed_ms,
+                # ★493.102 刀1（M1-0）：分段计时（只增不改，观测 53.6s 真实分解）
+                "pass1_ms": _pass1_ms,
+                "merge_ms": _merge_ms,
+                "pass2_ms": _pass2_ms,
+                "materialize_ms": _materialize_ms,
+                # "dump_ms"：序列化落盘在调用方（integrate_call_graph），由调用方计时回写
                 # ★405刀1 新增（只增不改）
                 "shards": len(_shards),
                 "cache_hit_files": int(_hit_files),

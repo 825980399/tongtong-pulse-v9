@@ -3538,12 +3538,15 @@ class PulseSnapshot:
         try:
             _table = pq.read_table(_level_dir)
             _nodes = []
-            for _row in _table.to_pylist():
-                try:
-                    # 分区列 evol_level 不在文件内，需显式回填 level
-                    _nodes.append(PulseNode.from_dict(self._parquet_row_to_dict(_row, level=level)))
-                except Exception as e:
-                    self._log(LogLevel.DEBUG, f"数据处理异常已忽略: {type(e).__name__}: {e}")
+            # ★493.102 刀2（M2-1a）：按批读，替代整表 `to_pylist()` 全量物化。
+            #   与 load_parquet()（3509 行）同一分批模式，结果顺序/内容完全一致，仅降内存峰值。
+            for _batch in _table.to_batches(max_chunksize=2000):
+                for _row in _batch.to_pylist():
+                    try:
+                        # 分区列 evol_level 不在文件内，需显式回填 level
+                        _nodes.append(PulseNode.from_dict(self._parquet_row_to_dict(_row, level=level)))
+                    except Exception as e:
+                        self._log(LogLevel.DEBUG, f"数据处理异常已忽略: {type(e).__name__}: {e}")
             return _nodes
         except Exception as _e:
             self._log(LogLevel.ERROR, f"Parquet 按层加载失败({level}): {_e}")

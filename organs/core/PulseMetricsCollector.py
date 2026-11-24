@@ -2577,6 +2577,80 @@ class PulseMetricsCollector(BasePulseOrgan):
                        level="debug")
             return {"enabled": False, "reason": type(_e).__name__}
 
+    def _m493102_tracemalloc_resident_dump(self) -> None:
+        """★493.102 刀3（M2-1b）：tracemalloc 常驻采样落盘（native 7.17GB 归属定位）。
+
+        开关 `ENABLE_M493102_TRACEMALLOC_RESIDENT`（默认 False）为 False ⇒ 零开销直接返回。
+        True 且 main.py 已早启动 tracemalloc 时，按小时节流把 top-N 分配站点
+        （file:line + size + count）落盘到 ``data/reports/memory/tracemalloc_resident_<ts>.json``，
+        不覆盖历史。跨盘符 relpath 抛 ValueError ⇒ 兜底绝对路径 + silent_exc 留痕。
+        """
+        try:
+            import config as _cfg
+            if not bool(getattr(_cfg, "ENABLE_M493102_TRACEMALLOC_RESIDENT", False)):
+                return
+            import tracemalloc as _tm
+            if not _tm.is_tracing():
+                return
+            _now = time.time()
+            _interval = float(getattr(_cfg, "M493_TRACEMALLOC_RESIDENT_INTERVAL_SEC", 3600.0) or 3600.0)
+            if _interval > 0 and (_now - float(getattr(self, "_m493102_last_dump", 0.0) or 0.0)) < _interval:
+                return
+            _topn = max(1, int(getattr(_cfg, "M493_TRACEMALLOC_TOP_N", 50) or 50))
+            _snap = _tm.take_snapshot()
+            _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            _rows: list = []
+            for _st in _snap.statistics("lineno")[:_topn]:
+                _fr = _st.traceback[0] if _st.traceback else None
+                if _fr is None:
+                    _file, _line = "?", 0
+                else:
+                    _raw = str(getattr(_fr, "filename", "?") or "?")
+                    _line = int(getattr(_fr, "lineno", 0) or 0)
+                    try:
+                        _file = os.path.relpath(_raw, _root).replace("\\", "/")
+                    except ValueError as _ve:
+                        # 跨盘符（如 C: 盘标准库/第三方库）relpath 抛 ValueError，
+                        # 兜底绝对路径 + silent_exc 留痕（沿用 m49332_native_probe 写法）。
+                        silent_exc(_ve, where="PulseMetricsCollector::_m493102_tracemalloc_resident_dump relpath_guard", level="debug")
+                        _file = _raw.replace("\\", "/")
+                _rows.append({"file": _file, "line": _line,
+                              "size_kb": round(_st.size / 1024.0, 1),
+                              "count": int(_st.count)})
+            # 先占槽位再写盘：失败不重试（复用 416 刀2 教训，防多份快照层叠）。
+            self._m493102_last_dump = _now
+            _dir = os.path.join(_root, "data", "reports", "memory")
+            try:
+                from nucleus.domain_guard import guard_artifact_dir as _m493102_gad
+                _dir, _ = _m493102_gad(_dir, trace=lambda _f, *a: self._log(LogLevel.INFO, _f % a))
+            except Exception as _m493102_ge:  # noqa: BLE001
+                silent_exc(_m493102_ge, where="PulseMetricsCollector::_m493102_tracemalloc_resident_dump 域过滤", level="debug")
+            os.makedirs(_dir, exist_ok=True)
+            _ts = time.strftime("%Y%m%d_%H%M%S", time.localtime(_now))
+            _path = os.path.join(_dir, f"tracemalloc_resident_{_ts}.json")
+            _cur, _peak = _tm.get_traced_memory()
+            _proc_gen = "unknown"
+            try:
+                _proc_gen = str((self._m339_version_stamp() or {}).get("proc_gen") or "unknown")
+            except Exception as _m493102_pg:  # noqa: BLE001
+                silent_exc(_m493102_pg, where="PulseMetricsCollector::_m493102_tracemalloc_resident_dump proc_gen", level="debug")
+                _proc_gen = "unknown"
+            _payload = {
+                "ts": _ts,
+                "pid": os.getpid(),
+                "proc_gen": _proc_gen,
+                "traced_mb": round(_cur / 1048576.0, 1),
+                "peak_mb": round(_peak / 1048576.0, 1),
+                "top_n": _topn,
+                "top": _rows,
+            }
+            _tmp = _path + ".tmp"
+            with open(_tmp, "w", encoding="utf-8") as _f:
+                json.dump(_payload, _f, ensure_ascii=False, indent=2)
+            os.replace(_tmp, _path)
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseMetricsCollector::_m493102_tracemalloc_resident_dump", level="debug")
+
     def _collect_memory_pressure(self) -> dict[str, Any]:
         """172刀3：长跑内存采样增强——复用 InfoField 双口径读数。
         175刀1：在已活采集链上接入 RSS 上限自动回收（避免 167 死开关事故——
@@ -3028,6 +3102,9 @@ class PulseMetricsCollector(BasePulseOrgan):
                        level="warning")
             return False
         _m417_state["snapshot_ok"] += 1
+        # ★493.102 刀3（M2-1b）：复用 health_snapshot 节奏，后台线程、锁外采样落盘。
+        #   方法内部有开关 + is_tracing + 小时级节流三道闸，绝大多数拍是零开销空转。
+        self._m493102_tracemalloc_resident_dump()
         return True
 
     def _m417_ticks(self) -> None:

@@ -4,8 +4,8 @@
     "purpose": "登记 config.py 中全部 ENABLE_M49* 开关；只登记不改值。",
     "generated_at": "2026-11-24",
     "source": "config.py",
-    "total": 78,
-    "false_count": 21,
+    "total": 79,
+    "false_count": 22,
     "true_count": 57,
     "review_policy": "安全默认保留(False) 90 天复核；灰度待验证(False) 30 天复核；创意/软伤默认关(False) 30 天无开启计划标记 dormant；已启用(True) 30 天复核。",
     "note": "introduced_at 为按批次估算值，精确引入日期以各批次交付报告为准；本表不改任何开关值。"
@@ -1179,6 +1179,21 @@
       "owner": "星轨",
       "rollback": "删键 / 保持关闭",
       "evidence": "config.py:10142",
+      "status": "dormant"
+    },
+    {
+      "name": "ENABLE_M493102_TRACEMALLOC_RESIDENT",
+      "batch": "493.102",
+      "purpose": "tracemalloc 常驻早启动（native 7.17GB 归属定位，默认关）",
+      "default": false,
+      "current": false,
+      "kind": "observability",
+      "introduced_at": "2026-11-24",
+      "review_at": "2026-12-24",
+      "expire_at": null,
+      "owner": "星轨",
+      "rollback": "设 False 回默认（零开销）",
+      "evidence": "config.py:10155",
       "status": "dormant"
     }
   ]

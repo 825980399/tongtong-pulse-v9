@@ -10144,6 +10144,21 @@ LUNG_LOCK_HOLD_WARN_S = 5.0
 ENABLE_M49397_LUNG_TOTAL_BUDGET = False
 
 # ═══════════════════════════════════════════════════════════════════
+# ★493.102 刀3（M2-1b）：tracemalloc 常驻开关（native 7.17GB 归属定位）
+# ═══════════════════════════════════════════════════════════════════
+#   背景：M2-0 实测 Python 对象仅 561MB，native/untracked 占 7.17GB（gc 口径）。
+#   tracemalloc 必须「重启后早启动挂载 + 带跑 2h 采样」才能抓出哪段业务代码
+#   触发了 native 分配。本开关默认 False（零开销，与现状一致）；True 时由
+#   main.py 在 framework.start() 之前早启动 tracemalloc.start(framenum)，
+#   并由 PulseMetricsCollector 复用 health_snapshot 节奏按小时落盘 top-N 分配站点。
+#   回滚：设回 False（零开销，与现状完全一致）。
+ENABLE_M493102_TRACEMALLOC_RESIDENT = False   # 常驻开关（默认关，重启生效）
+M493_TRACEMALLOC_FRAMENUM = 30                 # 追踪帧数（25~50 折中，够定位业务调用点）
+M493_TRACEMALLOC_TOP_N = 50                    # 每次落盘 top-N 分配站点（截断控内存开销）
+M493_TRACEMALLOC_RESIDENT_INTERVAL_SEC = 3600.0  # 采样间隔（小时级，防 300~1800s 单次快照拖垮主循环）
+# [M493102-CFG]
+
+# ═══════════════════════════════════════════════════════════════════
 # ★493.99 刀2（G-05）：**有头浏览器候选列表 + 探测参数**
 # ═══════════════════════════════════════════════════════════════════
 #   背景：493.98 刀6 把两处 `browser_path` 从 Chrome 改成了 Edge，

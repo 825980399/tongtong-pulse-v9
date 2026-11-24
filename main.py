@@ -5419,6 +5419,22 @@ def main():
     threading.excepthook = lambda args: _crash_hook(
         args.exc_type, args.exc_value, args.exc_traceback)
 
+    # ★493.102 刀3（M2-1b）：tracemalloc 常驻早启动挂载（native 7.17GB 归属定位）。
+    #   默认 False 零开销（不启动 tracemalloc，与现状完全一致）；True 时在
+    #   framework.start() 之前启动，覆盖业务代码触发的 native 分配。
+    #   framenum 取 M493_TRACEMALLOC_FRAMENUM（默认 30，25~50 折中）。
+    #   采样落盘在 PulseMetricsCollector 复用 health_snapshot 节奏（见 _m493102_*）。
+    #   任何失败都不阻塞启动（silent_exc 留痕）。
+    try:
+        import config as _cfg_m493102
+        import tracemalloc as _tm_m493102
+        _m493102_on = bool(getattr(_cfg_m493102, "ENABLE_M493102_TRACEMALLOC_RESIDENT", False))
+        if _m493102_on and not _tm_m493102.is_tracing():
+            _m493102_framenum = int(getattr(_cfg_m493102, "M493_TRACEMALLOC_FRAMENUM", 30) or 30)
+            _tm_m493102.start(_m493102_framenum)
+    except Exception as _m493102_se:  # noqa: BLE001
+        silent_exc(_m493102_se, "main.py:493.102 刀3 tracemalloc 早启动", level="debug")
+
     # 启动框架
     framework.start()
 
