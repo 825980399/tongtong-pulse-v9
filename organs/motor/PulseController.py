@@ -3703,15 +3703,20 @@ class PulseController(BasePulseOrgan):
         窗口内直接返回 `suppressed`（**不 stat、不审计、不 WARNING**）。
         """
         _now = time.time()
-        _until = float(getattr(self, "_m49399_no_browser_until", 0.0) or 0.0)
-        if _until and _now < _until:
-            try:
-                self._m49399_no_browser_suppressed = int(
-                    getattr(self, "_m49399_no_browser_suppressed", 0)) + 1
-            except Exception as _e_sup:  # noqa: BLE001
-                silent_exc(_e_sup, where="PulseController::resolve_browser.sup",
-                           level="debug")
-            return "", "", "suppressed"
+        # ★493.100 刀2（N1）：**降噪状态读模块级**（不再用实例属性）。
+        #   这样 health 的 `browser_probe.snapshot()` 天然带出这两个计数，
+        #   不需要把 controller 实例注入 collector。
+        try:
+            from nucleus import browser_probe as _bp_nb
+            _nb = _bp_nb.no_browser_state()
+            _until = float(_nb.get("no_browser_until") or 0.0)
+            if _until and _now < _until:
+                _bp_nb.bump_no_browser_suppressed()
+                return "", "", "suppressed"
+        except Exception as _e_nb:  # noqa: BLE001
+            silent_exc(_e_nb, where="PulseController::resolve_browser.nb",
+                       level="warning")
+            # 模块读不到 ⇒ **不影响主流程**，当「不在负缓存」处理（宁可多探一次）
 
         # ★493.99 刀4 修正：**preferred override 由 controller 自己判**。
         #   为什么不在 probe 里判：probe 读的是**全局** `config.CONTROLLER_PERMISSION`，
@@ -3726,7 +3731,7 @@ class PulseController(BasePulseOrgan):
                 if (os.path.isfile(_self_pref)
                         and os.path.getsize(_self_pref) > 0
                         and os.access(_self_pref, os.R_OK)):
-                    self._m49399_no_browser_until = 0.0
+                    _bp_nb.clear_no_browser()   # ★493.100 刀2：清模块级负缓存
                     self._m49399_last_probe = {
                         "selected": "preferred",
                         "selected_path": _self_pref,
@@ -3760,7 +3765,13 @@ class PulseController(BasePulseOrgan):
         _path = str(_probe.get("selected_path") or "")
         if _name and _path:
             # 解析成功 ⇒ 清掉负缓存（浏览器可能刚被装上）
-            self._m49399_no_browser_until = 0.0
+            # ★493.100 刀2：清**模块级**（与 health 同一份真相）
+            try:
+                from nucleus import browser_probe as _bp_clr
+                _bp_clr.clear_no_browser()
+            except Exception as _e_clr:  # noqa: BLE001
+                silent_exc(_e_clr, where="PulseController::resolve_browser.clear",
+                           level="warning")
             self._m49399_last_probe = _probe
             return _name, _path, ""
 
@@ -3772,7 +3783,13 @@ class PulseController(BasePulseOrgan):
             silent_exc(_e_cd, where="PulseController::resolve_browser.cooldown",
                        level="debug")
             _cool = 300.0
-        self._m49399_no_browser_until = _now + _cool
+        # ★493.100 刀2：**记到模块级**（health 可见）
+        try:
+            from nucleus import browser_probe as _bp_nb2
+            _bp_nb2.note_no_browser(_cool)
+        except Exception as _e_nb2:  # noqa: BLE001
+            silent_exc(_e_nb2, where="PulseController::resolve_browser.note",
+                       level="warning")
         self._m49399_last_probe = _probe
         return "", "", "first"
 
@@ -3786,11 +3803,8 @@ class PulseController(BasePulseOrgan):
             silent_exc(_e_sn, where="PulseController::headed_snapshot",
                        level="debug")
             return None
-        _now = time.time()
-        _until = float(getattr(self, "_m49399_no_browser_until", 0.0) or 0.0)
-        _snap["no_browser_until"] = (_until if _until > _now else 0.0)
-        _snap["no_browser_suppressed"] = int(
-            getattr(self, "_m49399_no_browser_suppressed", 0))
+        # ★493.100 刀2：`snapshot()` **已经**带出降噪两项（模块级状态），
+        #   这里不再覆盖 —— 改前是「两块各算各的」，容易不一致。
         return _snap
 
     def _open_browser_url(self, url: str):
@@ -3880,9 +3894,18 @@ class PulseController(BasePulseOrgan):
         #   现在：**首次**（或 300s 窗口过后）写 1 条；窗口内只累加
         #   `_m49399_no_browser_suppressed`，**不写审计、不打 WARNING**。
         if _m49399_noise == "suppressed":
+            # ★493.100 刀2：计数从**模块级**读（与 health 同一份真相）
+            _m493100_sup = 0
+            try:
+                from nucleus import browser_probe as _bp_log
+                _m493100_sup = int(
+                    _bp_log.no_browser_state().get("no_browser_suppressed") or 0)
+            except Exception as _e_log:  # noqa: BLE001
+                silent_exc(_e_log, where="PulseController::no_browser.log_sup",
+                           level="debug")
             self._log(LogLevel.DEBUG,
-                      f"[493.99 刀4] 无可用浏览器（负缓存内，已抑制 "
-                      f"{int(getattr(self, '_m49399_no_browser_suppressed', 0))} 次）："
+                      f"[493.100 刀2] 无可用浏览器（负缓存内，已抑制 "
+                      f"{_m493100_sup} 次）："
                       f"{_u[:100]}")
             return False
         # 首次失败：写 1 条审计（语义与 493.98 一致：open_browser/error/browser_unavailable）
@@ -3901,9 +3924,19 @@ class PulseController(BasePulseOrgan):
                                   if _m49399_cand_brief else "no_browser_path"),
                           reason="browser_unavailable",
                           source_organ="PulseController")
+        # ★493.100 刀2：剩余冷却秒数从**模块级**读
+        _m493100_left = 0
+        try:
+            from nucleus import browser_probe as _bp_log2
+            _m493100_left = max(0, int(
+                float(_bp_log2.no_browser_state().get("no_browser_until") or 0)
+                - time.time()))
+        except Exception as _e_left:  # noqa: BLE001
+            silent_exc(_e_left, where="PulseController::no_browser.log_left",
+                       level="debug")
         self._log(LogLevel.WARNING,
-                  f"[493.99 刀4] 无可用浏览器（候选 {_m49399_cand_brief or '未探测'}）"
-                  f"⇒ 本次不打开；{int(getattr(self, '_m49399_no_browser_until', 0) - time.time())}s "
+                  f"[493.100 刀2] 无可用浏览器（候选 {_m49399_cand_brief or '未探测'}）"
+                  f"⇒ 本次不打开；{_m493100_left}s "
                   f"内同类失败不再重复告警：{_u[:100]}")
         return False            # ★493.96 刀3：无可用浏览器也算失败
 

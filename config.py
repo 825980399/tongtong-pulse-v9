@@ -10202,3 +10202,12 @@ KNOWLEDGE_UNTRUSTED_PENALTY = 0.8
 #   高信任落点是否排除 untrusted（仅在 policy="exclude" 时生效；本批不用）
 #   注意：默认 True 但**只在 exclude 档才被读** ⇒ annotate 下零行为。
 KNOWLEDGE_HIGH_TRUST_EXCLUDE_UNTRUSTED = True
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.100 刀6/刀8（L4/L7）：**分析器缓存条目上限**
+# ═══════════════════════════════════════════════════════════════════
+#   实测 `data/self_awareness/analyzer_cache.json` = 17.5 MB 且无上限；
+#   每日分析 `call_graph` 占 53.6s/90.8s 且 cache_hit=False。
+#   超限按 ts 淘汰最旧（近似 LRU，命中也刷 ts）⇒ 被淘汰的下次重算，
+#   **不会给错数据**（缓存不是账本）。
+ANALYZER_CACHE_MAX_ENTRIES = 3000

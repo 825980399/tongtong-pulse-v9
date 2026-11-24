@@ -1028,10 +1028,26 @@ class SelfAwarenessEngine:
                 self._last_success_profile = SelfAwarenessProfile.from_dict(
                     _profile.to_dict())
         _total_ms = round((time.perf_counter() - _run_t0) * 1000.0, 2)
-        _logger.info("[405刀1] 全量分析完成: %d 个分析器 / %d 成功 / 总耗时 %.2fs%s",
-                     len(_runs), _ok_count, _total_ms / 1000.0,
-                     ("（缓存 %s）" % (_cache.stats() if _cache is not None else "关"))
-                     if _cache_on else "")
+        # ★493.100 刀8（L7）：**修正「缓存 关」的口径 bug**。
+        #
+        # 改前用的是 `:924` 的 `_cache` —— 那是**本轮开始前** `peek` 的快照，
+        # 而缓存单例是**分析器在跑的过程中**才 `get_analyzer_cache()` 建出来的
+        # （`:922` 注释明说「这里只"看"已有实体，不"造"」）。
+        # ⇒ 首次/重启后的那一轮，`_cache` 必然是 None ⇒ 日志永远打「（缓存 关）」。
+        #
+        # 实测证据（2026-11-24 03:02:26）：
+        #   `全量分析完成: 12 个分析器 / 12 成功 / 总耗时 92.99s（缓存 关）`
+        # 但同一函数 `:1038` 紧接着 `peek_analyzer_cache()` 拿到了 `_fin` 并 `save()`
+        # ⇒ **缓存其实在跑的过程中建好并落盘了**，只是这行日志看的是旧快照。
+        #
+        # 现在改成**结束时再 peek 一次**（与 `:1038` 同一时点），口径才与实际一致。
+        # ⚠️ 这只是**日志修正**，不改变任何执行路径/耗时。
+        _cache_end = peek_analyzer_cache() if _cache_on else None
+        _cache_txt = ("关（未启用）" if not _cache_on
+                      else ("未建（本轮无分析器用缓存）" if _cache_end is None
+                            else str(_cache_end.stats())))
+        _logger.info("[405刀1] 全量分析完成: %d 个分析器 / %d 成功 / 总耗时 %.2fs（缓存 %s）",
+                     len(_runs), _ok_count, _total_ms / 1000.0, _cache_txt)
         # 缓存与账本维护：落盘失败只留痕，绝不影响本轮结果（红线见 AnalyzerCache）。
         # ★这里取的是本轮**结束时**的单例：call_graph 若在本轮跑过，缓存刚被
         # 它建好并写脏，此处负责统一落盘一次（而不是让每个分析器各写一遍）。

@@ -152,16 +152,68 @@ class AnalyzerCache:
                 self._miss += 1
                 return None
             self._hit += 1
+            # ★493.100 刀6：**命中也刷 ts**（近似 LRU —— 常用条目不会被淘汰）
+            _ent["ts"] = time.time()
             return _ent.get("value")
 
     def put(self, key: str, sig: list | None, value: Any) -> bool:
-        """写入缓存条目；``sig`` 或 ``value`` 为 None 时不写（返回 False）。"""
+        """写入缓存条目；``sig`` 或 ``value`` 为 None 时不写（返回 False）。
+
+        ★493.100 刀6/刀8（L4/L7）：**加条目上限 + LRU 淘汰**。
+
+        ### 为什么（实测归因，不是调参硬压）
+
+        离线核对 `data/self_awareness/analyzer_cache.json` = **17.5 MB**，
+        而 `self._entries` 是**无上限 dict** ⇒
+          · **L4 内存**：17.5MB JSON `load()` 后变成**更大的 Python 对象树**
+            （每条形如 `{sig:[2 个 int], ts:float, value:嵌套 dict}`），
+            实测常驻 7-8GB 里这一块占相当比例；
+          · **L7/写盘**：`save()` 每次**全量序列化** 17.5MB ⇒ 每日分析尾部
+            多付一次大 IO；
+          · **L7/命中率**：条目越旧越可能「文件已改过」（进化闭环天天改源码）
+            ⇒ 只占内存不产出命中。
+
+        ### 做法（结构性，不猜阈值）
+
+        · 上限读 `config.ANALYZER_CACHE_MAX_ENTRIES`（**默认 3000**，
+          约 8-9MB 量级，比现在少一半）；
+        · 超限时**按 `ts` 淘汰最旧的**（近似 LRU：命中也刷新 `ts`，
+          见 `get()` 的 `_ent["ts"] = ...`）；
+        · 淘汰是**软的**：被淘汰的 key 下次 `get()` 变 miss ⇒ 自动重算，
+          **不会给错数据**（这是缓存，不是账本）。
+        """
         if sig is None or value is None:
             return False
+        _max = 3000
+        try:
+            import config as _c
+            _max = int(getattr(_c, "ANALYZER_CACHE_MAX_ENTRIES", 3000) or 3000)
+        except Exception as _e_max:  # noqa: BLE001
+            silent_exc(_e_max, "AnalyzerCache::put.max_entries", level="debug")
+            _max = 3000
+        if _max < 10:
+            # 兜底：只防「配成 0/负数」把自己锁死；**不要**设高下限，
+            # 否则会把运维显式配的小值（如 50，用于单测/小机器）静默顶掉。
+            _max = 10
         with self._lock:
             self._entries[key] = {"sig": list(sig), "ts": time.time(),
                                   "value": value}
             self._dirty = True
+            # ★493.100：**超限即淘汰最旧**（按 ts 升序删到 _max）
+            _n = len(self._entries)
+            if _n > _max:
+                _drop = _n - _max
+                try:
+                    _oldest = sorted(
+                        self._entries.items(),
+                        key=lambda kv: float((kv[1] or {}).get("ts") or 0.0)
+                    )[:_drop]
+                    for _k, _ in _oldest:
+                        self._entries.pop(_k, None)
+                    self._m493100_evicted = int(
+                        getattr(self, "_m493100_evicted", 0)) + _drop
+                except Exception as _e_ev:  # noqa: BLE001
+                    silent_exc(_e_ev, "AnalyzerCache::put.evict", level="warning")
         return True
 
     def stats(self) -> dict[str, Any]:
@@ -173,6 +225,8 @@ class AnalyzerCache:
                 "miss": self._miss,
                 "entries": len(self._entries),
                 "hit_rate": round(self._hit / _total, 4) if _total else 0.0,
+                # ★493.100 刀6/8：淘汰计数（0 = 没到上限；>0 说明上限在起作用）
+                "evicted": int(getattr(self, "_m493100_evicted", 0)),
                 "ttl_sec": self._ttl,
             }
 

@@ -202,13 +202,17 @@ def test_m49399_knife4_no_browser_first_then_suppressed(monkeypatch, tmp_path):
     try:
         _n, _p, _noise = _c._resolve_headed_browser()
         assert _n == "" and _noise == "first"
-        assert getattr(_c, "_m49399_no_browser_until", 0) > 0
+        # ★493.100 刀2（N1）：降噪状态已从 controller **实例属性**挪到
+        # `nucleus.browser_probe` **模块级**（health 零注入即可见）⇒ 断言改读模块。
+        _bp2 = _bp()
+        assert _bp2.no_browser_state()["no_browser_until"] > 0
         for _ in range(3):
             _n2, _, _noise2 = _c._resolve_headed_browser()
             assert _noise2 == "suppressed"
-        assert getattr(_c, "_m49399_no_browser_suppressed", 0) == 3
+        assert _bp2.no_browser_state()["no_browser_suppressed"] == 3
     finally:
         config.BROWSER_CANDIDATES = _orig
+        _bp().reset_no_browser_for_tests()
 
 
 def test_m49399_knife4_headed_snapshot_fields(monkeypatch, tmp_path):

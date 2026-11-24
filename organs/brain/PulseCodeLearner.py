@@ -2650,13 +2650,25 @@ class PulseCodeLearner(BasePulseOrgan):
                 from nucleus.InsightBoard import get_insight_board
                 _board = get_insight_board()
                 for _risk in _risks_found[:5]:
+                    # ★493.100 刀1（N2）：**与 493.99 刀1 同套兜底**。
+                    #   这处是「代码风险」上报 InsightBoard，同样用直接下标；
+                    #   上游 `_risks_found` 的条目来源不一（有的带 organ/method，
+                    #   有的只带 risk 描述）⇒ 缺键即 `KeyError`，被下面
+                    #   `except Exception` 吞成一行 WARNING，**这一批风险全部丢失**。
+                    #   `setdefault` 是纯防御：已有键一字不改。
+                    _risk.setdefault("organ", "未知")
+                    _risk.setdefault("method", "")
+                    _risk.setdefault("risk", "")
                     _board.post(
                         insight_type="code_risk",
-                        content=f"[{_risk['organ']}.{_risk['method']}] {_risk['risk']}",
+                        content=(f"[{_risk.get('organ', '未知')}."
+                                 f"{_risk.get('method', '')}] "
+                                 f"{_risk.get('risk', '')}"),
                         source_loop="代码自学习",
-                        related_dimension=_risk['organ'],
+                        related_dimension=_risk.get("organ", "未知"),
                         confidence=0.75,
-                        keywords=["代码风险", _risk['organ'], _risk.get('method', '')]
+                        keywords=["代码风险", _risk.get("organ", "未知"),
+                                  _risk.get("method", "")]
                     )
             except Exception as e:
                 self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
@@ -3332,9 +3344,17 @@ class PulseCodeLearner(BasePulseOrgan):
                     self._log(LogLevel.INFO,
                              f"参数优化审计: 发现 {len(_param_issues)} 个参数优化建议")
                     for _pi in _param_issues:
+                        # ★493.100 刀1（N2）：**同套兜底**。
+                        #   参数审计条目同样不保证带 type/description
+                        #   （`_audit_runtime_parameters` 的来源在扩，字段不齐）；
+                        #   缺键 ⇒ KeyError ⇒ 被下面 `except` 吞掉 ⇒ **整批参数建议丢失**。
+                        _pi.setdefault("type", "未知")
+                        _pi.setdefault("description", "")
                         self._log(LogLevel.WARNING,
-                                 f"参数优化 [{_pi['type']}] {_pi['description']} "
-                                 f"(当前={_pi.get('current','?')}, 建议={_pi.get('suggested','?')})")
+                                 f"参数优化 [{_pi.get('type', '未知')}] "
+                                 f"{_pi.get('description', '')} "
+                                 f"(当前={_pi.get('current', '?')}, "
+                                 f"建议={_pi.get('suggested', '?')})")
                     issues = issues + _param_issues
             except Exception as _param_e:
                 self._log(LogLevel.DEBUG, f"参数优化审计异常(忽略): {_param_e}")

@@ -124,7 +124,18 @@ def scan_library(rel_path: str, mark: bool = True,
             continue
         _flag, _reason = detect(_it)
         # 重复 / 矛盾检测（同文本二次出现 → 重复；同问题不同结论 → 可疑）
-        _txt = _text_of(_it)
+        #
+        # ★493.100 刀7（L5）：**模板条目不参与重复判定**（根因修复）。
+        #   实测归因（2026-11-24）：
+        #     · `experience_pool.json` 746 条，`detect()` 逐条判 **746 条全 ok（0%）**；
+        #     · 但日志报污染率 57.3%（426/744）—— 差额**全部来自下面这段重复检测**；
+        #     · 而 `is_template=True` 有 **449 条**（60%），模板的 `summary`
+        #       本来就是同一句（「动机循环内部评估」这类归一化文本）
+        #       ⇒ `_finger = _txt[:120]` 完全相同 ⇒ 被判 `polluted`。
+        #   这不是「数据被污染」，是**统计口径把模板当成了重复垃圾**。
+        #   ⇒ 模板跳过重复检测（`detect()` 仍照查：模板若含测试残留/低置信度一样会中）。
+        _is_tmpl = bool(_it.get("is_template"))
+        _txt = "" if _is_tmpl else _text_of(_it)
         if _txt:
             _finger = _txt[:120]
             if _finger in _seen:

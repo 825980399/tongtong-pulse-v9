@@ -180,10 +180,87 @@ def probe(force: bool = False, skip_preferred: bool = False) -> dict:
     return dict(_data)
 
 
+# ══════════════════════════════════════════════════════════════════════
+# ★493.100 刀2（N1）：**无浏览器降噪状态（模块级）**
+# ══════════════════════════════════════════════════════════════════════
+#
+# 为什么从 controller 实例属性挪到这里（本批选「方案②」，理由）：
+#   health 侧（`PulseMetricsCollector`）**拿不到 controller 实例** ——
+#   它和 `PulseController` 之间没有现成引用，注入要么改构造链（面大、
+#   且 collector 是无状态单例）、要么加全局注册表（又多一份全局状态）。
+#   而降噪计数本身就是**进程级事实**（「这个进程里没有可用浏览器」），
+#   不依附任何 controller 实例 ⇒ 放模块级最自然，health 调 `snapshot()`
+#   就自带，**零注入**。
+#
+# 语义（与 493.99 刀4 完全一致，只是位置变了）：
+#   · `_NO_BROWSER_UNTIL`：负缓存截止时间戳（0 = 未触发）；
+#   · `_NO_BROWSER_SUPPRESSED`：窗口内被**抑制**的调用次数（不写审计/不打 WARNING）。
+_NO_BROWSER_UNTIL = 0.0
+_NO_BROWSER_SUPPRESSED = 0
+_NO_BROWSER_LOCK = None
+
+
+def _no_browser_lock():
+    """懒初始化锁（模块导入期不建锁）。"""
+    global _NO_BROWSER_LOCK
+    if _NO_BROWSER_LOCK is None:
+        import threading
+        _NO_BROWSER_LOCK = threading.Lock()
+    return _NO_BROWSER_LOCK
+
+
+def no_browser_state() -> dict:
+    """★493.100 刀2：读降噪状态（health + controller 共用）。"""
+    with _no_browser_lock():
+        return {
+            "no_browser_until": float(_NO_BROWSER_UNTIL),
+            "no_browser_suppressed": int(_NO_BROWSER_SUPPRESSED),
+            "in_cooldown": bool(_NO_BROWSER_UNTIL > time.time()),
+        }
+
+
+def note_no_browser(cooldown_s=None) -> dict:
+    """★493.100 刀2：记一次「全候选都不可用」——**进入负缓存**。
+
+    调用方（`_resolve_headed_browser`）在探测确认「没有任何可用浏览器」后调它，
+    之后 `cooldown_s` 秒内同类失败走 `bump_no_browser_suppressed()`，**不再写审计**。
+    """
+    global _NO_BROWSER_UNTIL, _NO_BROWSER_SUPPRESSED
+    if cooldown_s is None:
+        cooldown_s = float(_cfg("BROWSER_NO_PATH_COOLDOWN_S", 300) or 300)
+    with _no_browser_lock():
+        _NO_BROWSER_UNTIL = time.time() + float(cooldown_s)
+        _NO_BROWSER_SUPPRESSED = 0        # 新窗口从 0 起算
+        return {"no_browser_until": _NO_BROWSER_UNTIL,
+                "no_browser_suppressed": 0}
+
+
+def bump_no_browser_suppressed() -> int:
+    """★493.100 刀2：窗口内**再记一次被抑制**的调用，返回累计值。"""
+    global _NO_BROWSER_SUPPRESSED
+    with _no_browser_lock():
+        _NO_BROWSER_SUPPRESSED = int(_NO_BROWSER_SUPPRESSED) + 1
+        return _NO_BROWSER_SUPPRESSED
+
+
+def clear_no_browser() -> None:
+    """★493.100 刀2：解析成功（浏览器可能刚被装上）⇒ **清负缓存**。"""
+    global _NO_BROWSER_UNTIL, _NO_BROWSER_SUPPRESSED
+    with _no_browser_lock():
+        _NO_BROWSER_UNTIL = 0.0
+        _NO_BROWSER_SUPPRESSED = 0
+
+
+def reset_no_browser_for_tests() -> None:
+    """单测用清空（不动活体）。"""
+    clear_no_browser()
+
+
 def snapshot() -> dict:
     """★493.99 刀3/刀5（G-05）：**health 用的瘦身快照**（不含完整路径）。
 
-    只给：`available / selected / candidates[{name,basename,exists}] / checked_at`。
+    只给：`available / selected / candidates[{name,basename,exists}] / checked_at`，
+    以及 ★493.100 刀2 的 `no_browser_until` / `no_browser_suppressed`（降噪状态）。
     体积目标 **< 1KB**（任务书 §刀5）。
     """
     _d = probe()
@@ -199,6 +276,19 @@ def snapshot() -> dict:
         ],
         "checked_at": _d.get("checked_at"),
         "cache_ttl_s": _d.get("cache_ttl_s"),
+        # ★493.100 刀2（N1）：**降噪状态随快照带出**（health 侧零注入即可见）。
+        #   改前这两个字段只在 controller 实例属性上，collector 拿不到实例 ⇒
+        #   health 的 `headed_browser` 块**永远缺这两项**（493.99 遗留的未闭环）。
+        **_nb_state_brief(),
+    }
+
+
+def _nb_state_brief() -> dict:
+    """★493.100 刀2：快照里的降噪两项（只 2 个标量，体积增量 <60B）。"""
+    _s = no_browser_state()
+    return {
+        "no_browser_until": _s["no_browser_until"],
+        "no_browser_suppressed": _s["no_browser_suppressed"],
     }
 
 

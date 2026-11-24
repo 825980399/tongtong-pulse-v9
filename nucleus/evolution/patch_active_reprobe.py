@@ -122,30 +122,95 @@ _LOG_CALLS: frozenset[str] = frozenset({
 
 # ==================== 代码片段解析 ====================
 
+#: ★493.100 刀3（L6）：片段缩进量化后的**合法缩进单位**。
+#:   实测 16 次 `IndentationError` 的两种形态：
+#:     · `unexpected indent (line 3)`；
+#:     · `unindent does not match any outer indentation level (line 22/23)`。
+#:   后者是关键——片段的缩进**层级不连续**（如 4→6→8 空格），
+#:   `textwrap.dedent` 只剥**公共前缀**，对「层级不连续」无能为力。
+_M493100_INDENT_UNIT = 4
+
+#: 片段降级为「空模块」的累计次数（**不静默**：降到空也要留痕）
+_M493100_DEGRADED = {"count": 0}
+
+
+def _m493100_quantize_indent(text: str, unit: int = _M493100_INDENT_UNIT) -> str:
+    """★493.100 刀3：把每行缩进**量化为 unit 的整数倍**（向下取整）。
+
+    为什么这样修：`unindent does not match any outer indentation level` 的
+    根因是「某行缩进既不是 0、也不是外层缩进 + 整数单位」（典型是**制表符/
+    空格混用**或**手工拼接留下的 6 空格**）。把每行缩进向下取整到最近的
+    `unit` 倍数，**保持层级序不变**（4→4、6→4、8→8），Python 就能解析。
+
+    ⚠️ 这是**解析容忍**，不是「修正语义」——量化后的 AST 只用于
+    「算改动行区间 / 检测代码异味」，不用于回写源码。
+    """
+    _out = []
+    for _ln in str(text or "").splitlines():
+        _stripped = _ln.lstrip(" \t")
+        if not _stripped:
+            _out.append("")
+            continue
+        _ind = len(_ln) - len(_stripped)
+        _out.append(" " * ((_ind // unit) * unit) + _stripped)
+    return "\n".join(_out)
+
+
+def m493100_degrade_count() -> int:
+    """★493.100 刀3：片段降到空模块的累计次数（供 health / 诊断读）。"""
+    return int(_M493100_DEGRADED.get("count") or 0)
+
+
 def parse_with_offset(code: Any) -> tuple[ast.Module | None, int]:
     """解析代码片段，并返回**行号偏移量**。
 
     ★第55批 T6.1：判定改动区域需要把 AST 行号**还原**到原始片段的行号。
       若解析时因缩进问题包了一层 ``def _m51_w():``，AST 行号比原始行号 **+1**。
 
+    ★493.100 刀3（L6）：**补 2 个候选 + 终极降级**。
+      改前只有 3 个候选（dedent / 包函数 / dedent+strip），对「层级不连续」的
+      片段全部失败 ⇒ 每次复现探针都抛 `IndentationError`（实测 16~17 次/22h）。
+      现在：
+        ④ 缩进量化后 dedent（修 6 空格这类）；
+        ⑤ 缩进量化 + 包函数（修「首行就带缩进」的嵌套片段）；
+        ⑥ **终极降级**：返回**空模块**（`parse("")`）+ offset 0，
+           并累加 `_M493100_DEGRADED["count"]` —— **不静默、不删除记录**，
+           调用方看到空 AST 会走「无改动区间」分支，不再反复报错。
+
     Returns:
-        ``(tree, offset)`` —— 失败时为 ``(None, 0)``。
+        ``(tree, offset)`` —— `tree` 为 `None` 只在极端情况（输入非字符串）。
     """
     if not isinstance(code, str) or not code.strip():
         return None, 0
     _t = code.replace("\r\n", "\n").replace("\r", "\n")
+    _q = _m493100_quantize_indent(_t)
     _cands = [
         (textwrap.dedent(_t), 0),
         ("def _m51_w():\n" + textwrap.indent(textwrap.dedent(_t), "    "), 1),
         (textwrap.dedent(_t).strip(), 0),
+        # ★493.100 刀3：新增两个「缩进量化」候选
+        (textwrap.dedent(_q), 0),
+        ("def _m51_w():\n" + textwrap.indent(textwrap.dedent(_q), "    "), 1),
     ]
+    _last_err = None
     for _cand, _off in _cands:
         try:
             return ast.parse(_cand), _off
-        except (SyntaxError, ValueError, IndentationError) as e:
-            silent_exc(e, "patch_active_reprobe.py:141:parse_with_offset", level="warning")
+        except (SyntaxError, ValueError) as e:
+            # IndentationError 是 SyntaxError 子类，这里一并覆盖
+            _last_err = e
+            silent_exc(e, "patch_active_reprobe.py:parse_with_offset候选",
+                       level="debug")
             continue
-    return None, 0
+    # ★493.100 刀3：**终极降级** —— 空模块（可解析），并**计数留痕**
+    try:
+        _M493100_DEGRADED["count"] = int(_M493100_DEGRADED.get("count") or 0) + 1
+    except Exception as _e_cnt:  # noqa: BLE001
+        silent_exc(_e_cnt, "patch_active_reprobe.py:degrade.count", level="debug")
+    silent_exc(_last_err or RuntimeError("all_candidates_failed"),
+               "patch_active_reprobe.py:parse_with_offset降级为空模块",
+               level="warning")
+    return ast.parse(""), 0
 
 
 def parse_snippet(code: Any) -> ast.Module | None:

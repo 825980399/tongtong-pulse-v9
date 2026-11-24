@@ -767,9 +767,18 @@ class SafeRotatingFileHandler(logging.handlers.RotatingFileHandler):
                         silent_exc(_m360e, "logger.py:602 轮转重试 sleep 失败",
                                    level="warning")
                     continue
-                # ★360刀4：重试耗尽 ⇒ 轮转被放弃，此前**零痕迹**
-                _m360_rollover_note(_dir, "permission_retry_exhausted", _pe,
-                                    attempt=_attempt + 1, retry=_retry)
+                # ★360刀4：重试耗尽，此前**零痕迹**
+                #
+                # ★493.100 刀4（L8）：**降级为 DEBUG**。
+                # 实测（22h 日志）：`permission_retry_exhausted` 出现 3 次，
+                # 但**每次后面的 `_copy_truncate_rollover()` 都成功了** ——
+                # 证据：`pulse.log.1` 确实是 10MB 的完整历史，说明轮转**功能正常**，
+                # 这 3 条 WARNING 是**纯噪声**（每次轮转刷 1 条，看着像坏了）。
+                # ⇒ 这里降为 DEBUG（保留可追溯），真正的失败由下面的
+                #   `copy_truncate_failed` 报 WARNING（那才是轮转真没做成）。
+                _m360_rollover_note(_dir, "permission_retry_exhausted_debug", _pe,
+                                    attempt=_attempt + 1, retry=_retry,
+                                    level="debug")
                 break
             except OSError as _oe:
                 # ★360刀4：OSError 直接 break ⇒ 静默放弃轮转
@@ -783,6 +792,15 @@ class SafeRotatingFileHandler(logging.handlers.RotatingFileHandler):
                 break
         try:
             self._copy_truncate_rollover()
+            # ★493.100 刀4（L8）：**兜底成功要留痕**（但只 1 条 INFO，不刷屏）。
+            #   改前：rename 3 次失败后静默走兜底，日志里只剩 3 条 WARNING，
+            #   看的人会以为「轮转坏了」，实际是「换了个姿势成功了」。
+            try:
+                _m360_rollover_note(_dir, "copy_truncate_ok", None,
+                                    attempt=0, retry=_retry, level="info")
+            except Exception as _m493100_n:  # noqa: BLE001
+                silent_exc(_m493100_n, "logger.py:兜底成功留痕失败",
+                           level="debug")
             try:
                 _write_rollover_marker(_dir, _base + ".1", _prev_size, _base)
             except Exception as _m360e:
@@ -973,11 +991,24 @@ _M360_ROLLOVER_NOTES: dict = {}
 _M360_ROLLOVER_NOTES_LOCK = threading.Lock()
 
 
-def _m360_rollover_note(log_dir: str, stage: str, exc: BaseException,
+def _m360_rollover_note(log_dir: str, stage: str, exc: BaseException | None,
                         attempt: int = 0, retry: int = 0,
-                        force: bool = False) -> dict:
-    """轮转失败留痕：**只留痕，不改变任何控制流**（调用方自己 break/return）。"""
+                        force: bool = False,
+                        level: str = "warning") -> dict:
+    """轮转事件留痕：**只留痕，不改变任何控制流**（调用方自己 break/return）。
+
+    ★493.100 刀4（L8）：新增 `level` 参数（`warning` / `debug` / `info`）。
+
+    为什么需要：本函数原本**只会打 WARNING**，于是
+      · `permission_retry_exhausted`（**后面有 copy_truncate 兜底、实际没坏**）
+        也刷 WARNING ⇒ 每次轮转 1 条假告警；
+      · `copy_truncate_ok`（**兜底成功**）根本没地方打。
+    现在按事件性质分档：真失败 WARNING、被兜底吸收的降级 DEBUG、兜底成功 INFO。
+
+    `exc` 允许为 `None`（成功事件没有异常）。
+    """
     _stage = str(stage or "unknown")
+    _lvl = str(level or "warning").lower()
     try:
         with _M360_ROLLOVER_NOTES_LOCK:
             _M360_ROLLOVER_NOTES[_stage] = int(
@@ -986,12 +1017,27 @@ def _m360_rollover_note(log_dir: str, stage: str, exc: BaseException,
     except Exception as _e:
         silent_exc(_e, "logger.py:_m360_rollover_note 计数", level="warning")
         _n = -1
-    _msg = ("日志轮转失败[stage=%s] attempt=%s/%s 累计%d次: %s: %s"
-            % (_stage, attempt or "-", retry or "-", _n, type(exc).__name__, exc))
+    _exc_txt = ("%s: %s" % (type(exc).__name__, exc)) if exc is not None else "-"
+    if _lvl == "info":
+        _msg = ("日志轮转完成[stage=%s] 累计%d次%s"
+                % (_stage, _n, ("（%s）" % _exc_txt) if exc is not None else ""))
+    elif _lvl == "debug":
+        _msg = ("日志轮转降级[stage=%s] attempt=%s/%s 累计%d次: %s"
+                "（已走复写兜底，非失败）"
+                % (_stage, attempt or "-", retry or "-", _n, _exc_txt))
+    else:
+        _msg = ("日志轮转失败[stage=%s] attempt=%s/%s 累计%d次: %s"
+                % (_stage, attempt or "-", retry or "-", _n, _exc_txt))
     try:
-        logging.getLogger("pulse").getChild(__name__).warning(_msg)
+        _lg = logging.getLogger("pulse").getChild(__name__)
+        if _lvl == "info":
+            _lg.info(_msg)
+        elif _lvl == "debug":
+            _lg.debug(_msg)
+        else:
+            _lg.warning(_msg)
     except Exception as _e:
-        silent_exc(_e, "logger.py:_m360_rollover_note warning", level="warning")
+        silent_exc(_e, "logger.py:_m360_rollover_note 输出", level="warning")
     try:
         if force or not _log_in_test_env():
             _p = os.path.join(log_dir or "", _LOG_INTEGRITY_FILE)
@@ -999,10 +1045,12 @@ def _m360_rollover_note(log_dir: str, stage: str, exc: BaseException,
                 _f.write(json.dumps({
                     "ts": time.time(),
                     "time": time.strftime("%Y-%m-%d %H:%M:%S"),
-                    "event": "rollover_failed",
+                    "event": ("rollover_ok" if _lvl == "info"
+                              else ("rollover_degraded" if _lvl == "debug"
+                                    else "rollover_failed")),
                     "stage": _stage,
                     "attempt": attempt, "retry": retry, "count": _n,
-                    "error": "%s: %s" % (type(exc).__name__, exc),
+                    "error": _exc_txt,
                     "note": "轮转失败（360刀1/刀4 留痕；此前为静默 pass/break）",
                 }, ensure_ascii=False) + "\n")
     except Exception as _e:
