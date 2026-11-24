@@ -10140,3 +10140,65 @@ LUNG_LOCK_HOLD_WARN_S = 5.0
 #   False ⇒ 只记录「20s 会截断几次」到 `_m49398_budget_shadow`，**不真截断**；
 #   观察一个重启窗确认截断频率可接受后，再由星轨开 True。
 ENABLE_M49397_LUNG_TOTAL_BUDGET = False
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.99 刀2（G-05）：**有头浏览器候选列表 + 探测参数**
+# ═══════════════════════════════════════════════════════════════════
+#   背景：493.98 刀6 把两处 `browser_path` 从 Chrome 改成了 Edge，
+#   但那是**硬编码单路径** —— 换机器/换版本/装到别处就又失效。
+#   本刀改成**候选列表 + 探测**：按顺序取第一个真实存在的。
+#
+#   优先级（从高到低）：
+#     ① `CONTROLLER_PERMISSION.preferred_browser_path`（人工 override）
+#     ② 本列表按顺序第一个存在的
+#     ③ 都没有 ⇒ `selected=None`，进入 `BROWSER_NO_PATH_COOLDOWN_S` 负缓存
+#
+#   ⚠️ **必须放顶层**（不放 `CONTROLLER_PERMISSION`）——后者在
+#   `_HOT_RELOAD_BLACKLIST`，config_override/TTP_* 改不动。
+#   本列表在顶层 ⇒ 可热改（重启后仍需重读，但不会被黑名单挡）。
+#
+#   为什么 Edge 放首位：本机实测 Edge(x86) 存在、Chrome 两处都不存在。
+BROWSER_CANDIDATES = [
+    {"name": "edge",
+     "path_hint": r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"},
+    {"name": "edge64",
+     "path_hint": r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"},
+    {"name": "chrome",
+     "path_hint": r"C:\Program Files\Google\Chrome\Application\chrome.exe"},
+    {"name": "chrome_x86",
+     "path_hint": r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"},
+    {"name": "chromium",
+     "path_hint": r"C:\Program Files\Chromium\Application\chrome.exe"},
+]
+
+#   探测结果缓存（秒）。同一次启动里 `_open_browser_url` 会被高频调用，
+#   每次都 stat 5 个路径虽不贵，但没必要 ⇒ 60s 内复用结果。
+BROWSER_PROBE_CACHE_S = 60
+
+#   全部候选都不存在时的**负缓存窗口**（秒）。窗口内：
+#   · 只累加 `no_browser_suppressed`，**不写审计、不打 WARNING**（降噪）；
+#   · 窗口过后再写 1 条，避免「每调用刷屏」。
+BROWSER_NO_PATH_COOLDOWN_S = 300
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.99 刀9（G-07）：**知识信任策略**（annotate 起步）
+# ═══════════════════════════════════════════════════════════════════
+#   背景：493.96 刀4 已给 `PulseNode` 加了 `untrusted` / `source_url`
+#   标记，但**检索侧从不读它** ⇒ 标记了等于没标。
+#
+#   三档（本批**只开 annotate**，禁开 penalize/exclude 的实际行为）：
+#     · "annotate"（默认）：检索结果**带** `untrusted/source_url` 元数据，
+#       **分数与排序完全不变** —— 纯观测，零行为变化；
+#     · "penalize"：分数乘 `KNOWLEDGE_UNTRUSTED_PENALTY`（**本批不启用**）；
+#     · "exclude"：外部节点不进结果（**本批不启用**）。
+#
+#   为什么分批：小林拍板「annotate 起步」—— 先看得见，再决定要不要压。
+#   回滚：`KNOWLEDGE_UNTRUSTED_POLICY = "annotate"`（就是默认值）。
+KNOWLEDGE_UNTRUSTED_POLICY = "annotate"
+
+#   penalize 档的惩罚系数（仅在 policy="penalize" 时生效；本批不用）
+KNOWLEDGE_UNTRUSTED_PENALTY = 0.8
+
+#   高信任落点是否排除 untrusted（仅在 policy="exclude" 时生效；本批不用）
+#   注意：默认 True 但**只在 exclude 档才被读** ⇒ annotate 下零行为。
+KNOWLEDGE_HIGH_TRUST_EXCLUDE_UNTRUSTED = True

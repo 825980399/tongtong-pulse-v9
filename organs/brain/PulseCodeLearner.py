@@ -3380,7 +3380,25 @@ class PulseCodeLearner(BasePulseOrgan):
             #   单独记录为配置优化建议，避免repair尝试修复无法修复的issue
             _code_issues = []
             _param_suggestions = []
+            # ★493.99 刀1（L1 紧急）：**统一补齐 7 个必需键**（`setdefault` 纯防御）。
+            #
+            # 根因（星轨定位 + 实测 15 次/22h，每 20~37min 一次）：
+            #   某些来源的 issue **缺 `organ` 键**，而下游两处用**直接下标**
+            #   （`:3394 _ps['organ']`、`:3491 issue['type']/['organ']/...`）
+            #   ⇒ 抛 `KeyError: 'organ'`，被最外层 `:3772` 捕获只打一行
+            #   `代码自我审视异常: 'organ'` ⇒ **「补丁生成 → 进化闭环」全部中断**。
+            #
+            # 为什么在**分流前**统一补：后面两条路径（参数建议 / 代码问题）
+            # 都要用这些键，只补一处会漏；且**必须先补再判 type**
+            # （否则 `_iss.get("type")` 为 None 的也会进 else 分支，行为不变）。
             for _iss in issues:
+                _iss.setdefault("organ", "未知")
+                _iss.setdefault("type", "未知")
+                _iss.setdefault("file", "")
+                _iss.setdefault("line", 0)
+                _iss.setdefault("method", "")
+                _iss.setdefault("description", "")
+                _iss.setdefault("suggestion", "")
                 if _iss.get("type") in ("param_optimization", "quality_signal"):
                     _param_suggestions.append(_iss)
                 else:
@@ -3390,9 +3408,12 @@ class PulseCodeLearner(BasePulseOrgan):
                 self._log(LogLevel.INFO,
                          f"参数优化建议: {len(_param_suggestions)}条（已记录，不进入代码repair流程）")
                 for _ps in _param_suggestions:
+                    # ★493.99 刀1：`_ps['organ']` / `_ps['description']` → `.get()` 兜底
                     self._log(LogLevel.WARNING,
-                             f"[参数优化] {_ps['organ']}.{_ps.get('method','')}: "
-                             f"{_ps['description']} → {_ps.get('suggestion','')}")
+                             f"[参数优化] {_ps.get('organ', '未知')}."
+                             f"{_ps.get('method', '')}: "
+                             f"{_ps.get('description', '')} → "
+                             f"{_ps.get('suggestion', '')}")
 
                 # ★P1补强：将可识别的参数优化建议转化为参数补丁（类似代码补丁流程）
                 try:
@@ -3487,9 +3508,16 @@ class PulseCodeLearner(BasePulseOrgan):
                 _m22_nr = True
             _m22_issue_level = LogLevel.DEBUG if _m22_nr else LogLevel.WARNING
             for issue in issues[:5]:
+                # ★493.99 刀1（L1 紧急）：**5 个直接下标全改 `.get()` 兜底**。
+                #   改前这里 `issue['type']` / `['organ']` / `['file']` /
+                #   `['line']` / `['description']` 任一缺失即抛 KeyError，
+                #   被最外层捕获后**整轮进化闭环中断**（15 次/22h 的根因）。
                 self._log(_m22_issue_level,
-                         f"代码问题 [{issue['type']}] {issue['organ']}.{issue.get('method','')} "
-                         f"({issue['file']}:{issue['line']}) - {issue['description']}")
+                         f"代码问题 [{issue.get('type', '未知')}] "
+                         f"{issue.get('organ', '未知')}."
+                         f"{issue.get('method', '')} "
+                         f"({issue.get('file', '')}:{issue.get('line', 0)}) - "
+                         f"{issue.get('description', '')}")
             # ★第22批 T5/P2-123：明细降噪后**必须**有汇总输出（避免完全静默）。
             #   首次扫描 + 此后每 100 次扫描输出 1 次 INFO 问题类型分布摘要。
             try:

@@ -16,7 +16,7 @@ B0 刀1 把审计落盘做到了 73 行，但**没有任何代码读它**，不�
 2. **只读尾部** `max_bytes`（默认 2MB）：避免心跳全量扫描几十 MB；
 3. **先 `.log` 再 `.1`**，合并后按 `timestamp` 排序（`.1` 是更旧的历史）；
 4. **解析失败记 `parse_errors`**，不静默丢行、不用 0 代替「没读到」；
-5. `fake_success`：同一 `target` 在 `error`/`open_failed` 之后
+5. `fake_success`：同一 `target` + `operation=open_url` + `reason=open_failed` 之后
    **`FAKE_SUCCESS_WINDOW_MS`（10ms）内**出现 `success` ——
    这是 B 项「浏览器没打开却报 success」的机械证据；
 6. `target` 已在写侧脱敏（`_m49394_redact_url` + `_m49396_redact_user`），
@@ -58,8 +58,21 @@ FAKE_SUCCESS_WINDOW_MS = 10.0
 #: 默认尾部读取上限（2MB）——任务书 §刀1 硬约束 2
 DEFAULT_MAX_BYTES = 2_000_000
 
-#: 视为「失败」的 result 值（用于 fake_success 的「前一次」判定）
-_FAIL_RESULTS = ("error", "open_failed")
+#: 视为「失败」的 result 值（用于 fake_success 的「前一次」判定）。
+#:
+#: ★493.99 刀7（G-06）：**`open_failed` 是 reason，不是 result** ——
+#:   493.98 把它混进 result 列表是笔误（真实记录的 `result` 只有
+#:   `success/error/denied`）。这里只留真正的 result 值。
+_FAIL_RESULTS = ("error",)
+
+#: ★493.99 刀7（G-06）：**`fake_success` 只认 `open_url` 的这一次失败**。
+#:
+#: 为什么必须加（烛微 G-06）：`_on_open_url` 内部会调 `_fetch_url_text`，
+#: 后者从本批起写 `operation="fetch_url"`。若不加 operation 约束，
+#: 会出现「**fetch 失败 + 紧接 open_url 成功**」被误判成 open_url 假成功
+#: （两者 target 相同、时间差常 <10ms）—— **误报**，会掩盖真实问题。
+_FAKE_SUCCESS_OPERATION = "open_url"
+_FAKE_SUCCESS_REASON = "open_failed"
 
 
 def _audit_paths() -> list:
@@ -191,19 +204,29 @@ def snapshot(window_s: int = 3600, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
         _op = str(_r.get("operation") or "<无>")
         _by_op[_op] = _by_op.get(_op, 0) + 1
 
-    # ③ fake_success：同 target，error/open_failed 后 10ms 内 success
+    # ③ fake_success：同 target + 同 operation(open_url) + prev reason=open_failed，
+    #    10ms 内 success（★493.99 刀7：三条约束缺一不可）
     _fake = []
+    #: key = (target, operation)，避免把 fetch_url 的失败配到 open_url 的成功上
     _last_fail = {}
     for _r in _win:
         _t = str(_r.get("target") or "")
         _res = str(_r.get("result") or "")
+        _op = str(_r.get("operation") or "")
+        _rsn = str(_r.get("reason") or "")
         _ts = float(_r.get("timestamp") or 0.0)
         if not _t:
             continue
-        if _res in _FAIL_RESULTS:
-            _last_fail[_t] = (_ts, _res)
-        elif _res == "success":
-            _prev = _last_fail.get(_t)
+
+        # ★493.99 刀7：**只有 open_url 的 open_failed** 才进配对表。
+        #   `outbound_guard` / `permission_denied` 属「正常拦截」——
+        #   后续 success 是**另一次调用**成功，不是同一次写两次终态。
+        if (_res in _FAIL_RESULTS
+                and _op == _FAKE_SUCCESS_OPERATION
+                and _rsn == _FAKE_SUCCESS_REASON):
+            _last_fail[(_t, _op)] = (_ts, _res, _rsn)
+        elif _res == "success" and _op == _FAKE_SUCCESS_OPERATION:
+            _prev = _last_fail.get((_t, _op))
             if _prev is not None:
                 _delta_ms = (_ts - _prev[0]) * 1000.0
                 if 0 <= _delta_ms <= FAKE_SUCCESS_WINDOW_MS:
@@ -211,6 +234,8 @@ def snapshot(window_s: int = 3600, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
                         "target": _t[:200],
                         "delta_ms": round(_delta_ms, 2),
                         "prev_result": _prev[1],
+                        "prev_reason": _prev[2],
+                        "operation": _op,
                         "ts": _ts,
                         "ts_iso": str(_r.get("ts_iso") or ""),
                     })

@@ -3303,6 +3303,21 @@ class PulseMetricsCollector(BasePulseOrgan):
         # ===== 新增：无头浏览器统计 =====
         snapshot["headless_browser"] = dict(self._headless_stats)
 
+        # ★493.99 刀5（G-05）：**有头浏览器可用性**（与 headless 并列，不合并）。
+        #   为什么要有：493.98 实测 8 条 `no_browser_path` 全是「Chrome 不存在」，
+        #   但 health 里**看不到「有头浏览器到底有没有」** —— 只能翻审计。
+        #   本块给 `selected` / 候选存在性，体积 <1KB，**不放完整路径**。
+        #   取不到 ⇒ `None`，**不填假 0**。
+        try:
+            from nucleus import browser_probe as _bp499
+            snapshot["headed_browser"] = _bp499.snapshot()
+        except Exception as _e_hb499:  # noqa: BLE001
+            silent_exc(
+                _e_hb499,
+                where="PulseMetricsCollector::_build_observability_snapshot[headed_browser]",
+                level="debug")
+            snapshot["headed_browser"] = None
+
         # ===== 新增：社会性情感 =====
         snapshot["social_emotions"] = dict(self._cached_social_emotions)
 
@@ -3413,6 +3428,65 @@ class PulseMetricsCollector(BasePulseOrgan):
                 level="debug")
             snapshot["controller_audit"] = None
             snapshot["controller_audit_alerts"] = None
+
+        # ★493.99 刀8（G-08）：**sidecar 子进程 drain 统计上 health**。
+        #   493.96 刀6 已做有界采集（`nucleus.subprocess_drain`），计数都在
+        #   `get_drain_stats()` 里，但**没有任何出口** ⇒ 等价没有。
+        #   本块**纯内存读取**：不 import 子进程、不启动 drain、不新增计数。
+        #   `state`：no_pipes（无 pipe）/ idle（有 pipe 未读）/ active（有数据）/ unavailable。
+        #   取不到 ⇒ `None`，**不填假 0**。
+        try:
+            from nucleus import subprocess_drain as _dr499
+            _d499 = _dr499.get_drain_stats()
+            _pipes499 = dict(_d499.get("pipes") or {})
+            if not _pipes499:
+                _state499 = "no_pipes"
+            elif any(int(_v.get("lines", 0) or 0) > 0
+                     for _v in _pipes499.values()):
+                _state499 = "active"
+            else:
+                _state499 = "idle"
+            _lines499 = sum(int(_v.get("lines", 0) or 0)
+                            for _v in _pipes499.values())
+            _bytes499 = sum(int(_v.get("bytes", 0) or 0)
+                            for _v in _pipes499.values())
+            _errs499 = sum(int(_v.get("errors", 0) or 0)
+                           for _v in _pipes499.values())
+            snapshot["drain"] = {
+                "enabled": bool(_d499.get("enabled")),
+                "state": _state499,
+                "pipes": _pipes499,
+                "live": list(_d499.get("live") or []),
+                "lines_total": _lines499,
+                "bytes_total": _bytes499,
+                "errors_total": _errs499,
+            }
+        except Exception as _e_dr499:  # noqa: BLE001
+            silent_exc(
+                _e_dr499,
+                where="PulseMetricsCollector::_build_observability_snapshot[drain]",
+                level="debug")
+            snapshot["drain"] = {
+                "enabled": False, "state": "unavailable", "pipes": {},
+                "live": [], "lines_total": 0, "bytes_total": 0,
+                "errors_total": 0,
+            }
+
+        # ★493.99 刀11（G-07）：**知识信任观测**（annotate 起步，纯观测）。
+        #   493.96 刀4 给节点加了 `untrusted`，本批刀10 让检索带出它；
+        #   但没有「命中了多少外部节点」的统计 ⇒ 无法判断要不要开 penalize/exclude。
+        #   本块读**进程级累计**（`m49399_knowledge_trust()`），<500B，不写假 0。
+        try:
+            from organs.brain.pulse_inner_world_knowledge import (
+                m49399_knowledge_trust as _kt499,
+            )
+            snapshot["knowledge_trust"] = _kt499()
+        except Exception as _e_kt499:  # noqa: BLE001
+            silent_exc(
+                _e_kt499,
+                where="PulseMetricsCollector::_build_observability_snapshot[knowledge_trust]",
+                level="debug")
+            snapshot["knowledge_trust"] = None
 
         try:
             snapshot["patch_chain"] = _m421_patch_chain_snapshot()

@@ -107,13 +107,15 @@ def test_m49398_knife1_by_result_and_fake_success(patched_paths, tmp_path):
 def test_m49398_knife1_fake_success_window_boundary(patched_paths, tmp_path):
     """10ms 边界：恰好 10ms **算**，10.5ms **不算**（窗口是 `<=`）。"""
     _now = time.time()
+    # ★493.99 刀7：**收紧后必须带 `reason=open_failed`**
+    #   （只有 open_url 的 open_failed 才进假成功配对表）
     _rows = [
         {"timestamp": _now - 0.100, "target": "https://e.com/a", "result": "error",
-         "operation": "open_url"},
+         "reason": "open_failed", "operation": "open_url"},
         {"timestamp": _now - 0.090, "target": "https://e.com/a", "result": "success",
          "operation": "open_url"},          # Δ=10.0ms ⇒ 算
         {"timestamp": _now - 0.080, "target": "https://f.com/b", "result": "error",
-         "operation": "open_url"},
+         "reason": "open_failed", "operation": "open_url"},
         {"timestamp": _now - 0.0695, "target": "https://f.com/b", "result": "success",
          "operation": "open_url"},          # Δ=10.5ms ⇒ 不算
     ]
@@ -164,10 +166,12 @@ def test_m49398_knife1_ssrf_stats_none_not_zero(patched_paths, tmp_path, monkeyp
 def test_m49398_knife3_alert_fake_success_is_error(patched_paths, tmp_path):
     """fake_success>0 ⇒ **ERROR** 级告警。"""
     _now = time.time()
+    # ★493.99 刀7：配对表要求 `operation=open_url` + `reason=open_failed`
     _rows = [
         {"timestamp": _now - 0.05, "target": "https://a.com/x", "result": "error",
-         "reason": "open_failed"},
-        {"timestamp": _now - 0.048, "target": "https://a.com/x", "result": "success"},
+         "reason": "open_failed", "operation": "open_url"},
+        {"timestamp": _now - 0.048, "target": "https://a.com/x",
+         "result": "success", "operation": "open_url"},
     ]
     patched_paths.append(_mk_audit(tmp_path, _rows))
     _alerts = _reader().check_alerts(window_s=86400)
@@ -276,12 +280,17 @@ def test_m49398_knife9_dns_cache_hit():
 
 
 def test_m49398_knife9_reason_subdivided():
-    """reason 必须**细分**（dns_unresolved / private_ip / dns_timeout / dns_circuit_open）。"""
+    """reason 必须**细分**（dns_unresolved / private_ip / dns_timeout / dns_circuit_open）。
+
+    ★493.99：本机 DNS 对 `.invalid` 有时**超时**（3s 后 `dns_timeout`）而非立即
+    NXDOMAIN（`dns_unresolved`）——两者都是 DNS 类，测试接受任一，但**必须**
+    是这两个细分值之一（不能退回旧的笼统「无法解析主机」）。
+    """
     import nucleus.ssrf_guard as _g
     _g.reset_dns_cache_for_tests()
     _ok, _why = _g.is_safe_http_url("https://no-such-host-49398.invalid/")
-    assert _ok is False
-    assert _why.startswith("dns_unresolved"), _why
+    assert _ok is False, _why
+    assert _why.startswith("dns_unresolved") or _why.startswith("dns_timeout"), _why
 
 
 def test_m49398_knife9_dns_stats_exposed():

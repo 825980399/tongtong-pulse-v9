@@ -25,6 +25,87 @@ from nucleus.knowledge.PlaceholderSanitizer import contains_placeholder
 _module_logger = logging.getLogger("pulse").getChild(__name__)
 
 
+
+# ══════════════════════════════════════════════════════════════════════
+# ★493.99 刀11（G-07）：**知识信任观测**（annotate 起步，零行为变化）
+# ══════════════════════════════════════════════════════════════════════
+#
+# 为什么需要：493.96 刀4 给节点加了 `untrusted`，刀10 让**全局语义检索**
+# 带出这个字段 —— 但**没有任何地方统计「到底命中了多少外部节点」**。
+# 没有观测就没法回答「要不要开 penalize/exclude」。
+#
+# 本块只做**累计计数**（进程级），**不改分数、不改排序、不改返回类型**。
+_M49399_TRUST_STATS = {
+    "seen_total": 0,        # 累计检索命中的节点数
+    "seen_untrusted": 0,    # 其中 untrusted=True 的数量
+    "top1_untrusted": 0,    # top1 是 untrusted 的次数
+    "queries": 0,           # 累计检索次数
+}
+
+
+def m49399_note_trust(matched) -> dict:
+    """★493.99 刀11：记一次检索的信任分布（annotate 下**只观测**）。
+
+    参数 `matched`：`[{"untrusted": bool, "source_url": str, ...}, ...]`
+    （按 score 降序，top1 是 `matched[0]`）。
+
+    返回本轮的局部统计（供调用方日志/断言用）。
+    """
+    _rows = list(matched or ())
+    _n = len(_rows)
+    _un = 0
+    for _r in _rows:
+        if isinstance(_r, dict) and bool(_r.get("untrusted")):
+            _un += 1
+    _top1 = bool(_rows and isinstance(_rows[0], dict)
+                 and _rows[0].get("untrusted"))
+    _M49399_TRUST_STATS["queries"] += 1
+    _M49399_TRUST_STATS["seen_total"] += _n
+    _M49399_TRUST_STATS["seen_untrusted"] += _un
+    if _top1:
+        _M49399_TRUST_STATS["top1_untrusted"] += 1
+    return {"n": _n, "untrusted": _un, "top1_untrusted": _top1}
+
+
+def m49399_knowledge_trust() -> dict:
+    """★493.99 刀11：`health.knowledge_trust` 用的观测块（<500B）。"""
+    try:
+        import config as _c
+        _policy = str(getattr(_c, "KNOWLEDGE_UNTRUSTED_POLICY", "annotate"))
+        _pen = float(getattr(_c, "KNOWLEDGE_UNTRUSTED_PENALTY", 0.8) or 0.8)
+        _exc = bool(getattr(_c, "KNOWLEDGE_HIGH_TRUST_EXCLUDE_UNTRUSTED", True))
+    except Exception as _e_pol:  # noqa: BLE001
+        # config 读不到（未初始化/被删键）⇒ 用默认，但**留痕**
+        import sys as _sys_pol
+        _sys_pol.stderr.write(
+            f"[493.99 刀11] 信任策略读取失败（用 annotate 默认）: "
+            f"{type(_e_pol).__name__}: {_e_pol}\n")
+        _policy, _pen, _exc = "annotate", 0.8, True
+    _st = dict(_M49399_TRUST_STATS)
+    _tot = int(_st.get("seen_total") or 0)
+    return {
+        "policy": _policy,
+        "penalty": _pen,
+        "exclude_configured": _exc,
+        # annotate 下**行为开关全关**（只是观测）
+        "penalty_active": bool(_policy == "penalize"),
+        "exclude_active": bool(_policy == "exclude"),
+        "queries": int(_st.get("queries") or 0),
+        "seen_total": _tot,
+        "seen_untrusted": int(_st.get("seen_untrusted") or 0),
+        "untrusted_ratio": (round(
+            int(_st.get("seen_untrusted") or 0) / _tot, 4) if _tot else None),
+        "top1_untrusted": int(_st.get("top1_untrusted") or 0),
+        "note": "annotate 起步：只观测，不影响分数/排序",
+    }
+
+
+def m49399_reset_trust_stats() -> None:
+    """单测用清空。"""
+    for _k in list(_M49399_TRUST_STATS):
+        _M49399_TRUST_STATS[_k] = 0
+
+
 class PulseInnerWorldKnowledgeMixin:
     """知识检索簇：语义检索 / 融合 / 推理编排（主线第139批 T-139b 拆分）。"""
 
@@ -658,10 +739,28 @@ class PulseInnerWorldKnowledgeMixin:
                         "score": _score,
                         "space_path": _node.get("space_path", ""),  # type: ignore[possibly-unbound]
                         "node_id": _node.get("node_id", ""),  # ★v25.0新增：携带节点ID供扩展使用
+                        # ★493.99 刀10（G-07）：**带出信任元数据**（annotate 起步）。
+                        #   493.96 刀4 已给 `PulseNode` 加了 `untrusted`/`source_url`，
+                        #   但这里从不读 ⇒ 标记了等于没标。
+                        #   **零分数变化**：只加字段，`score` 与排序逻辑一字未动。
+                        #   旧节点无这两键 ⇒ 默认 False/""（向后兼容）。
+                        "untrusted": bool(_node.get("untrusted", False)),
+                        "source_url": str(
+                            _node.get("source_url", "") or "")[:300],
                     })
 
             # 按分数排序
             _matched.sort(key=lambda x: x["score"], reverse=True)
+            # ★493.99 刀11（G-07）：**只观测**（annotate 起步，零行为变化）。
+            #   记「本轮命中多少 / 其中多少 untrusted / top1 是否 untrusted」，
+            #   **不动分数、不动排序、不动返回值**。
+            try:
+                m49399_note_trust(_matched[:3])
+            except Exception as _e_tr:  # noqa: BLE001
+                import logging as _lg_tr
+                _lg_tr.getLogger("pulse").getChild(
+                    "knowledge_trust").debug(
+                        "[493.99 刀11] 信任观测失败（不影响检索）: %s", _e_tr)
             return _matched[:3]
 
         except Exception as _e:

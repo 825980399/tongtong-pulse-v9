@@ -171,7 +171,12 @@ def test_m49394_is_safe_unresolvable_host_rejected(monkeypatch):
 
     monkeypatch.setattr(_g.socket, "getaddrinfo", _boom)
     _ok, _why = _g.is_safe_http_url("http://no-such-host-49394.invalid/")
-    assert _ok is False and "无法解析" in _why
+    assert _ok is False
+    # ★493.99：493.98 刀9 把 reason **细分**了
+    #   （`dns_unresolved` / `dns_timeout` / `dns_circuit_open` / `private_ip`），
+    #   不再是笼统的「无法解析主机」。断言接受细分后的 DNS 类前缀。
+    assert (_why.startswith("dns_unresolved")
+            or _why.startswith("dns_timeout")) , _why
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -211,9 +216,23 @@ def test_m49394_check_permission_blocks_blacklist():
 
 
 def test_m49394_check_permission_master_switch_off():
+    """★493.99：493.98 刀13 **拆了 desktop 总门闩**。
+
+    改前：`desktop_control_enabled=False` ⇒ open_url / read_file / launch_app **全拒**。
+    改后：只有 `launch_app` 受 `desktop_launch_enabled`（新键）约束；
+    `open_url` / `read_file` **各走自己的白名单**，不再被总开关一刀切。
+
+    本测试改为验证**拆分后的真实语义**：
+      · `desktop_control_enabled=False` 时 `open_url` **仍放行**（门闩已拆）；
+      · `launch_app` 由 `desktop_launch_enabled`（默认 False）拦。
+    """
     _c = _ctl(perm={"desktop_control_enabled": False,
+                    "desktop_launch_enabled": False,
                     "command_blacklist": []})
-    assert _c._check_permission("open_url", "https://www.baidu.com/") is False
+    # open_url 不再受总开关约束
+    assert _c._check_permission("open_url", "https://www.baidu.com/") is True
+    # launch_app 受新键约束
+    assert _c._check_permission("launch_app", "notepad.exe") is False
 
 
 def test_m49394_check_permission_blacklist_case_insensitive():

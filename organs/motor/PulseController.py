@@ -3679,6 +3679,120 @@ class PulseController(BasePulseOrgan):
 
         return "\n".join(content_lines)
 
+    # ══════════════════════════════════════════════════════════════════
+    # ★493.99 刀4（G-05）：**有头浏览器候选解析 + 300s 负缓存**
+    # ══════════════════════════════════════════════════════════════════
+    #
+    # 为什么需要（烛微 G-05 升级版）：
+    #   493.98 刀6 把 `browser_path` 从 Chrome 硬改成 Edge —— 单路径硬编码，
+    #   换机器/装别处就失效，且失败形态是「**每次调用都写一条审计 + 一条 WARNING**」
+    #   （实测 8 条 `no_browser_path` 全是这么来的）。
+    #   本刀改成「候选列表 + 只读探测（`nucleus.browser_probe`）」，
+    #   并**降噪**：找不到浏览器时只写 **1 条**，300s 内只累加 `no_browser_suppressed`。
+
+    def _resolve_headed_browser(self) -> tuple:
+        """★493.99 刀4：解析当前可用的有头浏览器。
+
+        返回 `(name, path, noise)`：
+          · `name`/`path`：可用时给出（`"preferred"` 或候选名 + 完整路径）；
+          · 不可用 ⇒ `("", "", noise)`，其中 `noise` 是 `"first"` 或 `"suppressed"`
+            —— 调用方据此决定「写审计+WARNING」还是「只累加计数」。
+
+        优先级：`preferred_browser_path`（override）→ `BROWSER_CANDIDATES` 顺序。
+        **负缓存**：全部不可用时记 `_m49399_no_browser_until = now + 300`，
+        窗口内直接返回 `suppressed`（**不 stat、不审计、不 WARNING**）。
+        """
+        _now = time.time()
+        _until = float(getattr(self, "_m49399_no_browser_until", 0.0) or 0.0)
+        if _until and _now < _until:
+            try:
+                self._m49399_no_browser_suppressed = int(
+                    getattr(self, "_m49399_no_browser_suppressed", 0)) + 1
+            except Exception as _e_sup:  # noqa: BLE001
+                silent_exc(_e_sup, where="PulseController::resolve_browser.sup",
+                           level="debug")
+            return "", "", "suppressed"
+
+        # ★493.99 刀4 修正：**preferred override 由 controller 自己判**。
+        #   为什么不在 probe 里判：probe 读的是**全局** `config.CONTROLLER_PERMISSION`，
+        #   而 controller 的 `self._permission_config` 可能是**实例级**的（测试/多实例），
+        #   让 probe 判会导致「实例 override 不生效」。所以：
+        #     · controller：先看自己的 preferred（最高优先）；
+        #     · probe：只看 `BROWSER_CANDIDATES`（不含 preferred）。
+        _self_pref = str(
+            self._permission_config.get("preferred_browser_path", "") or "")
+        if _self_pref:
+            try:
+                if (os.path.isfile(_self_pref)
+                        and os.path.getsize(_self_pref) > 0
+                        and os.access(_self_pref, os.R_OK)):
+                    self._m49399_no_browser_until = 0.0
+                    self._m49399_last_probe = {
+                        "selected": "preferred",
+                        "selected_path": _self_pref,
+                        "candidates": [],
+                    }
+                    return "preferred", _self_pref, ""
+            except OSError as _e_pref:  # noqa: BLE001
+                silent_exc(_e_pref, where="PulseController::resolve_browser.pref",
+                           level="debug")
+
+        _probe = {}
+        try:
+            from nucleus import browser_probe as _bp
+            # 传 `skip_preferred=True`：只探候选（preferred 已在上面判过）
+            _probe = _bp.probe(skip_preferred=True)
+        except TypeError:
+            # 兼容：老版本 probe 无此参数
+            try:
+                from nucleus import browser_probe as _bp2
+                _probe = _bp2.probe()
+            except Exception as _e_bp2:  # noqa: BLE001
+                silent_exc(_e_bp2, where="PulseController::resolve_browser.probe2",
+                           level="warning")
+                _probe = {}
+        except Exception as _e_bp:  # noqa: BLE001
+            silent_exc(_e_bp, where="PulseController::resolve_browser.probe",
+                       level="warning")
+            _probe = {}
+
+        _name = str(_probe.get("selected") or "")
+        _path = str(_probe.get("selected_path") or "")
+        if _name and _path:
+            # 解析成功 ⇒ 清掉负缓存（浏览器可能刚被装上）
+            self._m49399_no_browser_until = 0.0
+            self._m49399_last_probe = _probe
+            return _name, _path, ""
+
+        # 全部不可用 ⇒ 进负缓存 + 本次算 first
+        try:
+            import config as _c
+            _cool = float(getattr(_c, "BROWSER_NO_PATH_COOLDOWN_S", 300) or 300)
+        except Exception as _e_cd:  # noqa: BLE001
+            silent_exc(_e_cd, where="PulseController::resolve_browser.cooldown",
+                       level="debug")
+            _cool = 300.0
+        self._m49399_no_browser_until = _now + _cool
+        self._m49399_last_probe = _probe
+        return "", "", "first"
+
+    def _headed_browser_snapshot(self) -> dict:
+        """★493.99 刀5（G-05）：health 用的 `headed_browser` 块（<1KB，不含完整路径）。"""
+        _snap = {}
+        try:
+            from nucleus import browser_probe as _bp
+            _snap = _bp.snapshot()
+        except Exception as _e_sn:  # noqa: BLE001
+            silent_exc(_e_sn, where="PulseController::headed_snapshot",
+                       level="debug")
+            return None
+        _now = time.time()
+        _until = float(getattr(self, "_m49399_no_browser_until", 0.0) or 0.0)
+        _snap["no_browser_until"] = (_until if _until > _now else 0.0)
+        _snap["no_browser_suppressed"] = int(
+            getattr(self, "_m49399_no_browser_suppressed", 0))
+        return _snap
+
     def _open_browser_url(self, url: str):
         """统一的浏览器打开方法，支持窗口追踪（★493.95 刀3 重写，H2S-05）。
 
@@ -3724,9 +3838,12 @@ class PulseController(BasePulseOrgan):
             return False
 
         use_subprocess = self._get_config("use_subprocess_browser", True)
-        _browser_path = self._permission_config.get("preferred_browser_path", "")
+        # ★493.99 刀4（G-05）：**候选解析**替代「只读 preferred 单路径」。
+        #   优先级 preferred > BROWSER_CANDIDATES；全部不可用 ⇒ 负缓存 300s。
+        _m49399_name, _browser_path, _m49399_noise = (
+            self._resolve_headed_browser())
         _use_sub = bool(use_subprocess and sys.platform == "win32"
-                        and _browser_path and os.path.exists(_browser_path))
+                        and _browser_path)
 
         if _use_sub:
             try:
@@ -3754,16 +3871,40 @@ class PulseController(BasePulseOrgan):
                           f"**不回退 webbrowser/os.startfile**：{_u[:120]}")
                 return False    # ★493.96 刀3：失败返回 False（不假报 success）
 
-        # ---- ② 没有可用 browser_path / 非 win32 ----
+        # ---- ② 没有可用浏览器 / 非 win32 ----
         # 也不再静默 `webbrowser.open`：那等于用「用户默认浏览器 + 全部 cookie」
         # 打开一个刚被守卫放行的 URL，绕过了「哪个浏览器」的显式决策。
+        #
+        # ★493.99 刀4（G-05）：**降噪**。改前每次调用都写一条 audit + 一条 WARNING
+        #   （实测 8 条 `no_browser_path` 全是同一台机器同一原因刷出来的）。
+        #   现在：**首次**（或 300s 窗口过后）写 1 条；窗口内只累加
+        #   `_m49399_no_browser_suppressed`，**不写审计、不打 WARNING**。
+        if _m49399_noise == "suppressed":
+            self._log(LogLevel.DEBUG,
+                      f"[493.99 刀4] 无可用浏览器（负缓存内，已抑制 "
+                      f"{int(getattr(self, '_m49399_no_browser_suppressed', 0))} 次）："
+                      f"{_u[:100]}")
+            return False
+        # 首次失败：写 1 条审计（语义与 493.98 一致：open_browser/error/browser_unavailable）
+        _m49399_cand_brief = ""
+        try:
+            _m49399_cand_brief = ",".join(
+                f"{_c.get('name')}:{1 if _c.get('ok') else 0}"
+                for _c in ((getattr(self, "_m49399_last_probe", {}) or {})
+                           .get("candidates") or ()))
+        except Exception as _e_cb:  # noqa: BLE001
+            silent_exc(_e_cb, where="PulseController::no_browser.brief",
+                       level="debug")
+            _m49399_cand_brief = ""
         self._write_audit("open_browser", _u, "error",
-                          detail="no_browser_path",
+                          detail=(f"no_browser_path candidates={_m49399_cand_brief}"
+                                  if _m49399_cand_brief else "no_browser_path"),
                           reason="browser_unavailable",
                           source_organ="PulseController")
         self._log(LogLevel.WARNING,
-                  f"[493.95 刀3] 未配置可用浏览器（preferred_browser_path={_browser_path!r}）"
-                  f"⇒ 本次不打开：{_u[:120]}")
+                  f"[493.99 刀4] 无可用浏览器（候选 {_m49399_cand_brief or '未探测'}）"
+                  f"⇒ 本次不打开；{int(getattr(self, '_m49399_no_browser_until', 0) - time.time())}s "
+                  f"内同类失败不再重复告警：{_u[:100]}")
         return False            # ★493.96 刀3：无可用浏览器也算失败
 
     def _cleanup_browser_windows(self):
@@ -3904,6 +4045,42 @@ class PulseController(BasePulseOrgan):
             "search_topic": topic,
         }
 
+    def _audit_fetch(self, url: str, result: str, reason: str,
+                     detail: str = "") -> None:
+        """★493.99 刀6（G-06）：**抓取腿审计**（`operation="fetch_url"`）。
+
+        ### 为什么必须补（烛微 G-06）
+
+        `_on_open_url` 的**有头浏览器腿**有审计（493.98 刀5 单终态），
+        但 `_fetch_url_text`（**HTTP 抓取腿**）**一个出口都没有** ⇒
+        审计里只有 `open_browser`，看不到「抓取成功/失败/被 SSRF 拦」，
+        于是「浏览器打开了但内容没抓到」这类故障在审计里**完全不可见**。
+
+        ### 与 `_write_audit` 的关系
+
+        薄封装：`operation` 固定 `fetch_url`、`source_organ` 固定
+        `PulseController`，**不改 `_write_audit` 的 schema**（任务书红线）。
+        脱敏由 `_write_audit` 内部统一做（query 敏感值 + 路径用户名）。
+
+        ### 出口语义（一个出口**只写一条**）
+
+        | result | reason | 触发点 |
+        |---|---|---|
+        | `denied` | `ssrf_denied` | SSRF 预检拒绝 |
+        | `denied` | `redirect_denied` | 逐跳校验拒绝（493.96 已有，**不重复写**） |
+        | `error` | `http_status` | 非 200（detail 带 `status=<code>`） |
+        | `error` | `fetch_exception` | 异常（detail 带 `type=<Type>:<msg>` 截 200） |
+        | `success` | `fetch_ok` | 成功（detail 带 `chars=<len>`） |
+        """
+        try:
+            self._write_audit("fetch_url", str(url or ""), str(result or ""),
+                              detail=str(detail or "")[:500],
+                              reason=str(reason or ""),
+                              source_organ="PulseController")
+        except Exception as _e_af:  # noqa: BLE001
+            silent_exc(_e_af, where="PulseController::_audit_fetch",
+                       level="debug")
+
     def _fetch_url_text(self, url: str) -> str | None:
         """获取网页文本内容（SEC-4: 校验 scheme 并拦截内网/元数据地址，防 SSRF）"""
         # ★MAINT-1修复: 复用共享 SSRF 防护，避免两份校验逻辑漂移
@@ -3912,6 +4089,8 @@ class PulseController(BasePulseOrgan):
         _allowed, _reason = is_safe_http_url(url)
         if not _allowed:
             self._log(LogLevel.WARNING, f"SSRF 防护拦截: {_reason}")
+            # ★493.99 刀6（G-06）：**HTTP 腿出口 1/5**（预检拒绝）
+            self._audit_fetch(url, "denied", "ssrf_denied", _reason)
             return None
 
         try:
@@ -3961,6 +4140,9 @@ class PulseController(BasePulseOrgan):
                     response = session.get(
                         url, timeout=TIMEOUT_CONFIG["http_get"], verify=True)
                 if response.status_code != 200:
+                    # ★493.99 刀6（G-06）：**HTTP 腿出口 2/5**（非 200）
+                    self._audit_fetch(url, "error", "http_status",
+                                      f"status={response.status_code}")
                     return None
 
                 if response.encoding and response.encoding.lower() != 'ISO-8859-1':
@@ -3981,9 +4163,15 @@ class PulseController(BasePulseOrgan):
                 text = re.sub(r'<style[^>]*>.*?</style>', '', text, flags=re.DOTALL | re.IGNORECASE)
                 text = re.sub(r'<[^>]+>', ' ', text)
                 text = re.sub(r'\s+', ' ', text).strip()
+                # ★493.99 刀6（G-06）：**HTTP 腿出口 3/5**（成功）
+                self._audit_fetch(url, "success", "fetch_ok",
+                                  f"chars={len(text)}")
                 return text[:8000]
         except Exception as e:
             silent_exc(e, where="organs.motor.PulseController::_fetch_url_text L3192", level="debug")
+            # ★493.99 刀6（G-06）：**HTTP 腿出口 4/5**（异常）
+            self._audit_fetch(url, "error", "fetch_exception",
+                              f"type={type(e).__name__}: {str(e)[:200]}")
             return None
 
     def _select_best_search_url(self, original_url: str, reason: str = "") -> str:
