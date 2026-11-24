@@ -1186,7 +1186,7 @@
       "batch": "493.102",
       "purpose": "tracemalloc 常驻早启动（native 7.17GB 归属定位，默认关）",
       "default": false,
-      "current": false,
+      "current": true,
       "kind": "observability",
       "introduced_at": "2026-11-24",
       "review_at": "2026-12-24",
@@ -1194,7 +1194,7 @@
       "owner": "星轨",
       "rollback": "设 False 回默认（零开销）",
       "evidence": "config.py:10155",
-      "status": "dormant"
+      "status": "active"
     }
   ]
 }
