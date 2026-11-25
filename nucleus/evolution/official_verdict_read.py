@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from typing import Any
 
@@ -139,6 +140,8 @@ def read_verdict(project_root: str | None = None) -> dict:
         "step7": _d.get("step7"),
         "as_of": _d.get("as_of"),
         "proc_gen": _d.get("proc_gen"),
+        # ★493.109 刀5：来源标记（health_snapshot / step7_reason / report / unavailable）
+        "proc_gen_source": _d.get("proc_gen_source"),
         "why": "ok",
     })
     return _out
@@ -248,6 +251,42 @@ def ban_ids() -> tuple:
 # ========== ★写侧：判定链落盘（唯一的写口）==========
 
 
+def _m493109_resolve_proc_gen(report: dict, project_root: str | None = None
+                              ) -> tuple[str, str]:
+    """★493.109 刀5（烛微 #11）：顶层 `proc_gen` 取值 + 来源。
+
+    取值顺序（**不知道就写 unknown，不编 pid**）：
+      ① report 自带且非 `unknown` ⇒ `report`；
+      ② `health_snapshot.proc_gen` ⇒ `health_snapshot`；
+      ③ 从 `step7.reason` 正则解析 `proc_gen=...` ⇒ `step7_reason`；
+      ④ 都没有 ⇒ `("unknown", "unavailable")`。
+
+    Returns: ``(proc_gen 值, proc_gen_source)``
+    """
+    _pg = str((report or {}).get("proc_gen") or "").strip()
+    if _pg and _pg.lower() != "unknown":
+        return _pg, "report"
+    _root = project_root or os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    try:
+        _hs = os.path.join(str(_root), "data", "monitor", "health_snapshot.json")
+        if os.path.isfile(_hs):
+            with open(_hs, encoding="utf-8") as _f:
+                _d = json.load(_f)
+            _pg2 = str((_d or {}).get("proc_gen") or "").strip()
+            if _pg2 and _pg2.lower() != "unknown":
+                return _pg2, "health_snapshot"
+    except (OSError, ValueError) as _e_hs:  # noqa: BLE001
+        silent_exc(_e_hs, where="official_verdict_read::_m493109_resolve_proc_gen",
+                   level="debug")
+    _s7 = (report or {}).get("step7")
+    _reason = str(_s7.get("reason") or "") if isinstance(_s7, dict) else ""
+    _m = re.search(r"proc_gen=([^\s；）)]+)", _reason)
+    if _m:
+        return _m.group(1), "step7_reason"
+    return "unknown", "unavailable"
+
+
 def persist_verdict(report: dict, project_root: str | None = None,
                     *, now: float | None = None) -> dict:
     """把 `o3_open_gate_report` 的结果**精简落盘**（判定链唯一写口）。
@@ -266,6 +305,9 @@ def persist_verdict(report: dict, project_root: str | None = None,
         _out["why"] = "verdict_out_of_domain:%s" % _v
         return _out
     _now = float(now if now is not None else time.time())
+    # ★493.109 刀5：顶层 proc_gen 回填（health_snapshot → step7.reason → unknown），
+    #   并附 `proc_gen_source` 让「不知道」与「知道了」可分。
+    _m493109_pg, _m493109_pg_src = _m493109_resolve_proc_gen(report, project_root)
     _body = {
         "schema": SCHEMA,
         "as_of": _now,
@@ -275,7 +317,8 @@ def persist_verdict(report: dict, project_root: str | None = None,
         "not_run_steps": list(report.get("not_run_steps") or [])[:40],
         "step7": report.get("step7"),
         "unjudged_steps": list(report.get("unjudged_steps") or [])[:20],
-        "proc_gen": str(report.get("proc_gen") or "unknown"),
+        "proc_gen": _m493109_pg,
+        "proc_gen_source": _m493109_pg_src,
         "write_side_bans": [k for k, _ in WRITE_SIDE_BANS],
     }
     _p = _out["path"]
