@@ -114,6 +114,11 @@ class PulseCore:
         self._total_completed = 0
         self._total_timeout = 0
         self._total_duplicated = 0
+        # ★493.109 刀1（烛微 #4）：**per-event 发射计数**（只读观测；不改 total_* 语义）。
+        #   为什么要建：`link_status` 只判"订阅关系"，`emitted=0` 也照报 connected
+        #   ——「声明存在」被读成「链路畅通」。本表给每个事件类型一个真实发射次数。
+        #   并发：复用 `_counter_lock`（:126），不新增锁；热路径只做一次 dict 自增。
+        self._event_emit_counts: dict[str, int] = {}
 
         # v9.5 新增: 按 layer 的发射统计
         self._layer_stats: dict[str, int] = {"L0": 0, "L1": 0, "L2": 0, "L3": 0}
@@ -184,6 +189,11 @@ class PulseCore:
             target_organ = ""
         with self._counter_lock:
             self._total_emitted += 1
+            # ★493.109 刀1（烛微 #4）：per-event 发射计数（复用本锁，不新增锁）。
+            #   热路径零日志、零 IO、零异常抛出（dict 自增在锁内开销可忽略）。
+            _m493109_et = str(event_type)
+            self._event_emit_counts[_m493109_et] = (
+                self._event_emit_counts.get(_m493109_et, 0) + 1)
             # 立刻取回本次自增后的序号供下方 pulse_id 使用。
             # 若出了锁再读 self._total_emitted，可能读到别的线程已改写的
             # 值，两个脉冲就会拿到相同序号——那样加锁也就失去意义。
@@ -537,11 +547,16 @@ class PulseCore:
     def get_stats(self) -> dict[str, Any]:
         with self._layer_stats_lock:
             layer_counts = dict(self._layer_stats)
+        # ★493.109 刀1（烛微 #4）：per-event 发射计数的**拷贝**（不返回内部 dict 本体，
+        #   防止外部修改；读也在 `_counter_lock` 内，避免读到自增中途）。
+        with self._counter_lock:
+            _m493109_event_counts = dict(self._event_emit_counts)
         return {
             "total_emitted": self._total_emitted,
             "total_completed": self._total_completed,
             "total_timeout": self._total_timeout,
             "total_duplicated": self._total_duplicated,
+            "event_emitted": _m493109_event_counts,   # ★493.109 刀1：{event_type: 次数}
             "cached_fingerprints": len(self._completed_fingerprints),
             "layer_stats": layer_counts,              # v9.5 新增
             "auto_layer": self._auto_layer,           # v9.5 新增

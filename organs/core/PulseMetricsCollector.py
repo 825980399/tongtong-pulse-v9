@@ -4243,7 +4243,13 @@ class PulseMetricsCollector(BasePulseOrgan):
         return False
 
     def _collect_link_status(self) -> dict[str, Any]:
-        """采集核心脉冲链路的收发匹配状态"""
+        """采集核心脉冲链路的收发匹配状态
+
+        ★493.109 刀1（烛微 #4）：判据从「只看订阅关系」升级为
+        「订阅关系 + **真实发射增量**」——`emitted_delta == 0` 的链路不再报
+        `connected`，改报新增状态 `declared_only`（**声明存在 ≠ 链路畅通**）。
+        每条链路额外输出 `emitted_total` / `emitted_delta` / `matched`。
+        """
         links = {
             "eye_to_visual": {"event": EyeEvent.STREAM_FRAME, "emitter": "眼睛", "receiver": "视觉皮层", "status": "unknown"},
             "visual_to_chat": {"event": ChatEvent.USER_PRESENCE_DETECTED, "emitter": "视觉皮层", "receiver": "对话模块", "status": "unknown"},
@@ -4253,6 +4259,21 @@ class PulseMetricsCollector(BasePulseOrgan):
             #   事件 ``mouth.speak``，订阅者 = PulseMouth（MouthEvent.SPEAK）。
             "chat_to_mouth": {"event": MouthEvent.SPEAK, "emitter": "对话模块", "receiver": "嘴巴", "status": "unknown"},
         }
+
+        # ★493.109 刀1：取 per-event 发射计数（取不到 ⇒ 空 dict ⇒ 全按 0 增量）。
+        #   只在 link_status 内部体现，**不写 health_snapshot 顶层**（防体积膨胀）。
+        _m493109_counts: dict[str, int] = {}
+        try:
+            _m493109_pc = getattr(self.info_field, "pulse_core", None)
+            if _m493109_pc is not None:
+                _m493109_counts = dict(
+                    (_m493109_pc.get_stats() or {}).get("event_emitted") or {})
+        except Exception as _e109:  # noqa: BLE001
+            silent_exc(_e109,
+                       where="PulseMetricsCollector::_collect_link_status[event_emitted]",
+                       level="debug")
+            _m493109_counts = {}
+        _m493109_prev = getattr(self, "_m493109_prev_event_emit", {}) or {}
 
         if self.info_field:
             conditions = getattr(self.info_field, '_conditions', {})
@@ -4270,9 +4291,20 @@ class PulseMetricsCollector(BasePulseOrgan):
                 event = link["event"]
                 subscribers = event_subscribers.get(event, [])
                 expected_receiver = link["receiver"]
+                # ★493.109 刀1：发射总量 / 本拍增量（首次 = 绝对计数）
+                _m109_et = str(event)
+                _m109_total = int(_m493109_counts.get(_m109_et, 0) or 0)
+                if _m109_et in _m493109_prev:
+                    _m109_delta = _m109_total - int(_m493109_prev.get(_m109_et, 0) or 0)
+                else:
+                    _m109_delta = _m109_total
+                link["emitted_total"] = _m109_total
+                link["emitted_delta"] = _m109_delta
+                link["matched"] = len(subscribers)
                 # ★T3：别名感知匹配（关闭时回旧行为）
                 if self._m50_subscriber_matches(expected_receiver, subscribers):
-                    link["status"] = "connected"
+                    # ★493.109 刀1：有订阅但本拍零发射 ⇒ declared_only（不冒充 connected）
+                    link["status"] = "connected" if _m109_delta > 0 else "declared_only"
                 elif subscribers:
                     link["status"] = "mismatch"
                     link["actual_receivers"] = subscribers
@@ -4280,6 +4312,9 @@ class PulseMetricsCollector(BasePulseOrgan):
                         self._m50_resolve_aliases(expected_receiver))
                 else:
                     link["status"] = "orphan"
+
+            # 每拍末尾把当前计数写回（下一拍算 delta 用）
+            self._m493109_prev_event_emit = dict(_m493109_counts)
 
         return links
     def _refresh_organ_cache(self):
