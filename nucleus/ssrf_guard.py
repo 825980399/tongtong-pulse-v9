@@ -133,9 +133,38 @@ _M49398_DNS_FAIL_THRESHOLD = 3
 
 #: host -> (expire_ts, ok: bool, why: str, addrs: tuple)
 _M49398_DNS_CACHE: dict = {}
-#: host -> (连续失败次数, 最后失败 ts)
+#: host -> (连续失败次数, opened_at, cooldown_s)
+#: ★493.110 刀2（G-36-N1）：由 `(count, last_ts)` 扩为三元组——加**冷却期**与**退避档位**。
+#:   改前判据只看 count ⇒ 累计 3 次失败后**本进程内永久拒**（熔断后不再解析，
+#:   清计数又只在成功分支 ⇒ 死锁）。现在 count 达阈值后还要看
+#:   `now - opened_at < cooldown_s`：冷却到期就放行一次 half-open 试探。
 _M49398_DNS_FAIL: dict = {}
 _DNS_CACHE_LOCK = None
+
+
+def _m493110_cfg_num(name: str, default: float) -> float:
+    """★493.110 刀2：读熔断参数（只有 None 才算缺省；0 是有效值）。"""
+    try:
+        import config as _c
+        _v = getattr(_c, name, None)
+        return float(default if _v is None else _v)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="ssrf_guard::_m493110_cfg_num.%s" % name, level="debug")
+        return float(default)
+
+
+def _m493110_fail_threshold() -> int:
+    return max(1, int(_m493110_cfg_num("M493110_DNS_CIRCUIT_FAIL_THRESHOLD",
+                                       _M49398_DNS_FAIL_THRESHOLD)))
+
+
+def _m493110_cooldown_s() -> float:
+    return max(0.0, _m493110_cfg_num("M493110_DNS_CIRCUIT_COOLDOWN_S", 30.0))
+
+
+def _m493110_max_s() -> float:
+    return max(_m493110_cooldown_s(),
+               _m493110_cfg_num("M493110_DNS_CIRCUIT_MAX_S", 600.0))
 
 
 def _m49398_dns_lock():
@@ -190,10 +219,18 @@ def _m49398_dns_resolve(host: str):
         _c = _M49398_DNS_CACHE.get(_h)
         if _c and float(_c[0]) > _now:
             return bool(_c[1]), str(_c[2]), tuple(_c[3] or ())
-        # ② 熔断：连续失败达阈值且仍在 TTL 内
+        # ② 熔断：连续失败达阈值**且仍在冷却期内**才拒。
+        #   ★493.110 刀2（G-36-N1）：改前只看 count ⇒ 累计 3 次后永久拒（死锁）。
+        #   现在冷却到期（`now - opened_at >= cooldown_s`）一律**放行一次 half-open 试探**：
+        #   成功 ⇒ 下面 `_ok` 分支 pop；失败 ⇒ 重新计时并翻倍退避。
         _f = _M49398_DNS_FAIL.get(_h)
-        if _f and int(_f[0]) >= _M49398_DNS_FAIL_THRESHOLD:
-            return False, "dns_circuit_open", ()
+        if _f:
+            _f_count = int(_f[0]) if len(_f) > 0 else 0
+            _f_opened = float(_f[1]) if len(_f) > 1 else 0.0
+            _f_cd = (float(_f[2]) if len(_f) > 2 else _m493110_cooldown_s())
+            if (_f_count >= _m493110_fail_threshold()
+                    and _now - _f_opened < max(0.0, _f_cd)):
+                return False, "dns_circuit_open", ()
 
     # ③ 有超时的解析（线程池 + future.result(timeout)）
     _ok = False
@@ -245,9 +282,22 @@ def _m49398_dns_resolve(host: str):
         if _ok:
             _M49398_DNS_FAIL.pop(_h, None)
         else:
+            # ★493.110 刀2（G-36-N1）：`(count, opened_at, cooldown_s)` 三元组。
+            #   首次跨过阈值 ⇒ 首档冷却；half-open 再失败 ⇒ 翻倍（上限 MAX_S）。
             _prev = _M49398_DNS_FAIL.get(_h)
             _n = (int(_prev[0]) + 1) if _prev else 1
-            _M49398_DNS_FAIL[_h] = (_n, _now)
+            _thr = _m493110_fail_threshold()
+            if _n >= _thr:
+                _prev_cd = (float(_prev[2]) if _prev and len(_prev) > 2
+                            else _m493110_cooldown_s())
+                if _prev and int(_prev[0]) >= _thr:
+                    _cd = min(max(_prev_cd, _m493110_cooldown_s()) * 2.0,
+                              _m493110_max_s())
+                else:
+                    _cd = _m493110_cooldown_s()
+            else:
+                _cd = _m493110_cooldown_s()
+            _M49398_DNS_FAIL[_h] = (_n, _now, _cd)
     return _ok, _why, _addrs
 
 
