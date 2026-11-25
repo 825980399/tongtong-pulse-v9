@@ -1254,7 +1254,7 @@
       "expire_at": null,
       "owner": "星轨",
       "rollback": "设 0 => 逐字回「每次照打」",
-      "evidence": "config.py:10189",
+      "evidence": "config.py:10195",
       "status": "active"
     },
     {
