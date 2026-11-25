@@ -113,6 +113,24 @@ def _m452_is_non_question(question: str) -> bool:
     return True
 
 
+def _m3_dedup_key(question: str, derivation_type: str) -> str:
+    """★493.111 刀1（M3-1）：经验库**精确去重键**（纯函数，可单测）。
+
+    口径：`question[:200]` 空白归一化 + 小写，`derivation_type` 同样归一化，
+    `sha256` 前 16 位。
+
+    ★为什么用 `question[:200]` 而不是完整 question：
+      存量 136 条只存了 `example_question = question[:200]`（`record()` 里），
+      完整问题已不可还原；用完整问题算键 ⇒ 新旧永远对不上 ⇒ 去重形同虚设。
+      200 字符对「同一问题」的判定已足够。
+    """
+    import hashlib
+    import re as _re
+    _q = _re.sub(r"\s+", " ", str(question or "")[:200].strip()).lower()
+    _t = _re.sub(r"\s+", " ", str(derivation_type or "").strip()).lower()
+    return hashlib.sha256((_q + "\x1f" + _t).encode("utf-8")).hexdigest()[:16]
+
+
 class ReasoningExperience(SilentLogMixin):
     """
     推理经验管理器。
@@ -127,6 +145,13 @@ class ReasoningExperience(SilentLogMixin):
         self._experiences: list[dict[str, Any]] = []
         self._save_lock = threading.RLock()  # T-112a：保存可重入锁，防止并发/递归保存互相覆盖
         self._max_experiences = 200
+        # ★493.111 刀2（M3-2）：写入侧计数器（**只计数、不改任何判定分支**）。
+        #   dedup_hits=刀1 精确键命中；appended=真正追加；updated=走模糊命中分支并 return；
+        #   skipped_by_guard=407/452 两闸拦下的总次数。
+        self._m3_dedup_hits = 0
+        self._m3_appended = 0
+        self._m3_updated = 0
+        self._m3_skipped_by_guard = 0
         self._min_confidence = 0.5  # 最低匹配置信度
 
         # ★406 刀3：上一次 search() 的诊断快照（只读观测，**不参与判分**）。
@@ -451,6 +476,9 @@ class ReasoningExperience(SilentLogMixin):
             self._log(LogLevel.DEBUG,
                       f"[407刀1] 代码学习 prompt 不入经验库（累计拦下 {_n} 条）: "
                       f"{str(question)[:48]!r}")
+            # ★493.111 刀2：闸门拦下计数（只计数，不改判定）
+            self._m3_skipped_by_guard = int(
+                getattr(self, "_m3_skipped_by_guard", 0)) + 1
             return
 
         # ★452刀8：**非用户提问不入经验库**（紧跟 407 闸，仍在算特征之前，
@@ -460,53 +488,84 @@ class ReasoningExperience(SilentLogMixin):
         #   「内化"向善"本能——反思温柔」这类**内省语句**、其余是陈述句。
         #   给它们补 derivation_type 只会让它们更像"可用经验"，所以这里直接挡住。
         if _m452_is_non_question(question):
+            # ★493.111 刀2：闸门拦下计数（只计数，不改判定）
+            self._m3_skipped_by_guard = int(
+                getattr(self, "_m3_skipped_by_guard", 0)) + 1
             return
 
-        features = self.extract_structural_features(question)
+        # ★493.111 刀2（M3-2）：`record()` 从「查重」到「append + save」**整段串行化**。
+        #   病因：`_save_lock` 原本只保护 `_save()` 内部；两个线程可同时 `search` 到空、
+        #   同时 `append` ⇒ 即使有刀1 的精确键，竞态下仍可能各查各的然后双写。
+        #   ★复用既有 `_save_lock`（RLock，可重入）——不新起第二把锁，避免锁序死锁；
+        #     `_save()` 内部的 `with self._save_lock` 原样保留（RLock 可重入）。
+        #   ★锁粒度不放大到 `search()` 读路径（读侧保持无锁）。
+        with self._save_lock:
+            features = self.extract_structural_features(question)
 
-        # 检查是否已存在高度相似的经验
-        # ★407刀2：这里**显式**传 `exclude_types=()`。
-        #   去重是「库内自洽」判断：问的是"这条经验库里有没有同一条"，
-        #   与"路由侧读不读远程条"无关。若跟着路由默认值排除远程类型，
-        #   同一模板 prompt 会被重复记 N 条（因为每次去重都看不见同类）。
-        existing = self.search(question, exclude_types=())
-        if existing and existing.get("confidence", 0) >= 0.85:
-            # 更新已有经验的来源和置信度
-            for exp in self._experiences:
-                exp_features = exp.get("features", {})
-                if self._calculate_feature_similarity(features, exp_features) >= 0.85:
-                    if source == "remote_api" and exp.get("source", "") in ("local", "remote_api") or source == "remote_api_confirmed":
-                        exp["source"] = "remote_api_confirmed"
-                        exp["derivation_type"] = derivation_type
-                        exp["timestamp"] = time.time()
-                    self._save()
+            # ★493.111 刀1（M3-1）：**精确键查重**（先于模糊相似度，命中即丢弃新写）。
+            #   为什么必须在 `search()` 之前：`search()` 在打分前就跳过污染条
+            #   （`_m407_is_clean`），要比较的对象会被读路径自己排除；精确键直接扫全库。
+            #   为什么用 `question[:200]`：见 `_m3_dedup_key` 的 docstring。
+            #   ★命中后**不刷新**旧条的 timestamp/source/confidence（与下方模糊命中分支
+            #     刻意不同：精确重复应直接丢弃，不应"刷新"旧条）。
+            _m3_key = _m3_dedup_key(question, derivation_type)
+            for _e in self._experiences:
+                if not _e.get("example_question"):
+                    continue
+                if _m3_dedup_key(_e.get("example_question", ""),
+                                 _e.get("derivation_type", "")) == _m3_key:
+                    self._m3_dedup_hits = int(getattr(self, "_m3_dedup_hits", 0)) + 1
+                    self._log(LogLevel.DEBUG,
+                              f"[493.111刀1] 精确键命中，丢弃重复写入: {_m3_key}")
                     return
 
-        # ★P0-2修复：容量保护——先预检再追加，避免新经验被截断淘汰
-        # 预检容量：超出上限时先淘汰一条最旧经验，为新经验腾出空间
-        if len(self._experiences) >= self._max_experiences:
-            # 优先淘汰时间最久、来源为local的经验
-            self._experiences.sort(
-                key=lambda e: (
-                    0 if e.get("source", "") in ("remote_api", "remote_api_confirmed") else 1,
-                    e.get("timestamp", 0)
+            # 检查是否已存在高度相似的经验
+            # ★407刀2：这里**显式**传 `exclude_types=()`。
+            #   去重是「库内自洽」判断：问的是"这条经验库里有没有同一条"，
+            #   与"路由侧读不读远程条"无关。若跟着路由默认值排除远程类型，
+            #   同一模板 prompt 会被重复记 N 条（因为每次去重都看不见同类）。
+            existing = self.search(question, exclude_types=())
+            if existing and existing.get("confidence", 0) >= 0.85:
+                # 更新已有经验的来源和置信度
+                for exp in self._experiences:
+                    exp_features = exp.get("features", {})
+                    if self._calculate_feature_similarity(features, exp_features) >= 0.85:
+                        if source == "remote_api" and exp.get("source", "") in ("local", "remote_api") or source == "remote_api_confirmed":
+                            exp["source"] = "remote_api_confirmed"
+                            exp["derivation_type"] = derivation_type
+                            exp["timestamp"] = time.time()
+                        # ★493.111 刀2：模糊命中并 return ⇒ updated+1（只计数，不改判定）
+                        self._m3_updated = int(getattr(self, "_m3_updated", 0)) + 1
+                        self._save()
+                        return
+
+            # ★P0-2修复：容量保护——先预检再追加，避免新经验被截断淘汰
+            # 预检容量：超出上限时先淘汰一条最旧经验，为新经验腾出空间
+            if len(self._experiences) >= self._max_experiences:
+                # 优先淘汰时间最久、来源为local的经验
+                self._experiences.sort(
+                    key=lambda e: (
+                        0 if e.get("source", "") in ("remote_api", "remote_api_confirmed") else 1,
+                        e.get("timestamp", 0)
+                    )
                 )
-            )
-            # 移除最旧的一条（排序后索引0是最优先淘汰的）
-            _removed = self._experiences.pop(0)
+                # 移除最旧的一条（排序后索引0是最优先淘汰的）
+                _removed = self._experiences.pop(0)
 
-        # 新增经验（此时容量已确保有余地）
-        exp = {
-            "features": features,
-            "derivation_type": derivation_type,
-            "source": source,
-            "confidence": confidence,
-            "timestamp": time.time(),
-            "example_question": question[:200],
-        }
-        self._experiences.append(exp)
+            # 新增经验（此时容量已确保有余地）
+            exp = {
+                "features": features,
+                "derivation_type": derivation_type,
+                "source": source,
+                "confidence": confidence,
+                "timestamp": time.time(),
+                "example_question": question[:200],
+            }
+            self._experiences.append(exp)
+            # ★493.111 刀2：真正追加成功 ⇒ appended+1（只计数，不改判定）
+            self._m3_appended = int(getattr(self, "_m3_appended", 0)) + 1
 
-        self._save()
+            self._save()
 
     def get_stats(self) -> dict[str, Any]:
         """★452刀4（P0-3b）：获取经验库统计，**来源标签不进推理类型分布**。
@@ -542,6 +601,13 @@ class ReasoningExperience(SilentLogMixin):
             "filtered_count": _filtered,
             "real_type_count": sum(types.values()),
             "max_capacity": self._max_experiences,
+            # ★493.111 刀2（M3-2）：写入侧计数器（只读观测，**不参与判定**）
+            "dedup": {
+                "exact_hits": int(getattr(self, "_m3_dedup_hits", 0)),
+                "appended": int(getattr(self, "_m3_appended", 0)),
+                "updated": int(getattr(self, "_m3_updated", 0)),
+                "skipped_by_guard": int(getattr(self, "_m3_skipped_by_guard", 0)),
+            },
         }
 
 #: ★452刀4：**真推理类型**白名单（与 `PulseInnerWorld._KNOWN_DERIVATION_TYPES` 同源）。
