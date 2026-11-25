@@ -3374,7 +3374,11 @@ class PulseMetricsCollector(BasePulseOrgan):
                 "emitted": "累计（自本进程启动）新发出的事件数（每事件 1 次）",
                 "matched": "累计（自本进程启动）被订阅匹配的次数（同一事件可匹配多次；见 info_field.matched）",
                 "handled": "累计（自本进程启动）实际处理完成的次数（含重试/多次投递）",
-                "completed": "累计（自本进程启动）终态完成的事件数（每个事件至多 1 次）",
+                # ★493.111 刀4（烛微 #12 后续）：文案纠偏——493.110 刀3 已三重证明
+                #   生产路径唯一累加点是 `notify_completed`（由 InfoField 的 per-organ
+                #   循环逐订阅者调用）⇒ 数的是「事件×订阅者」的投递次数，不是终态事件数。
+                #   字段名 `completed` 与 `consistency` 判据**均未动**（改名/换判据另立批）。
+                "completed": "累计（自本进程启动）事件×订阅者的完成投递次数（每订阅者 1 次；非每事件 1 次）",
                 "note": "本窗字段不可得：pulse_stats 只有累计 total_* 字段，"
                         "本窗终态完成数无法单独读取；累计与本窗两者不可混读",
             }
@@ -4325,7 +4329,7 @@ class PulseMetricsCollector(BasePulseOrgan):
             #   事件名全部取自**实测订阅表**（`self_index.json:events` 164 类 /
             #   活体 `info_field._conditions`），每条都有真实订阅者，**无订阅者的不列**
             #   （留给 `orphan` 判据自动发现）。证据见
-            #   `tools/m493110_event_subscriber_map.py` → `data/reports/m493110_event_subscriber_map.json`。
+            #   `tools/m493110_check_link_status_breadth.py` → `data/reports/m493110_event_subscriber_map.json`。
             #   ┌ 类   ├ 链路 ──────────────── ├ 事件 ─────────────────────── └ 实测订阅者（节选）
             #   ├ 感知 ├ ears_to_interest      ├ ears.heard                  └ 兴趣模型/风险感知
             #   ├ 感知 ├ touch_to_health       ├ touch.hardware_snapshot     └ 健康监控/双腿/控制器/能量代谢/设备管理器
