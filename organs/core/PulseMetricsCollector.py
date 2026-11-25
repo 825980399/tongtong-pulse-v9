@@ -3428,35 +3428,49 @@ class PulseMetricsCollector(BasePulseOrgan):
             _m493114_loss = (max(0, _m493114_delivered - _m493114_handled)
                              / max(1, _m493114_delivered))
             _m493114_fanout = (_m493114_delivered / max(1, _m493104_emitted))
-            # A 护栏基线：只在 M488 fanout 统计开时可得；关 ⇒ None（**不参与判定**）
-            _m493114_fanout_base = None
-            try:
-                if self.info_field and hasattr(self.info_field, "get_fanout_stats"):
-                    _m493114_fs = self.info_field.get_fanout_stats() or {}
-                    _m493114_vals = sorted(
-                        float(_v.get("baseline_7d") or 0.0)
-                        for _v in _m493114_fs.values()) if _m493114_fs else []
-                    if _m493114_vals:
-                        # 全局中位（避免单事件极值把护栏带偏）
-                        _m493114_fanout_base = _m493114_vals[len(_m493114_vals) // 2]
-            except Exception as _e114a:  # noqa: BLE001
-                silent_exc(_e114a,
-                           where="PulseMetricsCollector::_build_observability_snapshot"
-                                 "[fanout_base]",
-                           level="debug")
             # 3 tick 去抖：连续 3 拍超阈值才 ok=False
             _m493114_bad = False
             _m493114_reasons = []
             if _m493114_handled > 0 and _m493114_loss > 0.15:
                 _m493114_bad = True
                 _m493114_reasons.append(f"漏投率 {_m493114_loss:.3f} > 0.15")
-            if _m493114_fanout_base and _m493114_fanout_base > 0:
-                _m493114_ratio = _m493114_fanout / _m493114_fanout_base
-                if _m493114_ratio < 0.6 or _m493114_ratio > 1.6:
-                    _m493114_bad = True
-                    _m493114_reasons.append(
-                        f"fanout 偏离基线 {_m493114_ratio:.2f}×"
-                        f"(基线 {_m493114_fanout_base:.2f})")
+            # ★493.114 刀3 返工（星轨 23:4x）：护栏必须**同量纲**。
+            #   旧实现拿「全局 completed/emitted（9.447）」去比「单事件 baseline_7d 中位（≈2.0）」，
+            #   4.72 恒超 1.6 ⇒ ok 永远 false（等于没修）。
+            #   正确做法：**逐事件**比较 `current` 与自己的 `baseline_7d`，取「超限事件占比」。
+            _m493114_fanout_base = None
+            _m493114_fanout_frac = 0.0
+            _m493114_fanout_n = 0
+            try:
+                if self.info_field and hasattr(self.info_field, "get_fanout_stats"):
+                    _m493114_fs = self.info_field.get_fanout_stats() or {}
+                    _m493114_bad_n = 0
+                    _m493114_tot_n = 0
+                    for _m493114_ev, _m493114_v in _m493114_fs.items():
+                        _m493114_cur = float(_m493114_v.get("current") or 0.0)
+                        _m493114_bas = float(_m493114_v.get("baseline_7d") or 0.0)
+                        if _m493114_bas <= 0:
+                            continue      # 无基线 ⇒ 不参与判定（不拿 0 当基线）
+                        _m493114_tot_n += 1
+                        _m493114_r = _m493114_cur / _m493114_bas
+                        if _m493114_r < 0.6 or _m493114_r > 1.6:
+                            _m493114_bad_n += 1
+                    if _m493114_tot_n:
+                        _m493114_fanout_n = _m493114_tot_n
+                        _m493114_fanout_frac = _m493114_bad_n / _m493114_tot_n
+                        _m493114_fanout_base = _m493114_fanout_frac
+            except Exception as _e114a:  # noqa: BLE001
+                silent_exc(_e114a,
+                           where="PulseMetricsCollector::_build_observability_snapshot"
+                                 "[fanout_base]",
+                           level="debug")
+            # 护栏：超限事件占比 > 30% 才判 bad（单事件抖动不报警）
+            if _m493114_fanout_n and _m493114_fanout_frac > 0.30:
+                _m493114_bad = True
+                _m493114_reasons.append(
+                    f"fanout 超限事件占比 {_m493114_fanout_frac:.1%}"
+                    f"({int(_m493114_fanout_frac * _m493114_fanout_n)}/"
+                    f"{_m493114_fanout_n})")
             _m493114_st = int(getattr(self, "_m493114_consistency_streak", 0) or 0)
             self._m493114_consistency_streak = (_m493114_st + 1) if _m493114_bad else 0
             if _m493114_handled <= 0:
@@ -3472,9 +3486,13 @@ class PulseMetricsCollector(BasePulseOrgan):
             snapshot["pulse"]["consistency"] = {
                 "ok": _m493114_ok,
                 "loss": round(_m493114_loss, 4),
+                # ★返工后：`fanout_ratio` 仍是**全局** completed/emitted（**只读展示**，
+                #   不参与判定）；护栏改看 `fanout_frac`（逐事件超限占比）。
                 "fanout_ratio": round(_m493114_fanout, 3),
-                "fanout_baseline": (round(_m493114_fanout_base, 3)
-                                    if _m493114_fanout_base else None),
+                "fanout_frac": round(_m493114_fanout_frac, 4),
+                "fanout_n": int(_m493114_fanout_n),
+                "fanout_baseline": (round(_m493114_fanout_base, 4)
+                                    if _m493114_fanout_base is not None else None),
                 "reason": _m493114_note,
                 "samples": int(self._m493114_consistency_streak),
                 # 旧字段 `note` 保留（历史消费方）
