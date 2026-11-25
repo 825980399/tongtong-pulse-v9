@@ -4,12 +4,12 @@
     "purpose": "登记 config.py 中全部 ENABLE_M49* 开关；只登记不改值。",
     "generated_at": "2026-11-24",
     "source": "config.py",
-    "total": 83,
+    "total": 85,
     "false_count": 22,
-    "true_count": 60,
-    "non_bool_count": 1,
+    "true_count": 61,
+    "non_bool_count": 2,
     "review_policy": "安全默认保留(False) 90 天复核；灰度待验证(False) 30 天复核；创意/软伤默认关(False) 30 天无开启计划标记 dormant；已启用(True) 30 天复核。",
-    "note": "introduced_at 为按批次估算值，精确引入日期以各批次交付报告为准；本表不改任何开关值。其中 1 项为数值型观测阈值（M493107_LOG_RENOTIFY_SEC=600.0，batch 493.107），不计入 true/false 布尔计数（true+false=82，total=83）。"
+    "note": "introduced_at 为按批次估算值，精确引入日期以各批次交付报告为准；本表不改任何开关值。其中 2 项为数值型配置（M493107_LOG_RENOTIFY_SEC=600.0 / M493108_GEN_DEDUP_WINDOW_SEC=604800.0），不计入 true/false 布尔计数（true+false=83，total=85）。"
   },
   "switches": [
     {
@@ -1255,6 +1255,36 @@
       "owner": "星轨",
       "rollback": "设 0 => 逐字回「每次照打」",
       "evidence": "config.py:10189",
+      "status": "active"
+    },
+    {
+      "name": "M493108_GEN_DEDUP_ENABLED",
+      "batch": "493.108",
+      "kind": "evolve",
+      "purpose": "生成层 dedup：同 key(file,method,issue_type,code_hash) 在窗口内已有终态(approved/runtime_verified/wont_fix) ⇒ 拒入队；False ⇒ 逐条入队",
+      "default": true,
+      "current": true,
+      "introduced_at": "2026-11-25",
+      "review_at": "2026-12-25",
+      "expire_at": null,
+      "owner": "星轨",
+      "rollback": "设 False ⇒ 逐条入队（恢复改前行为）",
+      "evidence": "config.py:10200",
+      "status": "active"
+    },
+    {
+      "name": "M493108_GEN_DEDUP_WINDOW_SEC",
+      "batch": "493.108",
+      "kind": "evolve",
+      "purpose": "生成层 dedup 窗口（秒）：默认 604800(7天)；0/负 ⇒ 全放行",
+      "default": 604800.0,
+      "current": 604800.0,
+      "introduced_at": "2026-11-25",
+      "review_at": "2026-12-25",
+      "expire_at": null,
+      "owner": "星轨",
+      "rollback": "设 0 ⇒ 窗口外/全放行",
+      "evidence": "config.py:10201",
       "status": "active"
     }
   ]

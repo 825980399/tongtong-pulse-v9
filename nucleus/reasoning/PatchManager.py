@@ -4038,6 +4038,24 @@ class PatchManager:
             PatchManager._m323_normalize_patch(patch)
         except Exception as _m323_e:
             silent_exc(_m323_e, where="nucleus.reasoning.PatchManager::save_pending_patch 323真值归一", level="warning")
+        # ★493.108 刀3（烛微 493.106 §5 #3）：**生成层 dedup** —— 同 key 窗口内已有终态
+        #   （approved / runtime_verified / wont_fix）⇒ 拒入队（不写 pending、不消耗额度）。
+        #   key = (file, method, issue_type, code_hash)；代码改了 hash 就变 ⇒ 自然放行。
+        #   被拒**必须留痕**（INFO 带 key / 原 patch id / 状态），不许静默丢弃。
+        try:
+            from nucleus.evolution import patch_dedup_gen as _m493108_dd
+            _m493108_r = _m493108_dd.check_patch(patch, root=self._project_root)
+            if _m493108_r.get("dedup"):
+                _module_logger.info(
+                    "[493.108 刀3][生成层去重] 拒入队 key=%s 原补丁=%s 原状态=%s",
+                    _m493108_r.get("key", ""), _m493108_r.get("orig_id", ""),
+                    _m493108_r.get("orig_status", ""))
+                return
+        except Exception as _e493108_dd:  # noqa: BLE001
+            # 闸门自身故障**不得**阻断入队（宁可放过，不可静默丢）
+            silent_exc(_e493108_dd,
+                       where="PatchManager.save_pending_patch 493108 生成层去重",
+                       level="warning")
         # ★325批刀1：生成侧危险关键字预检——**入队前**就判定"沙箱是否必然拦截"。
         #   为什么在生成侧做：派单侧拦是"事后"，同一补丁会被反复选中反复失败
         #   （324刀0 实测六圈同一 id）；入队时打标 ⇒ 派单侧一次即跳过，且
@@ -4852,7 +4870,18 @@ class PatchManager:
                 if reason:
                     _r["reason_detail"] = reason
             return _r
-        return {"ok": False, "reason": f"pending 中找不到 id={_pid}", "patch_id": _pid}
+        # ★493.108 刀2（烛微 493.106 §5 #2）：**条目消失 ≠ 闸门拒绝**。
+        #   审批 8/8 门通过后，若 pending 里该条已被 O3 消费节拍移走 / 被 prune 清掉 /
+        #   并发写覆盖，原实现只回 `{"ok": False, "reason": "找不到 id"}` —— 上游
+        #   `approval_bridge` 一律记 `blocked="gates"`，账本看起来像"闸门拒绝"。
+        #   这里显式标 `not_found=True` + `blocked="status_write_not_found"`，
+        #   `reason` 原文保留并补 hint；**不伪造成功、不补发 status**。
+        return {"ok": False,
+                "reason": (f"pending 中找不到 id={_pid}"
+                           f"（条目可能已被 O3 消费节拍或 prune 清理，请重读 pending）"),
+                "patch_id": _pid,
+                "not_found": True,
+                "blocked": "status_write_not_found"}
 
     def approve_patch(self, index: int, signer: str = "human:unknown",
                       basis: dict | None = None,
