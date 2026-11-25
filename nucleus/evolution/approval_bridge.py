@@ -232,6 +232,9 @@ def maybe_approve(patch: dict, patch_manager: Any, *, by: str = "auto:bridge",
                   judged_by="m439_approval_bridge")
     _out["status_written"] = bool(_wr.get("ok"))
     _out["write_result"] = _wr
+    # ★493.108 刀2：把写口给出的具体 blocked（如 `status_write_not_found`）提到顶层，
+    #   供 `maybe_approve_scoped` 原样透传；无则不填（保持正常路径逐字段不变）。
+    _out["blocked"] = str(_wr.get("blocked") or "")
     return _out
 
 
@@ -608,11 +611,16 @@ def maybe_approve_scoped(patch: dict, patch_manager: Any, *,
     _out["gates"] = _r.get("gates", {})
     _out["approved"] = bool(_r.get("approved")) and bool(_r.get("status_written"))
     if _r.get("approved") and not _r.get("status_written"):
-        _out["blocked"] = "status_write"
+        # ★493.108 刀2：写口给出具体 blocked（如 `status_write_not_found`）⇒ **原样透传**，
+        #   不再一律写 `"status_write"`。注意 not_found 时八闸是过的（approved=True），
+        #   所以必须**本分支**也透传，否则会落成笼统的 `status_write`。
+        _out["blocked"] = str(_r.get("blocked") or "status_write")
         _out["reason"] = (f"{_out['reason']}（状态未写成: "
                           f"{(_r.get('write_result') or {}).get('reason', '')}）")
     elif not _r.get("approved"):
-        _out["blocked"] = "gates"
+        # ★493.108 刀2：上游给出具体 blocked（如 `status_write_not_found`）⇒ **原样透传**；
+        #   不再一律伪装成 "gates"（条目消失 ≠ 闸门拒绝）。
+        _out["blocked"] = str(_r.get("blocked") or "gates")
     _out["trace"] = note_approval_trace(
         patch, _r, approved=_out["approved"], hit="" if _out["approved"] else _out["reason"],
         scope=_scope_why, blocked=_out["blocked"], root=root, now=now)

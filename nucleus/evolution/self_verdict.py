@@ -754,14 +754,27 @@ def finalize(prep: dict, apply_result: dict, patch_manager: Any = None, *,
 
     _error_type = ""
     if not _applied:
-        _out["why"] = f"未应用（裁决 {_state}: {_v.get('reason', '')}）"
+        # ★493.108 刀2（烛微 493.106 §5 #2）：`blocked` 非空时写明具体原因
+        #   （如 `status_write_not_found` = 条目在审批后被 O3 消费节拍/prune 移走），
+        #   不再一律伪装成「裁决拒绝」；`applied` 仍 False，不伪造成功。
+        _blocked = str(_res.get("blocked") or "")
+        if _blocked:
+            _out["blocked"] = _blocked
+            _out["why"] = (f"未应用（blocked={_blocked}；裁决 {_state}: "
+                           f"{_v.get('reason', '')}）")
+        else:
+            _out["why"] = f"未应用（裁决 {_state}: {_v.get('reason', '')}）"
         # ★只有「反复补证仍不可判定」才写经验：八闸正常拒绝不是"改错了"，
         #   把它也写进经验库会灌满 452 刀6 的 prompt 提醒段（软保证被稀释）。
         #   真正"改错了"的信号是下面 post_apply_verify_failed 那条。
         if "重试已达上限" in str(_v.get("reason") or ""):
             _error_type = "retry_exhausted"
-        note_ledger({"kind": "apply", "at": _now, "dedup_key": _key,
-                     "applied": False, "why": _out["why"], "schema": SCHEMA}, root=root)
+        _m493108_row = {"kind": "apply", "at": _now, "dedup_key": _key,
+                        "applied": False, "why": _out["why"], "schema": SCHEMA}
+        if _blocked:
+            # 只有真 blocked 才带该字段 ⇒ 正常审批路径的账本行**逐字段不变**
+            _m493108_row["blocked"] = _blocked
+        note_ledger(_m493108_row, root=root)
     else:
         _check = verify_after_apply(_p.get("patch") or {}, verify_fn=verify_fn,
                                    root=root)
@@ -800,11 +813,16 @@ def finalize(prep: dict, apply_result: dict, patch_manager: Any = None, *,
             file_path=str((_p.get("patch") or {}).get("file") or ""),
             method=str((_p.get("patch") or {}).get("method") or ""),
             root=root, now=_now)
-    note_ledger({"kind": "final", "at": _now, "dedup_key": _key,
-                 "verdict": _state, "applied": _out["applied"],
-                 "verified": _out["verified"], "rolled_back": _out["rolled_back"],
-                 "error_type": _error_type, "why": _out["why"][:300],
-                 "schema": SCHEMA}, root=root)
+    _m493108_final_row = {"kind": "final", "at": _now, "dedup_key": _key,
+                          "verdict": _state, "applied": _out["applied"],
+                          "verified": _out["verified"], "rolled_back": _out["rolled_back"],
+                          "error_type": _error_type, "why": _out["why"][:300],
+                          "schema": SCHEMA}
+    if _out.get("blocked"):
+        # ★493.108 刀2：final 行同样带 blocked（与 apply 行一致，便于检索）；
+        #   正常审批路径无 blocked ⇒ 本行**逐字段不变**。
+        _m493108_final_row["blocked"] = str(_out["blocked"])
+    note_ledger(_m493108_final_row, root=root)
     # ★461 刀3：结构化结果单回传主进程（心跳有明确消费点，不是只打一行日志）。
     #   实盘 460 的子进程回来只做计数 + 日志，k1_offload 是唯一写回口且语义很窄。
     try:
