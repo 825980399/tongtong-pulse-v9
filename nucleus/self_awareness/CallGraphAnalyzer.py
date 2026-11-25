@@ -2379,6 +2379,11 @@ class CallGraphAnalyzer:
             _payload["version_fields_src"] = (
                 "%s/criteria同源self_inspector" % self.CODE_VERSION)
             _payload["dumped_at"] = _time.time()
+            # ★493.115 刀1（106-#8）：外部消费者若按老名字读 `version` / `generated_at`，
+            #   图里只有 `code_version` / `dumped_at` ⇒ 补**同值别名**（不新增语义、不改原字段）。
+            #   ★必须 `setdefault`：将来某处若已写入同名键，不能被这里覆盖。
+            _payload.setdefault("version", _payload["code_version"])
+            _payload.setdefault("generated_at", _payload["dumped_at"])
             self.export_json(_tmp, data=_payload)
             os.replace(_tmp, _path)
             # ★401批刀3（L1 常驻副本）：另存一份 `graph_latest.json`，**不占滚动 7 份的配额**。
