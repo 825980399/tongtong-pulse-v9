@@ -1233,6 +1233,8 @@ class PulseMetricsCollector(BasePulseOrgan):
         # ★493.114 刀1（S-1）：本进程内每事件「最后一次有增量的时刻」
         #   （重启归零，诚实口径；**不落盘**，因为它是进程内观测量）
         self._m493114_last_emit_ts: dict[str, float] = {}
+        # ★493.114 刀3：consistency 的 3 tick 去抖计数（连续超阈值才 ok=False）
+        self._m493114_consistency_streak: int = 0
 
         # ===== ★417刀1：异步观测 worker 的实例状态 =====
         #  `_m417_ready` 是**瘦身实例的闸门**：单测常用 `__new__` 手搓采集器
@@ -3388,6 +3390,12 @@ class PulseMetricsCollector(BasePulseOrgan):
                 "completed": pulse_stats.get("total_completed", 0),
                 "timeout": pulse_stats.get("total_timeout", 0),
                 "pending": pulse_stats.get("pending", 0),
+                # ★493.114 刀3：订阅者级"处理完成"数（与 completed **同为订阅者级**，可相除）。
+                #   来源 `InfoField.get_total_handled()`，**不改 InfoField.get_stats**
+                #   —— 该方法已存在且 `main.py` 的假死探测器已在用。
+                "handled": (int(self.info_field.get_total_handled())
+                            if self.info_field else 0),
+                "handled_source": "info_field.get_total_handled",
             }
             # ★493.104 刀3（G-34）：pulse 四词口径定义 + 一致性断言（只读，不改计数）。
             #   ★493.107 刀4（D4）：**口径文字与取值对齐**——取值是 `total_*`（累计），
@@ -3407,22 +3415,72 @@ class PulseMetricsCollector(BasePulseOrgan):
                 "note": "本窗字段不可得：pulse_stats 只有累计 total_* 字段，"
                         "本窗终态完成数无法单独读取；累计与本窗两者不可混读",
             }
-            # 一致性断言：K 为 reasoned default（任务书未给具体值）。completed 按定义
-            #   至多 ≈ emitted，>2× 判"明显多次完成"。不掩盖矛盾，只如实记 ok=false。
-            _m493104_k = 2.0
-            _m493104_ok = True
-            _m493104_note = ""
-            if _m493104_emitted > _m493104_completed:
-                _m493104_ok = False
-                _m493104_note = (f"（累计口径）emitted({_m493104_emitted}) > "
-                                 f"completed({_m493104_completed})：有发未完成")
-            elif _m493104_completed > _m493104_emitted * _m493104_k:
-                _m493104_ok = False
-                _m493104_note = (f"（累计口径）completed({_m493104_completed}) > "
-                                 f"emitted({_m493104_emitted})*{_m493104_k:.1f}：明显多次完成")
-            snapshot["pulse"]["consistency"] = {"ok": _m493104_ok,
-                                                "note": _m493104_note}
-            if not _m493104_ok:
+            # ★493.114 刀3：判据重设——旧判据 `completed > emitted*2` 把**正常 fanout**
+            #   当异常（`completed` 是事件×订阅者，`emitted` 是事件），必然永久 false。
+            #   新判据：B 主判（订阅者级漏投率）+ A 护栏（fanout 偏离基线）+ C 字段。
+            #
+            #   **分母必须同源**：`completed`（PulseCore，订阅者级）与 `handled`
+            #   （InfoField._total_handled，订阅者级）**相除才有意义**。
+            #   ⚠ 绝对不要用 `info_field.matched`（**事件级**）——用它做分母会算出负数。
+            _m493114_delivered = int(_m493104_completed or 0)
+            _m493114_handled = int(
+                (self.info_field.get_total_handled() if self.info_field else 0) or 0)
+            _m493114_loss = (max(0, _m493114_delivered - _m493114_handled)
+                             / max(1, _m493114_delivered))
+            _m493114_fanout = (_m493114_delivered / max(1, _m493104_emitted))
+            # A 护栏基线：只在 M488 fanout 统计开时可得；关 ⇒ None（**不参与判定**）
+            _m493114_fanout_base = None
+            try:
+                if self.info_field and hasattr(self.info_field, "get_fanout_stats"):
+                    _m493114_fs = self.info_field.get_fanout_stats() or {}
+                    _m493114_vals = sorted(
+                        float(_v.get("baseline_7d") or 0.0)
+                        for _v in _m493114_fs.values()) if _m493114_fs else []
+                    if _m493114_vals:
+                        # 全局中位（避免单事件极值把护栏带偏）
+                        _m493114_fanout_base = _m493114_vals[len(_m493114_vals) // 2]
+            except Exception as _e114a:  # noqa: BLE001
+                silent_exc(_e114a,
+                           where="PulseMetricsCollector::_build_observability_snapshot"
+                                 "[fanout_base]",
+                           level="debug")
+            # 3 tick 去抖：连续 3 拍超阈值才 ok=False
+            _m493114_bad = False
+            _m493114_reasons = []
+            if _m493114_handled > 0 and _m493114_loss > 0.15:
+                _m493114_bad = True
+                _m493114_reasons.append(f"漏投率 {_m493114_loss:.3f} > 0.15")
+            if _m493114_fanout_base and _m493114_fanout_base > 0:
+                _m493114_ratio = _m493114_fanout / _m493114_fanout_base
+                if _m493114_ratio < 0.6 or _m493114_ratio > 1.6:
+                    _m493114_bad = True
+                    _m493114_reasons.append(
+                        f"fanout 偏离基线 {_m493114_ratio:.2f}×"
+                        f"(基线 {_m493114_fanout_base:.2f})")
+            _m493114_st = int(getattr(self, "_m493114_consistency_streak", 0) or 0)
+            self._m493114_consistency_streak = (_m493114_st + 1) if _m493114_bad else 0
+            if _m493114_handled <= 0:
+                _m493114_ok = None            # 不可得 ⇒ null，不填 true/false，也不填 0
+                _m493114_note = "handled 不可得：ok=null（不判）"
+            elif self._m493114_consistency_streak >= 3:
+                _m493114_ok = False
+                _m493114_note = "；".join(_m493114_reasons)
+            else:
+                _m493114_ok = True
+                _m493114_note = (f"loss={_m493114_loss:.3f}（阈值 0.15，连续 3 tick）"
+                                 f"；fanout={_m493114_fanout:.2f}")
+            snapshot["pulse"]["consistency"] = {
+                "ok": _m493114_ok,
+                "loss": round(_m493114_loss, 4),
+                "fanout_ratio": round(_m493114_fanout, 3),
+                "fanout_baseline": (round(_m493114_fanout_base, 3)
+                                    if _m493114_fanout_base else None),
+                "reason": _m493114_note,
+                "samples": int(self._m493114_consistency_streak),
+                # 旧字段 `note` 保留（历史消费方）
+                "note": _m493114_note,
+            }
+            if _m493114_ok is False:
                 # ★493.108 刀1（D1 补刀）：pulse 矛盾改「**纯时间**限频」——
                 #   正文里的 completed/emitted 每拍递增，走内容判据会被「内容一直变」
                 #   带跑（星轨重启首拍实测 10s 一条）。限频的是「重复提醒」，不是
@@ -3430,7 +3488,7 @@ class PulseMetricsCollector(BasePulseOrgan):
                 _emit108, _sup108 = _m493108_throttle_time("metrics.pulse_consistency")
                 if _emit108:
                     self._log(LogLevel.WARNING,
-                              f"[493.104 刀3][pulse 口径矛盾] {_m493104_note}"
+                              f"[493.104 刀3][pulse 口径矛盾] {_m493114_note}"
                               + _m493108_suffix(_sup108))
 
         # 系统级：信息场统计
