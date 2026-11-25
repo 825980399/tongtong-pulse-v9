@@ -3970,6 +3970,23 @@ class PulseMetricsCollector(BasePulseOrgan):
         except Exception as _e_obs:
             silent_exc(_e_obs, where="PulseMetricsCollector::"
                                    "_build_observability_snapshot[observability]", level="debug")
+
+        # ★493.111 刀4（§5.5）：gate 标签**接线到真正被调用的快照**。
+        #   110 刀4 把标签拼在 `_print_console_snapshot` / `_print_body_ui` /
+        #   `_log_observability` 三个**全仓零调用点**的死方法上 ⇒ 永远不会输出，
+        #   `health_snapshot.json` 顶层也没有该字段（星轨 20:10 实查）。
+        #   本处在 return 前加**顶层 `gate_label`**（字段名固定、含 `gate=` 前缀；
+        #   只读 `official_verdict.json`，**不重算 verdict**）。
+        #   `_on_collect` / 心跳都在本函数返回后立刻 `_m403_write_tiered(...)` ⇒
+        #   热文件与温/冷 hourly 都会带上它。死方法**不动**（保留 110 原样，清理另立批）。
+        try:
+            snapshot["gate_label"] = _m493110_gate_label()
+        except Exception as _e111g:  # noqa: BLE001
+            silent_exc(_e111g,
+                       where="PulseMetricsCollector::_build_observability_snapshot"
+                             "[gate_label]",
+                       level="debug")
+            snapshot["gate_label"] = "gate=ABSENT"
         return snapshot
 
     # ========== ★403刀2：温/冷指标分频 ==========
