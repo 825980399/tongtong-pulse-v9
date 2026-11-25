@@ -240,11 +240,14 @@ def test_41_snapshot_block_uses_data_root(tmp_path):
     _now = 1_000_000.0
     _w(tmp_path, "evolution/effect_verify.json", {"updated": _now - 100.0})
     _b = ev.snapshot_block(now=_now)
-    assert set(_b) == {"effect_verify_stale", "effect_verify_state",
-                       "effect_verify_age_sec", "effect_verify_updated"}
+    # ★493.105 刀3（G-35）**正当引入** `effect_verify_stale_level`（warn/error 分级），
+    #   故由「精确集合相等」改为「既有四字段子集 + 新增字段单独断言」。
+    assert {"effect_verify_stale", "effect_verify_state",
+            "effect_verify_age_sec", "effect_verify_updated"} <= set(_b)
     assert _b["effect_verify_stale"] is False
     assert _b["effect_verify_state"] == "ok"
     assert _b["effect_verify_age_sec"] == 100.0
+    assert _b["effect_verify_stale_level"] == "ok"
 
 
 def test_42_snapshot_block_missing_file_reports_none_not_false():

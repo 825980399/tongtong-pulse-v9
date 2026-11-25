@@ -70,6 +70,51 @@ except ImportError:
     _cache_seconds = 30
 
 
+# ===== ★493.107 刀1（D1）：493.104 刀2/刀3 新增日志的「内容 + 时间窗」压重 =====
+#  快照构建由 `_snapshot_interval=1`（每次心跳，1~10s）驱动，而三处新日志原先零限频：
+#    · 审计告警汇总 / 零告警反向断言（493.104 刀2）
+#    · pulse 口径矛盾（493.104 刀3，当前 179/1067 **恒矛盾** ⇒ 常亮 WARNING）
+#  统一走 `nucleus.alert_dedup.should_warn_content`（时间窗 + 内容变化组合，不自建状态）：
+#  内容没变且窗口未到 ⇒ 压掉；内容一变（如 N 从 5 变 6、note 数字变）⇒ 立即放行。
+#  压重件故障 ⇒ 退化为「每次照打」（**不许因压重件吞掉告警**）。
+#  `M493107_LOG_RENOTIFY_SEC=0` ⇒ 逐字回「每次照打」（回滚口径）。
+#: ★493.107 刀1：`key -> 上次真正打印后又被压掉的条数`（本地计数）。
+#  为什么不用 `alert_dedup` 返回的 suppressed：`log_state.changed()` 在**内容变化**
+#  那一刻会把 suppressed 清零，导致「此前压掉了 N 条」恰好丢失；这里自存一份，
+#  在**下次放行**时取走并清零（与打印行尾附注一一对应）。
+#  线程安全：快照构建由心跳单线程驱动；纯计数竞争最坏少计 1，不影响告警本身。
+_M493107_SUPPRESSED: dict[str, int] = {}
+
+
+def _m493107_throttle(key: str, content: str) -> tuple[bool, int]:
+    """★493.107 刀1：内容+时间窗压重。
+
+    Returns:
+        ``(是否放行, 上次打印后已压掉条数)``——第二个值只在放行时有意义
+        （被压掉时返回 0，调用方本来也不打印）。
+    """
+    try:
+        from nucleus import alert_dedup as _ad107
+        _sec107 = _ad107.cfg_num("M493107_LOG_RENOTIFY_SEC", 600.0)
+        _emit107, _ = _ad107.should_warn_content(
+            str(key), str(content), renotify_sec=_sec107)
+    except Exception as _e107:  # noqa: BLE001
+        # 压重件故障**不得**吞告警：退化为每次照打，silent_exc 留痕
+        silent_exc(_e107, where="PulseMetricsCollector::_m493107_throttle",
+                   level="debug")
+        return True, 0
+    _k107 = str(key)
+    if _emit107:
+        return True, int(_M493107_SUPPRESSED.pop(_k107, 0))
+    _M493107_SUPPRESSED[_k107] = int(_M493107_SUPPRESSED.get(_k107, 0)) + 1
+    return False, 0
+
+
+def _m493107_suffix(suppressed: int) -> str:
+    """★493.107 刀1：被压掉条数的行尾附注（沿用 442刀2 惯例；0 条不打印）。"""
+    return f"（此前同内容已压掉 {suppressed} 条）" if suppressed else ""
+
+
 # ===== ★396刀2：观测面安慰剂效应收口（status 不再自报）=====
 #  `health_snapshot.json` 的 `heartbeat.status` 过去是常量串「搏动中」——它是"心跳体
 #  里写死的一句话"，不是判定结果。更要命的是写它的 `_on_heartbeat_observe` 本身由心跳
@@ -712,6 +757,34 @@ def _m421_patch_chain_read(root: str | None = None) -> dict:
         silent_exc(_e6, where="PulseMetricsCollector::_m421_patch_chain_read[funnel_log]", level="debug")
     _out["day"] = time.strftime("%Y-%m-%d", time.localtime(_lo))
     _out["read_at"] = time.time()
+    # ★493.104 刀1（G-26）：patch_chain 假绿 → 加"生成停滞"阈值。
+    #   旧口径：queue/apply 都为 0 即报 ok，即便 last_gen_at 已停滞数天（假绿）。
+    #   这里只加"最后生成距今"判定，不改 queue/apply 的既有判定与字段。
+    #   阈值：>24h ⇒ warn，>72h ⇒ error；state 在 warn/error 时不再返回 ok。
+    try:
+        _m493104_last_gen = _out.get("last_gen_at")
+        if _m493104_last_gen is None:
+            _out["last_gen_age_s"] = None
+            _out["gen_stale_level"] = "unknown"
+        else:
+            _m493104_age_s = float(_out["read_at"]) - float(_m493104_last_gen)
+            _out["last_gen_age_s"] = _m493104_age_s
+            if _m493104_age_s > 72 * 3600:
+                _out["gen_stale_level"] = "error"
+            elif _m493104_age_s > 24 * 3600:
+                _out["gen_stale_level"] = "warn"
+            else:
+                _out["gen_stale_level"] = "ok"
+        # state 联动：生成停滞时不再报 ok（只在原 state==ok 时降级，
+        #   不覆盖 degraded/unavailable 等更强信号）。
+        _m493104_lvl = _out.get("gen_stale_level")
+        if _m493104_lvl in ("warn", "error") and _out.get("state") == "ok":
+            _out["state"] = _m493104_lvl
+            _out["state_reason"] = f"no_generation_{_out['last_gen_age_s'] / 3600:.1f}h"
+    except Exception as _e493104_stale:  # noqa: BLE001
+        silent_exc(_e493104_stale,
+                   where="PulseMetricsCollector::_m421_patch_chain_read[gen_stale]",
+                   level="debug")
     return _out
 
 
@@ -3179,6 +3252,43 @@ class PulseMetricsCollector(BasePulseOrgan):
                 "timeout": pulse_stats.get("total_timeout", 0),
                 "pending": pulse_stats.get("pending", 0),
             }
+            # ★493.104 刀3（G-34）：pulse 四词口径定义 + 一致性断言（只读，不改计数）。
+            #   ★493.107 刀4（D4）：**口径文字与取值对齐**——取值是 `total_*`（累计），
+            #   原文写"窗口内"属定义与取值不符（断言因此恒红）；现统一标注
+            #   "累计（自本进程启动）"，并显式声明**本窗字段不可得**（不许留空让人误读）。
+            _m493104_emitted = int(pulse_stats.get("total_emitted", 0) or 0)
+            _m493104_completed = int(pulse_stats.get("total_completed", 0) or 0)
+            snapshot["pulse"]["count_schema"] = {
+                "emitted": "累计（自本进程启动）新发出的事件数（每事件 1 次）",
+                "matched": "累计（自本进程启动）被订阅匹配的次数（同一事件可匹配多次；见 info_field.matched）",
+                "handled": "累计（自本进程启动）实际处理完成的次数（含重试/多次投递）",
+                "completed": "累计（自本进程启动）终态完成的事件数（每个事件至多 1 次）",
+                "note": "本窗字段不可得：pulse_stats 只有累计 total_* 字段，"
+                        "本窗终态完成数无法单独读取；累计与本窗两者不可混读",
+            }
+            # 一致性断言：K 为 reasoned default（任务书未给具体值）。completed 按定义
+            #   至多 ≈ emitted，>2× 判"明显多次完成"。不掩盖矛盾，只如实记 ok=false。
+            _m493104_k = 2.0
+            _m493104_ok = True
+            _m493104_note = ""
+            if _m493104_emitted > _m493104_completed:
+                _m493104_ok = False
+                _m493104_note = (f"（累计口径）emitted({_m493104_emitted}) > "
+                                 f"completed({_m493104_completed})：有发未完成")
+            elif _m493104_completed > _m493104_emitted * _m493104_k:
+                _m493104_ok = False
+                _m493104_note = (f"（累计口径）completed({_m493104_completed}) > "
+                                 f"emitted({_m493104_emitted})*{_m493104_k:.1f}：明显多次完成")
+            snapshot["pulse"]["consistency"] = {"ok": _m493104_ok,
+                                                "note": _m493104_note}
+            if not _m493104_ok:
+                # ★493.107 刀1（D1）：限频——当前数据恒矛盾，不限频会常亮 WARNING。
+                _emit107, _sup107 = _m493107_throttle(
+                    "metrics.pulse_consistency", _m493104_note)
+                if _emit107:
+                    self._log(LogLevel.WARNING,
+                              f"[493.104 刀3][pulse 口径矛盾] {_m493104_note}"
+                              + _m493107_suffix(_sup107))
 
         # 系统级：信息场统计
         if self.info_field:
@@ -3402,16 +3512,131 @@ class PulseMetricsCollector(BasePulseOrgan):
         snapshot["top_interests"] = [
             {"dim": d, "val": round(v, 2)} for d, v in self._cached_top_interests
         ]
-        # ===== 新增：生命状态 =====
-        snapshot["life_state"] = dict(self._cached_life_state) if self._cached_life_state else {
+        # ===== 新增：生命状态 / 情绪状态 =====
+        # ★493.105 刀1（G-30）：情绪/生命状态"内存与磁盘两套值" → 单源 + 一致性断言。
+        #   旧读法：内存缓存 _cached_life_state/_cached_emotion_state（事件订阅才更新，可能滞后磁盘）。
+        #   单源：从 StateCommitter 读磁盘值映射到 health 结构（只改 health 组装，不改器官决策路径）。
+        #   开关 M493105_STATE_SINGLE_SOURCE=False ⇒ 逐字回旧读法。
+        _m493105_life_mem = dict(self._cached_life_state) if self._cached_life_state else {
             "state": "浅层活跃", "previous": "", "since": time.time(),
             "explore_interval": 120, "dream_interval": 300,
         }
-
-        # ===== 新增：情绪状态 =====
-        snapshot["emotion_state"] = dict(self._cached_emotion_state) if self._cached_emotion_state else {
+        _m493105_emo_mem = dict(self._cached_emotion_state) if self._cached_emotion_state else {
             "emotion": "中性", "intensity": 0.0, "trend": {}, "inertia_applied": False,
         }
+        _m493105_single = True
+        _m493105_life_disk = None
+        _m493105_emo_disk = None
+        try:
+            import config as _cfg493105
+            _m493105_single = bool(getattr(_cfg493105, "M493105_STATE_SINGLE_SOURCE", True))
+            if _m493105_single:
+                from nucleus.state_committer import get_state_committer, get_emotion_committer
+                _m493105_life_disk = get_state_committer().read() or None
+                _m493105_emo_disk = get_emotion_committer().read() or None
+        except Exception as _e493105_ss:  # noqa: BLE001
+            silent_exc(_e493105_ss,
+                       where="PulseMetricsCollector::_build_observability_snapshot"
+                             "[state_single_source]",
+                       level="debug")
+            _m493105_life_disk = None
+            _m493105_emo_disk = None
+
+        # 单源映射：核心展示字段取磁盘，保留 health 既有结构（trend/inertia_applied 等仅内存字段不变）
+        _m493105_life_disk_state = None
+        _m493105_life_disk_ver = None
+        _m493105_life_age_s = None
+        if _m493105_single and isinstance(_m493105_life_disk, dict):
+            _m493105_life_s = _m493105_life_disk.get("state") or {}
+            _m493105_life_disk_ver = _m493105_life_disk.get("version")
+            if _m493105_life_disk.get("ts"):
+                _m493105_life_age_s = round(time.time() - float(_m493105_life_disk["ts"]), 1)
+            if isinstance(_m493105_life_s, dict):
+                _m493105_life_disk_state = _m493105_life_s.get("state")
+                snapshot["life_state"] = {
+                    "state": _m493105_life_s.get("state", _m493105_life_mem.get("state")),
+                    "previous": _m493105_life_s.get("old_state", _m493105_life_mem.get("previous", "")),
+                    "since": _m493105_life_s.get("since", _m493105_life_mem.get("since", time.time())),
+                    "explore_interval": _m493105_life_s.get("explore_interval", _m493105_life_mem.get("explore_interval", 120)),
+                    "dream_interval": _m493105_life_s.get("dream_interval", _m493105_life_mem.get("dream_interval", 300)),
+                }
+            else:
+                snapshot["life_state"] = _m493105_life_mem
+        else:
+            snapshot["life_state"] = _m493105_life_mem
+
+        _m493105_emo_disk_state = None
+        _m493105_emo_disk_ver = None
+        _m493105_emo_age_s = None
+        if _m493105_single and isinstance(_m493105_emo_disk, dict):
+            _m493105_emo_s = _m493105_emo_disk.get("state") or {}
+            _m493105_emo_disk_ver = _m493105_emo_disk.get("version")
+            if _m493105_emo_disk.get("ts"):
+                _m493105_emo_age_s = round(time.time() - float(_m493105_emo_disk["ts"]), 1)
+            if isinstance(_m493105_emo_s, dict):
+                _m493105_emo_disk_state = _m493105_emo_s.get("emotion")
+                snapshot["emotion_state"] = {
+                    "emotion": _m493105_emo_s.get("emotion", _m493105_emo_mem.get("emotion")),
+                    "intensity": _m493105_emo_s.get("intensity", _m493105_emo_mem.get("intensity", 0.0)),
+                    "trend": _m493105_emo_mem.get("trend", {}),
+                    "inertia_applied": _m493105_emo_mem.get("inertia_applied", False),
+                }
+            else:
+                snapshot["emotion_state"] = _m493105_emo_mem
+        else:
+            snapshot["emotion_state"] = _m493105_emo_mem
+
+        # 一致性断言（只报矛盾、不改值）
+        # ★493.107 刀2（D2）：比较对象改为 **内存缓存 vs 磁盘**。
+        #   改前拿「展示值(=盘值)」比盘值 ⇒ 单源开启后左右恒等，断言形同不存在
+        #   （星轨实测 life/emotion 双 equal=true，而内存侧其实是默认值）。
+        #   现在 memory 取 `_m493105_life_mem` / `_m493105_emo_mem`，disk 取盘读值；
+        #   开关关或盘读不到（disk=None）⇒ equal=None（不冒充 True/False）。
+        _m493105_life_mem_state = str(_m493105_life_mem.get("state"))
+        _m493105_emo_mem_state = str(_m493105_emo_mem.get("emotion"))
+        _m493105_life_equal = None
+        if _m493105_life_disk_state is not None:
+            _m493105_life_equal = (
+                _m493105_life_mem_state == str(_m493105_life_disk_state))
+        _m493105_emo_equal = None
+        if _m493105_emo_disk_state is not None:
+            _m493105_emo_equal = (
+                _m493105_emo_mem_state == str(_m493105_emo_disk_state))
+        snapshot["state_consistency"] = {
+            "single_source": bool(_m493105_single),
+            "life": {"health": snapshot["life_state"].get("state"),
+                     "memory": _m493105_life_mem_state,
+                     "disk": _m493105_life_disk_state,
+                     "disk_version": _m493105_life_disk_ver,
+                     "equal": _m493105_life_equal,
+                     "age_s": _m493105_life_age_s},
+            "emotion": {"health": snapshot["emotion_state"].get("emotion"),
+                        "memory": _m493105_emo_mem_state,
+                        "disk": _m493105_emo_disk_state,
+                        "disk_version": _m493105_emo_disk_ver,
+                        "equal": _m493105_emo_equal,
+                        "age_s": _m493105_emo_age_s},
+        }
+        if _m493105_life_equal is False or _m493105_emo_equal is False:
+            try:
+                from nucleus import alert_dedup as _ad493105
+                _m493105_emit, _ = _ad493105.should_warn_content(
+                    "metrics.state_consistency_mismatch",
+                    f"life:memory={_m493105_life_mem_state}vsdisk={_m493105_life_disk_state}|"
+                    f"emo:memory={_m493105_emo_mem_state}vsdisk={_m493105_emo_disk_state}",
+                    renotify_sec=_ad493105.cfg_num("M493105_STATE_CONSISTENCY_RENOTIFY_SEC", 3600.0))
+            except Exception as _e493105_dd:  # noqa: BLE001
+                silent_exc(_e493105_dd,
+                           where="PulseMetricsCollector::_build_observability_snapshot"
+                                 "[state_consistency_dedup]",
+                           level="debug")
+                _m493105_emit = True
+            if _m493105_emit:
+                self._log(LogLevel.WARNING,
+                          f"[493.105 刀1][状态不一致] life memory="
+                          f"{_m493105_life_mem_state} disk={_m493105_life_disk_state}；"
+                          f"emotion memory={_m493105_emo_mem_state} "
+                          f"disk={_m493105_emo_disk_state}")
 
         # ★410刀3：世界模型对账读数。为什么非要塞进 health_snapshot：InsightBoard 的
         #   告警条目 query_count 一直是 0（没人看黑板），只有快照是"每 5s 自动被读"的那一路。
@@ -3505,6 +3730,42 @@ class PulseMetricsCollector(BasePulseOrgan):
                 level="debug")
             snapshot["controller_audit"] = None
             snapshot["controller_audit_alerts"] = None
+
+        # ★493.104 刀2（G-27）：审计告警"有字段无读者" → 补消费者 + 反向断言。
+        #   493.98 刀2/刀3 只把 4 条告警结论塞进 health，没人读、低频永不触发。
+        #   这里在 health 快照构建时读一次（同一数据流，不新建 reader）：
+        #   非空 → 汇总一行；空 → "0 告警（已核对 N 条）"反向断言（证明是没告警，不是没跑）。
+        #   取不到（None）不打"0 告警"（没核对到 ≠ 无告警）。
+        try:
+            _m493104_alerts = snapshot.get("controller_audit_alerts")
+            _m493104_total = (snapshot.get("controller_audit") or {}).get("total")
+            if isinstance(_m493104_alerts, list) and _m493104_alerts:
+                _m493104_parts = [
+                    f"{str(_a.get('code') or '').replace('audit_', '')}={_a.get('message')}"
+                    for _a in _m493104_alerts
+                ]
+                _m493104_msg = (f"[审计告警] {len(_m493104_alerts)} 类："
+                                f"{'；'.join(_m493104_parts)}")
+                # ★493.107 刀1（D1）：限频——内容带类数与各类文本，内容变化即放行。
+                _emit107, _sup107 = _m493107_throttle(
+                    "metrics.audit_alert_summary", _m493104_msg)
+                if _emit107:
+                    self._log(LogLevel.WARNING,
+                              _m493104_msg + _m493107_suffix(_sup107))
+            elif isinstance(_m493104_alerts, list):
+                _m493104_n = _m493104_total if _m493104_total is not None else "?"
+                _m493104_msg0 = f"审计告警 0 条（已核对 {_m493104_n} 条操作记录）"
+                # ★493.107 刀1（D1）：限频——内容带已核对条数 N，N 变即放行。
+                _emit107, _sup107 = _m493107_throttle(
+                    "metrics.audit_alert_zero", _m493104_msg0)
+                if _emit107:
+                    self._log(LogLevel.INFO,
+                              _m493104_msg0 + _m493107_suffix(_sup107))
+        except Exception as _e493104_ca:  # noqa: BLE001
+            silent_exc(_e493104_ca,
+                       where="PulseMetricsCollector::_build_observability_snapshot"
+                             "[audit_alert_consumer]",
+                       level="debug")
 
         # ★493.99 刀8（G-08）：**sidecar 子进程 drain 统计上 health**。
         #   493.96 刀6 已做有界采集（`nucleus.subprocess_drain`），计数都在

@@ -4,11 +4,12 @@
     "purpose": "登记 config.py 中全部 ENABLE_M49* 开关；只登记不改值。",
     "generated_at": "2026-11-24",
     "source": "config.py",
-    "total": 79,
+    "total": 83,
     "false_count": 22,
-    "true_count": 57,
+    "true_count": 60,
+    "non_bool_count": 1,
     "review_policy": "安全默认保留(False) 90 天复核；灰度待验证(False) 30 天复核；创意/软伤默认关(False) 30 天无开启计划标记 dormant；已启用(True) 30 天复核。",
-    "note": "introduced_at 为按批次估算值，精确引入日期以各批次交付报告为准；本表不改任何开关值。"
+    "note": "introduced_at 为按批次估算值，精确引入日期以各批次交付报告为准；本表不改任何开关值。其中 1 项为数值型观测阈值（M493107_LOG_RENOTIFY_SEC=600.0，batch 493.107），不计入 true/false 布尔计数（true+false=82，total=83）。"
   },
   "switches": [
     {
@@ -1195,6 +1196,66 @@
       "rollback": "设 False 回默认（零开销）",
       "evidence": "config.py:10155",
       "status": "dormant"
+    },
+    {
+      "name": "M493105_STATE_SINGLE_SOURCE",
+      "batch": "493.105",
+      "purpose": "情绪/生命状态单源（health 从磁盘读，只改展示不改器官决策路径；False 回内存缓存）",
+      "default": true,
+      "current": true,
+      "kind": "observability",
+      "introduced_at": "2026-11-25",
+      "review_at": "2026-12-24",
+      "expire_at": null,
+      "owner": "星轨",
+      "rollback": "设 False 回内存缓存旧读法",
+      "evidence": "config.py:10169",
+      "status": "active"
+    },
+    {
+      "name": "M493105_TRUST_PENALIZE",
+      "batch": "493.105",
+      "purpose": "知识可信度小流量 penalize（untrusted 且无 source_url 降权 0.8；False 回 annotate）",
+      "default": true,
+      "current": true,
+      "kind": "behavior",
+      "introduced_at": "2026-11-25",
+      "review_at": "2026-12-24",
+      "expire_at": null,
+      "owner": "星轨",
+      "rollback": "设 False 回 annotate（零降权）",
+      "evidence": "config.py:10175",
+      "status": "active"
+    },
+    {
+      "name": "M493105_EFFECT_VERIFY_RECONCILE",
+      "batch": "493.105",
+      "purpose": "effect_verify 每日对账补记（applied 但缺 verdict 的补丁用真实信号按 446 严格口径补记；False 零行为）",
+      "default": true,
+      "current": true,
+      "kind": "behavior",
+      "introduced_at": "2026-11-25",
+      "review_at": "2026-12-24",
+      "expire_at": null,
+      "owner": "星轨",
+      "rollback": "设 False 零行为（不挂钩子、不补记）",
+      "evidence": "config.py:10183",
+      "status": "active"
+    },
+    {
+      "name": "M493107_LOG_RENOTIFY_SEC",
+      "batch": "493.107",
+      "purpose": "493.104 刀2/刀3 新增日志限频间隔（秒）：审计告警汇总/零告警反向断言/pulse 口径矛盾三处统一压重；0=逐字回每次照打",
+      "default": 600.0,
+      "current": 600.0,
+      "kind": "observability",
+      "introduced_at": "2026-11-25",
+      "review_at": "2026-12-24",
+      "expire_at": null,
+      "owner": "星轨",
+      "rollback": "设 0 => 逐字回「每次照打」",
+      "evidence": "config.py:10189",
+      "status": "active"
     }
   ]
 }

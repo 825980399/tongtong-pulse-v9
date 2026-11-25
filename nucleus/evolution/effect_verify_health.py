@@ -43,10 +43,15 @@ from nucleus.logger import get_module_logger
 
 _module_logger = get_module_logger("EffectVerifyHealth")
 
-_M411_EV_VERSION = "411.2"
+_M411_EV_VERSION = "411.3"
 
 #: 判定新鲜期（任务书：超过 24h 未变即 stale）
 STALE_AFTER_SEC = 86400.0
+
+# ★493.105 刀3（G-35）：stale 分级阈值（warn / error 两档，常量可 config 覆盖）。
+#   age>24h ⇒ WARNING，age>72h ⇒ ERROR（字段 effect_verify_stale_level）。
+STALE_WARN_AFTER_SEC = 86400.0      # >24h ⇒ "warn"
+STALE_ERROR_AFTER_SEC = 259200.0    # >72h ⇒ "error"
 
 #: 派生状态四值（不同事实不同措辞）
 STATE_PASSED = "passed"
@@ -224,14 +229,85 @@ def stale_info(path: str | None = None, now: float | None = None,
     return _out
 
 
+def _stale_thresholds() -> tuple[float, float]:
+    """★493.105 刀3：warn/error 阈值（可 config 覆盖，读不到用默认，保持可回滚）。"""
+    _w, _e = STALE_WARN_AFTER_SEC, STALE_ERROR_AFTER_SEC
+    try:
+        import config as _c
+        _w = float(getattr(_c, "M493105_EFFECT_VERIFY_STALE_WARN_SEC", _w) or _w)
+        _e = float(getattr(_c, "M493105_EFFECT_VERIFY_STALE_ERROR_SEC", _e) or _e)
+    except Exception as _ex:  # noqa: BLE001
+        silent_exc(_ex, where="evolution.effect_verify_health:_stale_thresholds",
+                   level="debug")
+    return _w, _e
+
+
+def stale_level(path: str | None = None, now: float | None = None) -> str | None:
+    """★493.105 刀3：`effect_verify.json` 新鲜度分级。
+
+    Returns:
+        ``"ok"``（age≤24h）/ ``"warn"``（24h<age≤72h）/ ``"error"``（age>72h）；
+        读不到 `updated`（stale 判不了）⇒ ``None``（不冒充 ok）。
+    """
+    _w, _e = _stale_thresholds()
+    _s = stale_info(path=path, now=now, stale_after_sec=_w)
+    if _s["stale"] is None or _s["age_sec"] is None:
+        return None
+    if _s["age_sec"] > _e:
+        return "error"
+    if _s["age_sec"] > _w:
+        return "warn"
+    return "ok"
+
+
+#: ★493.105 刀3：告警限频状态（上次级别 + 时间戳），避免每次健康快照刷屏。
+_ALERT_STATE: dict[str, Any] = {"level": None, "ts": 0.0}
+
+
+def _safe_log(level: str, msg: str) -> None:
+    """容错日志（logger 可能为 None 或抛异常，遵循 silent_exc 门禁）。"""
+    if _module_logger is None:
+        return
+    try:
+        getattr(_module_logger, level)(msg)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="evolution.effect_verify_health:_safe_log", level="debug")
+
+
+def _emit_alert(_s: dict[str, Any], _lv: str | None) -> None:
+    """★493.105 刀3：stale 分级告警（warn/error 记日志；限频，同级别不重复刷）。"""
+    if _lv not in ("warn", "error"):
+        return
+    _renotify = 3600.0
+    try:
+        import config as _c
+        _renotify = float(getattr(_c, "M493105_EFFECT_VERIFY_STALE_RENOTIFY_SEC",
+                                  _renotify) or _renotify)
+    except Exception as _ex:  # noqa: BLE001
+        silent_exc(_ex, where="evolution.effect_verify_health:_emit_alert:cfg",
+                   level="debug")
+    _now = time.time()
+    if (_lv == _ALERT_STATE["level"]
+            and _now - float(_ALERT_STATE["ts"]) < _renotify):
+        return
+    _ALERT_STATE["level"] = _lv
+    _ALERT_STATE["ts"] = _now
+    _msg = ("[effect_verify] 效果验证台账 stale=%s: age_sec=%s, state=%s"
+            % (_lv, _s.get("age_sec"), _s.get("state")))
+    _safe_log("error" if _lv == "error" else "warning", _msg)
+
+
 def snapshot_block(now: float | None = None) -> dict[str, Any]:
     """给 `health_snapshot.world_model` 的两三个字段（任务书要求 `effect_verify_stale`）。"""
     _s = stale_info(now=now)
+    _lv = stale_level(now=now)
+    _emit_alert(_s, _lv)
     return {
         "effect_verify_stale": _s["stale"],
         "effect_verify_state": _s["state"],
         "effect_verify_age_sec": _s["age_sec"],
         "effect_verify_updated": _s["updated"],
+        "effect_verify_stale_level": _lv,
     }
 
 
@@ -275,6 +351,167 @@ def annotate(history: Any = None, verdicts: dict[str, dict] | None = None,
         return {"ok": False, "path": _p, "scanned": len(_h), "changed": _changed,
                 "states": _counts, "written": False,
                 "reason": "write_failed:%s" % type(_e).__name__}
+
+
+def reconcile_verdicts(history: Any = None, dry_run: bool = False) -> dict[str, Any]:
+    """★493.105 刀3（G-35）：把 `applied=True` 但 `verdicts` 表**缺记录**的补丁，
+    用其自带真实信号按 446 严格口径**补记** verdict（对账回灌，不是伪造）。
+
+    信号映射（与 `EvolutionEffectVerifier.verify()` 逐字同源）：
+      · `problem_gone` ← `problem_gone_from_reprobe(patch)`（`reprobe_verdict` 映射表）
+      · `function_ok` ← `patch.runtime_verify_result.verified`
+      · `perf_ok`    ← None（历史补丁无性能数据 ⇒ 三维恒缺一维）
+
+    因此绝大多数补记的 `passed=None`（覆盖不足，不奖不罚），仅 `partial_fix`
+    这类 `problem_gone=False` 的补记 `passed=False`——**不伪造任何"通过"**。
+    每条补记带 `reconciled=True` + `reconcile_source`，可审计、可回滚。
+
+    Returns:
+        ``{"ok", "dry_run", "scanned", "reconciled", "passed_true", "passed_false",
+           "passed_none", "written", "reason"}``
+    """
+    _h = history if isinstance(history, list) else _read_json(history_path())
+    if not isinstance(_h, list):
+        return {"ok": False, "dry_run": dry_run, "scanned": 0, "reconciled": 0,
+                "passed_true": 0, "passed_false": 0, "passed_none": 0,
+                "written": False, "reason": "history_not_a_list"}
+    try:
+        from nucleus.evolution.EvolutionEffectVerifier import (
+            EvolutionEffectVerifier, get_effect_verifier)
+    except Exception as _imp:  # noqa: BLE001
+        silent_exc(_imp, where="evolution.effect_verify_health:reconcile_verdicts:import",
+                   level="warning")
+        return {"ok": False, "dry_run": dry_run, "scanned": 0, "reconciled": 0,
+                "passed_true": 0, "passed_false": 0, "passed_none": 0,
+                "written": False, "reason": "import_failed:%s" % type(_imp).__name__}
+
+    _ver = get_effect_verifier()
+    _verdicts = _ver._verdicts
+    _stats: dict[str, Any] = {"scanned": 0, "reconciled": 0, "passed_true": 0,
+                              "passed_false": 0, "passed_none": 0}
+    for _p in _h:
+        if not isinstance(_p, dict) or _p.get("applied") is not True:
+            continue
+        _pid = str(_p.get("id") or "")
+        if not _pid or _pid in _verdicts:
+            continue
+        _stats["scanned"] += 1
+        _pg, _pg_note = EvolutionEffectVerifier.problem_gone_from_reprobe(_p)
+        _rvr = _p.get("runtime_verify_result") or {}
+        _fok = _rvr.get("verified") if isinstance(_rvr, dict) else None
+        if not isinstance(_fok, bool):
+            _fok = None
+        # 判据与 verify() 逐字同构（perf 恒 None ⇒ 三维永缺一维，len==3 恒不触发）
+        _d1, _d2, _d3 = _pg, _fok, None
+        _known = [d for d in (_d1, _d2, _d3) if d is not None]
+        if not _known:
+            _passed, _delta = None, 0
+        elif _d1 is False:
+            _passed, _delta = False, -15
+        elif _d1 is None:
+            _passed, _delta = None, 0
+        elif False in _known:
+            _passed, _delta = False, -10
+        elif len(_known) == 3:
+            _passed, _delta = True, 10
+        else:
+            _passed, _delta = None, 0
+        if _passed is True and _d1 is not True:
+            _passed, _delta = None, 0
+        _verdict = {
+            "patch_id": _pid,
+            "file": _p.get("file", ""),
+            "issue_type": _p.get("issue_type", ""),
+            "passed": _passed,
+            "trust_delta": _delta,
+            "reason": "[493.105 刀3 对账补记] problem_gone=%r function_ok=%r %s" % (
+                _d1, _d2, _pg_note),
+            "dims": {
+                "problem_gone": _d1, "function_ok": _d2, "perf_ok": _d3,
+                "notes": [_pg_note, "runtime_verify_result.verified", "perf 未测量"],
+            },
+            "perf_delta_ms": None, "perf_p95_ms": None, "perf_mem_mb": None,
+            "perf_ab_mode": "",
+            "strict": True,
+            "baseline_errors": _p.get("baseline_errors"),
+            "baseline_source": _p.get("baseline_source"),
+            "verified_at": time.time(),
+            "reconciled": True,
+            "reconcile_source": "493.105 刀3",
+        }
+        _stats["reconciled"] += 1
+        if _passed is True:
+            _stats["passed_true"] += 1
+        elif _passed is False:
+            _stats["passed_false"] += 1
+        else:
+            _stats["passed_none"] += 1
+        _verdicts[_pid] = _verdict
+
+    if dry_run or _stats["reconciled"] == 0:
+        return {"ok": True, "dry_run": dry_run, "written": False,
+                "reason": "dry_run" if dry_run else "nothing_to_reconcile", **_stats}
+    try:
+        _ver.save()
+        return {"ok": True, "dry_run": False, "written": True, "reason": "", **_stats}
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="evolution.effect_verify_health:reconcile_verdicts:save",
+                   level="warning")
+        return {"ok": False, "dry_run": False, "written": False,
+                "reason": "save_failed:%s" % type(_e).__name__, **_stats}
+
+
+def reconcile_once() -> dict[str, Any]:
+    """★493.105 刀3：受开关 `M493105_EFFECT_VERIFY_RECONCILE` 控制的入口。
+
+    开关关 ⇒ 零行为变化（不读、不写、不补记）。供每日调度钩子调用。
+    """
+    try:
+        import config as _c
+        if not bool(getattr(_c, "M493105_EFFECT_VERIFY_RECONCILE", True)):
+            return {"ok": True, "skipped": True, "reason": "switch_off"}
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="evolution.effect_verify_health:reconcile_once:cfg",
+                   level="debug")
+    return reconcile_verdicts(dry_run=False)
+
+
+#: ★493.105 刀3：每日钩子唯一名（重复注册靠它去重）。
+EV_RECONCILE_HOOK = "m493105_effect_verify_reconcile"
+
+
+def register_effect_verify_reconcile_schedule(scheduler: Any = None) -> Any:
+    """★493.105 刀3：把 effect_verify 对账补记挂进 DailyScheduler 每日钩子。
+
+    开关 `M493105_EFFECT_VERIFY_RECONCILE` 关 ⇒ 零行为（返回 None，不挂钩子）。
+    返回挂载后的调度器实例；调度器不可用时返回 None（不影响启动）。
+    """
+    try:
+        import config as _c
+        if not bool(getattr(_c, "M493105_EFFECT_VERIFY_RECONCILE", True)):
+            return None
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="evolution.effect_verify_health:register:cfg",
+                   level="debug")
+    try:
+        from nucleus.self_awareness.DailyScheduler import get_daily_scheduler
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="evolution.effect_verify_health:register:import",
+                   level="debug")
+        return None
+    _sched = scheduler or get_daily_scheduler()
+    if _sched is None:
+        return None
+    try:
+        if hasattr(_sched, "add_daily_hook"):
+            _sched.add_daily_hook(EV_RECONCILE_HOOK, reconcile_once)
+        else:
+            setattr(_sched, "_m493105_ev_reconcile_attached", True)  # 兜底：仅记归属
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="evolution.effect_verify_health:register:hook",
+                   level="warning")
+        return None
+    return _sched
 
 
 def version() -> str:

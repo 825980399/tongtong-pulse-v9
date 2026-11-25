@@ -218,7 +218,8 @@ def test_m49398_knife5_single_terminal_source():
     _s = _read("organs/motor/PulseController.py")
     _i = _s.find('detail="open_browser_failed",')
     assert _i > 0
-    _seg = _s[_i:_i + 1200]
+    # 493.104 刀4 在 error 审计与 return 之间补了 partial 审计，窗口由 1200 放宽到 2000
+    _seg = _s[_i:_i + 2000]
     assert "return {" in _seg, "失败分支必须 return"
     assert '"partial" if _content else "error"' in _seg
 

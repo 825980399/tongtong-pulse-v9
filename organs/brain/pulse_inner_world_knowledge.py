@@ -42,6 +42,57 @@ _M49399_TRUST_STATS = {
     "queries": 0,           # 累计检索次数
 }
 
+# ★493.105 刀2（G-28）：小流量 penalize 的生效条数累计（只统计，不改 493.99 观测结构）。
+_M493105_PENALIZED_TOTAL = 0
+
+
+def m493105_note_penalized(n: int) -> None:
+    """★493.105 刀2：累计实际降权的条目数（供 knowledge_trust 观测）。"""
+    global _M493105_PENALIZED_TOTAL
+    _M493105_PENALIZED_TOTAL += int(n or 0)
+
+
+def m493105_small_penalize(matched: list, penalty: float = 0.8,
+                           max_n: int = 1, max_ratio: float = 0.05) -> int:
+    """★493.105 刀2（G-28）：对 `matched` **原地**做小流量 penalize，返回降权条数。
+
+    ### 判定（与 `m49399_knowledge_trust` 的 `note` 逐字一致）
+
+    · 只降 **`untrusted=True` 且 `source_url` 为空**的条目；
+    · 上限 = `min(max_n, max(1, int(len(matched) * max_ratio)))`（默认 1 条 / 5%）；
+    · 降权 = `score *= penalty`（默认 0.8），降权后**按 score 重排**。
+
+    ### 边界
+
+    · 可信条目（`untrusted=False`）与**有 source_url 的条目**分值一分不动；
+    · 空列表 / 上限 0 ⇒ 直接返回 0，**不排序、不写**（零行为）；
+    · 纯函数式输入输出（不读 config、不读全局）⇒ 可单独单测。
+
+    ### ★493.107 刀3（D3）：上限改为「列表非空时至少 1 条」
+
+    改前 `int(len×ratio)`：检索侧 `resonate_topk(..., top_k=8)` ⇒ `len≤8` ⇒
+    `int(8×0.05)=0` ⇒ **cap 恒 0、永不降权**（`penalized_total` 恒 0，
+    `penalty_active=True` 是假绿）。`max_n` 仍是硬顶（默认 1），
+    `max_ratio` 只在 `max_n` 较大时起约束作用。
+    """
+    _cap = max(0, min(int(max_n), max(1, int(len(matched) * float(max_ratio)))))
+    _n = 0
+    for _r in (matched or ()):
+        if _n >= _cap:
+            break
+        if (bool(_r.get("untrusted"))
+                and not str(_r.get("source_url") or "").strip()):
+            _r["score"] = float(_r.get("score", 0.0) or 0.0) * float(penalty)
+            _n += 1
+    if _n:
+        try:
+            matched.sort(key=lambda x: x["score"], reverse=True)
+        except Exception as _e_sort:  # noqa: BLE001
+            silent_exc(_e_sort,
+                       where="pulse_inner_world_knowledge::m493105_small_penalize:sort",
+                       level="debug")
+    return _n
+
 
 def m49399_note_trust(matched) -> dict:
     """★493.99 刀11：记一次检索的信任分布（annotate 下**只观测**）。
@@ -74,29 +125,33 @@ def m49399_knowledge_trust() -> dict:
         _policy = str(getattr(_c, "KNOWLEDGE_UNTRUSTED_POLICY", "annotate"))
         _pen = float(getattr(_c, "KNOWLEDGE_UNTRUSTED_PENALTY", 0.8) or 0.8)
         _exc = bool(getattr(_c, "KNOWLEDGE_HIGH_TRUST_EXCLUDE_UNTRUSTED", True))
+        _m493105_on = bool(getattr(_c, "M493105_TRUST_PENALIZE", True))
     except Exception as _e_pol:  # noqa: BLE001
         # config 读不到（未初始化/被删键）⇒ 用默认，但**留痕**
         import sys as _sys_pol
         _sys_pol.stderr.write(
             f"[493.99 刀11] 信任策略读取失败（用 annotate 默认）: "
             f"{type(_e_pol).__name__}: {_e_pol}\n")
-        _policy, _pen, _exc = "annotate", 0.8, True
+        _policy, _pen, _exc, _m493105_on = "annotate", 0.8, True, True
     _st = dict(_M49399_TRUST_STATS)
     _tot = int(_st.get("seen_total") or 0)
     return {
         "policy": _policy,
         "penalty": _pen,
         "exclude_configured": _exc,
-        # annotate 下**行为开关全关**（只是观测）
-        "penalty_active": bool(_policy == "penalize"),
+        # ★493.105 刀2：policy 升小流量 penalize 后，penalty_active 由
+        #   KNOWLEDGE_UNTRUSTED_POLICY=="penalize" 或回滚开关 M493105_TRUST_PENALIZE 共同决定
+        "penalty_active": bool(_policy == "penalize" or _m493105_on),
         "exclude_active": bool(_policy == "exclude"),
+        # ★493.105 刀2：累计实际降权条数（小流量 penalize 生效统计）
+        "penalized_total": int(_M493105_PENALIZED_TOTAL),
         "queries": int(_st.get("queries") or 0),
         "seen_total": _tot,
         "seen_untrusted": int(_st.get("seen_untrusted") or 0),
         "untrusted_ratio": (round(
             int(_st.get("seen_untrusted") or 0) / _tot, 4) if _tot else None),
         "top1_untrusted": int(_st.get("top1_untrusted") or 0),
-        "note": "annotate 起步：只观测，不影响分数/排序",
+        "note": "493.105 刀2 起：untrusted 且无 source_url 的条目按 penalty 小流量降权",
     }
 
 
@@ -761,6 +816,32 @@ class PulseInnerWorldKnowledgeMixin:
                 _lg_tr.getLogger("pulse").getChild(
                     "knowledge_trust").debug(
                         "[493.99 刀11] 信任观测失败（不影响检索）: %s", _e_tr)
+            # ★493.105 刀2（G-28）：policy annotate → 小流量 penalize（下游加一步）。
+            #   只对 untrusted=true 且 source_url 为空的条目按 penalty 降权，再重排。
+            #   小流量：单次最多降权 N 条、占比 ≤5%（常量可配）。
+            #   开关 M493105_TRUST_PENALIZE=False ⇒ 零降权（逐字回 annotate）。
+            #   不改 493.99 三键、不改 note_trust 统计、不改 _matched 构建。
+            _m493105_penalized = 0
+            try:
+                import config as _cfg105
+                if bool(getattr(_cfg105, "M493105_TRUST_PENALIZE", True)):
+                    _m493105_penalized = m493105_small_penalize(
+                        _matched,
+                        penalty=float(getattr(
+                            _cfg105, "KNOWLEDGE_UNTRUSTED_PENALTY", 0.8) or 0.8),
+                        max_n=int(getattr(
+                            _cfg105, "M493105_TRUST_PENALIZE_MAX_PER_QUERY", 1)),
+                        max_ratio=float(getattr(
+                            _cfg105, "M493105_TRUST_PENALIZE_MAX_RATIO", 0.05)),
+                    )
+            except Exception as _e105p:  # noqa: BLE001
+                import logging as _lg105
+                _lg105.getLogger("pulse").getChild(
+                    "knowledge_trust").debug(
+                        "[493.105 刀2] penalize 失败（不影响检索）: %s", _e105p)
+                _m493105_penalized = 0
+            if _m493105_penalized:
+                m493105_note_penalized(_m493105_penalized)
             return _matched[:3]
 
         except Exception as _e:

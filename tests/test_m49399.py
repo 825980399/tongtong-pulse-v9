@@ -380,14 +380,35 @@ def test_m49399_knife11_note_trust_counts():
     K.m49399_reset_trust_stats()
 
 
-def test_m49399_knife11_annotate_zero_behavior():
-    """annotate 下 penalty/exclude **行为开关必须全关**。"""
+def test_m49399_knife11_annotate_zero_behavior(monkeypatch):
+    """annotate 态下 penalty/exclude **行为开关必须全关**。
+
+    ★493.105 刀2（G-28）：本批新增小流量 penalize 后，`penalty_active` 语义变为
+    「**当前是否真有降权生效**」（= policy=="penalize" 或 `M493105_TRUST_PENALIZE` 开）。
+    493.99 的三键默认值未改（仍 annotate），但刀2 回滚开关默认 ON ⇒ 生效态为 True。
+    故这里**显式**把回滚开关置 OFF 来还原 annotate 零行为；生效态另见下一条。
+    """
+    import config
+    monkeypatch.setattr(config, "M493105_TRUST_PENALIZE", False)
     from organs.brain import pulse_inner_world_knowledge as K
     K.m49399_reset_trust_stats()
     _h = K.m49399_knowledge_trust()
     assert _h["policy"] == "annotate"
     assert _h["penalty_active"] is False
     assert _h["exclude_active"] is False
+
+
+def test_m49399_knife12_m493105_small_penalize_active():
+    """★493.105 刀2（G-28）：默认（回滚开关 ON）下小流量 penalize 生效。
+
+    任务书刀2 验收「`knowledge_trust` 出现 `penalty_active=true` 与生效条数统计」。
+    """
+    from organs.brain import pulse_inner_world_knowledge as K
+    K.m49399_reset_trust_stats()
+    _h = K.m49399_knowledge_trust()
+    assert _h["policy"] == "annotate"        # 493.99 三键未被重写
+    assert _h["penalty_active"] is True      # 刀2 小流量降权已生效
+    assert isinstance(_h["penalized_total"], int)
 
 
 def test_m49399_knife11_trust_block_small():
@@ -403,6 +424,62 @@ def test_m49399_knife11_old_node_defaults_false():
     _r = K.m49399_note_trust([{"value": "旧节点"}])
     assert _r["untrusted"] == 0
     K.m49399_reset_trust_stats()
+
+
+def test_m49399_knife13_m493105_small_penalize_semantics():
+    """★493.105 刀2（G-28）：小流量 penalize 的**分值语义**（任务书刀2 验收第 2 条）。
+
+    · untrusted 且无 source_url ⇒ ×0.8；
+    · 有 source_url 的 untrusted / 可信条目 ⇒ 一分不动；
+    · 降权后按 score 重排（这里只看分值集合，不依赖顺序）。
+    """
+    from organs.brain import pulse_inner_world_knowledge as K
+
+    _rows = [
+        {"score": 1.0, "untrusted": True, "source_url": ""},            # 该降 ⇒ 0.8
+        {"score": 0.9, "untrusted": True, "source_url": "https://x"},   # 有源 ⇒ 不动
+        {"score": 0.8, "untrusted": False, "source_url": ""},           # 可信 ⇒ 不动
+    ]
+    _n = K.m493105_small_penalize(_rows, penalty=0.8, max_n=10, max_ratio=1.0)
+    assert _n == 1
+    assert sorted(r["score"] for r in _rows) == [0.8, 0.8, 0.9]
+
+
+def test_m49399_knife13_m493105_small_penalize_cap():
+    """★493.105 刀2 / ★493.107 刀3（D3）：小流量上限与零行为边界。
+
+    刀3 把 `int(len×ratio)` 改为 `max(1, int(len×ratio))`：列表非空时至少降 1 条
+    ——改前检索侧 `top_k=8` ⇒ `int(8×0.05)=0` ⇒ cap 恒 0、永不降权。
+    """
+    from organs.brain import pulse_inner_world_knowledge as K
+
+    _mk = lambda n: [{"score": 1.0, "untrusted": True, "source_url": ""}
+                     for _ in range(n)]
+    assert K.m493105_small_penalize(_mk(8), 0.8, 1, 0.05) == 1    # 刀3：改前 0
+    assert K.m493105_small_penalize(_mk(10), 0.8, 5, 0.05) == 1   # 刀3：改前 0
+    assert K.m493105_small_penalize(_mk(4), 0.8, 1, 1.0) == 1     # N=1 硬顶
+    assert K.m493105_small_penalize(_mk(20), 0.8, 5, 0.05) == 1   # int(1.0)=1
+    assert K.m493105_small_penalize([], 0.8, 1, 0.05) == 0        # 空列表
+    assert K.m493105_small_penalize(_mk(3), 0.8, 0, 1.0) == 0     # 上限 0
+
+
+def test_m49399_knife14_m493105_penalized_total_integration():
+    """★493.107 刀3（D3）：8 条 untrusted/无源命中 ⇒ 降权 ≥1 且 `penalized_total` 增长。
+
+    证明「生效」可观测，而不是只翻开关（星轨 D3：cap 恒 0 ⇒ total 恒 0 的假绿）。
+    """
+    from organs.brain import pulse_inner_world_knowledge as K
+
+    K.m49399_reset_trust_stats()
+    _before = K.m49399_knowledge_trust()["penalized_total"]
+    _rows = [{"score": 1.0, "untrusted": True, "source_url": ""}
+             for _ in range(8)]
+    _n = K.m493105_small_penalize(_rows, 0.8, 1, 0.05)   # 默认小流量参数
+    if _n:
+        K.m493105_note_penalized(_n)
+    _after = K.m49399_knowledge_trust()["penalized_total"]
+    assert _n >= 1, "8 条 untrusted/无源命中至少应降 1 条（D3 回归）"
+    assert _after - _before == _n
 
 
 # ══════════════════════════════════════════════════════════════════════

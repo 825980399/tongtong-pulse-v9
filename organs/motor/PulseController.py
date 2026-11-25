@@ -3070,6 +3070,15 @@ class PulseController(BasePulseOrgan):
                                    where="PulseController::_on_open_url.fallback_fetch",
                                    level="warning")
                     _status = "partial" if _content else "error"
+                    # ★493.104 刀4（G-38）：partial 也要落审计。
+                    #   493.98 刀5 只修了"假成功"（error/success 双写），partial（浏览器失败、
+                    #   抓取成功）仍只写 error，账本把"部分成功"记成失败。这里追加一条 partial，
+                    #   沿用既有 _write_audit 签名，不改终态语义、不扩 schema、不升 success。
+                    if _status == "partial":
+                        self._write_audit("open_url", url, "partial",
+                                          detail="browser_not_opened_content_fetched",
+                                          reason="open_failed",
+                                          source_organ="PulseController")
                     self._log(
                         LogLevel.WARNING,
                         f"[493.98 刀5] 浏览器未打开（{_status}）："

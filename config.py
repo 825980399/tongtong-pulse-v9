@@ -10159,6 +10159,42 @@ M493_TRACEMALLOC_RESIDENT_INTERVAL_SEC = 3600.0  # 采样间隔（小时级，�
 # [M493102-CFG]
 
 # ═══════════════════════════════════════════════════════════════════
+# ★493.105 刀1（G-30）：情绪/生命状态"内存与磁盘两套值" → 单源开关
+# ═══════════════════════════════════════════════════════════════════
+#   背景：health 的 emotion_state/life_state 从内存缓存读（事件订阅才更新，可能滞后），
+#   与 StateCommitter 落盘值不一致（实测 emotion 满足/0.329 vs 盘 敬畏/0.215、
+#   life 浅层活跃 vs 盘 静默）。
+#   True（默认）：health 组装处从 StateCommitter 读磁盘值（只改 health 展示，不改器官决策路径）。
+#   False：逐字回旧读法（内存缓存），仅供对比/回滚。
+M493105_STATE_SINGLE_SOURCE = True
+M493105_STATE_CONSISTENCY_RENOTIFY_SEC = 3600.0  # 状态不一致 WARNING 限频间隔（秒）
+
+# ★493.105 刀2（G-28）：知识可信度小流量 penalize 开关
+#   True（默认）：untrusted 且无 source_url 的检索条目按 KNOWLEDGE_UNTRUSTED_PENALTY 降权（小流量）。
+#   False：逐字回 annotate（零降权）。
+M493105_TRUST_PENALIZE = True
+M493105_TRUST_PENALIZE_MAX_PER_QUERY = 1     # 单次检索最多降权 N 条（小流量上限）
+M493105_TRUST_PENALIZE_MAX_RATIO = 0.05      # 降权条数占比上限 5%（与 N 条取更小）
+
+# ★493.105 刀3（G-35）：effect_verify 恢复验证 + stale 分级告警
+#   M493105_EFFECT_VERIFY_RECONCILE：True（默认）= 每日对账补记 applied 但缺 verdict 的补丁
+#     （用 reprobe_verdict + runtime_verify_result 真实信号，446 严格口径，不伪造通过）。
+#   False = 零行为变化（不挂钩子、不补记）。
+M493105_EFFECT_VERIFY_RECONCILE = True
+M493105_EFFECT_VERIFY_STALE_WARN_SEC = 86400.0    # age>24h ⇒ WARNING
+M493105_EFFECT_VERIFY_STALE_ERROR_SEC = 259200.0  # age>72h ⇒ ERROR
+M493105_EFFECT_VERIFY_STALE_RENOTIFY_SEC = 3600.0  # 同级别告警限频间隔（秒）
+# [M493105-CFG]
+
+# ★493.107 刀1（D1）：493.104 刀2/刀3 新增日志限频（快照每次心跳构建，不限频会刷屏）
+#   三处日志统一走 nucleus.alert_dedup.should_warn_content（内容 + 时间窗组合压重）：
+#     · metrics.audit_alert_summary  —— 审计告警汇总（WARNING）
+#     · metrics.audit_alert_zero     —— 零告警反向断言（INFO，内容带已核对条数）
+#     · metrics.pulse_consistency    —— pulse 口径矛盾（WARNING）
+#   600.0 = 同内容最多 10 分钟一条；0 = 逐字回「每次照打」（回滚口径）。
+M493107_LOG_RENOTIFY_SEC = 600.0
+
+# ═══════════════════════════════════════════════════════════════════
 # ★493.99 刀2（G-05）：**有头浏览器候选列表 + 探测参数**
 # ═══════════════════════════════════════════════════════════════════
 #   背景：493.98 刀6 把两处 `browser_path` 从 Chrome 改成了 Edge，

@@ -1619,6 +1619,14 @@ class PulseFramework:
                 #   挂进同一每日调度点，每日至少重建一次（run_daily_rebuild 无参签名）。
                 from tools.daily_rebuild import register_daily_rebuild_schedule
                 register_daily_rebuild_schedule()
+                # ★493.105 刀3（G-35）：effect_verify 对账补记挂进同一每日调度点。
+                #   修复 applied 但 verdicts 缺记录的欠账（reprobe_verdict +
+                #   runtime_verify_result 真实信号，446 严格口径，不伪造通过）；
+                #   开关 M493105_EFFECT_VERIFY_RECONCILE=False ⇒ 零行为（不挂钩子）。
+                from nucleus.evolution.effect_verify_health import (
+                    register_effect_verify_reconcile_schedule as _493105_reg_ev,
+                )
+                _493105_reg_ev()
                 # ★409刀2：假设对账——同一 03:00 挂点。刀1 只让假设"写下判据"，
                 #   写下 ≠ 验过；对账让到期假设真的出结论（confirmed/refuted/unknown）
                 #   并写回账本。判据探针（刀3）未装时一律落 unknown，不硬判。
