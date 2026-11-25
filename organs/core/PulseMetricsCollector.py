@@ -3396,6 +3396,14 @@ class PulseMetricsCollector(BasePulseOrgan):
                 "handled": (int(self.info_field.get_total_handled())
                             if self.info_field else 0),
                 "handled_source": "info_field.get_total_handled",
+                # ★493.115 刀2（烛微 113 R2/R3）：给 `completed` 补**作用域声明**。
+                #   `completed` 数的是「事件×订阅者」的完成投递次数（每订阅者 1 次），
+                #   与 `InfoField._total_handled`（每 handler 1 次）**同名不同源**，
+                #   硬改名会撞名（烛微 R1 已否）。故保留旧名 + 显式声明作用域，
+                #   另给 R3 语义别名 `delivered`（同值，不新增计数）。
+                "completed_scope": "per_subscriber",
+                "completed_source": "PulseCore.notify_completed",
+                "delivered": int(pulse_stats.get("total_completed", 0) or 0),
             }
             # ★493.104 刀3（G-34）：pulse 四词口径定义 + 一致性断言（只读，不改计数）。
             #   ★493.107 刀4（D4）：**口径文字与取值对齐**——取值是 `total_*`（累计），
@@ -3412,6 +3420,8 @@ class PulseMetricsCollector(BasePulseOrgan):
                 #   循环逐订阅者调用）⇒ 数的是「事件×订阅者」的投递次数，不是终态事件数。
                 #   字段名 `completed` 与 `consistency` 判据**均未动**（改名/换判据另立批）。
                 "completed": "累计（自本进程启动）事件×订阅者的完成投递次数（每订阅者 1 次；非每事件 1 次）",
+                # ★493.115 刀2（烛微 113 R2/R3）：作用域声明（与 pulse.completed_scope 同源）
+                "completed_scope": "per_subscriber（事件×订阅者；非每事件 1 次）",
                 "note": "本窗字段不可得：pulse_stats 只有累计 total_* 字段，"
                         "本窗终态完成数无法单独读取；累计与本窗两者不可混读",
             }
