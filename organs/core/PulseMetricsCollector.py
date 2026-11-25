@@ -115,6 +115,55 @@ def _m493107_suffix(suppressed: int) -> str:
     return f"（此前同内容已压掉 {suppressed} 条）" if suppressed else ""
 
 
+# ===== ★493.108 刀1（D1 补刀）：**纯时间窗**限频（完全不看 content）=====
+#  为什么单开：pulse 口径矛盾的正文带着 `completed/emitted` 两个**每拍递增**的数字，
+#  走 `should_warn_content` 时「内容永远在变」⇒ 600s 时间窗永不生效（星轨重启首拍
+#  实测 10s 一条、且无「压掉 N 条」后缀）。本组只记时间戳，判据 = `now-last >= sec`。
+#  `_m493107_throttle` 的语义**不动**（审计告警/零告警/状态不一致三处仍用它）。
+_M493108_LAST_EMIT: dict[str, float] = {}
+#: `key -> 上次放行后又被压掉的条数`（纯时间版的附注计数）
+_M493108_SUPPRESSED: dict[str, int] = {}
+
+
+def _m493108_throttle_time(key: str,
+                           renotify_sec: float | None = None) -> tuple[bool, int]:
+    """★493.108 刀1：**纯时间窗**限频。
+
+    Args:
+        key: 限频键（同一键共用一个时间戳）。
+        renotify_sec: 窗口秒数；``None`` ⇒ 读 `M493107_LOG_RENOTIFY_SEC`（默认 600）；
+            ``<=0`` ⇒ 每次都放行（回滚口径）。
+
+    Returns:
+        ``(是否放行, 上次放行后已压掉条数)``——第二个值只在放行时有意义。
+    """
+    if renotify_sec is None:
+        _v108 = None
+        try:
+            import config as _c108
+            _v108 = getattr(_c108, "M493107_LOG_RENOTIFY_SEC", None)
+        except Exception as _e_cfg108:  # noqa: BLE001
+            silent_exc(_e_cfg108,
+                       where="PulseMetricsCollector::_m493108_throttle_time:cfg",
+                       level="debug")
+        _renotify = float(600.0 if _v108 is None else _v108)
+    else:
+        _renotify = float(renotify_sec)
+    _k108 = str(key)
+    _now108 = time.time()
+    _last108 = float(_M493108_LAST_EMIT.get(_k108, 0.0))
+    if _renotify <= 0 or _now108 - _last108 >= _renotify:
+        _M493108_LAST_EMIT[_k108] = _now108
+        return True, int(_M493108_SUPPRESSED.pop(_k108, 0))
+    _M493108_SUPPRESSED[_k108] = int(_M493108_SUPPRESSED.get(_k108, 0)) + 1
+    return False, 0
+
+
+def _m493108_suffix(suppressed: int) -> str:
+    """★493.108 刀1：纯时间限频的行尾附注（不说「同内容」——内容其实每拍在变）。"""
+    return f"（此前已压掉 {suppressed} 条）" if suppressed else ""
+
+
 # ===== ★396刀2：观测面安慰剂效应收口（status 不再自报）=====
 #  `health_snapshot.json` 的 `heartbeat.status` 过去是常量串「搏动中」——它是"心跳体
 #  里写死的一句话"，不是判定结果。更要命的是写它的 `_on_heartbeat_observe` 本身由心跳
@@ -3282,13 +3331,15 @@ class PulseMetricsCollector(BasePulseOrgan):
             snapshot["pulse"]["consistency"] = {"ok": _m493104_ok,
                                                 "note": _m493104_note}
             if not _m493104_ok:
-                # ★493.107 刀1（D1）：限频——当前数据恒矛盾，不限频会常亮 WARNING。
-                _emit107, _sup107 = _m493107_throttle(
-                    "metrics.pulse_consistency", _m493104_note)
-                if _emit107:
+                # ★493.108 刀1（D1 补刀）：pulse 矛盾改「**纯时间**限频」——
+                #   正文里的 completed/emitted 每拍递增，走内容判据会被「内容一直变」
+                #   带跑（星轨重启首拍实测 10s 一条）。限频的是「重复提醒」，不是
+                #   「隐藏信息」：数字仍完整进日志正文与快照 note。
+                _emit108, _sup108 = _m493108_throttle_time("metrics.pulse_consistency")
+                if _emit108:
                     self._log(LogLevel.WARNING,
                               f"[493.104 刀3][pulse 口径矛盾] {_m493104_note}"
-                              + _m493107_suffix(_sup107))
+                              + _m493108_suffix(_sup108))
 
         # 系统级：信息场统计
         if self.info_field:
