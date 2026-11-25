@@ -4,12 +4,12 @@
     "purpose": "登记 config.py 中全部 ENABLE_M49* 开关；只登记不改值。",
     "generated_at": "2026-11-24",
     "source": "config.py",
-    "total": 85,
+    "total": 87,
     "false_count": 22,
-    "true_count": 61,
-    "non_bool_count": 2,
+    "true_count": 62,
+    "non_bool_count": 3,
     "review_policy": "安全默认保留(False) 90 天复核；灰度待验证(False) 30 天复核；创意/软伤默认关(False) 30 天无开启计划标记 dormant；已启用(True) 30 天复核。",
-    "note": "introduced_at 为按批次估算值，精确引入日期以各批次交付报告为准；本表不改任何开关值。其中 2 项为数值型配置（M493107_LOG_RENOTIFY_SEC=600.0 / M493108_GEN_DEDUP_WINDOW_SEC=604800.0），不计入 true/false 布尔计数（true+false=83，total=85）。"
+    "note": "introduced_at 为按批次估算值，精确引入日期以各批次交付报告为准；本表不改任何开关值。其中 3 项为数值型配置（M493107_LOG_RENOTIFY_SEC=600.0 / M493108_GEN_DEDUP_WINDOW_SEC=604800.0 / M493112_DRAIN_MAX_PER_SEC=200），不计入 true/false 布尔计数（true+false=84，total=87）。"
   },
   "switches": [
     {
@@ -1285,6 +1285,36 @@
       "owner": "星轨",
       "rollback": "设 0 ⇒ 窗口外/全放行",
       "evidence": "config.py:10201",
+      "status": "active"
+    },
+    {
+      "name": "M493112_DRAIN_REDACT",
+      "batch": "493.112",
+      "kind": "observability",
+      "purpose": "subprocess drain 落盘前脱敏（URL query 值 / sk- 密钥 / Bearer token / 盘符用户名路径；保留键名抹值）；False ⇒ 原样落盘、redacted 恒 0",
+      "default": true,
+      "current": true,
+      "introduced_at": "2026-11-25",
+      "review_at": "2026-12-25",
+      "expire_at": null,
+      "owner": "星轨",
+      "rollback": "设 False ⇒ 原样落盘（恢复改前行为）",
+      "evidence": "config.py:10208",
+      "status": "active"
+    },
+    {
+      "name": "M493112_DRAIN_MAX_PER_SEC",
+      "batch": "493.112",
+      "kind": "observability",
+      "purpose": "subprocess drain 每秒落盘上限（超出即丢该行 + dropped 计数）；0/负 ⇒ 不限",
+      "default": 200,
+      "current": 200,
+      "introduced_at": "2026-11-25",
+      "review_at": "2026-12-25",
+      "expire_at": null,
+      "owner": "星轨",
+      "rollback": "设 0 ⇒ 不限流（恢复改前行为）",
+      "evidence": "config.py:10209",
       "status": "active"
     }
   ]

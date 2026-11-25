@@ -10200,6 +10200,14 @@ M493107_LOG_RENOTIFY_SEC = 600.0
 M493108_GEN_DEDUP_ENABLED = True
 M493108_GEN_DEDUP_WINDOW_SEC = 604800.0   # 7 天（秒）；<=0 ⇒ 全放行
 
+# ★493.112 刀1（H2S-10 洞鉴 §4.9 前置②③④）：subprocess drain 脱敏 / 限流 / 计数
+#   ② 落盘前脱敏：URL query 值 / `sk-` 密钥 / `Bearer` token / 盘符用户名路径
+#      （保留键名抹值）；False ⇒ 原样落盘（回滚口径，redacted 恒 0）。
+#   ③ 每秒落盘上限：超出即丢该行（不写盘）+ `dropped` 计数；<=0 ⇒ 不限。
+#   ④ `dropped` / `redacted` 进 `get_drain_stats()["pipes"][*]`（旧字段不动）。
+M493112_DRAIN_REDACT = True
+M493112_DRAIN_MAX_PER_SEC = 200
+
 # ★493.110 刀2（G-36-N1）：DNS 熔断**冷却 / half-open / 指数退避**参数（恒开，不新增开关）
 #   病因：改前「同 host 累计 3 次解析失败 ⇒ 本进程内永久拒绝」——熔断后不再解析，
 #   而清计数只在「解析成功」分支 ⇒ 死锁，只有重启能恢复（实测 14 次 dns_circuit_open）。

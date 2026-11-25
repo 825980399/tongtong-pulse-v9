@@ -530,7 +530,11 @@ class ReasoningExperience(SilentLogMixin):
                 for exp in self._experiences:
                     exp_features = exp.get("features", {})
                     if self._calculate_feature_similarity(features, exp_features) >= 0.85:
-                        if source == "remote_api" and exp.get("source", "") in ("local", "remote_api") or source == "remote_api_confirmed":
+                        # ★493.112 刀2（E-1）：显式括号加固可读性 —— `and` 优先级本就高于
+                        #   `or`，此处**零行为变更**（改前改后真值表逐项一致）。
+                        if ((source == "remote_api"
+                             and exp.get("source", "") in ("local", "remote_api"))
+                                or source == "remote_api_confirmed"):
                             exp["source"] = "remote_api_confirmed"
                             exp["derivation_type"] = derivation_type
                             exp["timestamp"] = time.time()
