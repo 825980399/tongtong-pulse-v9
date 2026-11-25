@@ -172,16 +172,16 @@ class BridgeEncoder:
         #   改前：握手读一行后**再也不读 PIPE** ⇒ ① 管道写满会让 sidecar 阻塞；
         #   ② 崩溃时 stdout 里的诊断永久丢失。
         #   现在起 daemon drain 线程，把**后续内容**追加到有界文件
-        #   （单次 ≤4KB、1MB 轮转到 `.1`）。`first_line_consumed=True`
-        #   表示握手已消费第一行，drain 从第二行开始。
+        #   （单次 ≤4KB、1MB 轮转到 `.1`）。
+        #   ★493.114 刀5（B）：`start_drain` 已删「首行跳过」参数——
+        #   它只采**调用方 readline 之后**的剩余内容，不做首行跳过（本处握手已消费首行）。
         try:
             from nucleus import subprocess_drain as _drain96
             _drain96.start_drain(
                 getattr(self._proc, "stdout", None),
                 "encoder.stdout",
                 os.path.join(os.path.dirname(self._err_log),
-                             "encoder_sidecar_out.log"),
-                first_line_consumed=True)
+                             "encoder_sidecar_out.log"))
         except Exception as _e_d96:  # noqa: BLE001
             silent_exc(_e_d96, where="bridge_encoder::spawn.drain",
                        level="debug")

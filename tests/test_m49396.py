@@ -547,8 +547,7 @@ def test_m49396_knife6_drains_to_file(tmp_path):
     _p = str(tmp_path / "out.log")
     _r, _w = os.pipe()
     _rf = os.fdopen(_r, "r", encoding="utf-8", errors="replace")
-    _t = _d.start_drain(_rf, "probe.stdout", _p, max_bytes=4096,
-                        first_line_consumed=True)
+    _t = _d.start_drain(_rf, "probe.stdout", _p, max_bytes=4096)
     assert _t is not None
     os.write(_w, b"lineA\nlineB\n")
     os.close(_w)
@@ -567,8 +566,7 @@ def test_m49396_knife6_rotation_bounded(tmp_path):
     _p = str(tmp_path / "rot.log")
     _r, _w = os.pipe()
     _rf = os.fdopen(_r, "r", encoding="utf-8", errors="replace")
-    _t = _d.start_drain(_rf, "probe.rot", _p, max_bytes=200,
-                        first_line_consumed=True)
+    _t = _d.start_drain(_rf, "probe.rot", _p, max_bytes=200)
     # 注意：`_write_bounded` 是**写前**检查轮转 ⇒ 要写到**超过** max_bytes
     # 之后的**下一次写**才轮转。三行 90B 足够跨过 200B。
     os.write(_w, (("x" * 90 + "\n") * 3).encode())
@@ -607,7 +605,8 @@ def test_m49396_knife6_wired_in_bridge_encoder():
     _s = _read("nucleus/semantic/bridge_encoder.py")
     assert "subprocess_drain" in _s
     assert "encoder.stdout" in _s
-    assert "first_line_consumed=True" in _s
+    # ★493.114 刀5（B）：「首行跳过」参数已删 ⇒ 改断言真实接线语句本身
+    assert "_drain96.start_drain(" in _s
 
 
 def test_m49396_knife6_sensory_stdout_dumped():

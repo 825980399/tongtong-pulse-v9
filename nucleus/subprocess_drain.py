@@ -151,16 +151,18 @@ def _write_bounded(path: str, text: str, max_bytes: int) -> None:
 
 
 def start_drain(pipe, name: str, log_path: str,
-                max_bytes: int = _DEFAULT_MAX_BYTES,
-                first_line_consumed: bool = False):
+                max_bytes: int = _DEFAULT_MAX_BYTES):
     """★493.96 刀6：为子进程的 `stdout`/`stderr` 管道起有界 drain 线程。
 
     参数：
       · `pipe`：`subprocess.PIPE` 对应的 file object（可为 None）；
       · `name`：统计用的名字（`encoder.stdout` / `sensory.stderr`）；
-      · `log_path`：追加落到哪个文件；
-      · `first_line_consumed`：**握手已读过第一行**时传 True
-        （本函数不会再读第一行，只消费后续内容）。
+      · `log_path`：追加落到哪个文件。
+
+    ★493.114 刀5（B 方案）：**只采握手之后的内容，不做首行跳过**（调用方自行保证）。
+      原「首行跳过」参数在 493.96 实现里**从未被使用**（`_loop` 直接 `readline()`），
+      是纯语义债；全仓唯一调用点行为已正确 ⇒ 直接删参数，
+      比"落实逻辑 + 双改调用方"风险小。
 
     返回线程对象；开关关 / pipe 为 None ⇒ 返回 None（调用方保持原状）。
     """
