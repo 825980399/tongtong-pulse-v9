@@ -2035,5 +2035,60 @@
   "has_log": false,
   "has_reraise": false,
   "reason": "493.91 刀1：`_TeeStream._tee` 是 print 第二通道的热路径，**任何异常都必须吞**（print 绝不能因 tee 报错），且**绝不能回调 silent_exc**（silent_exc 会写日志 → 又走 tee → 无限递归）。这是任务书刀1「防递归（硬门槛）」的组成部分。"
+ },
+ {
+  "path": "tools/m493105_outbound_gate_reconcile.py",
+  "qualname": "_wildcard_match",
+  "nth": 0,
+  "sha16": "4703ac8cedffb780",
+  "tname": "re.error",
+  "kind": "ret",
+  "has_log": false,
+  "has_reraise": false,
+  "reason": "493.105 刀6（只读对账脚本）：通配 pattern 非法 ⇒ 当作「不匹配」返回 False。对账脚本不能因一条坏 pattern 崩掉，且本脚本零写盘（唯一 json.dumps 是 print 到 stdout）"
+ },
+ {
+  "path": "tools/m493105_outbound_gate_reconcile.py",
+  "qualname": "gate_a_domain",
+  "nth": 0,
+  "sha16": "0719df817ca7be88",
+  "tname": "ValueError",
+  "kind": "ret",
+  "has_log": false,
+  "has_reraise": false,
+  "reason": "493.105 刀6（只读对账脚本）：域名/URL 解析失败（ValueError）⇒ 返回 None 表示「该条不可判」，由上层落进不可判桶；不许把解析失败冒充成「不在域内」"
+ },
+ {
+  "path": "tools/m493105_outbound_gate_reconcile.py",
+  "qualname": "gate_c_outbound_static",
+  "nth": 0,
+  "sha16": "e7ca63e0be094fe7",
+  "tname": "Exception",
+  "kind": "ret",
+  "has_log": false,
+  "has_reraise": false,
+  "reason": "493.105 刀6（只读对账脚本）：静态出口扫描单条记录解析异常 ⇒ 返回不可判桶的默认结构（不中断整轮扫描、不写盘）。对账工具的单条坏数据不应拖垮全量对账"
+ },
+ {
+  "path": "tools/m493105_outbound_gate_reconcile.py",
+  "qualname": "gate_d_fetch_static",
+  "nth": 0,
+  "sha16": "e7ca63e0be094fe7",
+  "tname": "Exception",
+  "kind": "ret",
+  "has_log": false,
+  "has_reraise": false,
+  "reason": "493.105 刀6（只读对账脚本）：fetch 静态登记扫描单条记录异常 ⇒ 同上，返回不可判默认结构，保持对账可跑完"
+ },
+ {
+  "path": "tools/m493107_dispose_o3_candidate.py",
+  "qualname": "main",
+  "nth": 0,
+  "sha16": "752ef7691faec52f",
+  "tname": "Exception",
+  "kind": "assign",
+  "has_log": false,
+  "has_reraise": false,
+  "reason": "493.107 刀5：`update_pending` 抛异常时捕获后**立即 print 结构化 JSON**（ok=false + why + 双备份路径）并 return 1 —— 不是静默：处置工具失败必须把还原线索打到 stdout；AST 判 assign（`_up = ...` 在 try 体内）属指纹误判"
  }
 ]
