@@ -227,6 +227,28 @@ def _m493110_gate_label(path: str | None = None) -> str:
     return _label
 
 
+# ===== ★493.114 刀1（S-1）：链路「为什么没发」的**静态标注** =====
+#   红线：**不许探测硬件**（不 import cv2 / PulseEyes / psutil，不读设备）。
+#   这里只是「这条链通常因为什么原因不发」的声明，供人读，**不参与 status 判据**。
+#   取值域（六类）：no_camera / no_dialogue_input / no_input / no_dispatch /
+#                   hardware_absent / idle
+_M493114_LINK_REASONS = {
+    "eye_to_visual":         "no_camera",          # 3.14t 无 cv2，视觉走感官桥按需取景
+    "visual_to_chat":        "no_camera",          # 上游无帧 ⇒ 无 presence
+    "chat_to_mouth":         "no_dialogue_input",  # PulseLung 仅 is_dialogue 分支发 speak
+    "ears_to_interest":      "hardware_absent",    # 生产端在 hardware/robot_body 驱动，硬件不在
+    "touch_to_health":       "idle",               # 硬件快照，条件触发
+    "cortex_to_knowledge":   "idle",               # 知识融合，条件触发
+    "reflection_to_self":    "idle",               # 自我愿景/反思，条件触发
+    "inference_to_cortex":   "no_input",           # 无推理请求
+    "emotion_to_expression": "idle",               # 激素检测，条件触发
+    "mouth_to_chat":         "idle",               # 嘴巴回执，条件触发
+    "code_to_sandbox":       "no_dispatch",        # 无代码执行任务
+    "consent_to_decision":   "no_dispatch",        # 无新提议入队
+    "controller_to_web":     "idle",               # 联网动作，条件触发
+}
+
+
 # ===== ★396刀2：观测面安慰剂效应收口（status 不再自报）=====
 #  `health_snapshot.json` 的 `heartbeat.status` 过去是常量串「搏动中」——它是"心跳体
 #  里写死的一句话"，不是判定结果。更要命的是写它的 `_on_heartbeat_observe` 本身由心跳
@@ -1208,6 +1230,9 @@ class PulseMetricsCollector(BasePulseOrgan):
         self._m403_tier_dirty: bool = False
         # ★403刀3：上一次快照时刻（纳秒），用于取"两次心跳之间"的事件名
         self._m403_prev_snap_ns: int = 0
+        # ★493.114 刀1（S-1）：本进程内每事件「最后一次有增量的时刻」
+        #   （重启归零，诚实口径；**不落盘**，因为它是进程内观测量）
+        self._m493114_last_emit_ts: dict[str, float] = {}
 
         # ===== ★417刀1：异步观测 worker 的实例状态 =====
         #  `_m417_ready` 是**瘦身实例的闸门**：单测常用 `__new__` 手搓采集器
@@ -4349,6 +4374,11 @@ class PulseMetricsCollector(BasePulseOrgan):
             #   `tools/m493110_check_link_status_breadth.py` → `data/reports/m493110_event_subscriber_map.json`。
             #   ┌ 类   ├ 链路 ──────────────── ├ 事件 ─────────────────────── └ 实测订阅者（节选）
             #   ├ 感知 ├ ears_to_interest      ├ ears.heard                  └ 兴趣模型/风险感知
+            #   ★493.114 刀2（S-2）：EarEvent.HEARD **有生产端** —— 在
+            #   `hardware/robot_body/robot_body_driver.py:110-126` 的
+            #   `_on_speech_recognized`（`pulse_core.emit(event_type=EarEvent.HEARD)`）。
+            #   当前为 0 是**机器人体硬件未接入**，不是代码缺生产端
+            #   （烛微 113 原判"真死"已被星轨核验修正）。
             #   ├ 感知 ├ touch_to_health       ├ touch.hardware_snapshot     └ 健康监控/双腿/控制器/能量代谢/设备管理器
             #   ├ 认知 ├ cortex_to_knowledge   ├ knowledge.fused             └ PulseCortex/大脑皮层/内在世界
             #   ├ 认知 ├ reflection_to_self    ├ reflection.insight          └ 自我认知/潜意识/肝/…（13）
@@ -4397,7 +4427,10 @@ class PulseMetricsCollector(BasePulseOrgan):
                         event_subscribers[et] = []
                     event_subscribers[et].append(organ_name)
 
-            for link in links.values():
+            # ★493.114 刀1（S-1）：**必须是 items()** —— 下面要拿链路名查 `_M493114_LINK_REASONS`。
+            #   循环体内**没有**任何 `links[...]` 反向引用 / 下标依赖 ⇒ 改成 items() 安全
+            #   （逐条核对见 493.114 交付报告「三问」第 1 问）。
+            for _m493114_name, link in links.items():
                 event = link["event"]
                 subscribers = event_subscribers.get(event, [])
                 expected_receiver = link["receiver"]
@@ -4411,6 +4444,14 @@ class PulseMetricsCollector(BasePulseOrgan):
                 link["emitted_total"] = _m109_total
                 link["emitted_delta"] = _m109_delta
                 link["matched"] = len(subscribers)
+                # ★493.114 刀1（S-1）：给每条链标注「不发的原因」与「本进程内最后一次真发时刻」。
+                #   `reason` 是**静态声明**（见 _M493114_LINK_REASONS），**不参与 status 判据**；
+                #   `last_emit_at = 0.0` 表示**本进程内从未发过**（不是「很久以前」）。
+                link["reason"] = _M493114_LINK_REASONS.get(_m493114_name, "idle")
+                if _m109_delta > 0:
+                    self._m493114_last_emit_ts[_m109_et] = time.time()
+                link["last_emit_at"] = round(
+                    float(self._m493114_last_emit_ts.get(_m109_et, 0.0) or 0.0), 1)
                 # ★T3：别名感知匹配（关闭时回旧行为）
                 if self._m50_subscriber_matches(expected_receiver, subscribers):
                     # ★493.109 刀1：有订阅但本拍零发射 ⇒ declared_only（不冒充 connected）
