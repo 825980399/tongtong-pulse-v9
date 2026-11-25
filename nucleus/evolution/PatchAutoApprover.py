@@ -650,6 +650,11 @@ class EvolutionEffectivenessMonitor:
         with self._lock:
             _n = len(self._rounds)
             _avg = round(sum(x.get("fix_rate", 0.0) for x in self._rounds) / _n, 4) if _n else 0.0
+            # ★493.109 刀4：`last` 段附加吞吐/转速（**不改 `_rounds` 本体**，
+            #   只在输出时合并；`_save()` 走本函数 ⇒ 落盘即带新字段）。
+            _m493109_last = dict(self._rounds[-1]) if self._rounds else None
+            if _m493109_last is not None:
+                _m493109_last.update(self._m493109_throughput())
             return {
                 "rounds": _n,
                 "avg_fix_rate": _avg,
@@ -663,7 +668,11 @@ class EvolutionEffectivenessMonitor:
                 "degrade_count": self._degrade_count,
                 # ★493.98 刀21（A-01）：**累计质量**（与「本轮修复率」分栏，禁用单一名词）
                 "ledger_quality": self.ledger_quality(),
-                "last": self._rounds[-1] if self._rounds else None,
+                # ★493.109 刀3（烛微 #6）：账本口径**并列段**（旧段一字不动）。
+                #   为什么另起一段而不混进 `ledger_quality`：后者是 `_rounds` 自报口径，
+                #   两个 `applied_total` 同名不同义，混在一起就是 G42-A1 的成因。
+                "ledger_quality_history": self._ledger_quality_from_history(),
+                "last": _m493109_last,
                 "history": list(self._rounds[-50:]),
             }
 
@@ -724,6 +733,166 @@ class EvolutionEffectivenessMonitor:
                 "note": ("本轮修复率与累计质量是**两栏**（小林拍板④）；"
                          "problem_fixed_true 需人工复核账本，本批未接（不编造）"),
             }
+
+    def _ledger_quality_from_history(self) -> dict[str, Any]:
+        """★493.109 刀3（烛微 #6）：从**真实账本** `patch_history.json` 算**并列口径**。
+
+        与 `ledger_quality()`（`_rounds` 自报口径，任务书写作 `_ledger_quality()` 为笔误）
+        **并列输出**，不回填旧字段。
+        两个 `applied_total` 同名不同义，必须分栏：
+
+        | 字段 | 含义 |
+        |---|---|
+        | `applied_total_history` | `applied_at` 非空的条数 |
+        | `problem_fixed_true_history` | applied 且 `problem_fixed is True` |
+        | `problem_fixed_false_history` | applied 且 `problem_fixed is False` |
+        | `problem_fixed_known_history` | true + false（有明确判定者） |
+        | `problem_fixed_true_all` | 全量 `problem_fixed is True`（含未 applied，单列示出） |
+        | `quality_on_applied_history` | true / applied |
+        | `quality_on_known_history` | true / known |
+
+        读不到文件 / JSON 坏 ⇒ **全部 None** + `note` 写明，**不编 0**。
+        """
+        # 路径从仓库根派生（`data/patches/patch_history.json`），不硬编码绝对路径。
+        # 注意：本类的 `_base_dir` 是 `data/metrics`（指标目录），**不是** patches 目录。
+        _hist_path = os.path.join(_project_root(), "data", "patches", "patch_history.json")
+        _base: dict[str, Any] = {
+            "applied_total_history": None,
+            "problem_fixed_true_history": None,
+            "problem_fixed_false_history": None,
+            "problem_fixed_known_history": None,
+            "problem_fixed_true_all": None,
+            "quality_on_applied_history": None,
+            "quality_on_known_history": None,
+            "source": "patch_history.json",
+            "note": "",
+        }
+        _rows = None
+        try:
+            if os.path.isfile(_hist_path):
+                _doc = safe_read_json(_hist_path, default=None)
+                if isinstance(_doc, list):
+                    _rows = _doc
+                elif isinstance(_doc, dict):
+                    _rows = _doc.get("patches")
+        except (OSError, ValueError) as _e_read:  # noqa: BLE001
+            silent_exc(_e_read,
+                       where="PatchAutoApprover::_ledger_quality_from_history.read",
+                       level="warning")
+            _rows = None
+        if not isinstance(_rows, list):
+            _base["source"] = "patch_history.json:unreadable"
+            _base["note"] = "patch_history 不可读（缺失或 JSON 坏）⇒ 全部 None，不编 0"
+            return _base
+
+        _applied = 0
+        _true = 0
+        _false = 0
+        _all_true = 0
+        for _r in _rows:
+            if not isinstance(_r, dict):
+                continue
+            if _r.get("problem_fixed") is True:
+                _all_true += 1
+            if _r.get("applied_at") in (None, "", 0):
+                continue
+            _applied += 1
+            _pf = _r.get("problem_fixed")
+            if _pf is True:
+                _true += 1
+            elif _pf is False:
+                _false += 1
+        _known = _true + _false
+        _base.update({
+            "applied_total_history": _applied,
+            "problem_fixed_true_history": _true,
+            "problem_fixed_false_history": _false,
+            "problem_fixed_known_history": _known,
+            "problem_fixed_true_all": _all_true,
+            "quality_on_applied_history": (
+                round(_true / _applied, 3) if _applied else None),
+            "quality_on_known_history": (
+                round(_true / _known, 3) if _known else None),
+            "source": "patch_history.json",
+            "note": ("applied 口径看「应用后真修好比例」；known 口径看「有明确判定者的修复率」；"
+                     "problem_fixed_true_all 含未 applied 条目，不许当 applied 精度"),
+        })
+        return _base
+
+    def _m493109_history_rows(self) -> list:
+        """★493.109 刀4：读 `patch_history.json`（只读；缺失/坏 ⇒ `[]`）。"""
+        _p = os.path.join(_project_root(), "data", "patches", "patch_history.json")
+        try:
+            if not os.path.isfile(_p):
+                return []
+            _doc = safe_read_json(_p, default=None)
+            if isinstance(_doc, list):
+                return _doc
+            if isinstance(_doc, dict) and isinstance(_doc.get("patches"), list):
+                return _doc["patches"]
+        except (OSError, ValueError) as _e_read4:  # noqa: BLE001
+            silent_exc(_e_read4,
+                       where="EvolutionEffectivenessMonitor::_m493109_history_rows",
+                       level="warning")
+        return []
+
+    def _m493109_throughput(self, now: float | None = None) -> dict[str, Any]:
+        """★493.109 刀4（烛微 #7）：**吞吐 / 转速**（只读算，不写盘）。
+
+        · `apply_throughput_24h`：`applied_at ∈ [now-86400, now]` 的条数（整数）；
+          **无样本 = 0 条/天**（这是真值，不是"缺数据"）。
+        · `gate_to_apply_p50`：`applied_at - approved_at` 的 p50（秒，1 位小数）；
+          **样本为 0 ⇒ `None`** + `gate_to_apply_note="N/A（无样本）"`
+          （`null` 与 `0` 是两件事，不许把无样本写成 0）。
+        """
+        _now = float(now if now is not None else time.time())
+        _rows = self._m493109_history_rows()
+        _lo = _now - 86400.0
+        _applied_24 = 0
+        _deltas: list[float] = []
+        for _r in _rows:
+            if not isinstance(_r, dict):
+                continue
+            _at = _r.get("applied_at")
+            if _at in (None, "", 0):
+                continue
+            try:
+                _atf = float(_at)
+            except (TypeError, ValueError) as _e_ts:  # noqa: BLE001
+                silent_exc(_e_ts,
+                           where="EvolutionEffectivenessMonitor::_m493109_throughput:applied_at",
+                           level="debug")
+                continue
+            if _lo <= _atf <= _now:
+                _applied_24 += 1
+            _ap = _r.get("approved_at")
+            if _ap in (None, "", 0):
+                continue
+            try:
+                _apf = float(_ap)
+            except (TypeError, ValueError) as _e_ts2:  # noqa: BLE001
+                silent_exc(_e_ts2,
+                           where="EvolutionEffectivenessMonitor::_m493109_throughput:approved_at",
+                           level="debug")
+                continue
+            _deltas.append(_atf - _apf)
+        _p50 = None
+        _note = ""
+        if _deltas:
+            _deltas.sort()
+            _n = len(_deltas)
+            _mid = _n // 2
+            _p50 = (round(_deltas[_mid], 1) if _n % 2
+                    else round((_deltas[_mid - 1] + _deltas[_mid]) / 2.0, 1))
+        else:
+            _note = "N/A（无样本）"
+        return {
+            "apply_throughput_24h": int(_applied_24),
+            "gate_to_apply_p50": _p50,
+            "gate_to_apply_note": _note,
+            "gate_to_apply_samples": len(_deltas),
+            "throughput_source": "patch_history.json",
+        }
 
     def is_degraded(self) -> bool:
         """★493.40 刀3（Q7）：是否因连续零修复触发降频（只影响调度频率，不影响答案）。"""
