@@ -5429,6 +5429,17 @@ def main():
         except Exception as _se406:
             silent_exc(_se406, "main.py:3378", level="debug")
 
+        # ★493.111 刀3d：崩溃取证落盘（append `logs/exit_reason.jsonl`）。
+        #   **不用 atexit**（本框架走 os._exit，atexit 永不执行）；失败绝不影响退出。
+        try:
+            from nucleus.observability import crash_forensics as _cf111d
+            _cf111d.write_exit_reason(
+                "uncaught_exception",
+                exc_type=exc_type.__name__,
+                exc_msg=str(exc_value)[:500])
+        except Exception as _e111d:  # noqa: BLE001
+            silent_exc(_e111d, "main.py:493111 刀3d crash_hook", level="debug")
+
     sys.excepthook = _crash_hook
     threading.excepthook = lambda args: _crash_hook(
         args.exc_type, args.exc_value, args.exc_traceback)
@@ -5451,6 +5462,16 @@ def main():
 
     # 启动框架
     framework.start()
+
+    # ★493.111 刀3c：标注**上次退出原因**（系统事件 1074/6008/6006→6005）。
+    #   只打一行 INFO，不落新文件；取不到/超时/非 Windows ⇒ 「未知」（**不许猜**）。
+    try:
+        from nucleus.observability import crash_forensics as _cf111c
+        _lbl111c, _src111c, _det111c = _cf111c.last_exit_reason()
+        logging.getLogger("pulse").info(
+            "[493.111 刀3c] %s（来源=%s %s）", _lbl111c, _src111c, _det111c)
+    except Exception as _e111c:  # noqa: BLE001
+        silent_exc(_e111c, "main.py:493111 刀3c last_exit_reason", level="debug")
 
     # ★437刀2：历史备份清理（.bak / .bak.N / .trim.bak）—— 延迟 20s 的低优先级守护线程。
     #   为什么延迟：启动窗口内 L0/L1 池在建、语义模型在加载，不要这时候抢 IO。
@@ -5705,6 +5726,7 @@ def main():
         _last = 0
         _stall = 0
         _grace = time.time() + 25  # 启动宽限 25s
+        _m111_rss_ts = 0.0         # ★493.111 刀3b：上次 RSS 告警时间（同档 300s 节流）
         while not exit_requested:
             _ctrl = getattr(_lv_fw, "controller", None)
             if _ctrl is not None and hasattr(_ctrl, "wait_heartbeat_pulse"):
@@ -5713,6 +5735,32 @@ def main():
                 time.sleep(10)
             if time.time() < _grace:
                 continue
+            # ★493.111 刀3b：RSS 两级水位（7000 警戒 / 7500 高水位，同档 300s 节流）。
+            #   **绝不 kill / restart / gc.collect()**，只 WARNING；失败不阻断循环。
+            #   挂在既有 10s 循环里，不新起线程。
+            try:
+                from nucleus.observability import crash_forensics as _cf111b
+                import psutil as _ps111b
+                _rss111b = _ps111b.Process().memory_info().rss / (1024.0 * 1024.0)
+                _wm111b = _cf111b.rss_watermark(_rss111b, _m111_rss_ts)
+                if _wm111b["emit"]:
+                    _tail111b = ""
+                    try:
+                        _top111b = _cf111b.top_memory_organs(20)
+                        _rows111b = _top111b.get("rows") or []
+                        if _rows111b:
+                            _tail111b = " | top:" + ",".join(
+                                "%s=%.0fMB" % (_r["organ"], _r["mb"])
+                                for _r in _rows111b)
+                            _tail111b += ("（memory_by_organ 覆盖率低，"
+                                          "不能当归因）")
+                    except Exception as _e111b_top:  # noqa: BLE001
+                        silent_exc(_e111b_top, "main.py:493111 刀3b top_memory",
+                                   level="debug")
+                    logging.getLogger("pulse").warning(_wm111b["text"] + _tail111b)
+                    _m111_rss_ts = time.time()
+            except Exception as _e111b:  # noqa: BLE001
+                silent_exc(_e111b, "main.py:493111 刀3b RSS水位", level="debug")
             try:
                 _inf = getattr(_lv_fw, "info_field", None)
                 _getter = getattr(_inf, "get_total_handled", None)
@@ -6249,6 +6297,12 @@ def main():
         except Exception as _se:
             silent_exc(_se, "main.py:3795 flush_queue_logs", level="debug")
         print("[框架] [INFO] 进程退出")
+        # ★493.111 刀3d：正常退出取证（`os._exit` 前最后一行；atexit 不执行，见上）
+        try:
+            from nucleus.observability import crash_forensics as _cf111d2
+            _cf111d2.write_exit_reason("normal_exit")
+        except Exception as _e111d2:  # noqa: BLE001
+            silent_exc(_e111d2, "main.py:493111 刀3d normal_exit", level="debug")
         os._exit(0)
         sys.exit(0)
 
@@ -6258,6 +6312,14 @@ if __name__ == "__main__":
     _os.environ.setdefault("OPENCV_FFMPEG_LOGLEVEL", "-8")
     # ★404刀4①：窗口标题带 pid 与启动时刻 —— 自重启后新窗口一眼能和残留旧窗口区分开
     _set_console_title()
+    # ★493.111 刀3a：崩溃前日志尾巴 —— **必须在日志系统初始化之前**
+    #   （`main()` 里 `PulseFramework()`/`framework.start()` 才打开 `logs/pulse.log`，
+    #    晚于此处拿到的是本进程的空文件）。只读源文件，失败不阻断启动。
+    try:
+        from nucleus.observability import crash_forensics as _cf111a
+        _cf111a.preserve_prev_log_tail()
+    except Exception as _e111a:  # noqa: BLE001
+        silent_exc(_e111a, "main.py:493111 刀3a pulse_prev_tail", level="debug")
     main()
 # _m49_t1_legs_done
 # _m49_t2_wire_done
