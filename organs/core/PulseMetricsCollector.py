@@ -3999,6 +3999,9 @@ class PulseMetricsCollector(BasePulseOrgan):
                 "lines_total": _lines499,
                 "bytes_total": _bytes499,
                 "errors_total": _errs499,
+                # ★493.114 刀4a：脱敏开关/限流上限上快照
+                #   （493.112 已实现 `get_drain_stats()["redact"]`，但当时**没有出口**）
+                "redact": dict(_d499.get("redact") or {}),
             }
         except Exception as _e_dr499:  # noqa: BLE001
             silent_exc(
@@ -4009,6 +4012,8 @@ class PulseMetricsCollector(BasePulseOrgan):
                 "enabled": False, "state": "unavailable", "pipes": {},
                 "live": [], "lines_total": 0, "bytes_total": 0,
                 "errors_total": 0,
+                # ★493.114 刀4a：兜底分支同样保持 `redact` 键（结构一致，不填假值）
+                "redact": {},
             }
 
         # ★493.99 刀11（G-07）：**知识信任观测**（annotate 起步，纯观测）。
