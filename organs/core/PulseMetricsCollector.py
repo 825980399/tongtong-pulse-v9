@@ -13,16 +13,21 @@ PulseMetricsCollector —— 多层级指标采集器 · 运行态可观测性�
 
 import json
 import os
+import re
 import sys
 
 from nucleus.const import (
     ChatEvent,
+    ConsentEvent,
     ControllerEvent,
+    EarEvent,
     EnergyEvent,
     Event,
     EyeEvent,
+    InferenceEvent,
     KnowledgeEvent,
     LogLevel,
+    MotorEvent,
     MouthEvent,
     PersonaEvent,
     ReflectionEvent,
@@ -162,6 +167,64 @@ def _m493108_throttle_time(key: str,
 def _m493108_suffix(suppressed: int) -> str:
     """★493.108 刀1：纯时间限频的行尾附注（不说「同内容」——内容其实每拍在变）。"""
     return f"（此前已压掉 {suppressed} 条）" if suppressed else ""
+
+
+# ===== ★493.110 刀4（烛微 #12）：控制台显式写「6/7，不是七步全过」=====
+#  现状：`self_inspector.py` 已把「6/7 步达成」写进 `official_verdict.json.official_reason`，
+#  但控制台的 `[可观测] 脉冲 ...` 与人体 UI 都不显示闸门结论 ⇒ 运维只看脉冲数。
+#  本处**只读** `official_verdict.json`（不重算、不改判定），步数**全部从
+#  `official_reason` 解析**——绝不硬编码 6/7（步数变化不失真）。
+_M493110_GATE_CACHE: dict = {"ts": 0.0, "label": ""}
+_M493110_GATE_TTL_S = 60.0
+
+
+def _m493110_gate_label(path: str | None = None) -> str:
+    """返回闸门短标签（供控制台/人体 UI 行尾拼）。
+
+    · `verdict=OPEN` 且 reason 含 `n/m 步` ⇒ `gate=OPEN 6/7（⑦未判）`（n<m 时附未判步骤）；
+    · `verdict=UNAVAILABLE` / `NOT_RUN` / `CLOSED` ⇒ 只报 verdict，**不冒充 OPEN/PASS**；
+    · 文件缺失/不可读 ⇒ `gate=ABSENT`。
+
+    Args:
+        path: 显式路径（自测注入）；None ⇒ 生产 `data/reports/gate/official_verdict.json`。
+    """
+    _now = time.time()
+    _cache_key = str(path or "")
+    if (_now - float(_M493110_GATE_CACHE.get("ts") or 0.0) < _M493110_GATE_TTL_S
+            and _M493110_GATE_CACHE.get("key") == _cache_key):
+        return str(_M493110_GATE_CACHE.get("label") or "")
+    _label = "gate=ABSENT"
+    try:
+        _p = path or os.path.join(
+            os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__)))),
+            "data", "reports", "gate", "official_verdict.json")
+        if os.path.isfile(_p):
+            with open(_p, encoding="utf-8") as _f:
+                _d = json.load(_f) or {}
+            _v = str((_d or {}).get("official_verdict") or "").strip().upper()
+            if _v == "OPEN":
+                _label = "gate=OPEN"
+                _reason = str((_d or {}).get("official_reason") or "")
+                _r = re.search(r"(\d+)\s*/\s*(\d+)\s*步", _reason)
+                if _r:
+                    _n, _m = int(_r.group(1)), int(_r.group(2))
+                    if _n < _m:
+                        _s = re.search(r"未判步骤[：:]\s*([^\s，,；;）)（(]+)",
+                                       _reason)
+                        _tail = ("%s未判" % _s.group(1)) if _s else (
+                            "%d 步未判" % (_m - _n))
+                        _label = "gate=OPEN %d/%d（%s）" % (_n, _m, _tail)
+                    else:
+                        _label = "gate=OPEN %d/%d" % (_n, _m)
+            elif _v:
+                _label = "gate=%s" % _v
+    except Exception as _e_gate:  # noqa: BLE001
+        silent_exc(_e_gate, where="PulseMetricsCollector::_m493110_gate_label",
+                   level="debug")
+        _label = "gate=ABSENT"
+    _M493110_GATE_CACHE.update({"ts": _now, "key": _cache_key, "label": _label})
+    return _label
 
 
 # ===== ★396刀2：观测面安慰剂效应收口（status 不再自报）=====
@@ -4258,6 +4321,32 @@ class PulseMetricsCollector(BasePulseOrgan):
             #   真实链路 = 「对话/皮层 命令嘴巴说话」：
             #   事件 ``mouth.speak``，订阅者 = PulseMouth（MouthEvent.SPEAK）。
             "chat_to_mouth": {"event": MouthEvent.SPEAK, "emitter": "对话模块", "receiver": "嘴巴", "status": "unknown"},
+            # ★493.110 刀1（G-39）：**扩面到 ≥12 条**（合计 13 条）。
+            #   事件名全部取自**实测订阅表**（`self_index.json:events` 164 类 /
+            #   活体 `info_field._conditions`），每条都有真实订阅者，**无订阅者的不列**
+            #   （留给 `orphan` 判据自动发现）。证据见
+            #   `tools/m493110_event_subscriber_map.py` → `data/reports/m493110_event_subscriber_map.json`。
+            #   ┌ 类   ├ 链路 ──────────────── ├ 事件 ─────────────────────── └ 实测订阅者（节选）
+            #   ├ 感知 ├ ears_to_interest      ├ ears.heard                  └ 兴趣模型/风险感知
+            #   ├ 感知 ├ touch_to_health       ├ touch.hardware_snapshot     └ 健康监控/双腿/控制器/能量代谢/设备管理器
+            #   ├ 认知 ├ cortex_to_knowledge   ├ knowledge.fused             └ PulseCortex/大脑皮层/内在世界
+            #   ├ 认知 ├ reflection_to_self    ├ reflection.insight          └ 自我认知/潜意识/肝/…（13）
+            #   ├ 认知 ├ inference_to_cortex   ├ inference.result            └ 动机循环/大脑皮层
+            #   ├ 表达 ├ emotion_to_expression ├ hormones.emotion_detected   └ 兴趣模型/大脑皮层/神经递质/胃
+            #   ├ 表达 ├ mouth_to_chat         ├ mouth.reply                 └ 主动交互/大脑皮层/对话模块-全局回复监听
+            #   ├ 进化 ├ code_to_sandbox       ├ motor.execute               └ 代码沙箱
+            #   ├ 进化 ├ consent_to_decision   ├ consent.propose             └ 共同决策
+            #   └ 联世 └ controller_to_web     └ controller.open_url         └ PulseController/控制器
+            "ears_to_interest": {"event": EarEvent.HEARD, "emitter": "耳朵", "receiver": "兴趣模型", "status": "unknown"},
+            "touch_to_health": {"event": TouchEvent.HARDWARE_SNAPSHOT, "emitter": "触觉", "receiver": "健康监控", "status": "unknown"},
+            "cortex_to_knowledge": {"event": KnowledgeEvent.FUSED, "emitter": "大脑皮层", "receiver": "内在世界", "status": "unknown"},
+            "reflection_to_self": {"event": ReflectionEvent.INSIGHT, "emitter": "反思", "receiver": "自我认知", "status": "unknown"},
+            "inference_to_cortex": {"event": InferenceEvent.RESULT, "emitter": "推理", "receiver": "大脑皮层", "status": "unknown"},
+            "emotion_to_expression": {"event": HormonesEvent.EMOTION_DETECTED, "emitter": "情绪", "receiver": "兴趣模型", "status": "unknown"},
+            "mouth_to_chat": {"event": MouthEvent.REPLY, "emitter": "嘴巴", "receiver": "主动交互", "status": "unknown"},
+            "code_to_sandbox": {"event": MotorEvent.EXECUTE, "emitter": "进化", "receiver": "代码沙箱", "status": "unknown"},
+            "consent_to_decision": {"event": ConsentEvent.PROPOSE, "emitter": "进化", "receiver": "共同决策", "status": "unknown"},
+            "controller_to_web": {"event": ControllerEvent.OPEN_URL, "emitter": "世界模型", "receiver": "控制器", "status": "unknown"},
         }
 
         # ★493.109 刀1：取 per-event 发射计数（取不到 ⇒ 空 dict ⇒ 全按 0 增量）。
@@ -4537,7 +4626,9 @@ class PulseMetricsCollector(BasePulseOrgan):
             f"L1/L2/L3={evol.get('l1_count',0)}/{evol.get('l2_count',0)}/{evol.get('l3_count',0)} | "
             f"密度{density:.1%} | "
             f"器官 {organs.get('total',0)}{fused_str} | "
-            f"备份 {snapshot.get('snapshot_backups',0)}"
+            f"备份 {snapshot.get('snapshot_backups',0)} | "
+            # ★493.110 刀4（烛微 #12）：控制台显式写闸门结论（6/7 从 official_reason 解析）
+            f"{_m493110_gate_label()}"
         )
         self._log(LogLevel.INFO, line)
     def _print_body_ui(self, snapshot: dict[str, Any]):
@@ -4589,6 +4680,8 @@ class PulseMetricsCollector(BasePulseOrgan):
         l1 = evol.get("l1_count", 0)
         l2 = evol.get("l2_count", 0)
         l3 = evol.get("l3_count", 0)
+        # ★493.110 刀4：闸门结论短标签（只读 official_verdict.json，步数从 reason 解析）
+        gate_label = _m493110_gate_label()
 
         print(f"""
 ┌──────────────────────────────────────────────────────┐
@@ -4598,7 +4691,7 @@ class PulseMetricsCollector(BasePulseOrgan):
 │  总计: {total} | 在线: {running} | 熔断: {fused} | 恢复: {recovering} | 离线: {stopped}│
 ├──────────────────────────────────────────────────────┤
 │  📡 脉冲链路: {link_status}                                 │
-│  发射: {pulse_emitted} | 匹配: {pulse_matched} | 未匹配: {pulse_unmatched}          │
+│  发射: {pulse_emitted} | 匹配: {pulse_matched} | 未匹配: {pulse_unmatched} | {gate_label}
 ├──────────────────────────────────────────────────────┤
 │  🧠 知识: {nodes.get('total',0)}节点 (热{nodes.get('hot',0)}|温{nodes.get('warm',0)}|冷{nodes.get('cold',0)})              │
 │  L1:{l1} | L2:{l2} | L3:{l3} | 密度:{density:.1%} | {knowledge_status}       │
