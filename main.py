@@ -5703,7 +5703,7 @@ def main():
             try:
                 _fh.enable()
             except Exception as _se:
-                silent_exc(_se, "main.py:5685", level="debug")
+                silent_exc(_se, "main.py:5706", level="debug")
     except Exception as e:
         _fh = None
         _crash_fh = None
