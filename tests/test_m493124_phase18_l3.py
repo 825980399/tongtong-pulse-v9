@@ -15,8 +15,8 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-import config  # noqa: E402
-from nucleus.telemetry import phase18_signals as _P18  # noqa: E402
+import config
+from nucleus.telemetry import phase18_signals as _P18
 
 
 class TestM493124Phase18L3(unittest.TestCase):
