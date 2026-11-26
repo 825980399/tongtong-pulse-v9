@@ -414,9 +414,11 @@ def test_m49390_knife4_three_wiring_points_present():
         "nucleus/llm/channel_health.py")
 
 
-def test_m49390_knife4_config_default_off():
+def test_m49390_knife4_config_wiring_on():
+    """493.90 立项时默认关；493.123 刀5 已开闸（软伤上报接线上线）。
+    原 default_off 断言随拍板过期，此处改为断言开闸态。"""
     import config
-    assert config.ENABLE_M49390_SOFT_REPORT_WIRING is False
+    assert config.ENABLE_M49390_SOFT_REPORT_WIRING is True
 
 
 def test_m49390_knife3_tick_returns_no_generator_by_design():

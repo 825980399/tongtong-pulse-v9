@@ -509,7 +509,7 @@ ENABLE_PHASE18_SIGNALS = True
 
 # ★282批刀3：PHASE18 信号组白名单（L3 背压属热路，留到最后开）。
 #   先开低频四类：evolution / reasoning / strategy / knowledge。
-PHASE18_SIGNAL_GROUPS = "evolution,reasoning,strategy,knowledge"
+PHASE18_SIGNAL_GROUPS = "evolution,reasoning,strategy,knowledge,l3"
 
 # 意图原型向量库 / 分类反馈持久化路径（相对项目根）
 QICA_INTENT_PROTOTYPES_PATH = "data/qica/intent_prototypes.json"
