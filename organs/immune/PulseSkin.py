@@ -109,6 +109,33 @@ class PulseSkin(BasePulseOrgan):
         # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
         self._review_count += 1
 
+        # ★493.122 刀3（P0）：**安全裁决接电**（开关默认 False ⇒ 关态零行为差异）。
+        #   位置：先计数、后裁决、再模式匹配 —— **第二道闸不许失效**。
+        import config as _cfg122b
+        if _cfg122b.ENABLE_SANDBOX_ADJUDICATE_WIRE and self.sandbox_core is not None:
+            try:
+                _verdict = self.sandbox_core.adjudicate(code, {
+                    "source": "PulseSkin._on_review_patch",
+                    "patch_name": patch_name,
+                })
+            except Exception as _e122b:
+                self._log(LogLevel.WARNING,
+                          f"[裁决] 493.122 裁决异常，放行: "
+                          f"{type(_e122b).__name__}: {_e122b}")
+                _verdict = {"verdict": "passed"}
+            if str((_verdict or {}).get("verdict") or "") == "blocked":
+                _reason = (str((_verdict or {}).get("reason") or "")
+                           or "伦理裁决拒绝")
+                # ★与危险模式拒绝**完全同构**（既有收尾链）
+                self._blocked_count += 1
+                self._emit(SecurityEvent.BLOCKED, {
+                    "patch_name": patch_name,
+                    "verdict": "blocked",
+                    "reason": f"伦理裁决拒绝: {_reason}",
+                    "level": "L1",
+                }, priority=9, layer="L0")
+                return {"status": "blocked", "reason": f"伦理裁决拒绝: {_reason}"}
+
         # 步骤1: 检查危险操作
         for pattern in self._dangerous_patterns:
             if pattern in code:

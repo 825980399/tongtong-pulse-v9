@@ -550,6 +550,30 @@ class PulseWhiteCell(BasePulseOrgan):
             _new_init = _init_body.rstrip() + f"\n        self.{_attr_name} = {_default}\n"
             _content = _content[:_match.start()] + _new_init + _content[_match.end():]
 
+            # ★493.122 刀4（P0）：**安全裁决接电**（开关默认 False ⇒ 关态零行为差异）。
+            #   裁决对象是**内存里的 `_content`**（即将写入的新内容）——
+            #   **禁止重新 `open(_file_path)` 读盘**（:535-536 已读过、:551 已算好）。
+            #   位置：写盘之前 ⇒ 被拒时文件一个字节都不动。
+            import config as _cfg122c
+            if (_cfg122c.ENABLE_SANDBOX_ADJUDICATE_WIRE
+                    and self.sandbox_core is not None):
+                try:
+                    _verdict = self.sandbox_core.adjudicate(_content, {
+                        "source": "PulseWhiteCell._apply_attribute_init_patch",
+                        "file": patch.get("file", ""),
+                        "attribute": _attr_name,
+                    })
+                except Exception as _e122c:
+                    silent_exc(_e122c,
+                               where="PulseWhiteCell::_apply_attribute_init_patch "
+                                     "493122 裁决",
+                               level="warning")
+                    _verdict = {"verdict": "passed"}
+                if str((_verdict or {}).get("verdict") or "") == "blocked":
+                    _reason = (str((_verdict or {}).get("reason") or "")
+                               or "伦理裁决拒绝")
+                    return {"success": False, "error": f"伦理裁决拒绝: {_reason}"}
+
             with open(_file_path, 'w', encoding='utf-8') as _f:
                 _f.write(_content)
 

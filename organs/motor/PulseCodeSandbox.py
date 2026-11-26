@@ -170,6 +170,48 @@ class PulseCodeSandbox(BasePulseOrgan):
     def _execute_code(self, code: str, language: str, user_name: str, task_id: str) -> dict[str, Any]:
         start_time = time.time()
 
+        # ★493.122 刀2（P0）：**安全裁决接电**（开关默认 False ⇒ 关态零行为差异：
+        #   只多一次布尔判断，不调 adjudicate、不打日志、不加计数）。
+        #   顺序：伦理裁决（第一道）→ `_security_precheck`（第二道，**不许跳过**）。
+        import config as _cfg122a
+        if _cfg122a.ENABLE_SANDBOX_ADJUDICATE_WIRE and self.sandbox_core is not None:
+            try:
+                _verdict = self.sandbox_core.adjudicate(code, {
+                    "source": "PulseCodeSandbox._execute_code",
+                    "user_name": user_name, "task_id": task_id,
+                })
+            except Exception as _e122a:
+                # fail-open，但**必须可见**（不许静默吞）
+                self._log(LogLevel.WARNING,
+                          f"[裁决] 493.122 裁决异常，放行: "
+                          f"{type(_e122a).__name__}: {_e122a}")
+                _verdict = {"verdict": "passed"}
+            if str((_verdict or {}).get("verdict") or "") == "blocked":
+                _reason = (str((_verdict or {}).get("reason") or "")
+                           or "伦理裁决拒绝")
+                # ★拒绝分支**复用既有收尾**（与 :180-209 完全同构，不另起锁块/不新建出口）
+                with self._lock:
+                    self._blocked_count += 1
+                    self._total_executions += 1
+                result = {
+                    "success": False,
+                    "error_type": "adjudicate_denied",
+                    "error": f"伦理裁决拒绝: {_reason}",
+                    "output": "",
+                    "execution_time_ms": 0,
+                    "user_name": user_name,
+                    "task_id": task_id,
+                }
+                self._emit(SecurityEvent.BLOCKED, {
+                    "verdict": "blocked",
+                    "level": "L2",
+                    "reason": f"伦理裁决拒绝: {_reason}",
+                }, priority=9, layer="L0")
+                self._record_execution(result)
+                self._emit_result(result)
+                self._emit_digest_pulse(code, language, user_name, result)
+                return result
+
         security_check = self._security_precheck(code)
         if not security_check["safe"]:
             # ★7-1/P1-13：沙箱执行入口可被并发调用。两个计数同属一次执行，
