@@ -82,6 +82,10 @@ def test_d1_cover_short_keeps_guard():
     assert _v["mode"] == "step"
     assert _v["steady_cover_ok"] is False
     assert _v["leak_suspect"] is False
+    # 文案不许撒谎：斜率 76 是 **≥** 阈值的，原因必须写"覆盖不足"而不是"< 阈值"
+    assert "覆盖" in _v["why"], _v["why"]
+    assert "< 阈值" not in _v["why"], "斜率超阈值时不得写成「< 阈值」"
+    assert "非泄漏" not in _v["why"]
 
 
 # ====================== 刀2：GC 谷底序列 ======================

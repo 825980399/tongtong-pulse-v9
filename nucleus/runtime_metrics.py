@@ -858,6 +858,17 @@ class RuntimeMetrics:
                         f"阶跃 +{_out['step_delta']:.0f}MB ≥ {_step_mb:.0f}MB"
                         f"（加载组件形态）；同时稳态 {_s:.1f} MB/分"
                         f" ≥ 阈值 {_thr:.1f}，leak_suspect=true")
+                elif (_s if _sign_fix else abs(_s)) >= _thr:
+                    # 斜率**确实超阈值**、但稳态窗覆盖不足（450刀6 护栏）⇒ 不判泄漏。
+                    # 文案必须如实写"覆盖不足"，不许说成"< 阈值"（那是撒谎）。
+                    _cov_shown = (float(_cov_s) if isinstance(_cov_s, (int, float))
+                                  else 0.0)
+                    _out["why"] = (
+                        f"阶跃 +{_out['step_delta']:.0f}MB ≥ {_step_mb:.0f}MB"
+                        f"（加载组件形态）；稳态 {_s:.1f} MB/分 ≥ 阈值 {_thr:.1f}"
+                        f"，但稳态窗只覆盖 {_cov_shown:.0f}s"
+                        f" < 需 {float(_stdy_w) * float(_cov_ratio):.0f}s"
+                        f" ⇒ 不判泄漏（450刀6 护栏），leak_suspect=false")
                 else:
                     _out["why"] = (
                         f"阶跃 +{_out['step_delta']:.0f}MB ≥ {_step_mb:.0f}MB"
