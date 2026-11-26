@@ -261,9 +261,15 @@ class TestRuntimeLogUsesActualLimit(unittest.TestCase):
 
     def test_22_admit_uses_layer_queue_limits(self):
         """所有层共用同一字典 → 修一处即全层正确。"""
-        _i = _SRC.index("def _admit_layer_task")
-        _seg = _SRC[_i:_i + 3000]
-        self.assertIn("_layer_queue_limits.get(layer", _seg)
+        # ★493.121b 刀1：源码**窗口探针**改 **AST 定位**。
+        #   旧写法 `_SRC[_i:_i+3000]` 会被函数体内新增的注释挤出目标行（121 批就因此转红）；
+        #   断言强度不变 —— 仍是「在 `_admit_layer_task` **函数体内**」找该调用，不是全文件找。
+        _tree = ast.parse(_SRC)
+        _fn = next(_n for _n in ast.walk(_tree)
+                   if isinstance(_n, ast.FunctionDef)
+                   and _n.name == "_admit_layer_task")
+        _bodies = ast.unparse(_fn)
+        self.assertIn("_layer_queue_limits.get(layer", _bodies)
 
 
 if __name__ == "__main__":
