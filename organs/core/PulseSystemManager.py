@@ -26,9 +26,11 @@ from typing import Any
 
 import config
 from base.BasePulseOrgan import BasePulseOrgan
+from nucleus._silent_except import silent_exc
 from nucleus.const import (
     SILENCE_EXEMPT_ORGANS,
     LogLevel,
+    OrganStatus,
     SystemEvent,
     SystemManagerEvent,
     VascularEvent,
@@ -96,6 +98,9 @@ class PulseSystemManager(BasePulseOrgan):
         self._escalation_action_enabled = getattr(
             config, "ORGAN_ESCALATION_ACTION_ENABLED", False)
         self._warned_not_found: set = set()
+        # ★493.123 刀1（M-7-A）：degrade 后观察期 Timer 登记表（同器官只保留最新一个）
+        self._m7a_pending: dict[str, threading.Timer] = {}
+        self._m7a_lock = threading.Lock()
     def _run_command(self, cmd: list, timeout: int = 5) -> dict[str, Any]:
         """
         安全执行系统命令。
@@ -370,6 +375,64 @@ class PulseSystemManager(BasePulseOrgan):
 
         return {"dispatched": results}
 
+    def _m7a_schedule_recover(self, organ_name: str) -> None:
+        """★493.123 刀1（M-7-A）：降级后起**一次性观察期 Timer**；同器官重复降级只保留最新一个。
+
+        为什么不挂 300s 自愈链：链周期 `self._health_timer = Timer(300, ...)`，
+        挂上去最坏恢复时延 480s，不可控。独立 Timer 精确到 ±秒级。
+        """
+        try:
+            if not bool(getattr(config, "ENABLE_M493123_AUTO_RECOVER_AFTER_DEGRADE",
+                                True)):
+                return
+            _sec = float(getattr(config, "M493123_RECOVER_OBSERVE_SEC", 180.0))
+            with self._m7a_lock:
+                _old = self._m7a_pending.get(organ_name)
+                if _old is not None:
+                    try:
+                        _old.cancel()
+                    except Exception as _e_cancel:
+                        silent_exc(_e_cancel,
+                                   where="PulseSystemManager::_m7a_schedule_recover"
+                                         ".cancel",
+                                   level="debug")
+                _t = threading.Timer(_sec, self._m7a_do_recover,
+                                     args=(organ_name,))
+                _t.daemon = True
+                self._m7a_pending[organ_name] = _t
+                _t.start()
+        except Exception as _e:
+            silent_exc(_e, where="PulseSystemManager::_m7a_schedule_recover",
+                       level="warning")
+
+    def _m7a_do_recover(self, organ_name: str) -> None:
+        """★493.123 刀1：观察期到 —— 器官**仍在 SUSPENDED** 才恢复；已被别处恢复则只记 debug。"""
+        with self._m7a_lock:
+            self._m7a_pending.pop(organ_name, None)
+        if not getattr(self, "_running", False):
+            return
+        try:
+            organ = self.framework.organs.get(organ_name) if self.framework else None
+            if organ is None:
+                self._log(LogLevel.WARNING,
+                          f"[M-7-A 自动恢复] 器官={organ_name} "
+                          f"结果=目标已不在注册表，放弃")
+                return
+            if getattr(organ, "status", None) != OrganStatus.SUSPENDED:
+                self._log(LogLevel.DEBUG,
+                          f"[M-7-A 自动恢复] 器官={organ_name} "
+                          f"结果=非 SUSPENDED（已被他处恢复），跳过")
+                return
+            organ.recover()
+            self._log(
+                LogLevel.WARNING,
+                f"[M-7-A 自动恢复] 器官={organ_name} "
+                f"观察期={getattr(config, 'M493123_RECOVER_OBSERVE_SEC', 180.0)}s "
+                f"结果=已恢复")
+        except Exception as _e:
+            silent_exc(_e, where="PulseSystemManager::_m7a_do_recover",
+                       level="warning")
+
     def _dispatch_organ_action(self, name: str, level: int, action: str) -> str:
         """单个器官的处置调度（防抖 + 豁免 + 检查 + 执行 + 审计）。"""
         # 2. 豁免二次校验：绝不处置豁免器官
@@ -411,6 +474,8 @@ class PulseSystemManager(BasePulseOrgan):
             elif action == "degrade" and level >= 3:
                 organ.degrade(reason="沉默自愈")
                 _result = "degraded"
+                # ★493.123 刀1（M-7-A）：降级成功后起观察期 Timer（开关关 ⇒ 空操作）
+                self._m7a_schedule_recover(name)
             else:
                 _result = "skipped"
 
@@ -457,6 +522,8 @@ class PulseSystemManager(BasePulseOrgan):
             "is_running": self.is_running,
             # ★F4处置闭环：暴露处置状态（防抖/失败计数）
             "escalation_action_state": dict(self._escalation_action_state),
+            # ★493.123 刀1（M-7-A）：观察期内的器官名（空列表 = 无待恢复）
+            "m7a_pending": sorted(getattr(self, "_m7a_pending", {}).keys()),
         }
 
     # ========== 检测与修复 ==========
