@@ -115,7 +115,7 @@ python main.py
 - **事件面分工（177批刀2 · A组甲案）**：`EventBus` ＝ **旁路遥测面**（观测 / 诊断 / 旁路订阅，**不承载业务分发**）；`InfoField` ＝ **脉冲分发主脉**（业务事件投递）。二者为遥测与主脉的互补分工，非双轨冗余。
 - **扩展点（默认关闭 · 规划中）**：
   - **时序库双开关**：`ENABLE_INFLUXDB_TIMESERIES` 与 `ENABLE_INFLUXDB_WRITE_ONLY` **同开才生效**，默认均关；节点事件与查询执行两条**写入端已在位**，高频事件采样率默认 1%（`INFLUXDB_SAMPLE_RATE = 0.01`）；运行内存等指标采样点待补（`config.py`）。
-  - **「LLM 调用复用器」（规划中）**：键位按功能命名（`ENABLE_CALL_REUSE`／`ENABLE_CALL_REUSE_OBSERVE`／`CALL_MERGE_MIN_GAP_SECONDS`／`CALL_MERGE_MAX_BATCH`），**不以 `L3` 作前缀**；上游信号沿用已在位的调用记录与语义缓存观测开关。
+  - **「LLM 调用复用器」（规划中，键位未落地）**：四个键名（`ENABLE_CALL_REUSE`／`ENABLE_CALL_REUSE_OBSERVE`／`CALL_MERGE_MIN_GAP_SECONDS`／`CALL_MERGE_MAX_BATCH`）**全仓尚无定义**（`git grep` 零命中），阅读时勿按此判断功能已存在；上游信号沿用已在位的调用记录与语义缓存观测开关。
 
 ---
 
@@ -209,7 +209,7 @@ python -m pytest tests/ -q -p no:cacheprovider   # 全量约 15-18 分钟（历�
 
 ---
 
-## 八、协作模式与外部协作
+## 九、协作模式与外部协作
 
 曈曈 PulseNet 的内部协作采用「星轨派工 → 路灯施工 → 交付报告 → 验收 → 销账」的自动化闭环；对外开源协作在此基础上提供公开子集（见 `CONTRIBUTING.md`、`SECURITY.md`、`CHANGELOG.md`）。
 
