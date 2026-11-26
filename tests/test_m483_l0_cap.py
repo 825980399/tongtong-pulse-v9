@@ -144,7 +144,10 @@ class TestM483L0Cap(unittest.TestCase):
         p_life = src.find("if self._m483_is_lifeline_event(layer, event_type):")
         # 用「调用点」而不是函数定义行（定义 :186 会让 find 拿到旧位置，判据失效）
         p_hard = src.find("_hard_mult = _m474_hard_cap_multiplier()")
-        p_prio = src.find("if priority <= self._overflow_priority_allow:")
+        # ★493.121 刀1：判据块改为三档，放行落点变成 `if _m121_admit:`；
+        #   回退分支里仍保留 `_overflow_priority_allow` ⇒ 另断言它存在（证回退路径没丢）。
+        p_prio = src.find("if _m121_admit:")
+        self.assertIn("_overflow_priority_allow", src)
         self.assertGreater(p_life, 0)
         self.assertGreater(p_hard, 0)
         self.assertGreater(p_prio, 0)

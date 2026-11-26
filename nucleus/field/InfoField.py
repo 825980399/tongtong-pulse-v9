@@ -589,8 +589,10 @@ class InfoField(SilentLogMixin):
         }
         # ★493.36 刀1：time.tick 同器官最近一次放行时间戳（合并窗口判据）
         self._tick_merge_ts: dict[str, float] = {}
-        # ★P2-31：降级放行阈值 —— priority 数值越小优先级越高，
-        #   小于等于该值的脉冲在队列满时放行（默认 3，即高/紧急级）
+        # ★493.121 刀1 订正：原注释「数值越小越优先」**有误**。
+        #   实际语义见 config.PULSE_PRIORITY：数值越大越优先
+        #   （BACKGROUND=1 … LIGHT_SPEED=10）。旧判据 `<=3` 只放 LOW/BACKGROUND。
+        #   （历史原文保留于此便于审计：priority 数值越小优先级越高，<=该值放行，默认 3）
         # ★483刀2：生命线白名单放行次数（只在内存，进快照）。
         self._layer_lifeline_admitted = {
             _PULSE_LAYER_L0: 0, _PULSE_LAYER_L1: 0,
@@ -608,7 +610,23 @@ class InfoField(SilentLogMixin):
                       _PULSE_LAYER_L2, _PULSE_LAYER_L3)
         }
         self._m483_deadline_malformed = 0
+        # ★P2-31 原字段（493.121 刀1 起**只作回退路径**用；裸对象测试仍赋它）
         self._overflow_priority_allow = 3
+        # ★493.121 刀1（M-1）：背压放行方向修正。
+        #   旧判据 `<=3` 只放 LOW/BACKGROUND，HIGH 以上全拒（方向反了，见 config.PULSE_PRIORITY）。
+        self._m493121_bp_on = bool(getattr(_cfg, "M493121_BACKPRESSURE_FIX_ENABLED", True))
+        self._m493121_allow_min = int(getattr(_cfg, "M493121_OVERFLOW_ALLOW_MIN_PRIORITY", 7))
+        self._m493121_bg_max = int(getattr(_cfg, "M493121_BG_MAX_PRIORITY", 3))
+        self._m493121_bg_slot = int(getattr(_cfg, "M493121_BG_SLOT_EVERY", 10))
+        self._m493121_bg_probe = 0
+        self._m493121_high_admitted = {
+            _PULSE_LAYER_L0: 0, _PULSE_LAYER_L1: 0,
+            _PULSE_LAYER_L2: 0, _PULSE_LAYER_L3: 0,
+        }
+        self._m493121_bg_admitted = {
+            _PULSE_LAYER_L0: 0, _PULSE_LAYER_L1: 0,
+            _PULSE_LAYER_L2: 0, _PULSE_LAYER_L3: 0,
+        }
         # ★三期：硬件自适应智能化（开关关闭时全部保持原行为，零回归）
         self._adaptive_tuning_enabled = self._read_adaptive_tuning_flag()
         self._hardware_tier = "high"          # 硬件 tier（high/standard/minimal），默认 high
@@ -2830,7 +2848,8 @@ class InfoField(SilentLogMixin):
                 用于查 :attr:`_layer_queue_limits` 中的上限；未知层取 0（= 不限流）。
             pool: 目标线程池（``ThreadPoolExecutor``）；``None`` 时直接放行。
             organ_name: 提交方器官名，**仅用于告警文案**（可空串）。
-            priority: 脉冲优先级（数值越小越优先）；队列满时 <=3 仍降级放行。
+            priority: 脉冲优先级（**数值越大越优先**，见 config.PULSE_PRIORITY）；
+                队列满时 >=HIGH 放行、LOW/BACKGROUND 抽样放行（493.121 刀1 订正）。
             event_type: 事件名，**仅**用于 L0 生命线白名单判定（其余层不参与）。
 
         返回:
@@ -2842,7 +2861,7 @@ class InfoField(SilentLogMixin):
             info_field._admit_layer_task("L3", pool, "PulseCortex")  ->  True
             # L3 深度已达 300 → 拒绝（不阻塞主链路，仅丢弃本条脉冲）
             info_field._admit_layer_task("L3", pool, "PulseCortex")  ->  False
-            # L0 达 5000 后：低优先级被拒，生命线白名单事件仍放行
+            # L0 达 5000 后：高优先级放行、低优按 1/N 抽样，生命线白名单事件仍放行
             info_field._admit_layer_task("L0", pool, event_type=_lifeline_event) -> True
 
         """
@@ -2945,16 +2964,44 @@ class InfoField(SilentLogMixin):
                 self._layer_lifeline_admitted.get(layer, 0) + 1)
             return True
 
-        # ★P2-31 降级放行：队列满时不再一刀切拒绝。
-        #   高优先级脉冲（priority 数值越小越优先）仍放行，仅低优先级被丢弃，
-        #   避免后台自主层的关键脉冲长期饥饿。
-        if priority <= self._overflow_priority_allow:
+        # ★493.121 刀1（M-1）：**放行判据方向修正**。
+        #   config.PULSE_PRIORITY 数值越大越优先（BACKGROUND=1 … LIGHT_SPEED=10）。
+        #   高优（>= _m493121_allow_min）无条件放行；低优（<= _m493121_bg_max）
+        #   按 1/N 抽样给最低配给（避免后台层永久饥饿）；中间 NORMAL 维持拒绝。
+        #   开关关闭 ⇒ 逐字回到旧判据（priority<=3 ⇒ 只放 LOW/BACKGROUND）。
+        #   ★顺序契约不变：本块仍在「绝对硬顶 → 生命线白名单」之后（见 :2921 / :2943）。
+        #   ★裸对象兼容：`getattr` 兜底 ⇒ 未跑 `__init__` 的测试夹具自动走**回退**旧判据。
+        _m121_on = bool(getattr(self, "_m493121_bp_on", False))
+        _m121_allow_min = int(getattr(self, "_m493121_allow_min", 7))
+        _m121_bg_max = int(getattr(self, "_m493121_bg_max", 3))
+        _m121_bg_slot = int(getattr(self, "_m493121_bg_slot", 10))
+        if _m121_on:
+            _m121_admit = bool(priority >= _m121_allow_min)
+            if not _m121_admit and priority <= _m121_bg_max:
+                self._m493121_bg_probe = int(
+                    getattr(self, "_m493121_bg_probe", 0)) + 1
+                _m121_admit = (_m121_bg_slot > 0
+                               and (self._m493121_bg_probe % _m121_bg_slot) == 0)
+        else:
+            _m121_admit = bool(priority <= self._overflow_priority_allow)
+        if _m121_admit:
             self._layer_overflow_allowed[layer] = self._layer_overflow_allowed.get(layer, 0) + 1
             _allowed = self._layer_overflow_allowed[layer]
+            if priority >= _m121_allow_min:
+                _m121_hi = getattr(self, "_m493121_high_admitted", None)
+                if isinstance(_m121_hi, dict):
+                    _m121_hi[layer] = int(_m121_hi.get(layer, 0)) + 1
+            else:
+                _m121_bg = getattr(self, "_m493121_bg_admitted", None)
+                if isinstance(_m121_bg, dict):
+                    _m121_bg[layer] = int(_m121_bg.get(layer, 0)) + 1
             if _allowed == 1 or _allowed % 100 == 0:
+                _m121_rule = (f"高优门槛>={_m121_allow_min}"
+                              if _m121_on
+                              else f"灰度回退: <={self._overflow_priority_allow}")
                 _module_logger.warning(
                     f"[背压·超限放行] {layer}层队列已满，但脉冲优先级={priority} "
-                    f"<={self._overflow_priority_allow}，放行（累计{_allowed}次）"
+                    f"（{_m121_rule}），放行（累计{_allowed}次）"
                     + (f" 器官={organ_name}" if organ_name else "")
                     + self._m479_inflight_hint(layer))
             return True
@@ -3258,6 +3305,11 @@ class InfoField(SilentLogMixin):
                     self, "_layer_last_reject_ts", {}).get(_layer),
                 "aggregated": getattr(
                     self, "_layer_aggregated_count", {}).get(_layer, 0),
+                # ★493.121 刀1：放行方向的归因（高优放行 / 低优配给放行，分开计）
+                "overflow_high_admitted": getattr(
+                    self, "_m493121_high_admitted", {}).get(_layer, 0),
+                "overflow_bg_admitted": getattr(
+                    self, "_m493121_bg_admitted", {}).get(_layer, 0),
                 # ★493.61 刀2（烛微 E10）：不再写死 784（现网 rejected 已 1002，硬编码会少计 218）。
                 #   改为**启动时读上一代活体的 rejected 快照**（`_m49361_legacy_rejected`），
                 #   只记「补账本之前累计了多少次」，不伪造历史 event_type 归因。

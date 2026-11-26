@@ -10213,6 +10213,24 @@ M493112_DRAIN_MAX_PER_SEC = 200
 #   最坏退化为「无缓存」；**不会**让建图失败。0/负 ⇒ 不设上限。
 M493120_PASS2_CACHE_MAX_ENTRIES = 200000
 
+# ═══════════════════════════════════════════════════════════════════
+# ★493.121 刀1（M-1）：**背压放行方向修正**
+# ═══════════════════════════════════════════════════════════════════
+#   事实：`PULSE_PRIORITY` 数值**越大越优先**（BACKGROUND=1 … LIGHT_SPEED=10）。
+#   旧判据 `priority <= 3` 实际只放 LOW/BACKGROUND，把 HIGH/CRITICAL/
+#   LIGHT_SPEED 全拒 —— 满队列时"高优饿死、低优畅通"。
+#
+#   本刀三档：
+#     · priority >= M493121_OVERFLOW_ALLOW_MIN_PRIORITY(7) ⇒ 无条件放行
+#     · priority <= M493121_BG_MAX_PRIORITY(3)            ⇒ 1/N 抽样配给
+#     · 中间的 NORMAL(5)                                  ⇒ 拒绝（与旧行为一致）
+#
+#   回滚：`M493121_BACKPRESSURE_FIX_ENABLED = False` ⇒ 逐字回到旧判据（可复现旧行为）。
+M493121_BACKPRESSURE_FIX_ENABLED = True
+M493121_OVERFLOW_ALLOW_MIN_PRIORITY = 7   # HIGH 及以上（含 CRITICAL/LIGHT_SPEED）
+M493121_BG_MAX_PRIORITY = 3               # LOW/BACKGROUND 视为低优
+M493121_BG_SLOT_EVERY = 10                # 低优每 10 次放 1 次；0 = 全拒（不给配给）
+
 # ★493.110 刀2（G-36-N1）：DNS 熔断**冷却 / half-open / 指数退避**参数（恒开，不新增开关）
 #   病因：改前「同 host 累计 3 次解析失败 ⇒ 本进程内永久拒绝」——熔断后不再解析，
 #   而清计数只在「解析成功」分支 ⇒ 死锁，只有重启能恢复（实测 14 次 dns_circuit_open）。
