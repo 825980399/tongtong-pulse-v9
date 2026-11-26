@@ -4103,6 +4103,61 @@ class PulseMetricsCollector(BasePulseOrgan):
                              "[gate_label]",
                        level="debug")
             snapshot["gate_label"] = "gate=ABSENT"
+
+        # ★493.123 刀4（M-9）：`subsystems` 段接三处真值 + 刀2 的 M-4 计数。
+        #   落点在本函数内部（**不是** health_ui 转发层）；开关 False ⇒ 无该键，逐字回旧形态。
+        #   三个上游各自 try：任一不可读只写 `{"error": 类型名}`，**不拖垮整个快照**。
+        try:
+            import config as _cfg_m9
+            _m9_on = bool(getattr(_cfg_m9, "ENABLE_M493123_SUBSYSTEM_STATS", True))
+        except Exception as _e_m9c:
+            silent_exc(_e_m9c, where="PulseMetricsCollector::snapshot::m9_cfg",
+                       level="debug")
+            _m9_on = True
+        if _m9_on:
+            _sub = {}
+            try:
+                from nucleus.observability import observations as _m9_obs
+                _s = _m9_obs.stats()
+                # 只取 lines（丢掉 path：冗长且含本机绝对路径）
+                _sub["observations"] = {
+                    _k: int((_v or {}).get("lines", 0))
+                    for _k, _v in (_s.get("kinds") or {}).items()}
+            except Exception as _e_m9o:
+                silent_exc(_e_m9o,
+                           where="PulseMetricsCollector::snapshot::observations",
+                           level="warning")
+                _sub["observations"] = {"error": type(_e_m9o).__name__}
+            try:
+                from nucleus.metrics import write_face as _m9_wf
+                _w = _m9_wf.stats()
+                # 只取四个标量（丢掉 top / note）
+                _sub["write_face"] = {_k: _w.get(_k)
+                                      for _k in ("on", "scans", "files",
+                                                 "total_beats")}
+            except Exception as _e_m9w:
+                silent_exc(_e_m9w,
+                           where="PulseMetricsCollector::snapshot::write_face",
+                           level="warning")
+                _sub["write_face"] = {"error": type(_e_m9w).__name__}
+            try:
+                from nucleus.observability import code_progress_store as _m9_cp
+                _sub["code_progress"] = _m9_cp.summary()
+            except Exception as _e_m9p:
+                silent_exc(_e_m9p,
+                           where="PulseMetricsCollector::snapshot::code_progress",
+                           level="warning")
+                _sub["code_progress"] = {"error": type(_e_m9p).__name__}
+            try:
+                from organs.brain.PulseInnerWorld import m4_front_stats as _m9_m4
+                _sub["m4_front"] = _m9_m4()
+            except Exception as _e_m9m:
+                silent_exc(_e_m9m,
+                           where="PulseMetricsCollector::snapshot::m4_front",
+                           level="warning")
+                _sub["m4_front"] = {"error": type(_e_m9m).__name__}
+            snapshot["subsystems"] = _sub
+
         return snapshot
 
     # ========== ★403刀2：温/冷指标分频 ==========
