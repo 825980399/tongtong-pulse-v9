@@ -5,6 +5,7 @@
 """
 import os
 import sys
+import threading          # ★493.121b 刀2：夹具补字段要用 Lock
 import time
 import unittest
 from unittest.mock import MagicMock
@@ -37,6 +38,22 @@ def _make(depth, max_workers=2, burst=True, up_cd=0.0, down_cd=0.0):
     inst._layer_rejected_count = {_PULSE_LAYER_L3: 0}
     inst._layer_overflow_allowed = {_PULSE_LAYER_L3: 0}
     inst._overflow_priority_allow = 3
+    # ★493.121b 刀2：补齐**真实 `__init__` 里存在**的字段（裸夹具漏了 ⇒ 白名单/拒绝路径炸）
+    inst._layer_lifeline_admitted = {"L0": 0, "L1": 0, "L2": 0, "L3": 0}
+    inst._layer_last_reject_ts = {"L0": None, "L1": None, "L2": None, "L3": None}
+    inst._layer_aggregated_count = {"L0": 0, "L1": 0, "L2": 0, "L3": 0}
+    inst._tick_merge_ts = {}
+    inst._lock = threading.Lock()
+    inst._m488_lock = threading.Lock()
+    inst._event_dropped = {}
+    inst._m49364_per_organ = {}
+    inst._m493121_bp_on = True            # 与 config 默认一致
+    inst._m493121_allow_min = 7
+    inst._m493121_bg_max = 3
+    inst._m493121_bg_slot = 10
+    inst._m493121_bg_probe = 0
+    inst._m493121_high_admitted = {"L0": 0, "L1": 0, "L2": 0, "L3": 0}
+    inst._m493121_bg_admitted = {"L0": 0, "L1": 0, "L2": 0, "L3": 0}
     inst._l3_dynamic_enabled = True
     inst._l3_last_scale_ts = 0.0
     inst._l3_scale_cooldown = 0.0
@@ -183,12 +200,15 @@ class TestL3DynamicScaling(unittest.TestCase):
 class TestL3Backpressure(unittest.TestCase):
     def test_满队列低优先级拒绝(self):
         inst = _make(100, max_workers=2)
-        self.assertFalse(inst._admit_layer_task(_PULSE_LAYER_L3, inst._layer_pools[_PULSE_LAYER_L3], "本体感知", 8))
+        # ★493.121b 刀3：旧实参 8 是**高优**（>=7 放行），与本用例名字相反；
+        #   493.121 起稳定拒绝的是 NORMAL(5)。
+        self.assertFalse(inst._admit_layer_task(_PULSE_LAYER_L3, inst._layer_pools[_PULSE_LAYER_L3], "本体感知", 5))
         self.assertEqual(inst._layer_rejected_count[_PULSE_LAYER_L3], 1)
 
     def test_满队列高优先级降级放行(self):
         inst = _make(100, max_workers=2)
-        self.assertTrue(inst._admit_layer_task(_PULSE_LAYER_L3, inst._layer_pools[_PULSE_LAYER_L3], "血管", 3))
+        # ★493.121b 刀3：旧实参 3 是 LOW（1/10 抽样，第一次不放行）；真高优是 7。
+        self.assertTrue(inst._admit_layer_task(_PULSE_LAYER_L3, inst._layer_pools[_PULSE_LAYER_L3], "血管", 7))
         self.assertEqual(inst._layer_overflow_allowed[_PULSE_LAYER_L3], 1)
 
 

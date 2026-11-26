@@ -19,7 +19,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from nucleus.field.InfoField import InfoField  # noqa: E402
+from nucleus.field.InfoField import InfoField
 
 
 class _Q:
@@ -146,6 +146,43 @@ class TestM493121Direction(unittest.TestCase):
         self.assertIsInstance(_st["L0"]["overflow_high_admitted"], int)
         self.assertIsInstance(_st["L0"]["overflow_bg_admitted"], int)
         self.assertEqual(_st["L0"]["overflow_high_admitted"], 1)
+
+
+class TestM493121bLogText(unittest.TestCase):
+    """★493.121b 刀5：放行日志文案按**实际路数**分（旧版低优抽样也打「高优门槛>=7」）。"""
+
+    def _capture(self, bp_on, pri, times=1):
+        import nucleus.field.InfoField as _M
+        _calls = []
+
+        class _FakeLog:
+            def warning(self, msg, *a, **k):
+                _calls.append(str(msg))
+
+        _orig = _M._module_logger
+        _M._module_logger = _FakeLog()
+        try:
+            _f = _mk_field(bp_on=bp_on)
+            for _ in range(times):
+                _admit(_f, 5000, pri)
+        finally:
+            _M._module_logger = _orig
+        return "\n".join(_calls)
+
+    def test_13_high_log_says_high(self):
+        _s = self._capture(True, 10)
+        self.assertIn("高优放行>=7", _s)
+        self.assertNotIn("低优配给", _s)
+
+    def test_14_bg_log_says_bg_and_no_high(self):
+        _s = self._capture(True, 1, times=10)
+        self.assertIn("低优配给1/10", _s)
+        self.assertNotIn("高优", _s, "低优配给的日志里不得出现「高优」二字")
+
+    def test_15_rollback_log_says_rollback(self):
+        _s = self._capture(False, 1)
+        self.assertIn("灰度回退", _s)
+        self.assertNotIn("高优放行", _s)
 
 
 if __name__ == "__main__":

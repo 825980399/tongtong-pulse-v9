@@ -50,6 +50,17 @@ def _mk_field(cap=5000):
     f._layer_pools = {}
     f._organ_concurrent_lock = None
     f.pulse_core = None
+    # ★493.121b 刀2：补齐**真实 `__init__` 里存在**的字段（裸夹具漏了 ⇒ 拒绝路径炸）
+    f._m488_lock = threading.Lock()
+    f._event_dropped = {}
+    f._m49364_per_organ = {}
+    f._m493121_bp_on = True            # 与 config 默认一致
+    f._m493121_allow_min = 7
+    f._m493121_bg_max = 3
+    f._m493121_bg_slot = 10
+    f._m493121_bg_probe = 0
+    f._m493121_high_admitted = {"L0": 0, "L1": 0, "L2": 0, "L3": 0}
+    f._m493121_bg_admitted = {"L0": 0, "L1": 0, "L2": 0, "L3": 0}
     return f
 
 
@@ -68,13 +79,17 @@ class TestM483L0Cap(unittest.TestCase):
 
     def test_02_at_limit_reject(self):
         f = _mk_field()
-        self.assertFalse(_admit(f, 5000, 7))
+        # ★493.121b 刀3：「达上限即拒」要用 NORMAL(5) 才成立 ——
+        #   493.121 起 HIGH(7) 是**放行**，旧实参 7 已不符合本用例原意。
+        self.assertFalse(_admit(f, 5000, 5))
         self.assertEqual(f._layer_rejected_count["L0"], 1)
         self.assertIsInstance(f._layer_last_reject_ts["L0"], float)
 
     def test_03_high_priority_at_limit_allowed(self):
         f = _mk_field()
-        self.assertTrue(_admit(f, 5000, 3))
+        # ★493.121b 刀3：名字要「高优」就得真传高优 —— 旧实参 3 是 LOW（走 1/10 抽样，
+        #   第一次必然不放行），与本用例原意相反。
+        self.assertTrue(_admit(f, 5000, 7))
         self.assertEqual(f._layer_overflow_allowed["L0"], 1)
         self.assertEqual(f._layer_rejected_count["L0"], 0)
 
@@ -198,8 +213,8 @@ class TestM483L0Cap(unittest.TestCase):
         f_old = _mk_field(0)
         self.assertTrue(_admit(f_old, 5000, 7))
         self.assertEqual(f_old._layer_rejected_count["L0"], 0)
-        # 新代码同条件必须 False
-        self.assertFalse(_admit(_mk_field(), 5000, 7))
+        # 新代码同条件必须 False（★493.121b 刀3：用 NORMAL(5) —— 7 现在是放行，已无判别力）
+        self.assertFalse(_admit(_mk_field(), 5000, 5))
 
 
 if __name__ == "__main__":

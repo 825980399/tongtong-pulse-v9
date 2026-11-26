@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import os
 import sys
+import threading          # ★493.121b 刀2：夹具补字段要用 Lock
 import unittest
 from unittest import mock
 
@@ -42,6 +43,22 @@ def _field():
     _f._overflow_priority_allow = 3
     _f._layer_overflow_allowed = {}
     _f._layer_rejected_count = {}
+    # ★493.121b 刀2：补齐**真实 `__init__` 里存在**的字段（裸夹具漏了 ⇒ 白名单/拒绝路径炸）
+    _f._layer_lifeline_admitted = {"L0": 0, "L1": 0, "L2": 0, "L3": 0}
+    _f._layer_last_reject_ts = {"L0": None, "L1": None, "L2": None, "L3": None}
+    _f._layer_aggregated_count = {"L0": 0, "L1": 0, "L2": 0, "L3": 0}
+    _f._tick_merge_ts = {}
+    _f._lock = threading.Lock()
+    _f._m488_lock = threading.Lock()
+    _f._event_dropped = {}
+    _f._m49364_per_organ = {}
+    _f._m493121_bp_on = True            # 与 config 默认一致
+    _f._m493121_allow_min = 7
+    _f._m493121_bg_max = 3
+    _f._m493121_bg_slot = 10
+    _f._m493121_bg_probe = 0
+    _f._m493121_high_admitted = {"L0": 0, "L1": 0, "L2": 0, "L3": 0}
+    _f._m493121_bg_admitted = {"L0": 0, "L1": 0, "L2": 0, "L3": 0}
     return _f
 
 
@@ -64,12 +81,15 @@ class TestHardCap(unittest.TestCase):
     def test_02_counterproof_switch_off_restores_old_behavior(self):
         """★反证：关掉开关后同一输入必须放行，否则判据无判别力。"""
         with mock.patch.object(config, "ENABLE_M474_OVERFLOW_HARD_CAP", False, create=True):
-            _ok, _f, _ = _admit(2588, "L2", 1)
+            # ★493.121b 刀3：原本用 1，是因为旧语义把 1 当最高；493.121 起 1 是 BACKGROUND
+            #   （走 1/10 抽样，第一次必然不放行）⇒ 反证会失效。改用 7（HIGH）。
+            _ok, _f, _ = _admit(2588, "L2", 7)
         self.assertTrue(_ok)
         self.assertEqual(0, _f._layer_rejected_count.get("L2", 0))
 
     def test_03_below_hard_cap_keeps_priority_overflow(self):
-        _ok, _f, _ = _admit(1199, "L2", 1)
+        # ★493.121b 刀3：1→7（旧语义 1 最高；493.121 起 1=BACKGROUND 走抽样，改用 HIGH）
+        _ok, _f, _ = _admit(1199, "L2", 7)
         self.assertTrue(_ok)
         self.assertEqual(1, _f._layer_overflow_allowed.get("L2"))
 
@@ -88,7 +108,8 @@ class TestHardCap(unittest.TestCase):
         self.assertEqual(0, _f._layer_rejected_count.get("L1", 0))
 
     def test_07_l1_above_soft_but_below_hard_keeps_overflow(self):
-        _ok, _f, _ = _admit(1500, "L1", 1)
+        # ★493.121b 刀3：1→7（同上：1 是 BACKGROUND，抽样第一次不放行）
+        _ok, _f, _ = _admit(1500, "L1", 7)
         self.assertTrue(_ok)
         self.assertEqual(1, _f._layer_overflow_allowed.get("L1"))
 

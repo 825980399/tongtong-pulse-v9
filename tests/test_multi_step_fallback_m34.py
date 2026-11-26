@@ -10,6 +10,7 @@
 import importlib
 import os
 import sys
+import threading          # ★493.121b 刀2：夹具补字段要用 Lock
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -314,6 +315,22 @@ def _mk_if(l3_limit):
     iw._layer_rejected_count = {}
     iw._layer_overflow_allowed = {}
     iw._overflow_priority_allow = 3
+    # ★493.121b 刀2：补齐**真实 `__init__` 里存在**的字段（裸夹具漏了 ⇒ 白名单/拒绝路径炸）
+    iw._layer_lifeline_admitted = {"L0": 0, "L1": 0, "L2": 0, "L3": 0}
+    iw._layer_last_reject_ts = {"L0": None, "L1": None, "L2": None, "L3": None}
+    iw._layer_aggregated_count = {"L0": 0, "L1": 0, "L2": 0, "L3": 0}
+    iw._tick_merge_ts = {}
+    iw._lock = threading.Lock()
+    iw._m488_lock = threading.Lock()
+    iw._event_dropped = {}
+    iw._m49364_per_organ = {}
+    iw._m493121_bp_on = True            # 与 config 默认一致
+    iw._m493121_allow_min = 7
+    iw._m493121_bg_max = 3
+    iw._m493121_bg_slot = 10
+    iw._m493121_bg_probe = 0
+    iw._m493121_high_admitted = {"L0": 0, "L1": 0, "L2": 0, "L3": 0}
+    iw._m493121_bg_admitted = {"L0": 0, "L1": 0, "L2": 0, "L3": 0}
     return iw
 
 
@@ -346,8 +363,10 @@ class TestL3QueueBoundary(unittest.TestCase):
     def test_33_high_priority_overflow_allowed(self):
         """高优先级脉冲在满队列时降级放行（P2-31）。"""
         iw = _mk_if(300)
+        # ★493.121b 刀3：旧实参 3 是 LOW（1/10 抽样，第一次不放行），与本用例「高优放行」相反；
+        #   493.121 起 HIGH=7 才无条件放行。
         self.assertTrue(InfoField._admit_layer_task(
-            iw, _IF._PULSE_LAYER_L3, _FakePool(300), priority=3))
+            iw, _IF._PULSE_LAYER_L3, _FakePool(300), priority=7))
         self.assertEqual(iw._layer_overflow_allowed[_IF._PULSE_LAYER_L3], 1)
 
     def test_34_l1_soft_limit_double_before_reject(self):

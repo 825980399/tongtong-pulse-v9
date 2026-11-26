@@ -627,6 +627,14 @@ class InfoField(SilentLogMixin):
             _PULSE_LAYER_L0: 0, _PULSE_LAYER_L1: 0,
             _PULSE_LAYER_L2: 0, _PULSE_LAYER_L3: 0,
         }
+        # ★493.121b 刀3（§4.3）：**启动自检** —— 只打一行（InfoField 全局只构造一次），
+        #   重启后第一屏就能看见方向对不对，不用翻日志找背压行。
+        try:
+            _module_logger.info(
+                f"[背压方向] 493.121 生效：高优门槛>={self._m493121_allow_min}，"
+                f"低优每 {self._m493121_bg_slot} 次放 1，回退开关={self._m493121_bp_on}")
+        except Exception as _e121i:
+            silent_exc(_e121i, where="InfoField::__init__ 493121 自检行", level="debug")
         # ★三期：硬件自适应智能化（开关关闭时全部保持原行为，零回归）
         self._adaptive_tuning_enabled = self._read_adaptive_tuning_flag()
         self._hardware_tier = "high"          # 硬件 tier（high/standard/minimal），默认 high
@@ -2970,35 +2978,31 @@ class InfoField(SilentLogMixin):
         #   按 1/N 抽样给最低配给（避免后台层永久饥饿）；中间 NORMAL 维持拒绝。
         #   开关关闭 ⇒ 逐字回到旧判据（priority<=3 ⇒ 只放 LOW/BACKGROUND）。
         #   ★顺序契约不变：本块仍在「绝对硬顶 → 生命线白名单」之后（见 :2921 / :2943）。
-        #   ★裸对象兼容：`getattr` 兜底 ⇒ 未跑 `__init__` 的测试夹具自动走**回退**旧判据。
-        _m121_on = bool(getattr(self, "_m493121_bp_on", False))
-        _m121_allow_min = int(getattr(self, "_m493121_allow_min", 7))
-        _m121_bg_max = int(getattr(self, "_m493121_bg_max", 3))
-        _m121_bg_slot = int(getattr(self, "_m493121_bg_slot", 10))
-        if _m121_on:
-            _m121_admit = bool(priority >= _m121_allow_min)
-            if not _m121_admit and priority <= _m121_bg_max:
-                self._m493121_bg_probe = int(
-                    getattr(self, "_m493121_bg_probe", 0)) + 1
-                _m121_admit = (_m121_bg_slot > 0
-                               and (self._m493121_bg_probe % _m121_bg_slot) == 0)
+        #   ★493.121b：已移除 `getattr` 兜底（原兜底默认 False，与 config 默认 True 方向相反，
+        #     且属"为迁就裸夹具给生产加兜底"）。夹具已在本批补齐字段。
+        if self._m493121_bp_on:
+            _m121_admit = bool(priority >= self._m493121_allow_min)
+            if not _m121_admit and priority <= self._m493121_bg_max:
+                self._m493121_bg_probe += 1
+                _m121_admit = (self._m493121_bg_slot > 0
+                               and (self._m493121_bg_probe % self._m493121_bg_slot) == 0)
         else:
             _m121_admit = bool(priority <= self._overflow_priority_allow)
         if _m121_admit:
             self._layer_overflow_allowed[layer] = self._layer_overflow_allowed.get(layer, 0) + 1
             _allowed = self._layer_overflow_allowed[layer]
-            if priority >= _m121_allow_min:
-                _m121_hi = getattr(self, "_m493121_high_admitted", None)
-                if isinstance(_m121_hi, dict):
-                    _m121_hi[layer] = int(_m121_hi.get(layer, 0)) + 1
+            # 493.121b 刀5：文案按**实际路数**分（旧版不分路数 ⇒ 低优抽样也打「高优门槛>=7」，
+            #   与现场日志（priority=1/3 也打"高优门槛"）直接矛盾，会误导"方向修好没"的判断）。
+            if priority >= self._m493121_allow_min:
+                self._m493121_high_admitted[layer] += 1
+                _m121_rule = f"高优放行>={self._m493121_allow_min}"
             else:
-                _m121_bg = getattr(self, "_m493121_bg_admitted", None)
-                if isinstance(_m121_bg, dict):
-                    _m121_bg[layer] = int(_m121_bg.get(layer, 0)) + 1
+                self._m493121_bg_admitted[layer] += 1
+                _m121_rule = (f"低优配给1/{self._m493121_bg_slot}"
+                              f"(第{self._m493121_bg_probe}次)")
             if _allowed == 1 or _allowed % 100 == 0:
-                _m121_rule = (f"高优门槛>={_m121_allow_min}"
-                              if _m121_on
-                              else f"灰度回退: <={self._overflow_priority_allow}")
+                if not self._m493121_bp_on:
+                    _m121_rule = f"灰度回退: <={self._overflow_priority_allow}"
                 _module_logger.warning(
                     f"[背压·超限放行] {layer}层队列已满，但脉冲优先级={priority} "
                     f"（{_m121_rule}），放行（累计{_allowed}次）"
