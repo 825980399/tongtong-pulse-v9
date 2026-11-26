@@ -9677,6 +9677,8 @@ M491_HTTP_EXHAUST_THRESHOLD = 3              # 491-3：连续 N 次额度错 →
 M491_RATE_LIMIT_REVIVE_SEC = 60.0            # 491-3：限流自动恢复窗口（秒）
 M491_WAIT_EDGE_MIN_MS = 1.0                  # 491-6：与 479 同阈值，只在等待≥1ms 时记边
 M491_SLOW_HANDLER_SEC = 30.0                 # 491-6：单器官等待超过该秒数判慢 handler
+M491_DEADLOCK_SAMPLE_RATE = 0.01             # 491-6/123：环检测采样率（1%），建边仍 100%
+M491_LONG_WAIT_MS = 1000.0                   # 491-6/123：单次等待 ≥ 该毫秒数时无视采样补检一次
 # ── 492 批开关（多步推理接线 + 意图 shadow 扩样）──
 # 每刀独立开关，关掉任一开关即逐字回到改前行为。
 # 492-5 默认关：查表结果写独立字段 would_method，不动 would_handler 既有契约。
@@ -9946,7 +9948,7 @@ ENABLE_M49390_CREATIVE_GENERATOR = False
 #   493.88 刀10/11 建了 soft_injury.note_soft() 但零调用点 ⇒ G3 只有入口没数据源。
 #   True ⇒ 三处埋点生效：silent_exc(warning) / ReasoningWorkerPool 失败 /
 #   channel_health 熔断置位。硬故障（crash/进程退出）仍走既有告警，不进软伤。
-ENABLE_M49390_SOFT_REPORT_WIRING = False
+ENABLE_M49390_SOFT_REPORT_WIRING = True   # 493.123 刀5：三处埋点已在位，开闸（静默专项第一刀）
 
 # ═══════════════════════════════════════════════════════════════════
 # ★493.91 刀1（P1）：print **第二通道** —— stdout/stderr tee 进 pulse logger
@@ -10323,3 +10325,20 @@ ANALYZER_CACHE_MAX_ENTRIES = 3000
 #   诚实边界：adjudicate 当前只查 ETHICS_CONFIG['forbidden_keywords']，
 #   拦的是"伦理禁区"不是"危险代码" —— 本开关打通管道，不是提升拦截能力。
 ENABLE_SANDBOX_ADJUDICATE_WIRE = False
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.123 批开关（M-7-A 自愈闭环 / M-4 前置计数 / M-9 快照接电）
+# ═══════════════════════════════════════════════════════════════════
+# 刀1（M-7-A）：degrade 成功后起一次性 Timer，观察期满自动 recover。
+#   False ⇒ 逐字回旧行为（只 degrade 不 recover，`_m7a_pending` 恒空）。
+#   ⚠ 事实：`SUSPENDED` 当前**无任何消费者**（全仓只有 BasePulseOrgan 自身写读）
+#     ⇒ 本开关不改变运行行为，只补「状态机闭环 + 审计留痕」。
+ENABLE_M493123_AUTO_RECOVER_AFTER_DEGRADE = True
+M493123_RECOVER_OBSERVE_SEC = 180.0            # 观察期（秒），测试可 monkeypatch 缩短
+
+# 刀2（M-4 前置）：`_generate_branch_with_model` 的放弃/总数计数（纯计数，一次 dict 自增）。
+ENABLE_M493123_M4_FRONT_COUNTER = True
+
+# 刀4（M-9）：`health_snapshot` 的 `subsystems` 段（observations / write_face /
+#   code_progress / m4_front 四处真值）。False ⇒ 无该键，逐字回旧形态。
+ENABLE_M493123_SUBSYSTEM_STATS = True
