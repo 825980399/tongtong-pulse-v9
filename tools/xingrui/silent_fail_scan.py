@@ -1,0 +1,255 @@
+# -*- coding: utf-8 -*-
+"""
+silent_fail_scan.py —— 全仓「静默失败」扫描（星轨自用，只读）
+
+口径（三层，逐层收紧）：
+  L1  bare_any      : 所有 except 子句（基线）
+  L2  bare_except   : `except:` / `except BaseException:` —— 捕获过宽
+  L3  no_feedback   : except 体内**没有任何反馈通道**（无 raise / log / print / emit / record / sys.exit）
+        细分  pass_only      : 体只有 pass
+              return_only    : 体只有 return（吞掉后返回默认值）
+              continue_only  : 体只有 continue/break（循环内吞）
+              other          : 其他无反馈
+  L4  debug_only    : 体里有 log，但**只有 debug 级**（生产默认不输出）
+
+输出：
+  stdout 摘要 + top 文件
+  data/reports/m493122_silent_fail_scan.json  （明细，供后续派单/抽查）
+
+用法：
+  python tools/xingrui/silent_fail_scan.py [--top 40] [--json path]
+"""
+
+import ast
+import json
+import os
+import sys
+from collections import Counter, defaultdict
+
+ROOT = r"D:\xinrenlei\tongtong-pulse-v9"
+
+SKIP_DIR_NAMES = {
+    "docs", "tmp", "tests", "test", "__pycache__", ".git", ".venv", "venv",
+    "site-packages", "node_modules", "archive", "bak", "backup",
+    "docker_build_ctx", "历史备份归档",
+}
+SKIP_PATH_PARTS = ("bak_batch", "obsolete_to_trash", "m430_head", "_m121_base", "code_backups")
+
+LOG_ATTRS = {
+    "debug", "info", "warning", "warn", "error", "critical", "exception",
+    "log", "emit", "record_event", "record", "add_note", "write",
+    "warn_once", "note", "trace",
+}
+PRINT_NAMES = {"print"}
+EXIT_ATTRS = {"exit", "fail", "abort"}
+
+
+def iter_py_files(root):
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIR_NAMES]
+        if any(p in dirpath for p in SKIP_PATH_PARTS):
+            continue
+        for fn in filenames:
+            if fn.endswith(".py"):
+                yield os.path.join(dirpath, fn)
+
+
+def call_name(node):
+    """返回调用的短名（print / logger.warning / self._log ...）"""
+    f = node.func
+    if isinstance(f, ast.Name):
+        return f.id
+    if isinstance(f, ast.Attribute):
+        return f.attr
+    return ""
+
+
+def norm(name):
+    """统一短名：去掉前导下划线，便于 `_log` / `_emit` 与 `log` / `emit` 同等识别"""
+    return name.lstrip("_").lower() if name else ""
+
+
+def has_feedback(body):
+    """体内是否存在反馈通道。
+    返回 (state, level)：
+      state = "ok"        有 raise / 非 debug 日志 / print / exit
+              "silent_exc" 走了 silent_exc（level 参数决定可见度）
+              "debug_only" 只有 debug 级日志
+              "none"       完全无反馈
+    """
+    dbg_seen = False
+    sx_level = None
+    for stmt in body:
+        for n in ast.walk(stmt):
+            if isinstance(n, ast.Raise):
+                return "ok", None
+            if isinstance(n, ast.Call):
+                nm = call_name(n)
+                nnm = norm(nm)
+                if nnm in ("silent_exc", "silent_except"):
+                    lv = "debug"
+                    for k in n.keywords:
+                        if k.arg == "level" and isinstance(k.value, ast.Constant):
+                            lv = str(k.value.value)
+                    sx_level = lv
+                    continue
+                if nnm in PRINT_NAMES or nnm in EXIT_ATTRS:
+                    return "ok", None
+                if nnm in LOG_ATTRS:
+                    lvl = "debug" if nnm == "debug" else "log"
+                    if nnm != "debug":
+                        for a in list(n.args) + [k.value for k in n.keywords]:
+                            src = ast.unparse(a) if hasattr(ast, "unparse") else ""
+                            if "DEBUG" in src:
+                                lvl = "debug"
+                    if lvl == "log":
+                        return "ok", None
+                    dbg_seen = True
+    if sx_level is not None:
+        return "silent_exc", sx_level
+    return ("debug_only", None) if dbg_seen else ("none", None)
+
+
+def body_shape(body):
+    kinds = [type(s).__name__ for s in body]
+    if len(body) == 1:
+        if isinstance(body[0], ast.Pass):
+            return "pass_only"
+        if isinstance(body[0], ast.Return):
+            return "return_only"
+        if isinstance(body[0], (ast.Continue, ast.Break)):
+            return "continue_only"
+    return "other"
+
+
+def main():
+    top_n = 40
+    out_json = os.path.join(ROOT, "data", "reports", "m493122_silent_fail_scan.json")
+    args = sys.argv[1:]
+    for i, a in enumerate(args):
+        if a == "--top" and i + 1 < len(args):
+            top_n = int(args[i + 1])
+        if a == "--json" and i + 1 < len(args):
+            out_json = args[i + 1]
+
+    files = list(iter_py_files(ROOT))
+    total_except = 0
+    bare_cnt = 0
+    nofb_cnt = 0
+    dbg_cnt = 0
+    sx_cnt = 0
+    sx_levels = Counter()
+    sx_where_missing = 0
+    shape_cnt = Counter()
+    type_cnt = Counter()
+    per_file = defaultdict(lambda: {"except": 0, "bare": 0, "nofb": 0, "dbg": 0, "sx": 0})
+    details = []
+    parse_err = []
+
+    for fp in files:
+        try:
+            with open(fp, encoding="utf-8") as f:
+                src = f.read()
+            tree = ast.parse(src, filename=fp)
+        except (SyntaxError, UnicodeDecodeError) as e:
+            parse_err.append((fp, type(e).__name__))
+            continue
+
+        rel = os.path.relpath(fp, ROOT)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ExceptHandler):
+                continue
+            total_except += 1
+            per_file[rel]["except"] += 1
+
+            # 类型
+            if node.type is None:
+                et = "<bare>"
+                bare_cnt += 1
+                per_file[rel]["bare"] += 1
+            elif isinstance(node.type, ast.Name) and node.type.id == "BaseException":
+                et = "BaseException"
+                bare_cnt += 1
+                per_file[rel]["bare"] += 1
+            else:
+                et = ast.unparse(node.type)
+            type_cnt[et] += 1
+
+            state, lv = has_feedback(node.body)
+            if state == "ok":
+                continue
+            if state == "silent_exc":
+                sx_cnt += 1
+                per_file[rel]["sx"] += 1
+                sx_levels[lv] += 1
+                # where 参数是否给了
+                _has_where = False
+                for _stmt in node.body:
+                    for n in ast.walk(_stmt):
+                        if isinstance(n, ast.Call) and norm(call_name(n)) in ("silent_exc", "silent_except"):
+                            for k in n.keywords:
+                                if k.arg == "where" and isinstance(k.value, ast.Constant) and k.value.value:
+                                    _has_where = True
+                if not _has_where:
+                    sx_where_missing += 1
+                details.append({
+                    "file": rel, "line": node.lineno, "except_type": et,
+                    "kind": "silent_exc", "level": lv, "has_where": _has_where,
+                })
+            elif state == "debug_only":
+                dbg_cnt += 1
+                per_file[rel]["dbg"] += 1
+                details.append({
+                    "file": rel, "line": node.lineno, "except_type": et,
+                    "kind": "debug_only", "shape": body_shape(node.body),
+                })
+            else:
+                nofb_cnt += 1
+                shp = body_shape(node.body)
+                shape_cnt[shp] += 1
+                per_file[rel]["nofb"] += 1
+                details.append({
+                    "file": rel, "line": node.lineno, "except_type": et,
+                    "kind": "no_feedback", "shape": shp,
+                })
+
+    print(f"扫描生产 .py：{len(files)} 个（解析失败 {len(parse_err)}）")
+    print(f"except 子句总数：{total_except}")
+    print(f"  过宽捕获（裸/BaseException）：{bare_cnt}")
+    print(f"  ★真裸吞（无任何机制）：{nofb_cnt}   {dict(shape_cnt)}")
+    print(f"  ★只有 debug 日志（生产不可见）：{dbg_cnt}")
+    print(f"  ★走 silent_exc：{sx_cnt}   按 level：{dict(sx_levels)}   缺 where：{sx_where_missing}")
+    print(f"  合计需要关注：{nofb_cnt + dbg_cnt + sx_cnt}")
+    print("\nTop except 类型：")
+    for k, v in type_cnt.most_common(12):
+        print(f"  {v:5d}  {k}")
+
+    ranked = sorted(per_file.items(), key=lambda kv: (kv[1]["nofb"] + kv[1]["dbg"]), reverse=True)
+    print(f"\nTop {top_n} 文件（按 真裸吞+debug_only 排序）：")
+    print(f"{'nofb':>5} {'dbg':>5} {'sx':>5} {'bare':>5} {'except':>7}  文件")
+    for rel, s in ranked[:top_n]:
+        if s["nofb"] + s["dbg"] == 0:
+            break
+        print(f"{s['nofb']:5d} {s['dbg']:5d} {s['sx']:5d} {s['bare']:5d} {s['except']:7d}  {rel}")
+
+    os.makedirs(os.path.dirname(out_json), exist_ok=True)
+    with open(out_json, "w", encoding="utf-8") as f:
+        json.dump({
+            "scanned_files": len(files),
+            "parse_errors": parse_err,
+            "except_total": total_except,
+            "bare_except": bare_cnt,
+            "no_feedback": nofb_cnt,
+            "debug_only": dbg_cnt,
+            "silent_exc_calls": sx_cnt,
+            "silent_exc_levels": dict(sx_levels),
+            "silent_exc_where_missing": sx_where_missing,
+            "shape": dict(shape_cnt),
+            "except_types": dict(type_cnt),
+            "details": details,
+        }, f, ensure_ascii=False, indent=1)
+    print(f"\n明细已写：{out_json}（{len(details)} 条）")
+
+
+if __name__ == "__main__":
+    main()
