@@ -172,6 +172,8 @@ def test_d2_gc_trough_wired_rss_after(tmp_path, monkeypatch):
         _res = _rm.check_memory_alarm_detailed(threshold_percent=80.0,
                                               auto_gc=True)
         assert _res["gc_triggered"] is True
+        # `_last_auto_gc` / 日志里的 `RSS=` 语义仍是「触发时（GC 前）」——本批**未改**
+        assert _res["auto_gc_last"]["rss_mb"] == 8700.0
     finally:
         _rmmod._last_auto_gc[:] = _orig_last   # 模块级 list 清理，避免跨用例污染
 
