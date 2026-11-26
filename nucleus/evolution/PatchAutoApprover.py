@@ -708,12 +708,21 @@ class EvolutionEffectivenessMonitor:
         | `quality_on_applied` | `fixed/eligible`（自报口径） | 计算 |
         | `quality_on_known` | 同 `quality_on_applied`（已知口径） | 计算 |
         """
+        # ★493.119 刀4（G-42）：**分子恒 0** 的 bug 修复。
+        #   旧实现分子 = `sum(_rounds[].fixed)`，而所有轮次 `fixed=0` ⇒ 恒 0/687 = 0.0；
+        #   真实"应用后修好"记在 `patch_history.json`（`applied_at` 非空 & `problem_fixed is True`）。
+        #   现在质量口径**改读账本**（`_ledger_quality_from_history`，493.109 刀3 已建，
+        #   本批只复用、不新造账本）；`_rounds` 自报口径降级为**对照字段**
+        #   `applied_total_rounds_autoreport`（不删，供追溯两本账差异）。
+        #   ⚠ `problem_fixed=None`（未知）既不算 true 也不算 false；known 口径剔除未知。
+        #   ⚠ 账本读取在**锁外**（IO 不占 `_lock`）。
+        _hist = self._ledger_quality_from_history()
         with self._lock:
-            _applied = 0
+            _applied_rounds = 0
             _eligible = 0
             for _r in self._rounds:
                 try:
-                    _applied += max(0, int(_r.get("fixed") or 0))
+                    _applied_rounds += max(0, int(_r.get("fixed") or 0))
                     _eligible += max(0, int(_r.get("eligible_found")
                                             if _r.get("eligible_found") is not None
                                             else _r.get("found") or 0))
@@ -721,18 +730,37 @@ class EvolutionEffectivenessMonitor:
                     silent_exc(_e, where="PatchAutoApprover::ledger_quality.row",
                                level="debug")
                     continue
-            _q = round(_applied / _eligible, 4) if _eligible > 0 else None
+        _applied_h = _hist.get("applied_total_history")
+        if _applied_h is None:
+            # 账本不可读 ⇒ **回退旧口径**（不编 0：`quality_on_*` 用自报值，`source` 标明）
+            _q_old = (round(_applied_rounds / _eligible, 4)
+                      if _eligible > 0 else None)
             return {
-                "applied_total": _applied,
+                "applied_total": _applied_rounds,
                 "eligible_total": _eligible,
-                # ⚠️ 人工确认数据不在本类 ⇒ **不编 0**，显式 None
                 "problem_fixed_true": None,
-                "problem_fixed_known": _applied,
-                "quality_on_applied": _q,
-                "quality_on_known": _q,
-                "note": ("本轮修复率与累计质量是**两栏**（小林拍板④）；"
-                         "problem_fixed_true 需人工复核账本，本批未接（不编造）"),
+                "problem_fixed_known": _applied_rounds,
+                "quality_on_applied": _q_old,
+                "quality_on_known": _q_old,
+                "applied_total_rounds_autoreport": _applied_rounds,
+                "source": "rounds_autoreport(patch_history 不可读)",
+                "note": ("patch_history 不可读 ⇒ 回退 `_rounds` 自报口径；"
+                         "该口径的 `fixed` 历史恒 0，不可当质量结论"),
             }
+        return {
+            "applied_total": int(_applied_h),
+            "eligible_total": _eligible,
+            "problem_fixed_true": int(_hist.get("problem_fixed_true_history") or 0),
+            "problem_fixed_known": int(_hist.get("problem_fixed_known_history") or 0),
+            "quality_on_applied": _hist.get("quality_on_applied_history"),
+            "quality_on_known": _hist.get("quality_on_known_history"),
+            # 旧口径留痕（对照用；**不再是质量结论**）
+            "applied_total_rounds_autoreport": _applied_rounds,
+            "source": "patch_history.json",
+            "note": ("质量口径已改读 `patch_history.json`（applied_at 非空 & problem_fixed）；"
+                     "`applied_total_rounds_autoreport` 是 `_rounds` 自报旧口径，仅供追溯差异；"
+                     "problem_fixed=None 既不算 true 也不算 false（known 口径已剔除）"),
+        }
 
     def _ledger_quality_from_history(self) -> dict[str, Any]:
         """★493.109 刀3（烛微 #6）：从**真实账本** `patch_history.json` 算**并列口径**。
