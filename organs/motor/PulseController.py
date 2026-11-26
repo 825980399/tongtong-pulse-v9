@@ -5207,40 +5207,17 @@ class PulseController(BasePulseOrgan):
           · **不递归**：本方法只做 `open/log`，不调用任何被审计的公开动作
             （`open_url`/`read_file` 等），且不经过 `_check_permission`。
         """
-        _target_red = self._m49394_redact_url(str(target or ""))
-        # ★493.96 刀7（H2S-17）：**再过一次用户名脱敏**（URL query 之外，
-        #   文件路径里的 `C:\Users\<name>` / `/home/<name>` 也属隐私面）。
-        _target_red = self._m49396_redact_user(_target_red)
-        entry = {
-            "timestamp": time.time(),
-            "ts_iso": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            "operation": operation,
-            # ★B0 裁决 §三：host/path 完整保留（可定位），敏感 query 值已脱敏；
-            #   ★493.96 刀7：路径用户名再脱敏
-            "target": _target_red,
-            "result": result,
-            "detail": self._m49396_redact_user(str(detail or ""))[:500],
-            "reason": str(reason or "")[:300],
-            "source_organ": str(source_organ or ""),
-            "load_level": self._current_load_level(),
-        }
-        # ① 内存环形（保留原语义：500 截断到 250）
-        with self._audit_lock:
-            self._audit_log.append(entry)
-            if len(self._audit_log) > 500:
-                self._audit_log = self._audit_log[-250:]
+        # ★493.118 L-1：逻辑抽到模块级 `append_controller_audit`（双腿共用同一支笔）。
+        #   本方法**只做依赖注入**：脱敏 / 内存环形 / 路径 / 轮转 / 失败回调全部传自己的
+        #   实现 ⇒ entry 九字段、脱敏结果、轮转行为与改前**逐字一致**（见交付报告 Q1）。
+        #   ★内存环形由「重新绑定 `self._audit_log = self._audit_log[-250:]`」改为
+        #     「原地 `del _audit_log[:-250]`」——**内容等价**，且不会让外部持有的旧引用
+        #     看到过期快照（更稳，不是行为退化）。
+        from nucleus.observability.controller_audit_writer import (
+            append_controller_audit as _m493118_append,
+        )
 
-        # ② append-only 落盘（失败降级不静默）
-        if not self._m49394_audit_persist_on():
-            return
-        _p = self._m49394_audit_path()
-        try:
-            os.makedirs(os.path.dirname(_p) or ".", exist_ok=True)
-            self._m49394_rotate_if_needed(_p)
-            import json as _m49394_json     # 本模块把 json 导成 `_json`，这里显式局部导入
-            with open(_p, "a", encoding="utf-8", errors="replace") as _f:
-                _f.write(_m49394_json.dumps(entry, ensure_ascii=False) + "\n")
-        except OSError as _e:  # noqa: BLE001
+        def _m493118_on_fail(_e: BaseException) -> None:
             # 降级：不阻塞主流程，但**必须留痕**（WARN + 计数），不能静默吞
             try:
                 self._m49394_audit_write_failures = int(
@@ -5259,6 +5236,19 @@ class PulseController(BasePulseOrgan):
             except Exception as _e3:  # noqa: BLE001
                 silent_exc(_e3, where="PulseController::_write_audit.warn",
                            level="debug")
+
+        _m493118_append(
+            operation, target, result, detail, reason, source_organ,
+            redact_url_fn=self._m49394_redact_url,
+            redact_user_fn=self._m49396_redact_user,
+            load_level=self._current_load_level(),
+            audit_log=self._audit_log,
+            audit_lock=self._audit_lock,
+            persist_on=self._m49394_audit_persist_on(),
+            path=self._m49394_audit_path(),
+            rotate_fn=self._m49394_rotate_if_needed,
+            on_fail=_m493118_on_fail,
+        )
 
     def _on_status_request(self) -> dict[str, Any]:
         return self.get_stats()

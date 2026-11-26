@@ -263,13 +263,23 @@ class PulseLegs(BasePulseOrgan):
         from nucleus.knowledge.KnowledgeAcquisitionRouter import report_browser_outcome
         if time.time() < self._cooldown_until:
             remaining = int(self._cooldown_until - time.time())
+            # ★493.118 L-1：拒绝出口接入审计（capacity 类 ⇒ L-2 60s 聚合）
+            self._m493118_audit("skipped", "capacity", "cooldown",
+                                operation=LegsEvent.FETCH,
+                                detail=f"remaining={remaining}s")
             return {"status": "cooldown", "remaining_seconds": remaining}
 
         if self._is_system_busy():
+            self._m493118_audit("skipped", "capacity", "system_busy",
+                                operation=LegsEvent.FETCH,
+                                detail="cpu/mem or load_level busy")
             return {"status": "skipped", "reason": "系统繁忙，跳过抓取"}
 
         # 新增：信息场负载感知，critical模式下暂停抓取
         if self._is_load_critical():
+            self._m493118_audit("skipped", "capacity", "load_critical",
+                                operation=LegsEvent.FETCH,
+                                detail="info_field load_level=critical")
             return {"status": "skipped", "reason": "系统负载临界，暂停抓取"}
 
         # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
@@ -433,10 +443,17 @@ class PulseLegs(BasePulseOrgan):
         priority = payload.get("priority", "normal")
 
         if not direction:
+            # ★493.118 L-1：quality 类 ⇒ 全量 1:1
+            self._m493118_audit("skipped", "quality", "no_direction",
+                                operation="legs.learn", priority=priority,
+                                detail="payload.direction 为空")
             return {"status": "skipped", "reason": "无方向"}
 
         # 新增：紧急学习也遵守负载感知
         if self._is_load_critical():
+            self._m493118_audit("skipped", "capacity", "load_critical",
+                                operation="legs.learn", priority=priority,
+                                detail="info_field load_level=critical")
             return {"status": "skipped", "reason": "系统负载临界，暂停学习"}
 
         self._add_learn_task(direction, priority)
@@ -575,9 +592,66 @@ class PulseLegs(BasePulseOrgan):
                           f"[双腿学习结果反馈] 主题已抽取但被质量门槛拦截"
                           f"（记为**学习失败**）: {_tr[:70]} 原因={_rec.get('reason', '')}")
         except Exception as _e:
+            # ★493.118 L-1：exception 类全量（feedback 读取失败会让"学习失败"信号丢，需留证）
+            self._m493118_audit("error", "exception", "stomach_feedback_read",
+                                operation="legs.learn",
+                                target="<stomach_feedback>",
+                                detail=f"{type(_e).__name__}")
             self._log(LogLevel.DEBUG,
                       f"[M49-T2] 入库反馈读取异常（已忽略）: {type(_e).__name__}")
         return _new
+
+    def _m493118_audit(self, result: str, reason_class: str, reason: str = "",
+                       target: str = "", operation: str = LegsEvent.FETCH,
+                       detail: str = "", queue_depth: int = 0,
+                       priority: str = "normal", direction: str = "") -> None:
+        """★493.118 L-1/L-2：双腿拒绝出口的**审计落盘**（带采样聚合）。
+
+        · 落点：`data/monitor/controller_audit.log`——与 `PulseController` **同一支笔**，
+          不新建第二个审计文件；
+        · `target`：有 `direction` ⇒ `sha256(norm(direction))[:16]`（`direction_hash`），
+          否则用传入的 `target`（走 URL / 用户名脱敏）；
+        · **不落正文/密钥**：`reason` 只放短码，`detail` ≤500 且脱敏；
+        · 采样：`capacity` / `network` 同键 60s 只 1 条（附 `aggregated_count`），
+          `queue` / `security` / `exception` / `quality` **全量 1:1**；
+        · 失败降级：计数 + WARN，**绝不阻塞抓取/学习主流程**；
+        · `_m49_*` 三个计数器**照旧累加**（审计是证据层，计数器是内存快数，两者并存）。
+        """
+        try:
+            from nucleus.observability import controller_audit_writer as _w118
+            _op118 = operation or LegsEvent.FETCH
+            _emit118, _agg118 = _w118.should_emit_audit(
+                str(reason_class or ""), key=str(reason or "")[:60])
+            if not _emit118:
+                return
+            _tg118 = ""
+            if direction:
+                import hashlib as _hl118
+                _norm118 = re.sub(r"\s+", " ", str(direction).strip()).lower()
+                _tg118 = _hl118.sha256(_norm118.encode("utf-8")).hexdigest()[:16]
+            if not _tg118:
+                _tg118 = str(target or "")
+            _extra118: dict = {"reason_class": str(reason_class or "")}
+            if direction and _tg118:
+                _extra118["direction_hash"] = _tg118
+            if int(queue_depth or 0) > 0:
+                _extra118["queue_depth"] = int(queue_depth)
+            if priority and str(priority) != "normal":
+                _extra118["priority"] = str(priority)
+            if _agg118:
+                _extra118["aggregated_count"] = int(_agg118)
+            _ok118 = _w118.append_controller_audit(
+                _op118, _tg118, result, detail, reason, "双腿",
+                load_level="", extra=_extra118)
+            if not _ok118:
+                self._m493118_audit_failures = int(
+                    getattr(self, "_m493118_audit_failures", 0)) + 1
+                self._log(
+                    LogLevel.WARNING,
+                    f"[493.118 L-1] 双腿审计落盘失败（累计 "
+                    f"{self._m493118_audit_failures} 次）——已降级，不阻塞主流程")
+        except Exception as _e118:  # noqa: BLE001
+            silent_exc(_e118, where="PulseLegs::_m493118_audit", level="warning")
 
     def set_stomach(self, stomach) -> None:
         """★主线第49批 T2（P2-328）C：注入胃只读引用，供入库结果反馈。"""
@@ -588,6 +662,10 @@ class PulseLegs(BasePulseOrgan):
         # ★主线第49批 T2（P2-328）B：相关性过滤（拒绝用户对话碎片作主题）
         if self._m49_topic_filter_on() and not self._m49_is_relevant_topic(direction):
             self._m49_skipped_irrelevant += 1
+            # ★493.118 L-1：`_m49_*` 计数器**照旧累加**，审计是独立的证据层（quality 全量）
+            self._m493118_audit("skipped", "quality", "irrelevant_topic",
+                                operation="legs.learn", direction=direction,
+                                detail="topic filter rejected")
             self._log(LogLevel.DEBUG,
                       f"[双腿学习治理] 跳过无关主题（疑似对话污染）: {str(direction)[:50]}")
             return
@@ -595,6 +673,10 @@ class PulseLegs(BasePulseOrgan):
         _dup = self._m49_dedup_hit(direction)
         if _dup is not None:
             self._m49_skipped_dup += 1
+            # ★493.118 L-1：重复主题（quality 全量）；detail 只写"命中去重"，不落主题正文
+            self._m493118_audit("skipped", "quality", "duplicate_topic",
+                                operation="legs.learn", direction=direction,
+                                detail="dedup hit (similar topic already learned)")
             self._log(LogLevel.DEBUG,
                       f"[双腿学习治理] 跳过重复主题: {str(direction)[:40]} "
                       f"≈ 已学习 {str(_dup)[:40]}")
@@ -616,9 +698,20 @@ class PulseLegs(BasePulseOrgan):
         with self._learn_queue_lock:
             # 去重：如果同方向已在学习或已在队列，跳过
             if direction in self._learn_active_directions:
+                # ★493.118 L-1：quality 全量（锁内落盘约 0.1–1ms，入队频率低，可接受）
+                self._m493118_audit("skipped", "quality", "active_dup",
+                                    operation="legs.learn", direction=direction,
+                                    queue_depth=len(self._learn_queue),
+                                    priority=priority,
+                                    detail="already in active directions")
                 return
             for task in self._learn_queue:
                 if task["direction"] == direction:
+                    self._m493118_audit("skipped", "quality", "queue_dup",
+                                        operation="legs.learn", direction=direction,
+                                        queue_depth=len(self._learn_queue),
+                                        priority=priority,
+                                        detail="already in learn queue")
                     return
 
             # ★v25.0治理：队列上限20条，超出时丢弃最旧的normal任务
@@ -627,12 +720,28 @@ class PulseLegs(BasePulseOrgan):
                 for _idx, _task in enumerate(self._learn_queue):
                     if _task.get("priority") != "high":
                         self._learn_queue.pop(_idx)
+                        # ★493.118 L-1：**queue 类全量 1:1**（数据损失，不许采样）
+                        self._m493118_audit(
+                            "dropped", "queue", "queue_full_drop_oldest",
+                            operation="legs.learn",
+                            direction=_task.get("direction", ""),
+                            queue_depth=len(self._learn_queue) + 1,
+                            priority="normal",
+                            detail="learn queue full(20) ⇒ dropped oldest normal")
                         self._log(LogLevel.DEBUG,
                                  f"学习队列已满(20条)，丢弃最旧任务: {_task['direction'][:40]}")
                         break
                 else:
                     # 全是high优先级，丢弃队尾
                     _dropped = self._learn_queue.pop()
+                    # ★493.118 L-1：queue 类全量 1:1
+                    self._m493118_audit(
+                        "dropped", "queue", "queue_full_drop_tail",
+                        operation="legs.learn",
+                        direction=_dropped.get("direction", ""),
+                        queue_depth=len(self._learn_queue) + 1,
+                        priority="high",
+                        detail="learn queue full(20) & all high ⇒ dropped tail")
                     self._log(LogLevel.DEBUG,
                              f"学习队列已满(20条)，丢弃队尾任务: {_dropped['direction'][:40]}")
 
@@ -666,6 +775,11 @@ class PulseLegs(BasePulseOrgan):
                 if self._is_system_busy() or self._is_load_critical():
                     with self._learn_queue_lock:
                         self._learn_active_directions.discard(direction)
+                    # ★493.118 L-1：capacity 类（L-2 60s 聚合），带队列深度
+                    self._m493118_audit("skipped", "capacity", "worker_busy",
+                                        operation="legs.learn", direction=direction,
+                                        queue_depth=len(getattr(self, "_learn_queue", []) or []),
+                                        detail="worker saw busy/load_critical, requeued")
                     time.sleep(2)
                     continue
 
@@ -674,6 +788,10 @@ class PulseLegs(BasePulseOrgan):
                     self._learn_pool.submit(self._learn_task_runner, direction, task.get("priority", "normal"))
 
             except Exception as e:
+                # ★493.118 L-1：exception 类全量（只记类型，不落正文/栈）
+                self._m493118_audit("error", "exception", "learn_worker_loop",
+                                    operation="legs.learn",
+                                    detail=f"{type(e).__name__}")
                 self._log(LogLevel.DEBUG, f"学习工作循环异常: {e}")
                 time.sleep(1)
     def _load_legs_config(self):
@@ -734,11 +852,19 @@ class PulseLegs(BasePulseOrgan):
         if not self._is_progressive_direction(direction):
             with self._learn_queue_lock:
                 self._learn_active_directions.discard(direction)
+            # ★493.118 L-1：quality 类（非进步方向），全量
+            self._m493118_audit("skipped", "quality", "not_progressive",
+                                operation="legs.learn", direction=direction,
+                                detail="not a progressive direction")
             return
         # 新增：执行前再检查一次负载，critical模式下直接跳过
         if self._is_load_critical():
             with self._learn_queue_lock:
                 self._learn_active_directions.discard(direction)
+            # ★493.118 L-1：capacity 类（执行前二次负载检查）
+            self._m493118_audit("skipped", "capacity", "runner_load_critical",
+                                operation="legs.learn", direction=direction,
+                                detail="pre-exec load_level=critical")
             return
 
         try:
@@ -823,6 +949,10 @@ class PulseLegs(BasePulseOrgan):
                 # ★v9.5跨环境工具泛化：记录内置兜底成败经验
                 self._record_strategy(direction, "builtin", _builtin_hit)
         except Exception as e:
+            # ★493.118 L-1：exception 类全量（只记类型，不落正文）
+            self._m493118_audit("error", "exception", "learn_task_runner",
+                                operation="legs.learn", direction=direction,
+                                detail=f"{type(e).__name__}")
             self._log(LogLevel.DEBUG, f"学习任务执行异常: {e}")
             # ★v9.5跨环境工具泛化：异常视为策略失败经验
             self._record_strategy(direction, "search", False)
@@ -914,6 +1044,10 @@ class PulseLegs(BasePulseOrgan):
             self._consecutive_failures = 0
             return True
         except Exception as _e:
+            # ★493.118 L-1：exception 类全量（RSS 异常会静默退回搜索路径，需留证）
+            self._m493118_audit("error", "exception", "rss_collect",
+                                operation="legs.learn", direction=direction,
+                                detail=f"{type(_e).__name__}")
             self._log(LogLevel.DEBUG, f"RSS优先采集异常(走原路径): {_e}")
             return False
 
@@ -1024,6 +1158,10 @@ class PulseLegs(BasePulseOrgan):
         from nucleus.ssrf_guard import is_safe_http_url
         _allowed, _reason = is_safe_http_url(url)
         if not _allowed:
+            # ★493.118 L-1：security 类**全量 1:1**（安全拒绝不许采样）；URL 走共享脱敏
+            self._m493118_audit("denied", "security", str(_reason or "ssrf_blocked")[:60],
+                                operation=LegsEvent.FETCH, target=str(url or ""),
+                                detail="is_safe_http_url rejected")
             self._log(LogLevel.WARNING, f"SSRF 防护拦截: {_reason}")
             return None
 
@@ -1035,6 +1173,10 @@ class PulseLegs(BasePulseOrgan):
             _u = str(url or "").lower()
             for _dom in _blk:
                 if _dom and str(_dom).lower() in _u:
+                    # ★493.118 L-1：security 类全量 1:1
+                    self._m493118_audit("denied", "security", "domain_blocklist",
+                                        operation=LegsEvent.FETCH, target=str(url or ""),
+                                        detail=f"blocked domain: {str(_dom)[:80]}")
                     self._log(LogLevel.DEBUG,
                               f"[双腿学习治理] 域名黑名单跳过: {_dom}")
                     return None
@@ -1058,6 +1200,11 @@ class PulseLegs(BasePulseOrgan):
                 _m49396_resp, _m49396_fin, _m49396_why = _m49396_safe_get(
                     _session, url, timeout=TIMEOUT_CONFIG['http_get'])
                 if _m49396_resp is None:
+                    # ★493.118 L-1：security 类全量（逐跳/重定向拒绝，任务书未列但同属安全面）
+                    self._m493118_audit("denied", "security",
+                                        str(_m49396_why or "hop_rejected")[:60],
+                                        operation=LegsEvent.FETCH, target=str(url or ""),
+                                        detail="safe_get_with_hops rejected")
                     self._log(LogLevel.WARNING,
                               f"[493.96 刀5] 抓取被拒(逐跳校验): {_m49396_why}")
                     return None
@@ -1218,6 +1365,20 @@ class PulseLegs(BasePulseOrgan):
     # ========== 熔断与资源检查 ==========
 
     def _handle_failure(self, source: str, error: str):
+        # ★493.118 L-1：**网络/异常/空结果三类失败统一在此审计**（5 个调用点共用）。
+        #   · `timeout` / `connection_error` / `http_*` ⇒ network（L-2 60s 聚合）
+        #   · `exception` / 首字母大写的异常类型串 ⇒ exception（全量）
+        #   · 其它（如 `"空内容"`）⇒ quality + `result=empty`（全量，空结果属数据面损失）
+        _err118 = str(error or "")
+        if _err118 in ("timeout", "connection_error") or _err118.startswith("http_"):
+            _cls118, _res118 = "network", "error"
+        elif _err118 == "exception" or _err118[:1].isupper():
+            _cls118, _res118 = "exception", "error"
+        else:
+            _cls118, _res118 = "quality", "empty"
+        self._m493118_audit(_res118, _cls118, _err118[:60],
+                            operation=LegsEvent.FETCH, target=str(source or ""),
+                            detail=f"handle_failure: {_err118[:120]}")
         # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
         self._consecutive_failures += 1
         # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
@@ -1540,6 +1701,11 @@ class PulseLegs(BasePulseOrgan):
         content_lower = content.lower()
         for kw in self._unsafe_keywords:
             if kw in content_lower:
+                # ★493.118 L-1：quality 类全量；**只记命中关键词，不落正文**
+                self._m493118_audit("skipped", "quality", "unsafe_content",
+                                    operation="legs.learn",
+                                    target="<content_filtered>",
+                                    detail=f"keyword hit: {str(kw)[:40]}")
                 self._log(LogLevel.DEBUG, f"安全过滤拦截: 包含关键词 '{kw}'")
                 return False
         return True
