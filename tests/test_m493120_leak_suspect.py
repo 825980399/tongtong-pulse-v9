@@ -88,17 +88,39 @@ def test_d1_cover_short_keeps_guard():
     assert "非泄漏" not in _v["why"]
 
 
+def test_d1b_steady_leak_sets_suspect():
+    """★493.120b 刀1（N1）：`steady_leak` 分支必须 `leak_suspect=True`。
+
+    旧实现只在 `step` 分支赋值 ⇒ `mode="steady_leak"` 却落盘 `leak_suspect=false`，
+    自相矛盾，会让读 JSON 的人被带偏。
+    """
+    _rm = _bare_rm(inst=76.0, steady=76.0, cov_s=1800.0, step=0.0)
+    _v = _rm._m449_growth_verdict(now=None)
+    assert _v["mode"] == "steady_leak"
+    assert _v["leak_suspect"] is True
+    assert 75.0 <= float(_v["leak_steady"]) <= 77.0
+
+
+def test_d1b_not_triggered_not_suspect():
+    """未达条件 ⇒ 统一赋值不得误标。"""
+    _rm = _bare_rm(inst=10.0, steady=10.0, cov_s=1800.0, step=0.0)
+    _v = _rm._m449_growth_verdict(now=None)
+    assert _v["mode"] == ""
+    assert _v["leak_suspect"] is False
+
+
 # ====================== 刀2：GC 谷底序列 ======================
 
 def test_d2_gc_trough_append_three_rows(tmp_path):
+    """★493.120b 授权改写：适配「GC 前 / GC 后」双字段（旧单体 `rss_mb` 已删）。"""
     from nucleus.runtime_metrics import RuntimeMetrics
 
     _rm = object.__new__(RuntimeMetrics)
     _rm._m493120_root = str(tmp_path)
     for _i, _trg in enumerate((["rss"], ["growth"], ["rss", "growth"]), 1):
         _rm._m493120_append_gc_trough(
-            rss_mb=7000.0 + _i, triggers=_trg, objects=100 * _i,
-            pause_ms=10.0 * _i)
+            rss_before=7000.0 + _i, rss_after=6900.0 + _i,
+            triggers=_trg, objects=100 * _i, pause_ms=10.0 * _i)
 
     _p = tmp_path / "data" / "reports" / "memory" / "m2_gc_troughs.jsonl"
     assert _p.is_file()
@@ -106,11 +128,62 @@ def test_d2_gc_trough_append_three_rows(tmp_path):
              io.open(_p, encoding="utf-8").read().splitlines() if x.strip()]
     assert len(_rows) == 3, "连跑 3 次必须 3 行（append 不覆盖）"
     for _r in _rows:
-        for _k in ("ts", "pid", "gen", "rss_mb", "trigger", "objects", "pause_ms"):
+        for _k in ("ts", "pid", "gen", "rss_before", "rss_after",
+                   "trigger", "objects", "pause_ms"):
             assert _k in _r, _k
+        assert "rss_mb" not in _r, "493.120b 起删掉单体 rss_mb（避免两套口径并存）"
     assert [r["trigger"] for r in _rows] == ["rss", "growth", "rss,growth"]
-    assert _rows[2]["rss_mb"] == 7003.0
+    assert _rows[2]["rss_before"] == 7003.0
+    assert _rows[2]["rss_after"] == 6903.0
     assert _rows[2]["objects"] == 300
+
+
+def test_d2_gc_trough_wired_rss_after(tmp_path, monkeypatch):
+    """★接线级：走**真实** `check_memory_alarm_detailed` ⇒ 自动 GC ⇒ jsonl 落 before/after。
+
+    旧用例直接调函数、自己喂参数，**绕过调用点** —— 120 的「采 GC 前值」错它测不出来。
+    """
+    import time as _t
+
+    import config as _cfg
+
+    from nucleus import runtime_metrics as _rmmod
+    from nucleus.runtime_metrics import RuntimeMetrics
+
+    monkeypatch.setattr(_cfg, "ENABLE_MEMORY_AUTO_GC", True, raising=False)
+    _orig_last = list(_rmmod._last_auto_gc)
+    try:
+        _rm = object.__new__(RuntimeMetrics)
+        _now = _t.time()
+        _rm._history = [{"ts": _now - 100.0, "mem_rss_mb": 6000.0},
+                        {"ts": _now - 1.0, "mem_rss_mb": 8200.0}]   # 造阶跃
+        _rm._m449_spike_since = None
+        _rm._m493120_root = str(tmp_path)
+        _rm._sample_interval = 5.0
+        _rm.get_memory_growth_report = lambda window_sec=None: {
+            "growth_mb_per_min": 76.0, "phase": "steady",
+            "steady_window_sec": 1800.0}
+        _seq = iter([8700.0, 6800.0])          # ① GC 前  ② GC 后
+        _rm.get_memory_usage = lambda: {"rss_mb": next(_seq),
+                                        "percent": 95.0, "vms_mb": 0.0}
+        _rm._m403_alarm_transition = lambda *a, **k: None
+        _rm._m449_note = lambda v: None
+
+        _res = _rm.check_memory_alarm_detailed(threshold_percent=80.0,
+                                              auto_gc=True)
+        assert _res["gc_triggered"] is True
+    finally:
+        _rmmod._last_auto_gc[:] = _orig_last   # 模块级 list 清理，避免跨用例污染
+
+    _p = tmp_path / "data" / "reports" / "memory" / "m2_gc_troughs.jsonl"
+    _rows = [json.loads(x) for x in
+             io.open(_p, encoding="utf-8").read().splitlines() if x.strip()]
+    assert _rows, "接线级必须真的落一行"
+    _r = _rows[-1]
+    assert _r["rss_before"] == 8700.0, "rss_before 必须是 GC 前那次读数"
+    assert _r["rss_after"] == 6800.0, "rss_after 必须是 **GC 之后**重新读的数"
+    assert "rss_mb" not in _r
+    assert "percent" in _r["trigger"] and "rss" in _r["trigger"]
 
 
 # ====================== 刀3：签名数身份 ======================

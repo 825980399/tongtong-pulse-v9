@@ -891,19 +891,36 @@ class RuntimeMetrics:
                         f"{(float(_cov_s) if isinstance(_cov_s, (int, float)) else 0.0):.0f}s"
                         f" < 需 {float(_stdy_w) * float(_cov_ratio):.0f}s"
                         " ⇒ 不判泄漏（预热尾巴尚未出窗，450刀6）")
+            # ★493.120b 刀1（N1）：**统一口径** —— `leak_suspect` / `leak_steady` 必须在
+            #   **所有分支**一致。旧实现只在 `step` 分支赋值 ⇒ `mode="steady_leak"` 却
+            #   落盘 `leak_suspect=false`，**自相矛盾**，读 JSON 的人会被这一个字段带偏。
+            #   `step` 分支那两行保留（冗余但清晰，防后续重构丢字段）。
+            #   ⚠ `:798` 的 `if not _on: return _out` 提前返回**不补**（开关关时默认 False 是正确语义）。
+            _out["leak_suspect"] = bool(_leak_cond)
+            _out["leak_steady"] = round(float(_s), 3)
             _out["alarm"] = bool(_out["mode"])
             return _out
         except Exception as _e:
             silent_exc(_e, where="runtime_metrics::_m449_growth_verdict 计算", level="warning")
             return _out
 
-    def _m493120_append_gc_trough(self, rss_mb, triggers, objects,
-                                  pause_ms) -> None:
+    def _m493120_append_gc_trough(self, rss_before, rss_after, triggers,
+                                  objects, pause_ms) -> None:
         """★493.120 刀2（P1）：**M2 自动 GC 谷底序列**（append-only，纯观测）。
 
         为什么：M2 是锯齿（爬到 ~8.7GB 触 `MEMORY_AUTO_GC_RSS_MB=8192` 自动 GC，
         回落 6.0GB）。锯齿本身**不证明**有没有泄漏 —— 判据是「**每一轮谷底是否在抬升**」，
         而现有日志只有告警解除时的一条 RSS，凑不齐干净谷底序列。
+
+        ★493.120b 刀2（N2）：改为「**GC 前 / GC 后**」双字段。
+          旧实现只采 `_rss`（`gc.collect()` **之前**的值）⇒ 实测八拍里七拍钉在
+          7.63~7.74GB，采到的是一串**常数**，白跑一个重启周期。
+
+        **分析口径（后续归因按这个读，不要再猜）**：
+          · **`rss_after` 序列 = 谷底序列** —— 判「每轮谷底是否抬升」用它；
+          · **`rss_before - rss_after` = 本轮 GC 实际降幅** —— ≈0 说明 GC 对本轮无效
+            （吃住 RSS 的是 GC 碰不到的大块内存）；
+          · **`rss_before[i+1]`** ≈ 上一轮 `rss_after` + 一个采样周期的自然增长，可作交叉校验。
 
         红线（逐条）：
           · **不读回该文件参与任何判据**（只写）；
@@ -925,7 +942,9 @@ class RuntimeMetrics:
                     "ts": round(float(time.time()), 2),
                     "pid": os.getpid(),
                     "gen": str(_pgs120()),
-                    "rss_mb": round(float(rss_mb or 0.0), 1),
+                    # ★493.120b 刀2：删掉旧的单体 `rss_mb`（GC 前值），改双字段
+                    "rss_before": round(float(rss_before or 0.0), 1),
+                    "rss_after": round(float(rss_after or 0.0), 1),
                     "trigger": (",".join(str(_t) for _t in (triggers or []))
                                 or "unknown"),
                     "objects": int(objects or 0),
@@ -1062,6 +1081,17 @@ class RuntimeMetrics:
                     _collected = int(gc.collect())
                     _gc_done = True
                     _gc_pause_ms = round((time.perf_counter() - _gc_t0) * 1000.0, 3)
+                    # ★493.120b 刀2（N2）：**GC 后立即重读 RSS**（谷底真值）。
+                    #   旧实现采的是 `_rss`（GC **前**的值）⇒ 一串常数。
+                    #   不缓存这次读数（缓存就失去"GC 后"的意义）；失败退 0.0 仍落一行。
+                    try:
+                        _rss_after = float(
+                            (self.get_memory_usage() or {}).get("rss_mb") or 0.0)
+                    except Exception as _e_ra:  # noqa: BLE001
+                        silent_exc(_e_ra,
+                                   where="runtime_metrics::gc_trough rss_after",
+                                   level="debug")
+                        _rss_after = 0.0
                     _gc_stats = {"collected": _collected, "pause_ms": _gc_pause_ms,
                                  "triggers": list(_triggers),
                                  "rss_mb": round(float(_rss), 1),
@@ -1079,8 +1109,9 @@ class RuntimeMetrics:
                     # ★493.120 刀2（P1）：**GC 谷底序列采集**（与"自动GC完成"同一路径）。
                     #   纯观测 append，不读回、不改 GC 行为；失败只留 debug 痕。
                     self._m493120_append_gc_trough(
-                        rss_mb=_rss, triggers=_triggers,
-                        objects=_collected, pause_ms=_gc_pause_ms)
+                        rss_before=_rss, rss_after=_rss_after,
+                        triggers=_triggers, objects=_collected,
+                        pause_ms=_gc_pause_ms)
                 except Exception as _se:
                     silent_exc(_se, "runtime_metrics.py:441", level="debug")
         else:
