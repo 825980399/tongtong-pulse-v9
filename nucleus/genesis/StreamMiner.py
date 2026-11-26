@@ -1110,17 +1110,29 @@ def get_stream_miner() -> StreamMiner:
 
 
 def shutdown_stream_miner() -> None:
-    """★P1: 复位 StreamMiner 单例，满足器官零状态（规则4）。"""
+    """★P1: 复位 StreamMiner 单例，满足器官零状态（规则4）。
+
+    ★493.121 刀3（M-5）：复位改为在 `_miner_lock` 内完成「读+置空」，
+    与 `get_stream_miner` 的 DCL 对称；**shutdown 调用必须在锁外**
+    （`_sd` 内部若回调 `get_stream_miner` 会在非可重入锁上自死锁）。
+
+    ⚠ 实读事实（写进报告，避免后续误判）：`StreamMiner` 类本身**没有**
+    `shutdown` 也没有 `stop` 方法 ⇒ 两跳 `getattr` 恒为 None，本函数实际
+    只做「置 None」，**不停止任何线程**。本刀只修竞态，不新增停止能力。
+    """
     global _miner
-    _inst = _miner
-    _miner = None
-    if _inst is not None:
-        _sd = getattr(_inst, "shutdown", None) or getattr(_inst, "stop", None)
-        if _sd is not None:
-            try:
-                _sd()
-            except Exception as e:
-                silent_exc(e, where="nucleus.genesis.StreamMiner::shutdown_stream_miner L633", level="debug")
+    with _miner_lock:
+        _inst = _miner
+        _miner = None
+    if _inst is None:
+        return
+    _sd = getattr(_inst, "shutdown", None) or getattr(_inst, "stop", None)
+    if _sd is not None:
+        try:
+            _sd()
+        except Exception as e:
+            silent_exc(e, where="nucleus.genesis.StreamMiner::shutdown_stream_miner",
+                       level="debug")
 
 
 # ========== 自测 ==========
