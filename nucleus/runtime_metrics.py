@@ -768,6 +768,10 @@ class RuntimeMetrics:
             "ratio": 0.0, "step_delta": 0.0, "held_sec": 0.0,
             "threshold": 10.0, "ratio_thr": 2.0, "hold_sec": 300.0,
             "step_mb": 1024.0, "phase": "", "why": "",
+            # ★493.120 刀1（P1）：**判据假闭环**修复的观测字段（只增不改，默认 False/0.0）。
+            #   `leak_suspect` 取 `_leak_cond` 真值（含 `_cov_ok` 护栏）；
+            #   `leak_steady` 是实测稳态斜率（MB/分，3 位）。
+            "leak_suspect": False, "leak_steady": 0.0,
         }
         try:
             import config as _c449
@@ -840,9 +844,25 @@ class RuntimeMetrics:
             if _out["phase"] == "ramp":
                 _out["mode"], _out["why"] = "", "ramp 期不判增长（427 口径）"
             elif _step_cond:
+                # ★493.120 刀1（P1）：**判据假闭环修复** —— 阶跃命中时**不得把结论写死成
+                #   "非泄漏"**。13:35:08 实证：稳态 **76.4MB/分**（阈值 50.0，超标 53%）
+                #   本已符合 `_leak_cond`，却被同期 **+2032MB** 阶跃抢判成"加载组件，非泄漏"
+                #   ⇒ 告警自证清白，M2 长期没被治。
+                #   本刀只**加字段 + 改文案**：step 仍在前（不改顺序、不动 ramp 分支）、
+                #   阈值/GC/`_leak_cond` 护栏（含 `_cov_ok`）一个字不动。
                 _out["mode"] = "step"
-                _out["why"] = (f"阶跃 +{_out['step_delta']:.0f}MB ≥ {_step_mb:.0f}MB"
-                               "（加载组件，非泄漏）")
+                _out["leak_suspect"] = bool(_leak_cond)
+                _out["leak_steady"] = round(float(_s), 3)
+                if _leak_cond:
+                    _out["why"] = (
+                        f"阶跃 +{_out['step_delta']:.0f}MB ≥ {_step_mb:.0f}MB"
+                        f"（加载组件形态）；同时稳态 {_s:.1f} MB/分"
+                        f" ≥ 阈值 {_thr:.1f}，leak_suspect=true")
+                else:
+                    _out["why"] = (
+                        f"阶跃 +{_out['step_delta']:.0f}MB ≥ {_step_mb:.0f}MB"
+                        f"（加载组件形态）；稳态 {_s:.1f} MB/分"
+                        f" < 阈值 {_thr:.1f}，leak_suspect=false")
             elif _leak_cond:
                 _out["mode"] = "steady_leak"
                 _out["why"] = (f"稳态 {_s:.1f}MB/min ≥ 阈值 {_thr:.1f}"
@@ -865,6 +885,45 @@ class RuntimeMetrics:
         except Exception as _e:
             silent_exc(_e, where="runtime_metrics::_m449_growth_verdict 计算", level="warning")
             return _out
+
+    def _m493120_append_gc_trough(self, rss_mb, triggers, objects,
+                                  pause_ms) -> None:
+        """★493.120 刀2（P1）：**M2 自动 GC 谷底序列**（append-only，纯观测）。
+
+        为什么：M2 是锯齿（爬到 ~8.7GB 触 `MEMORY_AUTO_GC_RSS_MB=8192` 自动 GC，
+        回落 6.0GB）。锯齿本身**不证明**有没有泄漏 —— 判据是「**每一轮谷底是否在抬升**」，
+        而现有日志只有告警解除时的一条 RSS，凑不齐干净谷底序列。
+
+        红线（逐条）：
+          · **不读回该文件参与任何判据**（只写）；
+          · 不改 GC 触发频率/三闸顺序；
+          · 不新增告警；失败只 `silent_exc(level="debug")`，绝不影响 GC。
+        """
+        try:
+            import json as _json120
+            from nucleus.proc_gen import proc_gen_str as _pgs120
+            # `_m493120_root` 是**测试注入钩子**（单测指 tmp，避免写生产）；
+            # 活体恒为 None ⇒ 用模块路径派生项目根。
+            _root = (getattr(self, "_m493120_root", None)
+                     or os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            _p = os.path.join(_root, "data", "reports", "memory",
+                              "m2_gc_troughs.jsonl")
+            os.makedirs(os.path.dirname(_p), exist_ok=True)
+            with open(_p, "a", encoding="utf-8") as _f:
+                _f.write(_json120.dumps({
+                    "ts": round(float(time.time()), 2),
+                    "pid": os.getpid(),
+                    "gen": str(_pgs120()),
+                    "rss_mb": round(float(rss_mb or 0.0), 1),
+                    "trigger": (",".join(str(_t) for _t in (triggers or []))
+                                or "unknown"),
+                    "objects": int(objects or 0),
+                    "pause_ms": round(float(pause_ms or 0.0), 2),
+                }, ensure_ascii=False) + "\n")
+        except Exception as _e120:  # noqa: BLE001
+            silent_exc(_e120,
+                       where="RuntimeMetrics::_m493120_append_gc_trough",
+                       level="debug")
 
     def _m449_note(self, verdict: dict) -> None:
         """★449刀1：把**模式变化/真告警**写进留痕（不逐拍刷，只在有意义时写）。
@@ -1006,6 +1065,11 @@ class RuntimeMetrics:
                         "[运行时指标] 自动GC完成：回收 %d 个对象，暂停 %.2fms，闸因=%s，"
                         "RSS=%.1fMB 使用率=%.1f%%",
                         _collected, _gc_pause_ms, ",".join(_triggers), _rss, _pct)
+                    # ★493.120 刀2（P1）：**GC 谷底序列采集**（与"自动GC完成"同一路径）。
+                    #   纯观测 append，不读回、不改 GC 行为；失败只留 debug 痕。
+                    self._m493120_append_gc_trough(
+                        rss_mb=_rss, triggers=_triggers,
+                        objects=_collected, pause_ms=_gc_pause_ms)
                 except Exception as _se:
                     silent_exc(_se, "runtime_metrics.py:441", level="debug")
         else:
