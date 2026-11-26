@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading          # ★493.121 刀2（M-3）：单例双检锁
 import time
 from collections.abc import Callable
 from typing import Any
@@ -301,13 +302,23 @@ class ToolRegistry:
 # ========== 单例 ==========
 
 _tool_registry: ToolRegistry | None = None
+_tool_registry_lock = threading.Lock()   # ★493.121 刀2（M-3）
 
 
 def get_tool_registry() -> ToolRegistry:
-    """获取工具注册表单例。"""
+    """获取工具注册表单例（★493.121 刀2：**双检锁**）。
+
+    改前是裸 check-then-set：两个线程同时进 `if` ⇒ 造两个实例，两个都被
+    `register_default_tools` 的 `load()` 拿去 ⇒ **注册表分叉**（一边注册了工具、
+    另一边读到空表），工具调用随机失败。
+    构造放锁内（`__init__` 只建空 dict，无 IO、无重入风险）。
+    ★红线：只修**单例创建**；`self._tools` 自身的并发读写不在本刀范围。
+    """
     global _tool_registry
-    if _tool_registry is None:
-        _tool_registry = ToolRegistry()
+    if _tool_registry is None:                      # 快路径：热态无锁
+        with _tool_registry_lock:
+            if _tool_registry is None:              # 慢路径：二次确认
+                _tool_registry = ToolRegistry()
     return _tool_registry
 
 
