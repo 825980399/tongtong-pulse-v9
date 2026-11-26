@@ -321,11 +321,17 @@ def _dump_pairs():
     仅 ENABLE_PULSE_PAIR_DUMP=True 时由 flush_to_file 调用（默认关，零 IO）。
     """
     global _LAST_PAIR_SEQ
+    # ★493.117 刀1（治本·核心）：**锁内序列化**。
+    #   病因（20261126 1034 崩溃归因）：改前 `_row` 里 `matched_organs` 是**借引用**
+    #   （`e.get("matched_organs", [])`），而 `json.dumps` 在**锁外**执行 ⇒ 后台 flush
+    #   线程遍历 list 的同时，`log_receive` 在 `_lock` 内对同一个 list 做 `.append()`
+    #   ⇒ list 扩容重分配 ⇒ 遍历旧指针 ⇒ Python 3.14t（GIL 关闭）下 AV（0xc0000005）。
+    #   现在：`json.dumps` 挪进 `with _lock:` 内部，产出**不可变 str**；锁外只做文件 IO。
+    _lines: list[str] = []
     with _lock:
         _pending = [e for e in _events if e.get("seq", 0) > _LAST_PAIR_SEQ]
         if not _pending:
             return
-        _rows = []
         for e in _pending:
             _LAST_PAIR_SEQ = max(_LAST_PAIR_SEQ, e.get("seq", 0))
             _row = {
@@ -339,7 +345,9 @@ def _dump_pairs():
                 "amplitude": e.get("amplitude", None),
                 "correlation_id": e.get("correlation_id", ""),
                 "from": e.get("from", ""),
-                "matched_organs": e.get("matched_organs", []),
+                # ★493.117 刀2（治本·加固）：显式**复制**，不再借引用。
+                #   `or []` 而不是 `, []`：原事件可能显式存 `None`，`list(None)` 抛 TypeError。
+                "matched_organs": list(e.get("matched_organs") or []),
                 "layer": e.get("layer", ""),
                 "ttl_ns": e.get("ttl_ns", None),
             }
@@ -347,20 +355,25 @@ def _dump_pairs():
                 _row["publish_ms"] = e.get("publish_ms")
                 _row["lock_wait_ms"] = e.get("lock_wait_ms")
                 _row["queue_depth"] = e.get("queue_depth")
-            _rows.append(_row)
+            # ★493.117 刀1：**必须在锁内** dumps —— 此时 `_events` 及其所有子对象
+            #   都由 `_lock` 保护，`log_receive` 的 append 也拿同一把锁 ⇒ 不会撞车。
+            _lines.append(json.dumps(_row, ensure_ascii=False))
+    # ↓ 锁外：只写 str（不可变），绝对安全；IO 不占锁，不卡主循环。
+    if not _lines:
+        return
     try:
         _path = _get_pair_path()
         os.makedirs(os.path.dirname(_path), exist_ok=True)
         with open(_path, "a", encoding="utf-8") as _pf:
-            for _r in _rows:
-                _pf.write(json.dumps(_r, ensure_ascii=False))
+            for _l in _lines:
+                _pf.write(_l)
                 _pf.write("\n")
         # ★401刀2：超容判据改为「**文件当前行数**」。旧实现拿**进程内序号**比行数上限，
         #   而 `_EVENT_SEQ` 每次进程启动归零 ⇒ 只要单进程写不满 20 万笔就永不 trim
         #   （实测 10-29 单日文件 95MB / 约 32 万行仍在增长）。行数由「首见按行实测 +
         #   其后增量累加」维护，只在真超限时才回写；回写前先备份。
         if _pair_trim_by_lines_on():
-            _n_lines = _pair_lines_after_append(_path, len(_rows))
+            _n_lines = _pair_lines_after_append(_path, len(_lines))
             if _n_lines > _pair_file_cap():
                 _trim_pair_file(_path)
     except Exception as e:
