@@ -1408,10 +1408,21 @@ class CallGraphAnalyzer:
         return os.path.join(str(self.project_root or "."), self._M119_CACHE_REL)
 
     def _m119_sig(self, module_names: set) -> str:
-        """缓存有效性签名（模块集合 + 规模）。任一变化 ⇒ 全表失效。"""
+        """缓存有效性签名（模块集合 + **def id 集合哈希** + 调用数）。
+
+        ★493.120 刀3（P2）：**从"数数量"改成"数身份"**。
+        旧签名只含 `len(self._defs)` —— 改了 callee 的 qualname、但 def 总数不变时，
+        签名不变 ⇒ 缓存不复位 ⇒ **沿用旧的错误解析结果**（而且 cold/warm 同代码、
+          两边都错也"一致"，边集合验收发现不了）。
+        新签名用 def id 集合的 sha256 前 16 位替代个数；成本 O(n)，`_defs` 万级可忽略。
+        签名变了 ⇒ 老 `pass2_cache.json` 自动整表失效重写（设计如此，不是回归）。
+        """
         import hashlib as _h119
         _m = "\n".join(sorted(str(_x) for _x in module_names))
-        _raw = "%s|%d|%d" % (_m, len(self._defs), len(self._raw_calls))
+        _defs_h = _h119.sha256(
+            "\n".join(sorted(str(_k) for _k in self._defs)).encode("utf-8")
+        ).hexdigest()[:16]
+        _raw = "%s|%s|%d" % (_m, _defs_h, len(self._raw_calls))
         return _h119.sha256(_raw.encode("utf-8")).hexdigest()[:16]
 
     def _m119_file_hashes(self) -> dict:
@@ -1433,11 +1444,22 @@ class CallGraphAnalyzer:
 
     @staticmethod
     def _m119_ckey(rc: dict, file_hash: str = "") -> str:
-        """调用点指纹（不含行号：行号变化不改变解析结果）。"""
+        """调用点指纹（不含行号：行号变化不改变解析结果）。
+
+        ★493.120 刀4（P3）：**补 `recv_type`**。`_resolve` 的形参注解档依赖它
+        （`_rt = str(rc.get("recv_type") or "")`），但旧 ckey 不含 ⇒ 同函数内
+        `x: C1` / `x: C2` 的 `x.m()` 会共享 ckey、第二个调用拿到第一个的解析结果。
+        `TT_TYPED_INFER` 默认 `"0"` 时 `recv_type` 恒空 ⇒ ckey 与改前**逐字相同**
+        （既有缓存命中率不退化）。
+        """
         _parts = ".".join(str(_p) for _p in (rc.get("parts") or []))
-        return "%s|%s|%s|%s|%s|%s" % (
+        _base = "%s|%s|%s|%s|%s|%s" % (
             file_hash, rc.get("module", ""), rc.get("caller_qual", ""),
             _parts, rc.get("kind", ""), rc.get("in_class", ""))
+        _rt = str(rc.get("recv_type") or "")
+        # ★**只在非空时追加**：`TT_TYPED_INFER` 默认 `"0"` ⇒ `recv_type` 恒空 ⇒
+        #   ckey 与 493.119 **逐字相同**，既有缓存命中率不退化（Q4 要求）。
+        return _base if not _rt else ("%s|%s" % (_base, _rt))
 
     def _m119_load_resolve_cache(self, module_names: set, sig: str) -> dict:
         """读缓存；sig 不匹配 ⇒ 返回空 dict（全部 miss）。坏文件 ⇒ 空 dict，不抛。"""
@@ -1457,13 +1479,37 @@ class CallGraphAnalyzer:
             return {}
 
     def _m119_save_resolve_cache(self, sig: str, entries: dict) -> None:
-        """写缓存（.tmp → replace）；失败只留痕（下次全 miss，不影响建图）。"""
+        """写缓存（.tmp → replace）；失败只留痕（下次全 miss，不影响建图）。
+
+        ★493.120 刀5（P3）：**体积上限** —— 条目数超
+        `M493120_PASS2_CACHE_MAX_ENTRIES`（默认 200000）⇒ **整表丢弃**，只落
+        `{"sig": sig, "entries": {}}`（下次建图 miss 全量属正常，最坏退化为无缓存）。
+        红线：超限**不得**让建图失败；不删 `pass2_cache.json` 之外的任何文件。
+        """
         _p = self._m119_cache_path()
+        _max_n = 200000
+        try:
+            import config as _c120
+            _max_n = int(getattr(_c120, "M493120_PASS2_CACHE_MAX_ENTRIES",
+                                 200000) or 0)
+        except Exception as _e_cfg:  # noqa: BLE001
+            silent_exc(_e_cfg, where="CallGraphAnalyzer::_m119_save_resolve_cache.cfg",
+                       level="debug")
+        _drop = False
+        if _max_n > 0 and len(entries) > _max_n:
+            _drop = True
+            try:
+                _logger.debug("[493.120 刀5] pass2 缓存超限丢弃：%d 条 > 上限 %d",
+                              len(entries), _max_n)
+            except Exception as _e_lg:  # noqa: BLE001
+                silent_exc(_e_lg, where="CallGraphAnalyzer::_m119_save_resolve_cache.log",
+                           level="debug")
         try:
             os.makedirs(os.path.dirname(_p) or ".", exist_ok=True)
             _tmp = _p + ".tmp"
             with open(_tmp, "w", encoding="utf-8") as _f:
-                json.dump({"sig": sig, "entries": entries}, _f, ensure_ascii=False)
+                json.dump({"sig": sig, "entries": {} if _drop else entries},
+                          _f, ensure_ascii=False)
             os.replace(_tmp, _p)
         except (OSError, ValueError) as _e_sv:  # noqa: BLE001
             silent_exc(_e_sv, where="CallGraphAnalyzer::_m119_save_resolve_cache",
