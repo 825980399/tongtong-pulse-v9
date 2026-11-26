@@ -1030,7 +1030,15 @@ def flush_to_file(force: bool = False):
         global _LAST_PAIR_FLUSH_TS
         _now = time.time()
         if _now - _LAST_PAIR_FLUSH_TS >= _PAIR_FLUSH_EVERY_SEC:
-            _dump_pairs()
+            # ★493.117 刀4（治标·隔离）：pair dump 抛任何 Python 异常都不得带死
+            #   flusher 线程（`_flusher_loop` 的 try 在**外层**，一旦线程 die 就再也不会刷）。
+            #   ⚠ C 层 AV **不是** Python 异常，catch 不到 —— 本层只防 Python 异常；
+            #     AV 的根治在刀1/刀2（锁内序列化 + 显式复制）。
+            try:
+                _dump_pairs()
+            except Exception as _de:  # noqa: BLE001
+                print(f"[WARNING] pulse_tracer.flush_to_file.pair_dump(60s): "
+                      f"{type(_de).__name__}: {_de}")
             _LAST_PAIR_FLUSH_TS = _now
     if not force and not _claim_flush_gate():
         return
@@ -1041,7 +1049,13 @@ def flush_to_file(force: bool = False):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         # 207批·刀3：成对流随 2s 闸落盘（增量、去重、超容回写）
         if _pulse_pair_dump_enabled():
-            _dump_pairs()
+            # ★493.117 刀4（治标·隔离）：同上——异常隔离，不让 pair dump 打断
+            #   主 flush（`safe_write_json` / 孤儿检测 / STDP 都要继续跑）。
+            try:
+                _dump_pairs()
+            except Exception as _de:  # noqa: BLE001
+                print(f"[WARNING] pulse_tracer.flush_to_file.pair_dump(2s): "
+                      f"{type(_de).__name__}: {_de}")
 
         with _lock:
             events_snapshot = list(_events)
