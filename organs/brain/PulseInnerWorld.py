@@ -72,6 +72,39 @@ _module_logger = logging.getLogger("pulse").getChild(__name__)
 _M492_CALC_RANGE_RE = re.compile(r"\d+\s*[到\-~]\s*\d+")
 _M492_CALC_FUZZY_WORDS = ("几个", "几只", "多少个", "几次", "占比")
 
+# ★493.123 刀2（M-4 前置计数）：`_generate_branch_with_model` 的「放弃 / 总数」。
+#   纯计数（一次 dict 自增），**不改变任何分支逻辑**；开关关 ⇒ 零开销。
+#   为什么统计全部 7 个出口（路线图只点名 channel_busy 一处）：只算 1 个出口会让
+#   "放弃率"的分母失真（7 出的放弃只有 1 出被看见）。
+_M4_COUNTS: dict[str, int] = {}
+_M4_LOCK = threading.Lock()
+
+
+def _m4_count(kind: str) -> None:
+    """M-4 前置计数：入口 total / 各出口 giveup 按 reason 分类。开关关闭时零开销。"""
+    try:
+        import config as _cfg
+        if not bool(getattr(_cfg, "ENABLE_M493123_M4_FRONT_COUNTER", True)):
+            return
+        with _M4_LOCK:
+            _M4_COUNTS[kind] = _M4_COUNTS.get(kind, 0) + 1
+    except Exception as _e:
+        silent_exc(_e, where="PulseInnerWorld::_m4_count", level="debug")
+
+
+def m4_front_stats() -> dict:
+    """给快照读：{total, giveup, giveup_rate, by_reason}。"""
+    with _M4_LOCK:
+        _d = dict(_M4_COUNTS)
+    _total = int(_d.pop("total", 0))
+    _give = sum(int(v) for v in _d.values())
+    return {
+        "total": _total,
+        "giveup": _give,
+        "giveup_rate": round((_give / _total), 4) if _total else 0.0,
+        "by_reason": _d,
+    }
+
 
 def _m492_calc_extra_hit(question: str) -> bool:
     """492-2 门控：新增模糊词 + 数字范围守卫；关开关时恒 False（逐字回改前）。"""
@@ -16603,6 +16636,8 @@ class PulseInnerWorld(
         Returns:
             大模型生成的分支内容，如果调用失败则返回None
         """
+        # ★493.123 刀2（M-4）：入口计数（分母）
+        _m4_count("total")
         # 1. 检查大模型端点是否可用
         #   ★主线第31批 T2（P2-184）：改为「渠道池优先、单端点回退」解析 ——
         #   原实现只读 REMOTE_API_CONFIG，既绕过渠道池（并发/熔断/优先级），
@@ -16610,6 +16645,7 @@ class PulseInnerWorld(
         _m31_ep = self._m31_branch_endpoint()
         if not _m31_ep:
             self._log(LogLevel.DEBUG, "分支生成：无可用大模型端点，跳过")
+            _m4_count("no_endpoint")
             return None
 
         # 2. 从原始问题中提取核心概念（用于构造精准prompt）
@@ -16766,6 +16802,7 @@ class PulseInnerWorld(
                       f"分支生成端点: {_m31_src} model={_m31_model or '-'}")
 
             if not _api_url or not _api_key:
+                _m4_count("no_channel")
                 return None
 
             _payload = {
@@ -16828,6 +16865,7 @@ class PulseInnerWorld(
                             self._log(LogLevel.WARNING,
                                       f"分支生成: 渠道 {_m32_ch} 并发已满（限时 "
                                       f"{_budget['channel_permit_sec']}s），跳过本次生成")
+                            _m4_count("channel_busy")
                             return None
                 except Exception as _m32_e:
                     # 管控不可用不得阻断分支生成 → 降级直连（与改造前等价）
@@ -16877,14 +16915,17 @@ class PulseInnerWorld(
             # ★v23.0修复：增加None和类型安全检查，防止API返回异常结构导致崩溃
             if not _ok or not isinstance(_data, dict):
                 self._log(LogLevel.DEBUG, "大模型API返回非字典数据，跳过")
+                _m4_count("bad_response")
                 return None
             _choices = _data.get("choices")
             if not isinstance(_choices, list) or len(_choices) == 0:
                 self._log(LogLevel.DEBUG, "大模型API返回choices为空或格式异常，跳过")
+                _m4_count("parse_fail")
                 return None
             _first_choice = _choices[0]
             if not isinstance(_first_choice, dict):
                 self._log(LogLevel.DEBUG, "大模型API返回choice格式异常，跳过")
+                _m4_count("bad_choice")
                 return None
             _message = _first_choice.get("message", {})
             if not isinstance(_message, dict):
@@ -16916,6 +16957,7 @@ class PulseInnerWorld(
         except Exception as _e:
             self._log(LogLevel.DEBUG, f"多方向延展·大模型调用失败: {_e}")
 
+        _m4_count("fallback_fail")
         return None
     def _is_valid_branch_content(self, content: str) -> bool:
         """
