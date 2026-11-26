@@ -228,6 +228,33 @@ class TestM493122Wire(unittest.TestCase):
         print(f"\n[493.122 例12] adjudicate 均值 = {_avg_ms:.3f} ms（内容 {len(_content)} 字符）")
         self.assertLess(_avg_ms, 5.0, f"均值 {_avg_ms:.3f}ms 超过 5ms 预算")
 
+    # ---------- 14/15. `sandbox_core is None` 的另两条路径（Q4：三器官各一条） ----------
+    def test_14_skin_core_none_skips(self):
+        """皮肤：core=None ⇒ 跳过裁决、走原逻辑（不报错、不打日志）。"""
+        _o = PulseSkin()
+        _o.sandbox_core = None
+        with mock.patch.object(_o, "_emit"):
+            with _switch(True):
+                _r = _o._on_review_patch({"code": "x = 1", "patch_name": "p4"})
+        self.assertEqual(_r["status"], "passed")
+        self.assertEqual(_o._review_count, 1)
+
+    def test_15_whitecell_core_none_skips(self):
+        """白细胞：core=None ⇒ 跳过裁决、正常写盘。"""
+        with tempfile.TemporaryDirectory() as _td:
+            _p = Path(_td) / "target_mod.py"
+            _p.write_text(_TMP_SRC, encoding="utf-8")
+            _o = PulseWhiteCell()
+            _o.sandbox_core = None
+            with mock.patch.object(_WC_MOD.os.path, "dirname",
+                                   side_effect=_dirname_stub(_td)):
+                with _switch(True):
+                    _r = _o._apply_attribute_init_patch({
+                        "file": "target_mod.py", "attribute": "z",
+                        "default_value": "3"})
+            self.assertTrue(_r["success"])
+            self.assertIn("self.z = 3", _p.read_text(encoding="utf-8"))
+
     # ---------- 13. 三器官共享同一 core ----------
     def test_13_three_organs_share_injected_core(self):
         _core_shared = _core()
