@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import os
+import random
 import sys
 import threading
 import time
@@ -366,8 +367,25 @@ def note_wait_start(organ: str, owner_tid) -> dict | None:
             if owner_tid is not None and int(owner_tid) != _tid:
                 _WAITS[_tid] = (str(organ), int(owner_tid), _now)
             _edges = {k: int(v[1]) for k, v in _WAITS.items()}
-        _ring = _find_ring(_edges)
-        _out = {"organ": str(organ), "edges": _edges, "ring": _ring}
+        # ★493.123 刀3（M-6）：**采样闸挡在 `_find_ring` 之前**（不是挡在返回前）——
+        #   建边仍 100%（`_WAITS` 照写），只有「环检测」按 `M491_DEADLOCK_SAMPLE_RATE` 抽样。
+        #   长等待由 `note_wait_end` 的 `M491_LONG_WAIT_MS` 补检兜住（见下）。
+        _ring = None
+        _sampled = False
+        try:
+            _rate = float(_cfg("M491_DEADLOCK_SAMPLE_RATE", 0.01))
+        except Exception as _e_rate:
+            silent_exc(_e_rate, where="m491_deadlock::note_wait_start::rate",
+                       level="debug")
+            _rate = 0.01
+        if _rate >= 1.0:
+            _sampled = True
+        elif _rate > 0.0:
+            _sampled = (random.random() < _rate)
+        if _sampled:
+            _ring = _find_ring(_edges)
+        _out = {"organ": str(organ), "edges": _edges, "ring": _ring,
+                "sampled": _sampled}
         if _ring and not _ring_seen(_ring):
             _out["dump"] = dump_ring(_ring)
         return _out
@@ -388,9 +406,22 @@ def note_wait_end(organ: str, wait_ms: float) -> dict | None:
             _OWNERS[str(organ)] = _tid
             _slow_sec = float(_cfg("M491_SLOW_HANDLER_SEC", 30.0))
             _slow = (wait_ms / 1000.0 >= _slow_sec)
+        # ★493.123 刀3（M-6）：**长等待补检** —— 采样闸会漏掉多数 `note_wait_start`，
+        #   但单次等待 ≥ `M491_LONG_WAIT_MS` 的必检一次。此时自身边已被 pop，
+        #   `_edges2` 反映「剩余等待图」，正是判「我这条等待背后有没有环」需要的视角。
+        _ring2 = None
+        try:
+            _long_ms = float(_cfg("M491_LONG_WAIT_MS", 1000.0))
+            if float(wait_ms) >= _long_ms:
+                with _LOCK:
+                    _edges2 = {k: int(v[1]) for k, v in _WAITS.items()}
+                _ring2 = _find_ring(_edges2)
+        except Exception as _e2:
+            silent_exc(_e2, where="m491_deadlock::note_wait_end::ring2",
+                       level="debug")
         return {"wait_ms": round(float(wait_ms), 3),
                 "slow_handler": _slow, "organ": str(organ),
-                "recorded": wait_ms >= _min_ms}
+                "recorded": wait_ms >= _min_ms, "ring2": _ring2}
     except Exception as _e:
         silent_exc(_e, where="m491_deadlock::note_wait_end", level="debug")
         return None
