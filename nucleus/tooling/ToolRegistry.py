@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import os
-import threading          # ★493.121 刀2（M-3）：单例双检锁
+import threading  # ★493.121 刀2（M-3）：单例双检锁
 import time
 from collections.abc import Callable
 from typing import Any

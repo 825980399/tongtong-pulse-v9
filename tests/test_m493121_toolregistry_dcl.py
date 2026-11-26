@@ -13,7 +13,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from nucleus.tooling import ToolRegistry as _TR  # noqa: E402
+from nucleus.tooling import ToolRegistry as _TR
 
 
 def _reset():
@@ -57,7 +57,7 @@ def test_dcl_ctor_called_once(monkeypatch):
     _ids = []
     for _ in range(50):
         _ids.append(id(_TR.get_tool_registry()))
-    assert _cnt["n"] == 1, "构造次数必须为 1，实际 %d" % _cnt["n"]
+    assert _cnt["n"] == 1, f"构造次数必须为 1，实际 {_cnt['n']}"
     assert len(set(_ids)) == 1
 
 
@@ -86,4 +86,4 @@ def test_dcl_reset_then_concurrent_once(monkeypatch):
     for _t in _ts:
         _t.join()
 
-    assert _cnt["n"] == 1, "复位后并发构造次数必须为 1，实际 %d" % _cnt["n"]
+    assert _cnt["n"] == 1, f"复位后并发构造次数必须为 1，实际 {_cnt['n']}"

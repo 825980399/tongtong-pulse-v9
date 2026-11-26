@@ -18,7 +18,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from nucleus.genesis import StreamMiner as _SM  # noqa: E402
+from nucleus.genesis import StreamMiner as _SM
 
 
 class _FakeMiner:
@@ -49,8 +49,8 @@ def test_d3_concurrent_get_and_shutdown():
             for _ in range(300):
                 _SM.get_stream_miner()
                 _SM.shutdown_stream_miner()
-        except Exception as _e:  # noqa: BLE001
-            _errs.append("%s: %s" % (type(_e).__name__, _e))
+        except Exception as _e:
+            _errs.append(f"{type(_e).__name__}: {_e}")
 
     _ts = [threading.Thread(target=_worker) for _ in range(8)]
     for _t in _ts:
@@ -79,7 +79,7 @@ def test_d3_double_shutdown_calls_once():
     for _t in _ts:
         _t.join()
 
-    assert _fake.calls == 1, "双 shutdown 只能生效一次，实际 %d" % _fake.calls
+    assert _fake.calls == 1, f"双 shutdown 只能生效一次，实际 {_fake.calls}"
     assert _SM._miner is None
 
 
