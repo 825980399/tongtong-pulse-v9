@@ -1153,6 +1153,10 @@ class CallGraphAnalyzer:
                 # ★405刀1 新增（只增不改）
                 "shards": len(_shards),
                 "cache_hit_files": int(_hit_files),
+                # ★493.119 刀1：Pass2 边缓存的「复用 / 新增」计数（防假提速：
+                #   命中数 + 新增数 = 本轮 raw_calls 总数；`pass2_ms` 是真实耗时）
+                "pass2_cache_hit": int(getattr(self, "_m119_cache_hit", 0)),
+                "pass2_cache_miss": int(getattr(self, "_m119_cache_miss", 0)),
             },
             "parse_error_files": list(self._parse_errors[:20]),
         }
@@ -1389,9 +1393,92 @@ class CallGraphAnalyzer:
                 return _same_dir[0]
         return ""
 
+    # ------------------------------------------------------------------
+    # ★493.119 刀1（L7）：Pass2 跨文件边缓存
+    #   病因：`_pass2_resolve` 每次全量遍历 ≈10 万条 `_raw_calls`，其中 99.5% 是
+    #   「文件没改、模块集合没变 ⇒ 解析结果必然相同」的重复计算（实测 Pass2 48.5s）。
+    #   修法：只缓存 **`_resolve` 的纯解析结果**（不缓存计数器/建边/样本），
+    #   key = 调用点指纹（caller 文件内容哈希 + module + caller_qual + parts + kind + in_class），
+    #   有效性签名 = 模块名集合 + `_defs`/`_raw_calls` 规模（任一变 ⇒ 整表失效，保守）。
+    #   红线：边集合必须与不缓存时**逐条一致**；stats 报真实耗时 + 复用/新增计数。
+    # ------------------------------------------------------------------
+    _M119_CACHE_REL = os.path.join("data", "call_graph", "pass2_cache.json")
+
+    def _m119_cache_path(self) -> str:
+        return os.path.join(str(self.project_root or "."), self._M119_CACHE_REL)
+
+    def _m119_sig(self, module_names: set) -> str:
+        """缓存有效性签名（模块集合 + 规模）。任一变化 ⇒ 全表失效。"""
+        import hashlib as _h119
+        _m = "\n".join(sorted(str(_x) for _x in module_names))
+        _raw = "%s|%d|%d" % (_m, len(self._defs), len(self._raw_calls))
+        return _h119.sha256(_raw.encode("utf-8")).hexdigest()[:16]
+
+    def _m119_file_hashes(self) -> dict:
+        """caller 文件内容哈希表（每个文件读一次，异常 ⇒ 空串 ⇒ 该文件不命中）。"""
+        import hashlib as _h119
+        _out: dict = {}
+        for _rc in self._raw_calls:
+            _f = str(_rc.get("file") or "")
+            if not _f or _f in _out:
+                continue
+            try:
+                with open(os.path.join(str(self.project_root or "."), _f), "rb") as _fh:
+                    _out[_f] = _h119.sha256(_fh.read()).hexdigest()[:12]
+            except OSError as _e_h:  # noqa: BLE001
+                silent_exc(_e_h, where="CallGraphAnalyzer::_m119_file_hashes",
+                           level="debug")
+                _out[_f] = ""
+        return _out
+
+    @staticmethod
+    def _m119_ckey(rc: dict, file_hash: str = "") -> str:
+        """调用点指纹（不含行号：行号变化不改变解析结果）。"""
+        _parts = ".".join(str(_p) for _p in (rc.get("parts") or []))
+        return "%s|%s|%s|%s|%s|%s" % (
+            file_hash, rc.get("module", ""), rc.get("caller_qual", ""),
+            _parts, rc.get("kind", ""), rc.get("in_class", ""))
+
+    def _m119_load_resolve_cache(self, module_names: set, sig: str) -> dict:
+        """读缓存；sig 不匹配 ⇒ 返回空 dict（全部 miss）。坏文件 ⇒ 空 dict，不抛。"""
+        _p = self._m119_cache_path()
+        try:
+            if not os.path.isfile(_p):
+                return {}
+            with open(_p, encoding="utf-8") as _f:
+                _d = json.load(_f) or {}
+            if str(_d.get("sig") or "") != sig:
+                return {}
+            _ent = _d.get("entries")
+            return _ent if isinstance(_ent, dict) else {}
+        except (OSError, ValueError) as _e_ld:  # noqa: BLE001
+            silent_exc(_e_ld, where="CallGraphAnalyzer::_m119_load_resolve_cache",
+                       level="debug")
+            return {}
+
+    def _m119_save_resolve_cache(self, sig: str, entries: dict) -> None:
+        """写缓存（.tmp → replace）；失败只留痕（下次全 miss，不影响建图）。"""
+        _p = self._m119_cache_path()
+        try:
+            os.makedirs(os.path.dirname(_p) or ".", exist_ok=True)
+            _tmp = _p + ".tmp"
+            with open(_tmp, "w", encoding="utf-8") as _f:
+                json.dump({"sig": sig, "entries": entries}, _f, ensure_ascii=False)
+            os.replace(_tmp, _p)
+        except (OSError, ValueError) as _e_sv:  # noqa: BLE001
+            silent_exc(_e_sv, where="CallGraphAnalyzer::_m119_save_resolve_cache",
+                       level="debug")
+
     def _pass2_resolve(self, collectors: list) -> None:
         """把原始调用名解析为边。"""
         _module_names = set(self._by_module.keys())
+        # ★493.119 刀1：缓存装载（sig 不匹配 ⇒ 空表 ⇒ 全量重算）
+        _m119_sig = self._m119_sig(_module_names)
+        _m119_cache = self._m119_load_resolve_cache(_module_names, _m119_sig)
+        _m119_hashes = self._m119_file_hashes()
+        # 计数器在本轮入口清零（`_reset` 之前可能已跑过 analyze，不能靠 getattr 累积）
+        self._m119_cache_hit = 0
+        self._m119_cache_miss = 0
         for _rc in self._raw_calls:
             self._total_calls += 1
             if _rc.get("dynamic"):
@@ -1415,9 +1502,22 @@ class CallGraphAnalyzer:
                             self._in_deg[_hit] = self._in_deg.get(_hit, 0) + 1
                             self._edge_kinds[(_c_id, _hit)] = "byname"
                 continue
-            self._m318_last_kind = ""
-            _callee = self._resolve(_rc, _module_names)
-            _m318_kind = self._m318_last_kind
+            # ★493.119 刀1：命中 ⇒ 复用缓存的 `(callee, kind)`，跳过 `_resolve`；
+            #   计数器 / 建边 / 未解析样本**全部照跑**（"没重跑"≠"没发生"）。
+            _m119_ck = self._m119_ckey(
+                _rc, _m119_hashes.get(str(_rc.get("file") or ""), ""))
+            _m119_hit = _m119_cache.get(_m119_ck)
+            if _m119_hit is not None and len(_m119_hit) >= 2:
+                _callee, _m318_kind = _m119_hit[0], _m119_hit[1]
+                self._m119_cache_hit = int(
+                    getattr(self, "_m119_cache_hit", 0)) + 1
+            else:
+                self._m318_last_kind = ""
+                _callee = self._resolve(_rc, _module_names)
+                _m318_kind = self._m318_last_kind
+                self._m119_cache_miss = int(
+                    getattr(self, "_m119_cache_miss", 0)) + 1
+                _m119_cache[_m119_ck] = [_callee, _m318_kind]
             if not _callee:
                 # ★口径修正：区分「项目外调用」与「项目内疑似未解析」
                 _cat = ""
@@ -1463,6 +1563,8 @@ class CallGraphAnalyzer:
                                                       or _rc.get("kind") or "static")
             if self._callee_module(_callee) != _caller_mod:
                 self._cross_file += 1
+        # ★493.119 刀1：写回缓存（含本轮命中与新增的条目；sig 变了下次整表失效重写）
+        self._m119_save_resolve_cache(_m119_sig, _m119_cache)
         # ★第306批刀1：静态解析完成后补两类反射边（event / entry）
         self._pass2_reflect(_module_names)
         # ★318批刀0（R3）：未解析样本落盘（滚动 7 份，与 312 同规格）
