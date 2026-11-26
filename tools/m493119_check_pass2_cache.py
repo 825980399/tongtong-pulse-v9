@@ -14,10 +14,12 @@
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -44,8 +46,14 @@ def _edge_sig(data: dict) -> str:
     return hashlib.sha256("\n".join(_rows).encode("utf-8")).hexdigest()[:16]
 
 
-def _run(tag: str) -> dict:
+def _run(tag: str, cache_dir: str | None = None) -> dict:
     _a = CallGraphAnalyzer(project_root=str(_ROOT))
+    if cache_dir:
+        # ★493.120b 刀3a：**自测隔离** —— `_m119_load_resolve_cache` 与 `_m119_save_resolve_cache`
+        #   都走 `_m119_cache_path()`，覆盖这一处**同时隔离读和写** ⇒ 生产缓存一根毫毛不动。
+        #   扫描根（`project_root`）**仍是生产**，保证代码扫得到。
+        _cp = os.path.join(cache_dir, "pass2_cache.json")
+        _a._m119_cache_path = lambda: _cp  # type: ignore[method-assign]
     # 不传 Pass1 缓存（`cache=None`）：本自测只验 Pass2 边缓存，
     #   Pass1 全跑才能保证两次的 `_raw_calls` 完全同源。
     _d = _a.analyze_sharded(shard_size=120, parallel=1)
@@ -64,22 +72,38 @@ def _run(tag: str) -> dict:
     }
 
 
-def main() -> int:
-    # ① 先删缓存 ⇒ 第一次必然全 miss（证明"全量真跑"的耗时基线）
-    _cache_p = _ROOT / "data" / "call_graph" / "pass2_cache.json"
+def main(argv=None) -> int:
+    _ap = argparse.ArgumentParser(description="Pass2 边缓存冷/热自测")
+    _ap.add_argument("--cache-root", default="",
+                     help="缓存落盘目录（默认 tempfile.mkdtemp，**隔离生产**）")
+    _ap.add_argument("--inplace", action="store_true",
+                     help="**显式**允许写生产 data/call_graph/pass2_cache.json（默认关）")
+    _args = _ap.parse_args(argv)
+
+    if _args.inplace:
+        _cache_dir: str | None = None          # 原生路径 ⇒ 写生产（仅显式开关时）
+        _cache_p = str(_ROOT / "data" / "call_graph" / "pass2_cache.json")
+    else:
+        _cache_dir = _args.cache_root or tempfile.mkdtemp(prefix="m493119_cache_")
+        _cache_p = os.path.join(_cache_dir, "pass2_cache.json")
+
+    # ① 先删"本次用的那一份"缓存 ⇒ 第一次必然全 miss（证明"全量真跑"的耗时基线）
     try:
-        if _cache_p.is_file():
+        if os.path.isfile(_cache_p):
             os.remove(_cache_p)
     except OSError as _e_rm:  # noqa: BLE001
         silent_exc(_e_rm, where="m493119_check_pass2_cache:rm_cache", level="warning")
 
-    _r1 = _run("cold")
-    _cache_size = os.path.getsize(_cache_p) if _cache_p.is_file() else 0
-    _r2 = _run("warm")
+    _r1 = _run("cold", _cache_dir)
+    _cache_size = os.path.getsize(_cache_p) if os.path.isfile(_cache_p) else 0
+    _r2 = _run("warm", _cache_dir)
 
     _out = {
         "cold": _r1,
         "warm": _r2,
+        # ★493.120b 刀3a：本次用的缓存落点（`PRODUCTION(inplace)` 才允许写生产）
+        "cache_root": (str(_cache_dir) if _cache_dir else "PRODUCTION(inplace)"),
+        "inplace": bool(_args.inplace),
         "cache_file_bytes": int(_cache_size),
         "edges_identical": _r1["edge_sig"] == _r2["edge_sig"],
         "nodes_identical": _r1["nodes"] == _r2["nodes"],

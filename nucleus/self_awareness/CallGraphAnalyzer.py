@@ -1157,6 +1157,9 @@ class CallGraphAnalyzer:
                 #   命中数 + 新增数 = 本轮 raw_calls 总数；`pass2_ms` 是真实耗时）
                 "pass2_cache_hit": int(getattr(self, "_m119_cache_hit", 0)),
                 "pass2_cache_miss": int(getattr(self, "_m119_cache_miss", 0)),
+                # ★493.120b 刀3b：本轮**实际落盘**的缓存条目数（`-1` = 超限丢弃）
+                "pass2_cache_entries": int(
+                    getattr(self, "_m120_cache_entries", -1)),
             },
             "parse_error_files": list(self._parse_errors[:20]),
         }
@@ -1511,6 +1514,9 @@ class CallGraphAnalyzer:
                 json.dump({"sig": sig, "entries": {} if _drop else entries},
                           _f, ensure_ascii=False)
             os.replace(_tmp, _p)
+            # ★493.120b 刀3b：把本轮**实际落盘**的条目数记下来给 stats
+            #   （`-1` = 本轮超限丢弃，便于一眼看出退化）。
+            self._m120_cache_entries = (-1 if _drop else len(entries))
         except (OSError, ValueError) as _e_sv:  # noqa: BLE001
             silent_exc(_e_sv, where="CallGraphAnalyzer::_m119_save_resolve_cache",
                        level="debug")
