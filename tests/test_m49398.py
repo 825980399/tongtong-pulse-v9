@@ -465,9 +465,16 @@ def test_m49398_knife20_business_excluded():
     assert F("silent_exception") is True
 
 
-def test_m49398_knife21_ledger_quality(tmp_path):
-    from nucleus.evolution.PatchAutoApprover import EvolutionEffectivenessMonitor as M
-    _m = M(base_dir=str(tmp_path))
+def test_m49398_knife21_ledger_quality(tmp_path, monkeypatch):
+    """★493.119 刀4 后：**账本不可读 ⇒ 回退 `_rounds` 自报口径**（本用例正验回退分支）。
+
+    `patch_history.json` 的路径来自**模块级 `_project_root()`**，不是 `base_dir`
+    ⇒ 必须把 `_project_root` 一起指到 tmp，否则会读到生产的 98 条账本
+    （493.109 补刀1 已踩过同一个坑）。
+    """
+    from nucleus.evolution import PatchAutoApprover as _pa_mod
+    monkeypatch.setattr(_pa_mod, "_project_root", lambda: str(tmp_path))
+    _m = _pa_mod.EvolutionEffectivenessMonitor(base_dir=str(tmp_path))
     _m.record_round(13, 0, eligible_found=0)
     _m.record_round(10, 3, eligible_found=5)
     _st = _m.get_stats()
@@ -475,7 +482,9 @@ def test_m49398_knife21_ledger_quality(tmp_path):
     assert _q["applied_total"] == 3
     assert _q["eligible_total"] == 5
     assert _q["quality_on_applied"] == 0.6
-    assert _q["problem_fixed_true"] is None, "人工确认数据未接 ⇒ None，不编造"
+    assert _q["problem_fixed_true"] is None, "账本不可读 ⇒ None，不编造"
+    assert str(_q.get("source", "")).startswith("rounds_autoreport"), \
+        "无 patch_history ⇒ 必须标明回退口径（493.119 刀4）"
     # 两栏独立
     assert "avg_fix_rate" in _st and "ledger_quality" in _st
 
