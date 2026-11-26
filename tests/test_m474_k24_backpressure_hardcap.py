@@ -9,7 +9,7 @@ from __future__ import annotations
 import ast
 import os
 import sys
-import threading          # ★493.121b 刀2：夹具补字段要用 Lock
+import threading  # ★493.121b 刀2：夹具补字段要用 Lock
 import unittest
 from unittest import mock
 

@@ -10309,3 +10309,17 @@ KNOWLEDGE_HIGH_TRUST_EXCLUDE_UNTRUSTED = True
 #   超限按 ts 淘汰最旧（近似 LRU，命中也刷 ts）⇒ 被淘汰的下次重算，
 #   **不会给错数据**（缓存不是账本）。
 ANALYZER_CACHE_MAX_ENTRIES = 3000
+
+# ═══════════════════════════════════════════════════════════════════
+# ★493.122 刀1（P0）：**安全裁决三器官接电总开关**
+# ═══════════════════════════════════════════════════════════════════
+#   现状：三器官都已拿到 `self.sandbox_core`（main.py:2529-2535），
+#   但**零处调用** `adjudicate` —— 管道铺好、阀门没开。
+#   True ⇒ 三个入口在各自"动手之前"统一调一次 `adjudicate(content)`：
+#     · PulseCodeSandbox._execute_code（执行前）
+#     · PulseSkin._on_review_patch（危险模式匹配之前）
+#     · PulseWhiteCell._apply_attribute_init_patch（写源码盘之前）
+#   **默认 False：先接管道、不上线**（打开会真的拦）。
+#   诚实边界：adjudicate 当前只查 ETHICS_CONFIG['forbidden_keywords']，
+#   拦的是"伦理禁区"不是"危险代码" —— 本开关打通管道，不是提升拦截能力。
+ENABLE_SANDBOX_ADJUDICATE_WIRE = False

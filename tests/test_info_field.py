@@ -5,7 +5,7 @@
 """
 import os
 import sys
-import threading          # ★493.121b 刀2：夹具补字段要用 Lock
+import threading  # ★493.121b 刀2：夹具补字段要用 Lock
 import time
 import unittest
 from unittest.mock import MagicMock
