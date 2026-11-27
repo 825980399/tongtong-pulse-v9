@@ -12,6 +12,8 @@ HebbianLearner.py —— 赫布学习者
 """
 
 import threading
+
+from nucleus._silent_except import silent_exc
 import time
 from typing import Any
 
@@ -178,8 +180,11 @@ class HebbianLearner:
         return self._connections.get(pair, 0.0)
 
     def get_node_connections(self, node_id: str) -> dict[str, float]:
-        """
-        获取与指定节点相连的所有赫布连接。
+        """获取与指定节点相连的所有赫布连接。
+
+        ★493.137 刀2：加锁快照 —— 原实现遍历 `_connections.items()` 时被写 ⇒
+        `RuntimeError: dictionary changed size during iteration`（实测 23:42:32）。
+        锁内**只做 list(...) 快照**（不遍历），遍历放锁外，避免阻塞写入。
 
         Args:
             node_id: 节点ID
@@ -187,8 +192,16 @@ class HebbianLearner:
         Returns:
             {connected_node_id: weight} 字典
         """
+        try:
+            with self._lock:
+                _items = list(self._connections.items())
+        except Exception as _e_snap:  # 极端退化：拿不到锁就直接快照
+            silent_exc(_e_snap,
+                       where="HebbianLearner::get_node_connections 493137 快照",
+                       level="debug")
+            _items = list(self._connections.items())
         connections = {}
-        for (a, b), weight in self._connections.items():
+        for (a, b), weight in _items:
             if a == node_id:
                 connections[b] = weight
             elif b == node_id:
