@@ -1829,7 +1829,12 @@ def _m49347_deep(q, organs, mg, events, context_organ=None):
                                if _m49364_flag("M49364_D4_TEMPLATE_FIX")
                                else f"我查到的候选器官：{_cand}（你给的名称未收录）。"),
                     "action_id": "unknown.suggest", "confidence": 0.6, "intent": "unknown"}
-        # 20 反问否定补漏（★493.48 刀1：否定指令→明确应答；反问质疑→正面澄清，不再礼貌拒答）
+        # ★493.135.1：与 _m49345_deep:1496 同口径 —— 认知类提问不交给反问闸
+        #   实测：32 字「反问机制到底是怎么设计的…」是在**本函数 :1837** 被「反问」裸词接走
+        #   （不是任务书说的 _m49344_extend:2415/2418）；本函数同样缺这道守卫。
+        if _M493132_COGNITIVE.search(_q):
+            return None
+        # 20 反问否定补漏（★493.48 刀1：否定指令→明确应答；反问质疑→正面澄清，不礼貌拒答）
         if _m49348_flag("M49348_NEGATIVE_RHETORICAL_FLAG"):
             if re.search(r"别告诉|别答|不要答|别回答|否定", _q):
                 return {"answer": "好的，不回答。你给出具体问题我再答。",
@@ -2397,6 +2402,12 @@ def _m49344_extend(q, organs, mg, events, context_organ):
     if re.search(r"之前|以前|上次|历史|旧记忆|过期", _q):
         return {"answer": "本地只保留当前 Self-Index 快照，过期记忆未单独留存，不能凭旧印象作答。",
                 "action_id": "memory.expired", "confidence": 0.6, "intent": "expired_memory"}
+    # ★493.135.1：与 _m49345_deep:1496 同口径 —— 认知类提问不交给下方「反问/歧义」闸
+    #   实测：32 字「反问机制到底是怎么设计的…」在 _m49347_deep:1837（反问裸词）与本函数
+    #   「17 低置信歧义」（「这个」）都会命中；两处都靠这道守卫拦下。
+    #   位置：放在「17 低置信歧义」之前（不是函数开头 —— 会挡掉 causal.explain/disambig）
+    if _M493132_COGNITIVE.search(_q):
+        return None
     # 17 低置信歧义
     if re.search(r"那个|这个|某个|不太确定|含糊", _q):
         return {"answer": "这个指代不够明确，请说明具体器官/模块/问题，我再查。",
