@@ -21,14 +21,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from nucleus._silent_except import silent_exc
+
 
 def _num(v: Any) -> float | None:
     """把任意输入收敛成 float 或 None（不抛）。"""
+    if v is None or isinstance(v, bool):
+        return None
     try:
-        if v is None or isinstance(v, bool):
-            return None
         return float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as _e_num:
+        silent_exc(_e_num, where="homeostasis::_num", level="debug")
         return None
 
 
@@ -72,7 +75,8 @@ def _cfg_get(cfg, name: str, default):
         if isinstance(cfg, dict):
             return cfg.get(name, default)
         return getattr(cfg, name, default)
-    except Exception:
+    except Exception as _e_cfg:
+        silent_exc(_e_cfg, where="homeostasis::_cfg_get", level="debug")
         return default
 
 
