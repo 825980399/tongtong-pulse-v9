@@ -1477,6 +1477,13 @@ REMOTE_API_CONFIG = {
     # 优先使用高级模型的任务类型
     "advanced_tasks": ["deep_think", "code", "complex_reasoning"],
 
+    # ★493.132 刀2（P1）：思考任务（deep_think / complex_reasoning）的正文预算。
+    #   机理：glm-5.3 的 enable_thinking 只接受 true（上游原文见 CHANNEL_REQUEST_FIELD_POLICY），
+    #   承接 deep_think 时思考必然产生并挤占正文 ⇒ 正文被截成 176 字符（实测半截未闭合）。
+    #   方案 B（渠道不支持 thinking_budget，选确定性方案）：思考任务单独放宽 max_tokens。
+    #   优先级：渠道 max_tokens_override > 本键 > LLM_MAX_TOKENS_OVERRIDE > 适配器默认 512。
+    "deep_think_max_tokens": 4096,
+
     # ★PHASE12-P1-5（2026-09-06）：全框架远程大模型并发上限，外置可调。
     #   原为硬编码 20（写在 nucleus/api_rate_limiter.py 的单例构造里），
     #   运维想收敛必须改源码。20 路并发打同一个 API Key 极易触发上游限流，
@@ -2360,6 +2367,10 @@ ENABLE_VOICE_LISTEN = os.environ.get("PULSE_VOICE_LISTEN", "0") == "1"
 #   耳朵=Vosk 离线中文小模型，嘴巴=Windows SAPI。
 #   关闭时所有感官桥接口直接返回 {"ok": False, "error": "disabled"}（零副作用回退）。
 ENABLE_SENSORY_BRIDGE = os.environ.get("PULSE_SENSORY_BRIDGE", "1") == "1"
+# ★312 是语义/感官桥专用解释器：fastembed 等依赖只装在此环境；
+#   主进程 314t 无 fastembed（2026-11-27 19:57:28 实测 ModuleNotFoundError）。
+#   改成 sys.executable 会直接破坏语义桥 —— 这不是配置错误，勿"优化"。
+#   ★493.132 刀5：本条为**设计说明**，不是待修缺陷。
 SENSORY_BRIDGE_PYTHON = os.environ.get("PULSE_BRIDGE_PYTHON", r"D:\Program Files\Python312\python.exe")
 SENSORY_BRIDGE_TIMEOUT = float(os.environ.get("PULSE_BRIDGE_TIMEOUT", "30"))
 
@@ -4838,6 +4849,7 @@ M479_ALL_COLLAB_ASYNC_SHADOW = True
 #   读取点：nucleus/semantic/bridge_encoder.py::get_bridge
 #           + nucleus/semantic/VectorEncoder.py::_load_model
 ENABLE_M479_SEMANTIC_BRIDGE = True
+# ★493.132 刀5：312 是必需（314t 无 fastembed），勿改 sys.executable —— 见 SENSORY_BRIDGE_PYTHON 上方说明
 SEMANTIC_BRIDGE_PYTHON = os.environ.get(
     "PULSE_SEMANTIC_BRIDGE_PYTHON", r"D:\Program Files\Python312\python.exe")
 SEMANTIC_BRIDGE_SCRIPT = os.path.join("tools", "semantic", "encoder_sidecar.py")

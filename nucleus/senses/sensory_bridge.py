@@ -83,7 +83,8 @@ def run(cmd: str, timeout: float | None = None, **kwargs) -> dict:
         _cp = subprocess.run(_argv, capture_output=True, text=True, check=False,
                              timeout=max(5.0, _to), encoding="utf-8", errors="replace")
     except subprocess.TimeoutExpired as _e:
-        silent_exc(_e, where="nucleus.senses.sensory_bridge::run timeout", level="debug")
+        silent_exc(_e, where="nucleus.senses.sensory_bridge::run timeout"
+                       "（桥解释器=312 设计如此：主进程 314t 无桥依赖）", level="debug")
         return {"ok": False, "error": "timeout", "cmd": cmd,
                 "seconds": round(time.time() - _t0, 2)}
     except Exception as _e:

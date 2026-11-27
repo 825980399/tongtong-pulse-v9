@@ -35,6 +35,9 @@ _CLASS_DOC = {
 }
 
 
+# ★493.132 刀3：认知类提问（不该被"队列深度"等运维正则接管）
+_M493132_COGNITIVE = re.compile(r"思考|推理|逻辑|分析|原理|为什么|怎么|诊断|评估")
+
 def _class_to_file(kw):
     """493.24 刀1：类名/别名（含 .py 后缀） → 代码路径。"""
     _k = str(kw or "").strip()
@@ -1423,8 +1426,9 @@ def _m49345_deep(q, organs, mg, events, context_organ=None):
     if re.search(r"^不一定|要不要", _q):
         return {"answer": "不一定，取决于具体对象；请给出对象我再判断。",
                 "action_id": "negative.uncertain", "confidence": 0.5, "intent": "negative"}
-    if re.search(r"重复|超长|长文本|反问", _q):
-        return {"answer": "检测到重复/超长文本；请给一个具体问题（对象 + 想问什么）。",
+    # ★493.132 刀4（P0）：「反问/重复」是裸词，任何技术追问都可能出现 ⇒ 改真实判据（长度）
+    if len(_q) > 400:
+        return {"answer": "这段提问比较长，能否再具体一点（对象 + 想问什么）？",
                 "action_id": "rhetorical.long", "confidence": 0.5, "intent": "rhetorical"}
     # 16 过期记忆（近期可查，不硬说「只保留当前快照」）
     if re.search(r"之前|以前|上次|历史|旧记忆|过期|昨天|24小时|很久", _q):
@@ -1487,7 +1491,12 @@ def _m49345_deep(q, organs, mg, events, context_organ=None):
         return {"answer": f"{_on} 的运行状态：inflight/健康度埋点未就绪（不编造数值）。",
                 "action_id": "organ.status", "confidence": 0.6,
                 "organ": _on, "intent": "status"}
-    if _o and re.search(r"队列|积压|排队|背压|堵|深度", _q):
+    # ★493.132 刀3（P0）：认知词守卫 —— 「三轮递进式的深度思考」不该被「队列深度」接管
+    #   实测 18:56:16：问「深度思考」被答成「队列 0 个」（同秒返回，快路径直接接管）
+    if _M493132_COGNITIVE.search(_q):
+        return None
+    # ★493.132 刀3：收紧裸词 —— `深度` 改为 `X深度` 组合，避免误伤认知类提问
+    if _o and re.search(r"队列|积压|排队|背压|堵|队列深度|背压深度|积压深度|排队深度", _q):
         # ★493.47 刀3：队列接真实运行态（四层背压 + 该器官锁等待）；关开关回旧「未就绪」
         # ★493.48 刀4：InfoField 精确在途数替代锁等待代理（拿不到再回滚锁等待代理）
         _on = str(_o.get("name"))
@@ -2398,7 +2407,8 @@ def _m49344_extend(q, organs, mg, events, context_organ):
                 "action_id": "unknown.organ_module", "confidence": 0.6, "intent": "unknown"}
     # 20 反问否定长文本（★493.48 刀1：长文本→给具体问题；反问质疑→正面澄清，不礼貌拒答）
     if len(_q) >= 30:
-        return {"answer": "检测到重复/超长文本；请给一个具体问题（对象 + 想问什么）。",
+        # ★493.132 刀4：措辞与 :1427 同步（两处必须一致）
+        return {"answer": "这段提问比较长，能否再具体一点（对象 + 想问什么）？",
                 "action_id": "rhetorical.long", "confidence": 0.5, "intent": "rhetorical"}
     if _m49348_flag("M49348_NEGATIVE_RHETORICAL_FLAG"):
         if re.search(r"难道|不是.*吗|反问|^(?:难道|莫非)", _q):

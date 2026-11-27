@@ -13,10 +13,32 @@ openai_compatible_adapter.py —— OpenAI兼容适配器
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from nucleus._silent_except import silent_exc
 from nucleus.llm.base_adapter import BaseLLMAdapter
+
+
+# ★493.132 刀1（P0）：`<think>` 剥离 —— 全渠道唯一收口点
+#   实测：全窗口 18 条 <think>、</think> 闭合 0 条 ⇒ 思考吃了正文 token 预算。
+#   **未闭合场景绝不保留原文**（红线）：后面是半截思考，不是正文。
+_THINK_PAIR = re.compile(r"<\s*think\b[^>]*>.*?</\s*think\s*>", re.S | re.I)
+_THINK_OPEN = re.compile(r"<\s*think\b[^>]*>", re.I)
+
+
+def _m493132_strip_think(text: str) -> tuple[str, bool]:
+    """剥成对 `<think>...</think>`；未闭合则从该处起整段丢弃。
+
+    Returns: (正文, 是否被未闭合截断)
+    """
+    if not text:
+        return "", False
+    _s = _THINK_PAIR.sub("", text)
+    _m = _THINK_OPEN.search(_s)
+    if _m:
+        return _s[: _m.start()].strip(), True
+    return _s.strip(), False
 
 
 class OpenAICompatibleAdapter(BaseLLMAdapter):
@@ -84,6 +106,8 @@ class OpenAICompatibleAdapter(BaseLLMAdapter):
             if not isinstance(content, str):
                 return None
             _text = content.strip()
+            # ★493.132 刀1：剥思考块（未闭合则整段丢弃，正文为空 ⇒ None 让上层兜底/重试）
+            _text, _ = _m493132_strip_think(_text)
             return _text or None
         except Exception as e:
             silent_exc(e, where="nucleus.llm.openai_compatible_adapter::parse_response L76", level="debug")

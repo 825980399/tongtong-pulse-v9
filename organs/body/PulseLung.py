@@ -1323,7 +1323,15 @@ class PulseLung(BasePulseOrgan):
         #   渠道字段策略里的 max_tokens_override（如豆包 4096）优先，不被此处覆盖。
         if "max_tokens" not in _req_kwargs:
             import config as _cfg_m28
-            if getattr(_cfg_m28, "ENABLE_OUTPUT_LENGTH_OPTIMIZATION", True):
+            # ★493.132 刀2：思考任务单独放宽正文预算（enable_thinking=True 即 deep_think /
+            #   complex_reasoning；glm-5.3 强制思考会吃掉正文 token）
+            _mt132 = 0
+            if enable_thinking:
+                _ap132 = getattr(_cfg_m28, "REMOTE_API_CONFIG", None) or {}
+                _mt132 = int(_ap132.get("deep_think_max_tokens", 0) or 0)
+            if _mt132 > 0:
+                _req_kwargs["max_tokens"] = _mt132
+            elif getattr(_cfg_m28, "ENABLE_OUTPUT_LENGTH_OPTIMIZATION", True):
                 _mt28 = int(getattr(_cfg_m28, "LLM_MAX_TOKENS_OVERRIDE", 0) or 0)
                 if _mt28 > 0:
                     _req_kwargs["max_tokens"] = _mt28

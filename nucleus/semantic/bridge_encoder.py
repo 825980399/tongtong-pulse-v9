@@ -81,6 +81,7 @@ class BridgeEncoder:
 
     def __init__(self, python_exe: str | None = None, script: str | None = None,
                  timeout: float = 30.0, err_log: str | None = None):
+        # ★493.132 刀5：默认 312 是设计（主进程 314t 无 fastembed），勿改 sys.executable
         self._py = str(python_exe or _cfg(
             "SEMANTIC_BRIDGE_PYTHON", r"D:\Program Files\Python312\python.exe"))
         self._script = str(script or _cfg("SEMANTIC_BRIDGE_SCRIPT", _DEFAULT_SCRIPT))

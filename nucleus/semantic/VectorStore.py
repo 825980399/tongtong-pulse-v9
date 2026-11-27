@@ -453,6 +453,8 @@ class VectorStore:
             self._dirty += 1
             # ★493.89 刀3：分片视图失效（懒重建，避免每次 put 都扫全表）
             self._m49389_shard_dirty = True
+        # ★493.132 刀6：容量不变式（默认关，PULSE_VEC_CAP_DEBUG=1 时生效；短路开销纳秒级）
+        self._assert_capacity_invariant()
         self._maybe_flush()
         return True, "ok"
 
@@ -484,6 +486,8 @@ class VectorStore:
                 self._matrix[row] = 0.0
             self._dirty += 1
             self._m49389_shard_dirty = True
+        # ★493.132 刀6：同 put（默认关）
+        self._assert_capacity_invariant()
         self._maybe_flush()
         return True
 
@@ -602,6 +606,8 @@ class VectorStore:
                     if _attempt > 1:
                         _logger.info(
                             f"[向量库] 落盘重试成功（第{_attempt}次，共{_attempts}次尝试）")
+                    # ★493.132 刀6：落盘后校验容量不变式（默认关）
+                    self._assert_capacity_invariant()
                     return True
                 except Exception as _e:
                     _last_err = _e
