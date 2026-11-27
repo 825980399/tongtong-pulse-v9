@@ -12,11 +12,9 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 import config
-from nucleus.data import write_guard as _WG
 from nucleus.mnemosyne.IndexStore import IndexStore
 from nucleus.security.sandbox_limits import check_ethics_keyword_table as _chk_kw
 from organs.core.PulseMetricsCollector import PulseMetricsCollector
-from organs.immune.PulseSkin import PulseSkin
 
 
 class TestM493129RawAndP1(unittest.TestCase):
