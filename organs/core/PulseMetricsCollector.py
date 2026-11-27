@@ -4178,14 +4178,29 @@ class PulseMetricsCollector(BasePulseOrgan):
     def _m493126_collect_sample(self) -> dict:
         """★493.126 刀3：内稳态采样（每路独立 try，任一路失败只置 None/空）。
 
-        只读既有观测面（`get_backpressure_stats` / `m491_deadlock.snapshot` /
-        `channel_health`），**不新增线程、不写盘**。
-        `p95_ms` 首版恒 None（`get_organ_handler_stats` 是按器官聚合，
-        没有全局 p95 出口；等刀4 的计时数据积累后再接）。
+        只读既有观测面，**不新增线程、不写盘**。
+
+        ★493.127 三路补接（原先只有 memory/cpu/queue 真在采数）：
+          · `lock`   ← `info_field._m479_lock_wait`  `{器官: [count, sum_ms, max_ms]}`
+            （原 `m491_deadlock.snapshot()` 是死锁拓扑 `{owners, waits}`，不是耗时）
+          · `channel` ← `channel_health.snapshot()` 逐渠道汇总 `calls` / `success_rate`
+            （顶层键是渠道名，不是 total/ok）
+          · `p95_ms` ← `info_field.get_handler_stats(50)` 每条的 `p95_ms` 取 **max**
+            **口径：全池最慢 (器官,事件) 组合的 p95**，不是加权平均（首版只观测，取最保守）
         """
         _out: dict = {"ts": time.time(), "rss_mb": None, "cpu_pct": None,
                       "queue": {}, "lock": {}, "p95_ms": None,
                       "channel": {"total": 0, "ok": 0}}
+        try:
+            # ★493.127 刀3：M489 已开，`get_handler_stats` 每条自带 `p95_ms`；取全池最慢者
+            if self.info_field is not None:
+                _hs = self.info_field.get_handler_stats(50) or {}
+                _p95s = [float(_d.get("p95_ms") or 0.0)
+                         for _d in _hs.values() if isinstance(_d, dict)]
+                _out["p95_ms"] = round(max(_p95s), 3) if _p95s else None
+        except Exception as _e5:
+            silent_exc(_e5, where="PulseMetricsCollector::493127 sample.p95",
+                       level="debug")
         try:
             import psutil
             _out["rss_mb"] = round(
@@ -4209,23 +4224,38 @@ class PulseMetricsCollector(BasePulseOrgan):
             silent_exc(_e2, where="PulseMetricsCollector::493126 sample.queue",
                        level="debug")
         try:
-            from nucleus import m491_deadlock as _dl126
-            _ds = _dl126.snapshot() or {}
-            if isinstance(_ds, dict):
-                _out["lock"] = _ds
-        except Exception as _e3:  # noqa: BLE001
-            silent_exc(_e3, where="PulseMetricsCollector::493126 sample.lock",
+            # ★493.127 刀1：改用真正的「每器官串行锁等待耗时」
+            #   （原 `m491_deadlock.snapshot()` 返回的是 `{owners, waits}` 死锁拓扑 ⇒ 恒 0）
+            #   只读、不重置；重启后进程内存清零 ⇒ 首启 5 分钟内为空是正常的
+            _lw = getattr(self.info_field, "_m479_lock_wait", None) or {}
+            _per = {}
+            for _k, _v in _lw.items():
+                if isinstance(_v, (list, tuple)) and len(_v) >= 3:
+                    _per[str(_k)] = {"count": int(_v[0]),  # noqa: RUF046 结构约定为 int
+                                     "sum_ms": round(float(_v[1]), 3),
+                                     "max_ms": round(float(_v[2]), 3)}
+            _out["lock"] = _per
+        except Exception as _e3:
+            silent_exc(_e3, where="PulseMetricsCollector::493127 sample.lock",
                        level="debug")
         try:
+            # ★493.127 刀2：`snapshot()` 顶层是「渠道名 → 明细」，total/ok 需自行汇总
+            #   `ok` 用 `round(success_rate * calls)` 反推，存在 ±1 浮点误差（可接受）
             from nucleus.llm.channel_health import get_channel_health
-            _tr = get_channel_health()
-            _fn = getattr(_tr, "snapshot", None)
-            _cs = _fn() if callable(_fn) else {}
-            if isinstance(_cs, dict):
-                _out["channel"] = {"total": int(_cs.get("total") or 0),
-                                   "ok": int(_cs.get("ok") or 0)}
-        except Exception as _e4:  # noqa: BLE001
-            silent_exc(_e4, where="PulseMetricsCollector::493126 sample.channel",
+            _cs = get_channel_health().snapshot() or {}
+            _tot = 0
+            _ok = 0
+            for _nm, _cd in _cs.items():
+                if not isinstance(_cd, dict):
+                    continue
+                _calls = int(_cd.get("calls") or 0)
+                if _calls <= 0:
+                    continue
+                _tot += _calls
+                _ok += int(round(float(_cd.get("success_rate") or 0.0) * _calls))
+            _out["channel"] = {"total": _tot, "ok": min(_ok, _tot)}
+        except Exception as _e4:
+            silent_exc(_e4, where="PulseMetricsCollector::493127 sample.channel",
                        level="debug")
         return _out
 
