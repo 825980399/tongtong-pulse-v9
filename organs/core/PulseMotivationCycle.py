@@ -450,7 +450,20 @@ class PulseMotivationCycle(BasePulseOrgan):
             if (getattr(_cfg135, "ENABLE_M493135_CURIOSITY_SOURCE", True)
                     and getattr(self, "node_pool", None)):
                 _nodes = self.node_pool.snapshot_active_nodes() or []
-                # ★493.135 补：优先用 hebbian learner 的真实连接数（与 PulseNodePool:350 同源）；
+                # ★493.137 刀3：两段式 —— 先静态筛（O(1) 只用 linked_nodes），
+                #   再对静态度最小的前 50 个做 hebbian 精确复核。
+                #   原实现对每个节点都调 get_node_connections（全表遍历）⇒ 17,266 节点
+                #   × 最多 5,000 边 ⇒ 最坏 8,600 万次迭代 ⇒ 实测 10-11s 长持锁。
+                _M493137_PROBE_MAX = 50   # ★493.137 刀3：hebbian 精确复核的最大节点数（原为全量 17266）
+                _cands = []
+                for _n in _nodes:
+                    if not str(getattr(_n, "node_id", "") or ""):
+                        continue
+                    if len(getattr(_n, "linked_nodes", None) or []) < 2:
+                        _cands.append(_n)
+                _cands.sort(key=lambda _x: len(getattr(_x, "linked_nodes", None) or []))
+                _probe = _cands[:_M493137_PROBE_MAX]
+                # 优先用 hebbian learner 的真实连接数（与 PulseNodePool:350 同源）；
                 #   learner 未注入/未启用/接口不可用 ⇒ 退化到节点静态 linked_nodes。
                 _learner = getattr(self.node_pool, "_hebbian_learner", None)
                 _conn_fn = getattr(_learner, "get_node_connections", None) if _learner else None
@@ -462,22 +475,21 @@ class PulseMotivationCycle(BasePulseOrgan):
                                where="PulseMotivationCycle::493135 curiosity conn_check",
                                level="debug")
                 _gaps = []
-                for _n in _nodes:
+                for _n in _probe:
                     _nid = str(getattr(_n, "node_id", "") or "")
                     if not _nid:
                         continue
-                    _deg = None
-                    if _conn_ok:
-                        try:
-                            _deg = len(_conn_fn(_nid) or {})
-                        except Exception as _e_conn:
-                            silent_exc(_e_conn,
-                                       where="PulseMotivationCycle::493135 curiosity conn",
-                                       level="debug")
-                            _deg = None
-                    if _deg is None:
-                        _deg = len(getattr(_n, "linked_nodes", None) or [])
-                    if _deg < 2:
+                    if not _conn_ok:
+                        _gaps.append(_n)      # 静态筛已 < 2，无 hebbian 时直接采信
+                        continue
+                    try:
+                        _deg = len(_conn_fn(_nid) or {})
+                    except Exception as _e_conn:
+                        silent_exc(_e_conn,
+                                   where="PulseMotivationCycle::493135 curiosity conn",
+                                   level="debug")
+                        _deg = None
+                    if _deg is None or _deg < 2:
                         _gaps.append(_n)
                 # 固定强度 0.4（落在任务书要求的 0.3–0.5），每轮最多 2 条
                 for _n in _gaps[:2]:
