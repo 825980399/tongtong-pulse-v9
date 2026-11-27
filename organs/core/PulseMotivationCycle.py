@@ -450,9 +450,35 @@ class PulseMotivationCycle(BasePulseOrgan):
             if (getattr(_cfg135, "ENABLE_M493135_CURIOSITY_SOURCE", True)
                     and getattr(self, "node_pool", None)):
                 _nodes = self.node_pool.snapshot_active_nodes() or []
-                _gaps = [n for n in _nodes
-                         if len(getattr(n, "linked_nodes", None) or []) < 2
-                         and str(getattr(n, "node_id", "") or "")]
+                # ★493.135 补：优先用 hebbian learner 的真实连接数（与 PulseNodePool:350 同源）；
+                #   learner 未注入/未启用/接口不可用 ⇒ 退化到节点静态 linked_nodes。
+                _learner = getattr(self.node_pool, "_hebbian_learner", None)
+                _conn_fn = getattr(_learner, "get_node_connections", None) if _learner else None
+                _conn_ok = False
+                try:
+                    _conn_ok = bool(_conn_fn and getattr(_learner, "is_enabled", lambda: True)())
+                except Exception as _e_conn_chk:
+                    silent_exc(_e_conn_chk,
+                               where="PulseMotivationCycle::493135 curiosity conn_check",
+                               level="debug")
+                _gaps = []
+                for _n in _nodes:
+                    _nid = str(getattr(_n, "node_id", "") or "")
+                    if not _nid:
+                        continue
+                    _deg = None
+                    if _conn_ok:
+                        try:
+                            _deg = len(_conn_fn(_nid) or {})
+                        except Exception as _e_conn:
+                            silent_exc(_e_conn,
+                                       where="PulseMotivationCycle::493135 curiosity conn",
+                                       level="debug")
+                            _deg = None
+                    if _deg is None:
+                        _deg = len(getattr(_n, "linked_nodes", None) or [])
+                    if _deg < 2:
+                        _gaps.append(_n)
                 # 固定强度 0.4（落在任务书要求的 0.3–0.5），每轮最多 2 条
                 for _n in _gaps[:2]:
                     _nid = str(getattr(_n, "node_id", "") or "")
