@@ -103,6 +103,11 @@ class VectorStore:
                           "data/knowledge/vectors_meta.json"))
 
         self._matrix = np.zeros((0, self._dim), dtype=np.float32)
+        # ★493.131 刀1：容量制 —— _matrix 形状恒为 (_cap, dim)，有效行数 = _n
+        #   （原实现每条 put 都 np.vstack 全量复制 ⇒ O(N²) 累计分配 ⇒ M2 的 2.8GB）
+        self._cap = 0                             # 已分配行容量
+        self._n = 0                               # 有效行数
+        self._grow_count = 0                      # 扩容次数（T2 判据用）
         self._ids: list[str] = []                 # 行号 → node_id
         self._row_of: dict[str, int] = {}         # node_id → 行号
         self._hash_of: dict[str, str] = {}        # node_id → 文本指纹
@@ -346,6 +351,9 @@ class VectorStore:
             return
 
         self._matrix = mat
+        # ★493.131 刀1（B）：加载后容量=有效，不回填（避免首次 put 就触发扩容）
+        self._n = int(mat.shape[0])
+        self._cap = self._n
         self._ids = ids
         self._row_of = {nid: i for i, nid in enumerate(ids)}
         self._hash_of = dict(meta.get("text_hash") or {})
@@ -391,6 +399,28 @@ class VectorStore:
                 return True
             return self._hash_of.get(nid) != _text_hash(text)
 
+    def _grow(self) -> None:
+        """★493.131 刀1：1.5 倍扩容（禁止 2 倍 —— 最坏浪费 100% vs 50%，摊还同为 O(1)）。"""
+        _new_cap = max(64, int(np.ceil(self._cap * 1.5)))
+        _new = np.empty((_new_cap, self._dim), dtype=np.float32)
+        if self._n:
+            _new[: self._n] = self._matrix[: self._n]
+        self._matrix = _new
+        self._cap = _new_cap
+        self._grow_count += 1
+
+    def _assert_capacity_invariant(self, force: bool = False) -> None:
+        """★493.131 刀1：容量不变式（默认只在 PULSE_VEC_CAP_DEBUG=1 或 force 时断言）。"""
+        if not (force or os.environ.get("PULSE_VEC_CAP_DEBUG") == "1"):
+            return
+        if len(self._ids) != self._n:
+            raise AssertionError(f"_ids={len(self._ids)} != _n={self._n}")
+        if self._matrix.shape != (self._cap, self._dim):
+            raise AssertionError(
+                f"matrix.shape={self._matrix.shape} != ({self._cap}, {self._dim})")
+        if self._cap < self._n:
+            raise AssertionError(f"_cap={self._cap} < _n={self._n}")
+
     def put(self, node_id: str, text: str, vec: np.ndarray | None) -> tuple[bool, str]:
         """写入/更新单条向量。
 
@@ -410,10 +440,12 @@ class VectorStore:
             if nid in self._row_of:
                 self._matrix[self._row_of[nid]] = arr
             else:
-                if self._matrix.shape[0] == 0:
-                    self._matrix = arr.reshape(1, -1)
-                else:
-                    self._matrix = np.vstack([self._matrix, arr.reshape(1, -1)])
+                # ★493.131 刀1（D+E）：容量制写入 —— 满则 1.5 倍扩容，再原地落行。
+                #   原实现 `np.vstack` 每次都新分配 + 全量拷贝（O(N²)）。
+                if self._n >= self._cap:
+                    self._grow()
+                self._matrix[self._n] = arr
+                self._n += 1
                 self._row_of[nid] = len(self._ids)
                 self._ids.append(nid)
             self._hash_of[nid] = _text_hash(text)
@@ -448,7 +480,7 @@ class VectorStore:
                 return False
             self._hash_of.pop(nid, None)
             self._updated.pop(nid, None)
-            if 0 <= row < self._matrix.shape[0]:
+            if 0 <= row < self._n:                 # ★493.131 刀1（F）：按有效行判越界
                 self._matrix[row] = 0.0
             self._dirty += 1
             self._m49389_shard_dirty = True
@@ -515,9 +547,14 @@ class VectorStore:
             keep = [i for i, nid in enumerate(self._ids) if nid in self._row_of]
             if len(keep) != len(self._ids):
                 if keep:
-                    self._matrix = self._matrix[keep]
+                    # ★493.131 刀1（G）：先截到有效行再取子集，compact 后容量收紧到 _n
+                    self._matrix = self._matrix[: self._n][keep].copy()
+                    self._n = len(keep)
+                    self._cap = self._n
                 else:
                     self._matrix = np.zeros((0, self._dim), dtype=np.float32)
+                    self._n = 0                        # ★493.131 刀1（H）
+                    self._cap = 0
                 self._ids = [self._ids[i] for i in keep]
                 self._row_of = {nid: i for i, nid in enumerate(self._ids)}
 
@@ -552,7 +589,9 @@ class VectorStore:
             for _attempt in range(1, _attempts + 1):
                 try:
                     # ★原子写：先写 tmp，再 os.replace（进程被杀不留半截文件）
-                    np.savez(tmp_vec, matrix=self._matrix)
+                    # ★493.131 刀1（I）：**必须截断** —— 不截断则磁盘行数 > node_ids 条数，
+                    #   下次启动 `_load()` 直接"数据不一致"拒绝加载 + 全量重编码（自锁陷阱）
+                    np.savez(tmp_vec, matrix=self._matrix[: self._n])
                     with open(tmp_meta, "w", encoding="utf-8") as f:
                         json.dump(meta, f, ensure_ascii=False)
                     os.replace(tmp_vec, self._vec_path)
@@ -746,7 +785,7 @@ class VectorStore:
         for _sid, _rows in (self._m49389_shard_rows or {}).items():
             if not _rows:
                 continue
-            _sub = self._matrix[_rows]
+            _sub = self._matrix[: self._n][_rows]   # ★493.131 刀1（J）：截有效行
             _sims = VectorEncoder.cosine_matrix(qvec, _sub)
             if apply_gate:
                 _keep = VectorEncoder.apply_score_gate(_sims, self._cfg)
@@ -772,7 +811,7 @@ class VectorStore:
         """
         self._ensure_loaded()
         with self._lock:
-            mat = self._matrix
+            mat = self._matrix[: self._n]            # ★493.131 刀1（K）：截断，否则空白行参与打分
             ids = list(self._ids)
             # ★493.89 刀3：开关 **关** ⇒ 逐字走原整矩阵路径（零行为变化）；
             #   开 ⇒ 逐片 cosine 后合并（数学等价；并列顺序按 node_id 稳定排序）。
@@ -899,7 +938,9 @@ class VectorStore:
                 "meta_file": self._meta_path,
                 "vec_file_exists": os.path.exists(self._vec_path),
                 "load_error": self._load_error,
-                "matrix_bytes": int(self._matrix.nbytes),
+                # ★493.131 刀1（L）：matrix_bytes 改有效字节；capacity_bytes 为已分配（口径变化见报告）
+            "matrix_bytes": int(self._matrix[: self._n].nbytes),
+            "capacity_bytes": int(self._matrix.nbytes),
             }
 
     def all_ids(self) -> list[str]:

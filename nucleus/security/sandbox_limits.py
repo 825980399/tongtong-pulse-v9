@@ -654,8 +654,8 @@ def check_ethics_keyword_table() -> dict:
     只读：**不修改 config，不改 SandboxCore**（红线）。返回
     ``{"ok": bool, "count": int, "reason": str}``。
 
-    ⚠ 本刀**只提供函数 + 单测**，挂载点（`main.py` 一行调用）按任务书 §6 降级规则
-    留给后续独立批次 —— `main.py` 是红线文件。
+    ★493.131 刀2 已挂载至 `main.py` 启动段（`framework.start()` 之前，红线特批只增不减）。
+    自检失败/异常均不阻塞启动：异常被 except 吃掉并 silent_exc(debug)，词表异常仅 WARNING。
     """
     try:
         import config as _c

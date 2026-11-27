@@ -6305,6 +6305,8 @@ class PatchManager:
         _failed = 0
         _missing = []
         _fail_details = []
+        # ★493.131 刀3（#16）：回归脚本超时计数（新键，不改既有返回契约）
+        _regression_timeout_count = 0
 
         for _rel in _test_scripts:
             _script = os.path.join(self._project_root, _rel)
@@ -6344,9 +6346,17 @@ class PatchManager:
             except subprocess.TimeoutExpired:
                 _failed += 1
                 _fail_details.append(f"{os.path.basename(_script)}: 超时")
+                # ★493.131 刀3（#16）：超时必须留痕（回归脚本个位数，不存在刷屏）
+                _regression_timeout_count += 1
+                _module_logger.warning("[补丁回归] 脚本超时: %s（timeout=%ss）",
+                                       os.path.basename(_script), _timeout)
             except Exception as _e:
                 _failed += 1
                 _fail_details.append(f"{os.path.basename(_script)}: {_e}")
+                # ★493.131 刀3（#17）：异常留痕（脚本名 + 类型）
+                _module_logger.warning("[补丁回归] 脚本异常: %s: %s: %s",
+                                       os.path.basename(_script),
+                                       type(_e).__name__, _e)
 
         _summary = f"{_passed}通过/{_failed}失败"
         if _missing:
@@ -6359,6 +6369,8 @@ class PatchManager:
             "summary": _summary,
             "failed": _failed,
             "missing": _missing,
+            # ★493.131 刀3（#16）：新键，既有四键不变
+            "regression_timeout": _regression_timeout_count,
         }
 
     def _check_patch_safety(self, patch: dict[str, Any]) -> dict[str, Any]:

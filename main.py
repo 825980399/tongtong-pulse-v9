@@ -5460,6 +5460,16 @@ def main():
     except Exception as _m493102_se:  # noqa: BLE001
         silent_exc(_m493102_se, "main.py:493.102 刀3 tracemalloc 早启动", level="debug")
 
+    # ★493.131 刀2（承接 129 刀32 挂载）：伦理词表启动自检
+    try:
+        from nucleus.security.sandbox_limits import check_ethics_keyword_table as _chk131
+        _r131 = _chk131()
+        if not _r131.get("ok"):
+            logging.getLogger("pulse").warning(
+                "[493.131] 伦理词表自检异常：count=%s reason=%s",
+                _r131.get("count"), _r131.get("reason"))
+    except Exception as _e131:
+        silent_exc(_e131, "main.py:493.131 刀2 伦理词表自检", level="debug")
     # 启动框架
     framework.start()
 
