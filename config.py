@@ -7691,7 +7691,7 @@ O_A4_LOCAL_EVIDENCE_PROVIDERS = {
 # 硬条款：①强制exit code检查 ②NO_MESSAGE_TOOL闸先于真起 ③预算校验 ④timeout清理
 # 零行为变化：ENABLE_SUBAGENT_RUNNER=False（默认）→ 调用方 dry_run（不真起）；
 #             ENABLE_SUBAGENT_NO_MESSAGE_TOOL=True（270批刀2已翻开）→ 硬条款②先行通过；
-ENABLE_SUBAGENT_RUNNER = False
+ENABLE_SUBAGENT_RUNNER = True
 SUBAGENT_BUDGET_TOKENS = 4000       # ★270批刀3：4000 tokens/次上限（预算线不空转，:169—177 生效）
 SUBAGENT_TIMEOUT_SECONDS = 300
 # ★275批刀5：子代理成本三熔断（只停真起、不停 dry_run 观测 ⇒ 观测面零成本）
