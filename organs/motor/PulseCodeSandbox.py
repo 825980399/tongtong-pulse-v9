@@ -90,7 +90,10 @@ class PulseCodeSandbox(BasePulseOrgan):
             self._max_output_chars = _rp.get('sandbox_max_output_chars', 5000)
             self._max_memory_mb = _rp.get('sandbox_max_memory_mb', 256)
             self._max_recent = _rp.get('sandbox_max_recent', 20)
-        except Exception:
+        except Exception as _e_sb:
+            # ★493.129 P1-8：配置失败回落默认值，标来源
+            silent_exc(_e_sb, where="PulseCodeSandbox::config 493129 P1", level="warning")
+            self._sandbox_config_source = "default"
             self._max_output_chars = 5000
             self._max_memory_mb = 256
             self._max_recent = 20

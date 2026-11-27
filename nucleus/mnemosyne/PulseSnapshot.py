@@ -871,7 +871,10 @@ class PulseSnapshot:
                 try:
                     import config as _c67
                     _to = float(getattr(_c67, "SNAPSHOT_SAVE_TIMEOUT", 1800) or 1800)
-                except Exception:
+                except Exception as _e_to:
+                    # ★493.129 P1-26：超时配置读失败可见，标默认来源
+                    silent_exc(_e_to, where="PulseSnapshot::save_timeout 493129 P1", level="warning")
+                    self._save_timeout_source = "default"
                     _to = 1800.0
                 if _el >= _to:
                     # ★超时只告警不中断：中断正在写的快照会导致数据丢失。

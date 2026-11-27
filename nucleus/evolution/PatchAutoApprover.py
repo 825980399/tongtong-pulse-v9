@@ -436,7 +436,8 @@ class PatchAutoApprover:
                 json.dump(self._audit, f, ensure_ascii=False, indent=2)
             os.replace(_tmp, self._audit_path)
         except Exception as e:
-            _logger.debug(f"审计落盘异常已忽略: {type(e).__name__}: {e}")
+            # ★493.129 P1-21：审计落盘失败升 warning
+            _logger.warning(f"审计落盘失败（未阻断决策）: {type(e).__name__}: {e}")
 
     def record_decision(self, patch: dict[str, Any], decision: str,
                         reason: str, applied: bool = False) -> None:
@@ -949,7 +950,8 @@ class EvolutionEffectivenessMonitor:
                 json.dump(_data, f, ensure_ascii=False, indent=2)
             os.replace(_tmp, self._save_path)
         except Exception as e:
-            _logger.debug(f"修复率指标落盘异常已忽略: {type(e).__name__}: {e}")
+            # ★493.129 P1-22：修复率指标落盘失败升 warning
+            _logger.warning(f"修复率指标落盘失败: {type(e).__name__}: {e}")
 
 
 # ============ 单例 ============

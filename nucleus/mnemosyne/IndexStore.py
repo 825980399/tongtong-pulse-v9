@@ -126,7 +126,11 @@ class IndexStore:
         """读单张索引表 → 行列表。表不存在返回 []。"""
         try:
             import pyarrow.parquet as pq
-        except Exception:
+        except Exception as _e_pa:
+            # ★493.129 P1-28：pyarrow 不可用与「空表」同形 ⇒ 标状态
+            from nucleus._silent_except import silent_exc as _se28
+            _se28(_e_pa, where="IndexStore::read_table 493129 P1", level="warning")
+            self._pyarrow_unavailable = True
             return []
         _path = self._table_path(table)
         if not os.path.exists(_path):

@@ -69,7 +69,10 @@ class PulseSkin(BasePulseOrgan):
                 "shutil.rmtree", "os.remove", "os.unlink",
             ])
         except Exception as e:
-            self._log(LogLevel.INFO, f"[WARNING] PulseSkin.py:71: {type(e).__name__}: {e}")
+            # ★493.129 P1-4：配置失败回落硬编码模式表，升级可见 + 标来源
+            self._log(LogLevel.WARNING, f"[PulseSkin] 配置加载失败，模式表回落硬编码: {type(e).__name__}: {e}")
+            self._dangerous_patterns_source = "fallback"
+            self._suspicious_patterns_source = "fallback"
             self._dangerous_patterns = [
                 "rm -rf", "del /f", "format c:", "DROP TABLE",
                 "os.system", "subprocess.call", "eval(", "exec(",

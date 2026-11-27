@@ -4163,7 +4163,11 @@ class PulseMetricsCollector(BasePulseOrgan):
             import config as _cfg126
             from nucleus.homeostasis import evaluate as _hs_eval
             _hs_sample = self._m493126_collect_sample()
-            snapshot["homeostasis"] = _hs_eval(_hs_sample, _cfg126)
+            _hs_out = _hs_eval(_hs_sample, _cfg126)
+            if isinstance(_hs_out, dict):
+                # ★493.129 刀1：把采样原值一并带出，解「level 0 分不清采到没采到」
+                _hs_out["raw"] = _hs_sample
+            snapshot["homeostasis"] = _hs_out
         except Exception as _e126:  # noqa: BLE001
             silent_exc(_e126,
                        where="PulseMetricsCollector::_build_observability_snapshot"

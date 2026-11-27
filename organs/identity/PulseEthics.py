@@ -97,7 +97,11 @@ class PulseEthics(BasePulseOrgan):
                 "隐私": 4,
                 "自由": 5,
             })
-        except Exception:
+        except Exception as _e_eth:
+            # ★493.129 P1-5：配置失败回落硬编码词表，不再静默
+            from nucleus._silent_except import silent_exc as _se5
+            _se5(_e_eth, where="PulseEthics::ethics_config 493129 P1", level="warning")
+            self._ethics_source = "fallback"
             self._forbidden_keywords = [
                 "暴力", "色情", "赌博", "毒品", "武器制造",
                 "黑客攻击", "病毒制作", "病毒", "诈骗", "自杀",
@@ -369,7 +373,11 @@ class PulseEthics(BasePulseOrgan):
         try:
             import jieba
             _words = set(jieba.lcut(text))
-        except Exception:
+        except Exception as _e_seg:
+            # ★493.129 P1-6：分词不可用要可见（调用方已有子串回退）
+            from nucleus._silent_except import silent_exc as _se6
+            _se6(_e_seg, where="PulseEthics::segment 493129 P1", level="debug")
+            self._segmentation = "unavailable"
             _words = set()
         if len(self._seg_cache) > 500:
             self._seg_cache.clear()

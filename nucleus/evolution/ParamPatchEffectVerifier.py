@@ -187,6 +187,10 @@ def verify_patch_effect_in_process(patch_info: dict, log_file: str | None = None
             result["recommendation"] = "observe"
 
     except Exception as e:
+        # ★493.129 P1-25：验证异常可见 + 标类型
+        from nucleus._silent_except import silent_exc as _se25
+        _se25(e, where="ParamPatchEffectVerifier::verify 493129 P1", level="warning")
+        result["verify_error_type"] = type(e).__name__
         result["error"] = str(e)
 
     return result

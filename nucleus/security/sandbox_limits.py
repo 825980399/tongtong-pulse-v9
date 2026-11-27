@@ -404,8 +404,9 @@ if sys.platform == "win32":  # pragma: no cover - 仅在 Windows 上执行
                            int(counters.PagefileUsage))
             finally:
                 ctypes.windll.kernel32.CloseHandle(handle)
-        except Exception:
-            # 进程刚退出 / 权限不足 / API 不可用，都当作"读不到"
+        except Exception as _e_mem:
+            # ★493.129 P1-10：读不到要可见（仍返回 None，方向不变）
+            silent_exc(_e_mem, where="sandbox_limits::proc_mem 493129 P1", level="warning")
             return None
 
 else:  # Linux / macOS / 其他 POSIX
@@ -421,7 +422,9 @@ else:  # Linux / macOS / 其他 POSIX
                 for line in fh:
                     if line.startswith("VmRSS:"):
                         return int(line.split()[1]) * 1024
-        except Exception:
+        except Exception as _e_rss:
+            # ★493.129 P1-11：POSIX RSS 读失败可见（仍 None）
+            silent_exc(_e_rss, where="sandbox_limits::posix_rss 493129 P1", level="warning")
             return None
         return None
 
@@ -643,3 +646,30 @@ def execute_code_in_subprocess(
             duration_ms=duration_ms,
             timed_out=timed_out,
         )
+
+
+def check_ethics_keyword_table() -> dict:
+    """★493.129 刀32：启动自检 —— 检测 SandboxCore 依赖的伦理词表是否为空。
+
+    只读：**不修改 config，不改 SandboxCore**（红线）。返回
+    ``{"ok": bool, "count": int, "reason": str}``。
+
+    ⚠ 本刀**只提供函数 + 单测**，挂载点（`main.py` 一行调用）按任务书 §6 降级规则
+    留给后续独立批次 —— `main.py` 是红线文件。
+    """
+    try:
+        import config as _c
+        _kw = (_c.ETHICS_CONFIG or {}).get("forbidden_keywords") or []
+        _n = len(list(_kw))
+        if _n == 0:
+            return {"ok": False, "count": 0,
+                    "reason": "keyword_table_unavailable"}
+        if _n < 14:
+            return {"ok": False, "count": _n, "reason": "keyword_table_shrunk"}
+        return {"ok": True, "count": _n, "reason": ""}
+    except Exception as _e_chk:
+        # 自检自身失败也要可见（cw2 要求不静默吞）
+        from nucleus._silent_except import silent_exc as _se_chk
+        _se_chk(_e_chk, where="sandbox_limits::ethics_probe 493129", level="warning")
+        return {"ok": False, "count": 0,
+                "reason": "probe_error:%s" % type(_e_chk).__name__}

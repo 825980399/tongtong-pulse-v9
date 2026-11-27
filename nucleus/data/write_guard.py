@@ -38,7 +38,9 @@ def _cfg(name: str, default: Any) -> Any:
     try:
         import config
         return getattr(config, name, default)
-    except Exception:
+    except Exception as _e_cfg:
+        # ★493.129 P1-1：配置读失败不再静默（仍是默认值兜底，方向不变）
+        silent_exc(_e_cfg, where="write_guard::_cfg 493129 P1", level="warning")
         return default
 
 
@@ -122,7 +124,9 @@ def resolve_env() -> str:
     try:
         import config as _cfg67
         _force = getattr(_cfg67, "WRITE_GUARD_FORCE_ENV", None)
-    except Exception:
+    except Exception as _e_f:
+        # ★493.129 P1-2：强制环境读失败可见（force_source 退默认）
+        silent_exc(_e_f, where="write_guard::force_env 493129 P1", level="warning")
         _force = None
     if _force in ("production", "test"):
         return str(_force)
@@ -164,7 +168,9 @@ def is_test_like_env() -> bool:
     try:
         import config as _cfg67
         _force = getattr(_cfg67, "WRITE_GUARD_FORCE_ENV", None)
-    except Exception:
+    except Exception as _e_f2:
+        # ★493.129 P1-3：同 P1-2，不改 fail-closed 方向
+        silent_exc(_e_f2, where="write_guard::is_test_like 493129 P1", level="warning")
         _force = None
     if _force == "test":
         return True
