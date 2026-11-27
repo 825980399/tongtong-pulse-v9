@@ -5223,7 +5223,7 @@ def _watch_config_file():
 
     try:
         _watch_config_loop()
-    except BaseException as e:
+    except Exception as e:
         _config_watcher_running = False
         try:
             import logging as _logging
@@ -6844,6 +6844,7 @@ QUEUE_DEPTH_THRESHOLD_CRITICAL = 300
 
 # ★T5/P2：WriteGuard 环境强制指定（None=自动判断；"production"/"test" 强制覆盖）。
 WRITE_GUARD_FORCE_ENV = None
+ENABLE_WRITE_GUARD_FAIL_CLOSED = True   # ★493.128 刀1：写盘守卫自身异常时 fail-closed；置 False 可一键回退到 fail-open（需重启生效）
 
 # ===== ★主线第68批（2026-09-17）：Parquet主存储 + 冷热分离 + FAISS + 接线 + 容错 =====
 

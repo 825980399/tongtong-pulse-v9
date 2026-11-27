@@ -199,7 +199,7 @@ def safe_start(target, name="anon", timeout=SAFE_START_TIMEOUT_SEC,
     _t0 = time.perf_counter()
     try:
         _t.start()
-    except BaseException as _e:
+    except Exception as _e:
         # 起不来（如 "can't start new thread"）：撤登记，免得看门狗把"根本没起"
         # 当成"卡在引导"。异常原样上抛，调用方自己决定降级。
         with _LOCK:

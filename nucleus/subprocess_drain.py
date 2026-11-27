@@ -87,7 +87,7 @@ def max_lines_per_sec() -> int:
 def redact_line(text: str) -> tuple[str, int]:
     """★493.112 刀1：落盘前脱敏，返回 ``(脱敏后文本, 命中条数)``。
 
-    ★任何异常 ⇒ **原样返回且命中 0**（绝不阻断落盘；失败不算丢行）。
+    ★493.128 刀5：**任何异常 ⇒ 返回脱敏占位符且命中 1**（绝不回退原文；失败算作一次丢弃）。
     """
     _raw = str(text or "")
     _s = _raw
@@ -97,9 +97,26 @@ def redact_line(text: str) -> tuple[str, int]:
             _s, _c = _pat.subn(_rep, _s)
             _n += int(_c)
     except Exception as _e:  # noqa: BLE001
-        _LOGGER.debug("drain 脱敏失败（原样落盘）: %s: %s", type(_e).__name__, _e)
-        return _raw, 0
+        # ★493.128 刀5：脱敏失败绝不回退原文；宁丢内容不泄敏感
+        _LOGGER.warning("drain 脱敏失败（已丢弃原行，不回退原文）: %s: %s",
+                        type(_e).__name__, _e)
+        _bump_redact_error()
+        return "[REDACTED:redact_error]", 1
     return _s, _n
+
+
+# ★493.128 刀5：脱敏失败累计次数（供 health/测试读取）
+_REDACT_ERROR_COUNT = 0
+
+
+def _bump_redact_error() -> None:
+    global _REDACT_ERROR_COUNT
+    _REDACT_ERROR_COUNT += 1
+
+
+def get_redact_error_count() -> int:
+    """★493.128 刀5：脱敏失败累计次数（供 health/测试读取）。"""
+    return _REDACT_ERROR_COUNT
 
 _STATS: dict[str, dict] = {}
 _LOCK = threading.RLock()

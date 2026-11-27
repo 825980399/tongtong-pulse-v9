@@ -44,6 +44,10 @@ class ContextSnapshot(SilentLogMixin):
         self._base_dir = base_dir
         # ★P1-9修复：RLock允许同一线程在save_all的锁内再调用单类型方法时不会死锁
         self._lock = threading.RLock()
+        # ★493.128 刀4：最近一次读取是否遇到损坏文件（供上层区分「空」与「读坏」）
+        self._last_load_corrupt = False
+        self._last_load_corrupt_path = ""
+        self._last_load_corrupt_reason = ""
 
         # 各快照文件路径
         self._conversation_path = os.path.join(base_dir, "conversation_memory.json")
@@ -1001,9 +1005,35 @@ class ContextSnapshot(SilentLogMixin):
             return default
 
         try:
-            return safe_read_json(path, default={})
-        except (json.JSONDecodeError, Exception):
+            _data = safe_read_json(path, default={})
+        except (json.JSONDecodeError, Exception) as _cs_e:
+            # ★493.128 刀4：损坏不得静默当空；留痕 + 实例标志（**返回值语义不变**）
+            silent_exc(_cs_e, where="ContextSnapshot::_load_json_safe 读取损坏",
+                       level="warning")
+            try:
+                self._last_load_corrupt = True
+                self._last_load_corrupt_path = path
+                self._last_load_corrupt_reason = f"{type(_cs_e).__name__}: {_cs_e}"
+            except Exception as _cs_f:
+                silent_exc(_cs_f, where="ContextSnapshot::_load_json_safe 标志写入",
+                           level="debug")
             return default
+
+        # ★493.128 刀4 补充：`safe_read_json` **内部**已把解析失败吞成 default（不抛）
+        #   ⇒ 「文件非空却返回空容器」是唯一可观测的损坏信号。
+        #   代价：合法 `{}` 文件会误报（罕见，只 warning + 标志，不改返回值）。
+        try:
+            if _data in ({}, None) and os.path.getsize(path) > 0:
+                self._last_load_corrupt = True
+                self._last_load_corrupt_path = path
+                self._last_load_corrupt_reason = "empty_result_from_nonempty_file"
+                silent_exc(RuntimeError("empty_result_from_nonempty_file"),
+                           where="ContextSnapshot::_load_json_safe 读取损坏",
+                           level="warning")
+        except Exception as _cs_g:
+            silent_exc(_cs_g, where="ContextSnapshot::_load_json_safe 损坏判定",
+                       level="debug")
+        return _data
 
     def _atomic_write(self, path: str, data: Any) -> bool:
         """原子写入：临时文件+os.replace，保证写入过程不损坏现有数据"""

@@ -555,7 +555,7 @@ class PulseHeart(BasePulseOrgan):
             self._next_timer = next_timer
             try:
                 next_timer.start()
-            except BaseException:
+            except Exception:
                 # 启动失败必须 cancel 并复位槽位，否则残留僵尸 Timer 让心跳永久停摆
                 next_timer.cancel()
                 if self._next_timer is next_timer:

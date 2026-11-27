@@ -1145,7 +1145,7 @@ class PulseLegs(BasePulseOrgan):
                 "Accept-Encoding": "gzip, deflate",
                 "Connection": "keep-alive",
             })
-        except BaseException:
+        except Exception:
             session.close()
             raise
 

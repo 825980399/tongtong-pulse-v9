@@ -281,6 +281,32 @@ def reject_write(path: Any, explicit: bool = False,
         return False
 
 
+# ★493.128 刀1：守卫自身异常计数 + fail-closed 开关
+_WG_ERROR_COUNT = 0
+_WG_ERROR_LOCK = threading.Lock()
+
+
+def _bump_guard_error_count() -> None:
+    global _WG_ERROR_COUNT
+    with _WG_ERROR_LOCK:
+        _WG_ERROR_COUNT += 1
+
+
+def get_guard_error_count() -> int:
+    """★493.128 刀1：守卫自身异常累计次数（供 health/测试读取）。"""
+    return _WG_ERROR_COUNT
+
+
+def _fail_closed_enabled() -> bool:
+    """★493.128 刀1：读开关；读不到按 True（安全优先）。"""
+    try:
+        import config as _c
+        return bool(getattr(_c, "ENABLE_WRITE_GUARD_FAIL_CLOSED", True))
+    except Exception as _e:
+        silent_exc(_e, where="write_guard::_fail_closed_enabled", level="debug")
+        return True
+
+
 def guard_write(path: Any, explicit: bool = False,
                 component: str = "") -> bool:
     """写盘闸门：``True`` = 允许写；``False`` = 拒写（并留一次 WARNING 痕迹）。
@@ -308,8 +334,15 @@ def guard_write(path: Any, explicit: bool = False,
                 # 日志不可用时退化为 stderr 一行（不得静默）
                 sys.stderr.write(f"[WriteGuard] 拒写日志失败: {type(_wlog_e).__name__}: {_wlog_e}\n")
         return False
-    except Exception:
-        # 守卫自身故障 → 放行（绝不阻断正常功能）
+    except Exception as _wg_e:
+        # ★493.128 刀1：守卫自身故障 ⇒ 默认 **fail-closed**（安全优先）。
+        #   原实现 `return True`（"绝不阻断正常功能"）⇒ 守卫一坏，所有写盘请求全绿通过。
+        #   回退：ENABLE_WRITE_GUARD_FAIL_CLOSED=False（config，需重启生效）。
+        silent_exc(_wg_e, where="write_guard::guard_write 守卫自身异常",
+                   level="warning")
+        _bump_guard_error_count()
+        if _fail_closed_enabled():
+            return False
         return True
 
 

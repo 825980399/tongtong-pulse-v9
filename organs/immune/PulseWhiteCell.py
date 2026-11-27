@@ -568,20 +568,25 @@ class PulseWhiteCell(BasePulseOrgan):
                                where="PulseWhiteCell::_apply_attribute_init_patch "
                                      "493122 裁决",
                                level="warning")
-                    _verdict = {"verdict": "passed"}
+                    # ★493.128 刀2：裁决失败不得 fail-open；置 blocked 让下方统一拒绝
+                    _verdict = {"verdict": "blocked",
+                                "reason": f"adjudicate_error:{type(_e122c).__name__}"}
                 if str((_verdict or {}).get("verdict") or "") == "blocked":
                     _reason = (str((_verdict or {}).get("reason") or "")
                                or "伦理裁决拒绝")
                     return {"success": False, "error": f"伦理裁决拒绝: {_reason}"}
 
+            # ★493.128 刀3：**先编译后写盘**（compile 用内存字符串、不产生 .pyc；
+            #   失败则文件一个字节不变 —— 原实现是「写盘 → 编译」，编译失败时源文件已被写坏）
+            try:
+                compile(_content, _file_path, "exec")
+            except SyntaxError as _e:
+                silent_exc(_e, where="PulseWhiteCell::_apply_attribute_init_patch "
+                                     "493128 语法检查", level="warning")
+                return {"success": False, "error": f"语法错误（未写盘）: {_e}"}
+
             with open(_file_path, 'w', encoding='utf-8') as _f:
                 _f.write(_content)
-
-            import py_compile
-            try:
-                py_compile.compile(_file_path, doraise=True)
-            except py_compile.PyCompileError as _e:
-                return {"success": False, "error": f"语法错误: {_e}"}
 
             return {"success": True, "file": patch.get("file")}
 
