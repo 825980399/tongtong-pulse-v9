@@ -4308,8 +4308,11 @@ def dispatch_o3_approved(limit: int = 1, framework: Any = None,
                 _pw356 = write_pending(_payload, path=_path, writer="dispatch_ttl")
                 if not _pw356.get("ok"):
                     raise OSError("write_pending: %s" % (_pw356.get("why") or "failed"))
-            except ImportError:
-                # 极端环境下取不到写口模块 ⇒ 保留原原子写（宁可无锁，不可不写）
+            except ImportError as _e_imp24:
+                # ★493.129 P1-24：取不到写口模块 ⇒ 降级无锁原子写，但不得静默
+                _module_logger.warning(
+                    "[339审批][O3派单] 写口模块不可用（降级为无锁原子写）: %s",
+                    type(_e_imp24).__name__)
                 _m335_atomic_write_json(_path, _payload)
         except OSError as _e:
             silent_exc(_e, where="PatchExecutionDispatch.dispatch_o3_approved write",

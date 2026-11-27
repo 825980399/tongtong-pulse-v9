@@ -115,6 +115,10 @@ def save_roster(path: str, data: dict) -> bool:
                 if _i < 2:
                     time.sleep(0.05 * (_i + 1))
         if _last_exc is not None:
+            # ★493.129 P1-12：三次重试全失败才留痕（重试中间不刷屏），仍 fail-closed 上抛
+            silent_exc(_last_exc,
+                       where="face_codec::save_roster 493129 P1 三次重试失败",
+                       level="warning")
             raise _last_exc
         return False
     except Exception as _e:

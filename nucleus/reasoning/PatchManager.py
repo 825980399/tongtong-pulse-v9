@@ -5282,11 +5282,16 @@ class PatchManager:
                 result["errors"].append(f"编译失败: {_ce}")
                 result["stage"] = "compile_check_failed"
                 result["failed_check"] = "syntax"
+                # ★493.129 P1-14：编译失败必须留痕（stage 进日志，不只回 result）
+                _module_logger.warning("补丁编译检查失败: %s", _ce)
                 return result
             except Exception as _e:
                 result["errors"].append(f"编译验证异常: {_e}")
                 result["stage"] = "compile_check_error"
                 result["failed_check"] = "syntax"
+                # ★493.129 P1-15：验证异常可见
+                _module_logger.warning("补丁编译验证异常: %s: %s",
+                                       type(_e).__name__, _e)
                 return result
 
             # 5. ★T5(PHASE9) import 检查——补丁修改后的副本能否正常 import（沙箱联动）。
@@ -7823,8 +7828,10 @@ class PatchManager:
             from nucleus.data.write_guard import guard_write as _m44_gw
             if not _m44_gw(path, component="PatchManager.restart_counter"):
                 return False
-        except ImportError:
-            pass
+        except ImportError as _e_imp1:
+            # ★493.129 P1-18：写守卫不可用不得静默（仍继续写，但留痕）
+            _module_logger.warning("写盘守卫不可用（restart_counter）: %s",
+                                   type(_e_imp1).__name__)
         try:
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(str(count))
@@ -7977,8 +7984,10 @@ class PatchManager:
             from nucleus.data.write_guard import guard_write as _gw
             if not _gw(_path, component="PatchManager.restart_blocked_at"):
                 return False
-        except ImportError:
-            pass
+        except ImportError as _e_imp2:
+            # ★493.129 P1-19：同上（restart_blocked_at）
+            _module_logger.warning("写盘守卫不可用（restart_blocked_at）: %s",
+                                   type(_e_imp2).__name__)
         try:
             with open(_path, "w", encoding="utf-8") as _f:
                 _f.write(str(ts))
@@ -8036,8 +8045,10 @@ class PatchManager:
                 #   「被守卫拦下」与「写盘异常」）
                 _module_logger.warning(f"[补丁落盘] 写盘守卫拒绝写入: {path}")
                 return False
-        except ImportError:
-            pass
+        except ImportError as _e_imp3:
+            # ★493.129 P1-20：同上（_save_json）
+            _module_logger.warning("写盘守卫不可用（_save_json）: %s",
+                                   type(_e_imp3).__name__)
         # ★FIX: mkstemp 随机名，避免预测名 TOCTOU
         import tempfile
         _dir = os.path.dirname(path) or "."

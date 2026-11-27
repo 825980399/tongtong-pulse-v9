@@ -423,7 +423,15 @@ class PulseWhiteCell(BasePulseOrgan):
                 }, priority=6, layer="L1")
 
         except Exception as _e:
-            self._log(LogLevel.DEBUG, f"脉冲异常检测失败: {_e}")
+            # ★493.129 P1-7：升 WARNING + 60s 节流（该函数每拍调用，直接猛打会刷屏）
+            _p1_now = time.time()
+            _p1_cnt = int(getattr(self, "_m493129_detect_err_count", 0)) + 1
+            self._m493129_detect_err_count = _p1_cnt
+            if _p1_now - float(getattr(self, "_m493129_detect_err_ts", 0.0)) >= 60.0:
+                self._m493129_detect_err_ts = _p1_now
+                self._log(LogLevel.WARNING,
+                          f"脉冲异常检测失败（累计{_p1_cnt}次）: "
+                          f"{type(_e).__name__}: {_e}")
 
         return {"detected": _detected, "patches_generated": _patches_generated}
 

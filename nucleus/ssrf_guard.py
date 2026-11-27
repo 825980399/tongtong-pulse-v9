@@ -118,8 +118,9 @@ def _trusted_hosts() -> set:
         # ★主线第77批：受信任主机解析失败必须留痕。
         #   此处为 fail-closed（集合变小 → 判定更严格），安全方向正确；
         #   但静默会导致「合法 API 被拒却查不到原因」，排查成本极高。
-        _LOGGER.debug("受信任主机集合解析失败（按最小集合处理）: %s: %s",
-                      type(e).__name__, e)
+        # ★493.129 P1-13：升 warning（方向仍是 fail-closed，只加可见性）
+        _LOGGER.warning("受信任主机集合解析失败（按最小集合处理）: %s: %s",
+                        type(e).__name__, e)
     _TRUSTED_CACHE = _hosts
     return _hosts
 

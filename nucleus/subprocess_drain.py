@@ -118,6 +118,20 @@ def get_redact_error_count() -> int:
     """★493.128 刀5：脱敏失败累计次数（供 health/测试读取）。"""
     return _REDACT_ERROR_COUNT
 
+
+# ★493.129 P1-30：drain 写盘失败累计次数
+_DRAIN_WRITE_ERR = 0
+
+
+def _bump_drain_write_error() -> None:
+    global _DRAIN_WRITE_ERR
+    _DRAIN_WRITE_ERR += 1
+
+
+def get_drain_write_error_count() -> int:
+    """★493.129 P1-30：drain 写盘失败累计次数（供 health/测试读取）。"""
+    return _DRAIN_WRITE_ERR
+
 _STATS: dict[str, dict] = {}
 _LOCK = threading.RLock()
 _LIVE: dict[str, threading.Thread] = {}
@@ -164,7 +178,9 @@ def _write_bounded(path: str, text: str, max_bytes: int) -> None:
         with io.open(path, "a", encoding="utf-8", errors="replace") as _f:
             _f.write(text[:_CHUNK_MAX])
     except OSError as _e:
-        _LOGGER.debug("drain 写盘失败 %s: %s", path, _e)
+        # ★493.129 P1-30：写盘失败升 warning + 计数（原先 debug，日志丢了没人知道）
+        _LOGGER.warning("drain 写盘失败 %s: %s", path, _e)
+        _bump_drain_write_error()
 
 
 def start_drain(pipe, name: str, log_path: str,

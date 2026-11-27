@@ -91,8 +91,10 @@ class PulseCodeSandbox(BasePulseOrgan):
             self._max_memory_mb = _rp.get('sandbox_max_memory_mb', 256)
             self._max_recent = _rp.get('sandbox_max_recent', 20)
         except Exception as _e_sb:
-            # ★493.129 P1-8：配置失败回落默认值，标来源
-            silent_exc(_e_sb, where="PulseCodeSandbox::config 493129 P1", level="warning")
+            # ★493.129 P1-8：配置失败回落默认值，标来源（本文件无 silent_exc，用 _log）
+            self._log(LogLevel.WARNING,
+                      f"[沙箱] 配置加载失败，回落默认值: "
+                      f"{type(_e_sb).__name__}: {_e_sb}")
             self._sandbox_config_source = "default"
             self._max_output_chars = 5000
             self._max_memory_mb = 256
@@ -283,7 +285,11 @@ class PulseCodeSandbox(BasePulseOrgan):
                 "level": "L2",
             }, priority=4, layer="L1")
 
-        except TimeoutError:
+        except TimeoutError as _e_to:
+            # ★493.129 P1-9：超时升 warning（error_type=timeout 与 _timeout_count 已存在）
+            self._log(LogLevel.WARNING,
+                      f"[沙箱] 代码执行超时（>{self._timeout_seconds}s，"
+                      f"累计{self._timeout_count + 1}次）: {type(_e_to).__name__}")
             # ★7-1/P1-13：沙箱执行入口可被并发调用。两个计数同属一次执行，
             #   必须在同一临界区内自增，否则并发下会出现
             #   「分类计数之和 ≠ _total_executions」的对不上账现象。
