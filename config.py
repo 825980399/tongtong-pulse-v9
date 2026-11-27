@@ -10356,6 +10356,9 @@ ENABLE_M493123_M4_FRONT_COUNTER = True
 #   code_progress / m4_front 四处真值）。False ⇒ 无该键，逐字回旧形态。
 ENABLE_M493123_SUBSYSTEM_STATS = True
 
+# ★493.135 刀1：动机池第三源（node_pool 知识缺口 → curiosity）。False ⇒ 逐字回到改前（只有 experience_pool 两源）
+ENABLE_M493135_CURIOSITY_SOURCE = True
+
 # ===== 493.126 内稳态与设定点（L3 第 1 级，首版只观测）=====
 ENABLE_M493126_HOMEOSTASIS = False   # 总开关：False=只算偏差写字段，不触发任何动作
 M493126_SAMPLE_SEC = 10              # 名义采样间隔（跟随 heartbeat，实际 13.5s）

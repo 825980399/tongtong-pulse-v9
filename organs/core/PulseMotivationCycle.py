@@ -23,6 +23,7 @@ import time
 from typing import Any
 
 from base.BasePulseOrgan import BasePulseOrgan
+from nucleus._silent_except import silent_exc
 from nucleus.const import (
     Event,
     HeartEvent,
@@ -439,6 +440,39 @@ class PulseMotivationCycle(BasePulseOrgan):
             }
             self._add_motivation(motivation)
             self._motivation_generated_count += 1
+
+        # ★493.135 刀1：第三源 —— 知识缺口驱动的 curiosity 动机
+        #   experience_pool 是全局单例，池不变则动机恒 5 条（实测动机循环 #435→#466 三十轮不变）。
+        #   本刀从已注入的 node_pool 找**低连接度**节点（linked_nodes < 2），把「我知道什么 →
+        #   我不知道什么」变成动机。**只读**：仅 snapshot_active_nodes() + getattr。
+        try:
+            import config as _cfg135
+            if (getattr(_cfg135, "ENABLE_M493135_CURIOSITY_SOURCE", True)
+                    and getattr(self, "node_pool", None)):
+                _nodes = self.node_pool.snapshot_active_nodes() or []
+                _gaps = [n for n in _nodes
+                         if len(getattr(n, "linked_nodes", None) or []) < 2
+                         and str(getattr(n, "node_id", "") or "")]
+                # 固定强度 0.4（落在任务书要求的 0.3–0.5），每轮最多 2 条
+                for _n in _gaps[:2]:
+                    _nid = str(getattr(_n, "node_id", "") or "")
+                    if not _nid:
+                        continue
+                    _label = str(getattr(_n, "value", "") or _nid)[:40]
+                    motivation = {
+                        "id": f"mot_{int(time.time()*1000)}_{self._motivation_generated_count}",
+                        "description": f"我知道「{_label}」，但它和什么相连还不清楚",
+                        "intensity": 0.4,
+                        "priority": self._calculate_priority(0.4, "cognitive"),
+                        "expires_at": time.time() + 3600,
+                        "source": "node_pool_gap",
+                        "type": "curiosity",
+                    }
+                    self._add_motivation(motivation)
+                    self._motivation_generated_count += 1
+        except Exception as _e135:
+            silent_exc(_e135, where="PulseMotivationCycle::_update_motivations 493135 curiosity",
+                       level="debug")
 
     def _compute_trend_factor(self) -> dict:
         """★278批刀1：从最新跨夜日报 score 变化映射 trend_factor（选A：更保守）。

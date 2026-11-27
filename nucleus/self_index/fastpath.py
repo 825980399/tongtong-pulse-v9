@@ -1436,7 +1436,7 @@ def _m49345_deep(q, organs, mg, events, context_organ=None):
                           "当前快照查 self_index.json。",
                 "action_id": "memory.recent", "confidence": 0.6, "intent": "expired_memory"}
     # 12 因果 → 转结构关系
-    if re.search(r"为什么|原因|怎么会|凭什么|因果|对比.*好坏", _q):
+    if re.search(r"原因|怎么会|凭什么|因果|对比.*好坏|为什么.*(失败|崩|报错|异常|不行|会这样)", _q):
         return {"answer": "本地没有因果推理数据；若问两个对象的关系，我可以用模块图给结构边"
                           "（说「A 和 B 怎么连」）。",
                 "action_id": "causal.structure", "confidence": 0.6, "intent": "causal"}
@@ -1534,7 +1534,7 @@ def _m49345_deep(q, organs, mg, events, context_organ=None):
     # 18 未知器官模块 → 给候选
     #   ★493.47：排除器官计数问法（「你有多少个器官」），避免被误判成「未知器官」；
     #     计数应由下方 organ.count 分支作答。
-    if (re.search(r"\.py|模块|器官|瞎编|不存在|查无", _q)
+    if (re.search(r"\.py|器官|瞎编|不存在|查无|未收录", _q)
             and not _has_organ_ref(_q) and not _has_module_ref(_q)
             and not re.search(r"多少|几个|几只|数量|数目|有多少", _q)):
         # ★493.64 刀4：同上，用户没给名称时不得说「未收录」
@@ -1821,7 +1821,7 @@ def _m49347_deep(q, organs, mg, events, context_organ=None):
             return {"answer": f"你指代不明确。候选：{_cand}——你要问其中哪一个？",
                     "action_id": "ambiguous.candidates", "confidence": 0.6, "intent": "ambiguous"}
         # 18 未知器官模块补漏（特定未知名，但无已知器官/模块指称）
-        if re.search(r"Nothing|FakeModule|Unknown|不存在|查无|瞎编|\.py|模块", _q) \
+        if re.search(r"Nothing|FakeModule|Unknown|不存在|查无|瞎编|\.py", _q) \
                 and not _has_organ_ref(_q) and not _has_module_ref(_q):
             # ★493.64 刀4：用户没给名称时不得说「你给的名称未收录」（错误话术）；
             #   开关打开后改成纯澄清，且不再暗示「未收录」。
@@ -2374,7 +2374,7 @@ def _m49344_extend(q, organs, mg, events, context_organ):
         return {"answer": f"我目前有 {len(organs or [])} 个已注册器官。",
                 "action_id": "organ.count", "confidence": 0.9, "intent": "count"}
     # 12 因果哲学
-    if re.search(r"为什么|原因是什么|怎么会|凭什么", _q):
+    if re.search(r"原因是什么|怎么会|凭什么|为什么.*(失败|崩|报错|异常|不行|会这样)", _q):
         return {"answer": "我在本地索引里没有足够的因果数据来解释这个「为什么」；"
                           "可以告诉我具体对象，我再查结构关系。",
                 "action_id": "causal.explain", "confidence": 0.6, "intent": "causal"}
@@ -2402,7 +2402,7 @@ def _m49344_extend(q, organs, mg, events, context_organ):
         return {"answer": "这个指代不够明确，请说明具体器官/模块/问题，我再查。",
                 "action_id": "ambiguous.clarify", "confidence": 0.6, "intent": "ambiguous"}
     # 18 未知器官模块
-    if re.search(r"器官|模块", _q) and not _has_organ_ref(_q) and not _has_module_ref(_q):
+    if re.search(r"器官", _q) and not _has_organ_ref(_q) and not _has_module_ref(_q):
         return {"answer": "我查不到你说的这个器官/模块，请确认名称是否正确。",
                 "action_id": "unknown.organ_module", "confidence": 0.6, "intent": "unknown"}
     # 20 反问否定长文本（★493.48 刀1：长文本→给具体问题；反问质疑→正面澄清，不礼貌拒答）

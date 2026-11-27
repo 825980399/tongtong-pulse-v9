@@ -264,7 +264,7 @@ class PulseMouth(BasePulseOrgan):
         # 原名保留到 initiative_source，原始分类另存 initiative_type 供分组。
         # 回滚：ENABLE_M482_INITIATIVE_SOURCE_TRACE=False ⇒ 逐字回到旧 REPLY payload。
         if _flag("ENABLE_M482_INITIATIVE_SOURCE_TRACE"):
-            _itype = str(payload.get("initiative_type") or "unknown")
+            _itype = str(payload.get("initiative_type") or "unspecified")
             self._emit(MouthEvent.REPLY, {
                 "content": reply_text,
                 "user_name": user_name,
