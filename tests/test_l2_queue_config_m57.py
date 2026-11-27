@@ -19,9 +19,9 @@ from nucleus.field import InfoField as R
 
 class TestResolveL2Config(unittest.TestCase):
     def test_reads_real_config(self):
-        # 读取真实 PULSE_LAYER（本批已设为 l2_queue_limit=300 / l2_threads=8 / l2_warn_ratio=0.8）
+        # ★493.134 刀1：值以 config.PULSE_LAYER 为准（当前 800）；本测试**动态读**，不写死数值
         cfg = R.resolve_l2_config()
-        self.assertEqual(cfg["queue_limit"], 300)
+        self.assertEqual(cfg["queue_limit"], int(config.PULSE_LAYER["l2_queue_limit"]))
         self.assertEqual(cfg["workers"], 8)
         self.assertAlmostEqual(cfg["warn_ratio"], 0.8)
 
@@ -45,14 +45,14 @@ class TestResolveL2Config(unittest.TestCase):
 
 class TestL2WarnThreshold(unittest.TestCase):
     def test_threshold_logic(self):
-        limit = 300
+        # ★493.134 刀1：上限动态读 config（不写死 300/800）
+        limit = int(config.PULSE_LAYER["l2_queue_limit"])
         ratio = 0.8
-        # 刚好达到 80%（240）应触发告警水位
-        self.assertTrue(240 >= limit * ratio)
-        # 低于 80% 不触发
-        self.assertFalse(239 >= limit * ratio)
-        # 超过上限不在此分支（由拒绝逻辑处理）
-        self.assertFalse(300 < limit)
+        _warn = int(limit * ratio)
+        # 刚好达到告警线应触发
+        self.assertTrue(_warn >= limit * ratio, "到达告警线应触发")
+        # 差 1 不应触发
+        self.assertFalse(_warn - 1 >= limit * ratio, "差 1 不应触发")
 
 
 class TestReloadL2Config(unittest.TestCase):
@@ -70,11 +70,13 @@ class TestReloadL2Config(unittest.TestCase):
         fake = _FakeInfoField()
         # reload_l2_config 是 InfoField 实例方法：以未绑定方式把 fake 作为 self 传入
         cfg = R.InfoField.reload_l2_config(fake)
-        # 热重载后内存上限从 200 变为配置值 300
-        self.assertEqual(fake._layer_queue_limits[R._PULSE_LAYER_L2], 300)
+        # ★493.134 刀1：热重载后内存上限从 200 变为配置值（动态读，不写死）
+        self.assertEqual(fake._layer_queue_limits[R._PULSE_LAYER_L2],
+                         int(config.PULSE_LAYER["l2_queue_limit"]))
         # 线程池 worker 数从 4 变为配置值 8
         self.assertEqual(fake._layer_pools[R._PULSE_LAYER_L2]._max_workers, 8)
-        self.assertEqual(cfg["queue_limit"], 300)
+        self.assertEqual(cfg["queue_limit"],
+                         int(config.PULSE_LAYER["l2_queue_limit"]))
 
 
 class TestBackwardCompat(unittest.TestCase):

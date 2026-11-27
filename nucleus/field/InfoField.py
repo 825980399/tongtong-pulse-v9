@@ -37,7 +37,8 @@ from nucleus.logger import (
 from nucleus.logging.SilentLogMixin import SilentLogMixin  # ★P0-1: 幽灵_log兜底
 
 # ★180刀4：删除上方 except ImportError 死分支（config 恒可导入，该分支永不触发）；
-#          queue 两键（l2_queue_limit/l3_queue_hard_limit）现唯一定义于 config.py（300/300），单源对齐。
+#          queue 两键（l2_queue_limit/l3_queue_hard_limit）现唯一定义于 config.py（800/300），单源对齐；
+#          改这里的数值时，tests/test_l2_queue_config_m57.py 自动跟随（该测试动态读 config，不写死）。
 
 # v9.5: 脉冲层级常量
 _PULSE_LAYER_L0 = "L0"

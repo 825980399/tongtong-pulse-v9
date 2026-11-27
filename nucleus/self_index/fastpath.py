@@ -2406,7 +2406,8 @@ def _m49344_extend(q, organs, mg, events, context_organ):
         return {"answer": "我查不到你说的这个器官/模块，请确认名称是否正确。",
                 "action_id": "unknown.organ_module", "confidence": 0.6, "intent": "unknown"}
     # 20 反问否定长文本（★493.48 刀1：长文本→给具体问题；反问质疑→正面澄清，不礼貌拒答）
-    if len(_q) >= 30:
+    # ★493.134 刀3：30→400，与 :1430 对齐（132 刀4 漏了此处）
+    if len(_q) > 400:
         # ★493.132 刀4：措辞与 :1427 同步（两处必须一致）
         return {"answer": "这段提问比较长，能否再具体一点（对象 + 想问什么）？",
                 "action_id": "rhetorical.long", "confidence": 0.5, "intent": "rhetorical"}
