@@ -466,11 +466,11 @@ class PulseStomach(BasePulseOrgan):
                    untrusted: bool = False) -> dict[str, Any]:
         """执行知识消化（核心逻辑，可在异步线程中运行）"""
         # ===== 243批 档一：子代理通电观测窗（零行为探针） =====
-        # 把消化任务作为子代理潜在调用方登记：开关不翻（ENABLE_SUBAGENT_RUNNER 仍 False），
-        # run_subagent(dry_run=True) 走 dry_run 拦截计数，不真起、不改消化行为。
+        # ★493.137 刀1：开关由 `ENABLE_SUBAGENT_RUNNER` 决定（136 已翻 True）⇒ 本调用点真起；
+        #   原为 dry_run=True 写死 ⇒ 136 是「假开闸」（开关翻了但一个子代理都没放出去）。
         try:
             from nucleus.reasoning.subagent_runner import run_subagent
-            _sa_res = run_subagent({"prompt": (content or "")[:200]}, dry_run=True)
+            _sa_res = run_subagent({"prompt": (content or "")[:200]}, dry_run=None)
             self._log(LogLevel.DEBUG,
                       f"[243观测窗] 代谢digest触发子代理dry_run探针: {_sa_res.status}")
         except Exception as _sa_e:
