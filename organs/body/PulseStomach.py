@@ -467,7 +467,7 @@ class PulseStomach(BasePulseOrgan):
         """执行知识消化（核心逻辑，可在异步线程中运行）"""
         # ===== 243批 档一：子代理通电观测窗（零行为探针） =====
         # ★493.137 刀1：开关由 `ENABLE_SUBAGENT_RUNNER` 决定（136 已翻 True）⇒ 本调用点真起；
-        #   原为 dry_run=True 写死 ⇒ 136 是「假开闸」（开关翻了但一个子代理都没放出去）。
+        #   原为把 dry_run 写死为 True ⇒ 136 是「假开闸」（开关翻了但一个子代理都没放出去）。
         try:
             from nucleus.reasoning.subagent_runner import run_subagent
             _sa_res = run_subagent({"prompt": (content or "")[:200]}, dry_run=None)
