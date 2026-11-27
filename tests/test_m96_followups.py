@@ -568,7 +568,9 @@ class TestM96ChannelPriority(unittest.TestCase):
         #   守的仍是「阶梯与配置表逐条一致」。
         want = [
             (1, "zhipu-47-flash", "glm-4.7-flash"),
-            (2, "bailian-qwen38-flash", "qwen3.7-flash"),
+            # ★493.126 刀7：model 订正为百炼真实 Code（带日期快照），仅同步本行；
+            #   同表其余多条 model 在刀7 之前就已与 config 现值不符（既有债，未动）。
+            (2, "bailian-qwen38-flash", "qwen3.7-flash-2026-07-15"),
             (3, "bailian-deepseek-v41-flash", "deepseek-v4.1-flash-1017"),
             (4, "bailian-glm53", "glm-5.2"),
             (5, "modelscope", "Qwen/Qwen3.8-Flash-Next"),

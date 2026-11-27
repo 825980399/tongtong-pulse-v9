@@ -4158,7 +4158,76 @@ class PulseMetricsCollector(BasePulseOrgan):
                 _sub["m4_front"] = {"error": type(_e_m9m).__name__}
             snapshot["subsystems"] = _sub
 
+        # ★493.126 刀3：内稳态块（只观测，异常不得影响快照组装）
+        try:
+            import config as _cfg126
+            from nucleus.homeostasis import evaluate as _hs_eval
+            _hs_sample = self._m493126_collect_sample()
+            snapshot["homeostasis"] = _hs_eval(_hs_sample, _cfg126)
+        except Exception as _e126:  # noqa: BLE001
+            silent_exc(_e126,
+                       where="PulseMetricsCollector::_build_observability_snapshot"
+                             " 493.126",
+                       level="warning")
+            snapshot["homeostasis"] = {"enabled": False,
+                                       "error": str(_e126)[:80],
+                                       "deviations": []}
+
         return snapshot
+
+    def _m493126_collect_sample(self) -> dict:
+        """★493.126 刀3：内稳态采样（每路独立 try，任一路失败只置 None/空）。
+
+        只读既有观测面（`get_backpressure_stats` / `m491_deadlock.snapshot` /
+        `channel_health`），**不新增线程、不写盘**。
+        `p95_ms` 首版恒 None（`get_organ_handler_stats` 是按器官聚合，
+        没有全局 p95 出口；等刀4 的计时数据积累后再接）。
+        """
+        _out: dict = {"ts": time.time(), "rss_mb": None, "cpu_pct": None,
+                      "queue": {}, "lock": {}, "p95_ms": None,
+                      "channel": {"total": 0, "ok": 0}}
+        try:
+            import psutil
+            _out["rss_mb"] = round(
+                psutil.Process().memory_info().rss / (1024.0 * 1024.0), 1)
+            _out["cpu_pct"] = float(psutil.cpu_percent(interval=None))
+        except Exception as _e1:  # noqa: BLE001
+            silent_exc(_e1, where="PulseMetricsCollector::493126 sample.mem",
+                       level="debug")
+        try:
+            if self.info_field is not None:
+                _bp = self.info_field.get_backpressure_stats() or {}
+                _q: dict = {}
+                _caps: dict = {}
+                for _l in ("L0", "L1", "L2", "L3"):
+                    _d = _bp.get(_l) or {}
+                    _q[_l] = int(_d.get("queue_depth") or 0)
+                    _caps[_l] = int(_d.get("limit") or 0)
+                _q["caps"] = _caps
+                _out["queue"] = _q
+        except Exception as _e2:  # noqa: BLE001
+            silent_exc(_e2, where="PulseMetricsCollector::493126 sample.queue",
+                       level="debug")
+        try:
+            from nucleus import m491_deadlock as _dl126
+            _ds = _dl126.snapshot() or {}
+            if isinstance(_ds, dict):
+                _out["lock"] = _ds
+        except Exception as _e3:  # noqa: BLE001
+            silent_exc(_e3, where="PulseMetricsCollector::493126 sample.lock",
+                       level="debug")
+        try:
+            from nucleus.llm.channel_health import get_channel_health
+            _tr = get_channel_health()
+            _fn = getattr(_tr, "snapshot", None)
+            _cs = _fn() if callable(_fn) else {}
+            if isinstance(_cs, dict):
+                _out["channel"] = {"total": int(_cs.get("total") or 0),
+                                   "ok": int(_cs.get("ok") or 0)}
+        except Exception as _e4:  # noqa: BLE001
+            silent_exc(_e4, where="PulseMetricsCollector::493126 sample.channel",
+                       level="debug")
+        return _out
 
     # ========== ★403刀2：温/冷指标分频 ==========
 

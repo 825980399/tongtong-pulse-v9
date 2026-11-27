@@ -1710,7 +1710,7 @@ REMOTE_API_CHANNELS = {
             #   渠道名生效（qwen3.7-flash 同为 Qwen3 闪速档，reasoning_effort_when_off
             #   约束一致）；额度恢复后只需把 model 改回 qwen3.8-flash 即可。
             "name": "bailian-qwen38-flash",
-            "model": "qwen3.7-flash",
+            "model": "qwen3.7-flash-2026-07-15",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1734,7 +1734,7 @@ REMOTE_API_CHANNELS = {
             # ★493.71 刀3（2026-11-19 小林裁决）：qwen3.7-max-2026-06-08 也耗尽 → 换
             #   百炼满额 qwen3.7-max-preview（1M/1M）。额度恢复后改回：
             #   "model": "qwen3.7-max-2026-06-08",
-            "model": "qwen3.7-max-preview",
+            "model": "qwen3.7-max-2026-05-20",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1772,7 +1772,7 @@ REMOTE_API_CHANNELS = {
             #   换为百炼满额 glm-5.1（剩 1M/共 1M，免费档）。渠道名/priority 保留。
             # ★493.71 刀4（2026-11-19 小林裁决）：glm-5.1 也耗尽 → 换百炼满额 glm-5（1M/1M）。
             #   额度恢复后改回："model": "glm-5.1",
-            "model": "glm-5",
+            "model": "deepseek-v4-flash-0731",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1821,7 +1821,7 @@ REMOTE_API_CHANNELS = {
             #   换为百炼满额 qwen-max（剩 880K/1M，免费档）。渠道名/priority 保留。
             # ★493.71 刀5（2026-11-19 小林裁决）：qwen-max 也耗尽 → 换百炼满额 qwen4-max（1M/1M）。
             #   额度恢复后改回："model": "qwen-max",
-            "model": "qwen4-max",
+            "model": "qwen3.5-flash-2026-02-23",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1834,7 +1834,7 @@ REMOTE_API_CHANNELS = {
         {
             # ★466批新增：Qwen3.8 Max（综合能力最强档）
             "name": "bailian-qwen38-max",
-            "model": "qwen3.8-max",
+            "model": "qwen3.8-max-0902",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1851,7 +1851,7 @@ REMOTE_API_CHANNELS = {
             # ★493.71 刀1（2026-11-19 小林裁决）：原 qwen3.6-flash 免费额度已耗尽（0/1M，403）
             #   → 换百炼满额 qwen3.6-plus（1M/1M）。额度恢复后改回：
             #   "model": "qwen3.6-flash",
-            "model": "qwen3.6-plus",
+            "model": "qwen3.6-plus-2026-04-02",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1868,7 +1868,7 @@ REMOTE_API_CHANNELS = {
             # ★493.71 刀2（2026-11-19 小林裁决）：qwen3.5-plus-2026-02-15 也耗尽 → 换
             #   百炼满额 qwen3.5-122b-a10b（1M/1M）。额度恢复后改回：
             #   "model": "qwen3.5-plus-2026-02-15",
-            "model": "qwen3.5-122b-a10b",
+            "model": "qwen3.5-397b-a17b",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -9635,7 +9635,7 @@ ENABLE_M488_EVENT_LEDGER = True  # 488-1：事件账本（matched/handled/droppe
 ENABLE_M488_FANOUT_STAT = True   # 488-2：扇出统计（每事件平均扇出系数 + 7天滑动基线 + 2x/10min 告警 + health_snapshot 暴露）
 # ── 489 批开关（handler耗时埋点 + 空转判定）──
 # 全部出厂默认 False（回滚态）：关掉即逐字回到旧行为，零回归。灰度由星轨裁决。
-ENABLE_M489_HANDLER_TIMING = False  # 489-1：handler 计时 + 返回值带出 + 按(器官,事件)7桶统计
+ENABLE_M489_HANDLER_TIMING = True   # 489-1：handler 计时 + 返回值带出 + 按(器官,事件)7桶统计（493.126 刀4 开闸，小林拍板）
 ENABLE_M489_IDLE_DETECT = False     # 489-3：空转判定（连续<1ms+None 或 占比>90% → WARNING + 快照 top5）
 # ── 490 批开关（主进程减负 + 证据注入诊断）──
 # 任务书要求每刀默认开；关掉任一开关即逐字回到改前行为（可单独回退）。
@@ -10342,3 +10342,19 @@ ENABLE_M493123_M4_FRONT_COUNTER = True
 # 刀4（M-9）：`health_snapshot` 的 `subsystems` 段（observations / write_face /
 #   code_progress / m4_front 四处真值）。False ⇒ 无该键，逐字回旧形态。
 ENABLE_M493123_SUBSYSTEM_STATS = True
+
+# ===== 493.126 内稳态与设定点（L3 第 1 级，首版只观测）=====
+ENABLE_M493126_HOMEOSTASIS = False   # 总开关：False=只算偏差写字段，不触发任何动作
+M493126_SAMPLE_SEC = 10              # 名义采样间隔（跟随 heartbeat，实际 13.5s）
+M493126_DEVIATION_K = 3              # 连续超阈拍数才判偏差
+M493126_RECOVER_K = 2                # 连续回中拍数才判恢复
+M493126_ACTION_COOLDOWN_SEC = 300    # 同器官/指标动作冷却（首版不动作，预留）
+M493126_MAX_ACTIONS_PER_HOUR = 12    # 动作总闸（首版不动作，预留）
+M493126_RSS_LOW_MB = 5000.0          # RSS 软下界
+M493126_RSS_HIGH_MB = 7500.0         # RSS 软上界（8192 硬线不变）
+M493126_CPU_HIGH_PCT = 80.0          # 系统 CPU 软上界
+M493126_QUEUE_RATIO = 0.70           # L0–L3 软水位比例
+M493126_P95_MS = 2000.0              # handler p95 软上界
+M493126_LOCK_P95_MS = 1000.0         # 锁等待 p95 软上界
+M493126_LOCK_MAX_MS = 10000.0        # 锁等待 max 软上界
+M493126_CHANNEL_SUCCESS_MIN = 0.95   # 渠道成功率下界
