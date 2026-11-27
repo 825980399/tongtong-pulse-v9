@@ -1323,10 +1323,14 @@ class PulseLung(BasePulseOrgan):
         #   渠道字段策略里的 max_tokens_override（如豆包 4096）优先，不被此处覆盖。
         if "max_tokens" not in _req_kwargs:
             import config as _cfg_m28
-            # ★493.132 刀2：思考任务单独放宽正文预算（enable_thinking=True 即 deep_think /
-            #   complex_reasoning；glm-5.3 强制思考会吃掉正文 token）
+            # ★493.132 刀2 / ★493.134.1：思考任务单独放宽正文预算（kwargs.enable_thinking 即
+            #   deep_think / complex_reasoning；glm-5.3 强制思考会吃掉正文 token）
+            #   ★493.134.1 P0：原写 `if enable_thinking` —— 该名不在本函数作用域（`_call_channel`
+            #   入参只有 channel/prompt/**kwargs）⇒ 每次调用必抛 NameError，全渠道构造阶段即崩。
+            #   改用**上游原始意图** `kwargs`（不是被渠道策略改写后的 `_req_kwargs`：后者可能
+            #   把该键 pop 掉或强制置 True，见 :1551/:1565）。
             _mt132 = 0
-            if enable_thinking:
+            if bool(kwargs.get("enable_thinking")):
                 _ap132 = getattr(_cfg_m28, "REMOTE_API_CONFIG", None) or {}
                 _mt132 = int(_ap132.get("deep_think_max_tokens", 0) or 0)
             if _mt132 > 0:
