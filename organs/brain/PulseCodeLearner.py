@@ -564,8 +564,11 @@ class PulseCodeLearner(BasePulseOrgan):
                 priority="low"
             )
         else:
-            # info_field 未就绪时直接同步跑（轻量脚本耗时可控）
-            _run_tests()
+            # ★143刀1：心跳锁内禁止同步跑测试脚本。
+            #   实测 verify_phase17_1_5.py 单次 16–17s，会阻塞 L3 心跳线程 tick。
+            #   info_field 未就绪时跳过本次，留待下次心跳。
+            self._log(LogLevel.DEBUG,
+                      "定期测试跳过: info_field未就绪，避免阻塞心跳主线程")
 
     def _warn_periodic_scheduler_missing(self, cooldown: float = 600.0) -> None:
         """★D1修复（P1）：定期测试调度器缺失时**节流**告警（默认 10 分钟一次）。
