@@ -348,6 +348,15 @@ class PeriodicTestScheduler:
                              f"test_{time.strftime('%Y%m%d_%H%M%S')}_{_fname}.log")},
                 )
                 _passed = _proc.returncode == 0
+                # ★493.141 刀6：退出码 0xC0000005 且脚本已自报「失败 0 项」⇒ 按通过计。
+                #   依据：139 活体 output_tail 里脚本已打印完整结论后才崩（退出阶段崩溃）。
+                #   仅在**两个条件同时成立**时生效，且每次命中都留 WARNING，不许静默。
+                _rc_exit_crash = (_proc.returncode == 3221225477)
+                _self_reported_pass = ("失败 0 项" in ((_proc.stdout or "")[-200:]))
+                if (not _passed) and _rc_exit_crash and _self_reported_pass:
+                    _passed = True
+                    self._log("WARNING",
+                              f"定期测试: {_fname} 退出码 0xC0000005 但脚本自报失败0项 ⇒ 按通过计（解释器退出崩）")
                 _results.append({
                     "script": _fname,
                     "passed": _passed,

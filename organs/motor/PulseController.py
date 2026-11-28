@@ -3311,7 +3311,7 @@ class PulseController(BasePulseOrgan):
                         "M450_CTRL_PW_TIMEOUT_RENOTIFY_SEC", 600.0)
                     if _m450_pw_ok:
                         self._log(LogLevel.WARNING,
-                                  f"Playwright搜索超时({self._get_config('deep_search_total_timeout', 60)}s)，"
+                                  f"Playwright搜索超时({self._get_config('deep_search_inline_wait', 8)}s)，"
                                   f"已降级为普通搜索（此前同类已压掉 {_m450_pw_sup} 条）")
                     else:
                         self._log(LogLevel.DEBUG, "Playwright搜索超时（已聚合）")
