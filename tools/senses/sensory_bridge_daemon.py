@@ -1,0 +1,175 @@
+"""★493.144 刀3：感官桥常驻 sidecar（**必须用 3.12 跑**）。
+
+## 为什么
+
+现有 `/senses/sensory_bridge.py` 是「按需 spawn」：每次 look/listen/speak 都
+`subprocess.run` 拉一次 3.12 进程、跑完退出 ⇒ spawn 开销 + 偶发 `no_json_output`。
+本文件把它升级为「常驻 + localhost HTTP」，骨架照抄 `tools/semantic/encoder_sidecar.py`
+（488 批已验证：3.14t 下长期持有 Popen 管道句柄不可靠，所以**管道只用一次**读端口，
+之后全走 HTTP）。
+
+## 协议
+
+启动后在 stdout 打**一行**握手（随后不再用管道）::
+
+    {"ok": true, "ready": true, "port": 51234, "python": "3.12.x"}
+
+之后：
+
+    GET  /ping            → {"ok": true, "ready": true}
+    GET  /caps            → cmd_caps()
+    POST /look   {"save": null}      → cmd_look(save)
+    POST /listen {"seconds": 5}      → cmd_listen(seconds)
+    POST /speak  {"text": "..."}     → cmd_speak(text)
+
+## 用法
+
+    python tools/senses/sensory_bridge_daemon.py             # HTTP 服务（长驻）
+    python tools/senses/sensory_bridge_daemon.py --selftest  # 自检一次就退出
+
+## 父进程退出自杀
+
+读环境变量 `PULSE_SIDECAR_PPID`，后台线程每秒检查父进程是否还活着；不活就 `os._exit`。
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_ROOT = os.path.dirname(os.path.dirname(_HERE))
+for _p in (_ROOT, _HERE):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from nucleus._silent_except import silent_exc
+import sensory_bridge as _sb   # tools/senses/sensory_bridge.py 的 cmd_*
+
+
+def _parent_alive(ppid: int) -> bool:
+    """跨平台判断父进程是否还活着（Windows 用 OpenProcess 语义的 tasklist 太慢，
+    这里用 os.kill(pid, 0) 的近似：Windows 上 os.kill 对不存在的 pid 会抛 OSError）。"""
+    if ppid <= 0:
+        return True
+    try:
+        os.kill(ppid, 0)
+        return True
+    except OSError as _e_oserr:
+        # 父进程不存在是**正常路径**（sidecar 应自杀），不是故障 —— 但 cw2 要求留痕
+        silent_exc(_e_oserr, where="sensory_bridge_daemon::_parent_alive.oserror", level="debug")
+        return False
+    except Exception as _e:
+        silent_exc(_e, where="sensory_bridge_daemon::_parent_alive", level="debug")
+        return True
+
+
+def _watch_parent(ppid: int) -> None:
+    while True:
+        time.sleep(1.0)
+        if not _parent_alive(ppid):
+            os._exit(0)
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server_version = "SensoryBridgeDaemon/493.144"
+
+    def _send(self, obj: dict, code: int = 200) -> None:
+        _body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(_body)))
+        self.end_headers()
+        self.wfile.write(_body)
+
+    def _body(self) -> dict:
+        try:
+            _n = int(self.headers.get("Content-Length") or 0)
+            _raw = self.rfile.read(_n) if _n > 0 else b"{}"
+            _d = json.loads(_raw.decode("utf-8") or "{}")
+            return _d if isinstance(_d, dict) else {}
+        except Exception as _e:
+            silent_exc(_e, where="sensory_bridge_daemon::_body", level="debug")
+            return {}
+
+    def log_message(self, fmt, *args):   # 不往 stderr 刷访问日志
+        return
+
+    def do_GET(self):
+        try:
+            if self.path.split("?")[0] == "/ping":
+                return self._send({"ok": True, "ready": True})
+            if self.path.split("?")[0] == "/caps":
+                return self._send(_sb.cmd_caps() or {"ok": False})
+            return self._send({"ok": False, "error": "not found"}, 404)
+        except Exception as _e:
+            silent_exc(_e, where="sensory_bridge_daemon::do_GET", level="warning")
+            return self._send({"ok": False, "error": f"{type(_e).__name__}: {str(_e)[:200]}"}, 500)
+
+    def do_POST(self):
+        _path = self.path.split("?")[0]
+        _d = self._body()
+        try:
+            if _path == "/look":
+                return self._send(_sb.cmd_look(_d.get("save")) or {"ok": False})
+            if _path == "/listen":
+                return self._send(_sb.cmd_listen(float(_d.get("seconds") or 5.0)) or {"ok": False})
+            if _path == "/speak":
+                return self._send(_sb.cmd_speak(str(_d.get("text") or "")) or {"ok": False})
+            return self._send({"ok": False, "error": "not found"}, 404)
+        except Exception as _e:
+            silent_exc(_e, where="sensory_bridge_daemon::do_POST", level="warning")
+            return self._send({"ok": False, "error": f"{type(_e).__name__}: {str(_e)[:200]}"}, 500)
+
+
+def _serve() -> int:
+    _ppid = int(os.environ.get("PULSE_SIDECAR_PPID") or 0)
+    _srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    _port = int(_srv.server_address[1])
+
+    # 握手：一行 JSON 到 stdout，随后不再使用管道
+    sys.stdout.write(json.dumps({
+        "ok": True, "ready": True, "port": _port,
+        "python": "%d.%d.%d" % sys.version_info[:3],
+    }, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+    if _ppid > 0:
+        threading.Thread(target=_watch_parent, args=(_ppid,), daemon=True).start()
+
+    try:
+        _srv.serve_forever(poll_interval=0.2)
+    except KeyboardInterrupt as _e_ki:
+        silent_exc(_e_ki, where="sensory_bridge_daemon::_serve.ki", level="debug")
+    finally:
+        try:
+            _srv.server_close()
+        except Exception as _e:
+            silent_exc(_e, where="sensory_bridge_daemon::close", level="debug")
+    return 0
+
+
+def _selftest() -> int:
+    try:
+        _caps = _sb.cmd_caps() or {}
+        print(json.dumps({"ok": bool(_caps.get("ok")), "caps": _caps},
+                         ensure_ascii=False))
+        return 0 if _caps.get("ok") else 1
+    except Exception as _e:
+        silent_exc(_e, where="sensory_bridge_daemon::selftest", level="error")
+        print(json.dumps({"ok": False, "error": f"{type(_e).__name__}: {str(_e)[:200]}"},
+                         ensure_ascii=False))
+        return 1
+
+
+def main(argv: list[str]) -> int:
+    if "--selftest" in argv:
+        return _selftest()
+    return _serve()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
