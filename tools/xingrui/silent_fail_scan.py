@@ -69,6 +69,61 @@ def norm(name):
     return name.lstrip("_").lower() if name else ""
 
 
+def where_given(body) -> tuple[bool, int | None]:
+    """★493.147 刀1：判断 handler body 里 silent_exc 的 where 是否给了。
+
+    Returns:
+        ``(has_where, first_call_line)`` —— 一个 handler 内多个 silent_exc 时
+        取**第一个 call 行**（找不到 call 时为 None）。
+
+    两条路径任一命中即 True：
+      ① 位置参数 ``silent_exc(e, "x")`` / ``silent_exc(_t, f"...")`` / ``"x " + name``
+      ② 关键字 ``where=``（值经 `_where_nonempty` 判定）
+    """
+    _has = False
+    _line: int | None = None
+    for _stmt in (body or []):
+        for n in ast.walk(_stmt):
+            if not (isinstance(n, ast.Call)
+                    and norm(call_name(n)) in ("silent_exc", "silent_except")):
+                continue
+            if _line is None:
+                _line = getattr(n, "lineno", None)
+            if len(n.args) >= 2 and _where_nonempty(n.args[1]):
+                _has = True
+            for k in n.keywords:
+                if k.arg == "where" and _where_nonempty(k.value):
+                    _has = True
+    return _has, _line
+
+
+def _where_nonempty(node) -> bool:
+    """★493.147 刀1：判断 where 值是否「有值」—— 不再要求必须是字面量。
+
+    载荷事实（星轨逐条核验 553 明细后的真实分布）：
+      480 已填（473 位置参数 + 7 行漂移）/ 63 动态 where 有值
+      （f-string 33 + 字符串拼接 29 + 跨行 1）/ 2 位置参数 f-string /
+      8 真无 where（生产 lif_shadow 1 + tools stdp_experiment 7）。
+
+    旧口径只认「关键字 where= 且 ast.Constant 字面量」⇒ 545 条误报。
+
+    判定：
+      Constant   → bool(value)（""/None 不算有值）
+      JoinedStr  → True（f-string 至少一个插值）
+      BinOp +/%  → 递归看左操作数（"x " + name / "x %s" % name 都算有值）
+      其他       → False（纯变量/调用，保守算无值，避免漏报）
+    """
+    if node is None:
+        return False
+    if isinstance(node, ast.Constant):
+        return bool(node.value)
+    if isinstance(node, ast.JoinedStr):
+        return True
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
+        return _where_nonempty(node.left)
+    return False
+
+
 def has_feedback(body):
     """体内是否存在反馈通道。
     返回 (state, level)：
@@ -182,18 +237,14 @@ def main():
                 sx_cnt += 1
                 per_file[rel]["sx"] += 1
                 sx_levels[lv] += 1
-                # where 参数是否给了
-                _has_where = False
-                for _stmt in node.body:
-                    for n in ast.walk(_stmt):
-                        if isinstance(n, ast.Call) and norm(call_name(n)) in ("silent_exc", "silent_except"):
-                            for k in n.keywords:
-                                if k.arg == "where" and isinstance(k.value, ast.Constant) and k.value.value:
-                                    _has_where = True
+                # where 参数是否给了（★493.147 刀1：认位置参数 / f-string / 字符串拼接）
+                _has_where, _where_call_line = where_given(node.body)
                 if not _has_where:
                     sx_where_missing += 1
                 details.append({
-                    "file": rel, "line": node.lineno, "except_type": et,
+                    # ★493.147 刀1：line 记 call 行（一个 handler 多个 silent_exc 时取第一个）
+                    "file": rel, "line": (_where_call_line or node.lineno),
+                    "except_type": et,
                     "kind": "silent_exc", "level": lv, "has_where": _has_where,
                 })
             elif state == "debug_only":
