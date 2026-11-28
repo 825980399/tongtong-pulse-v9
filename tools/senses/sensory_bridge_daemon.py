@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -48,6 +49,37 @@ for _p in (_ROOT, _HERE):
 
 from nucleus._silent_except import silent_exc
 import sensory_bridge as _sb   # tools/senses/sensory_bridge.py 的 cmd_*
+
+
+def _caps_in_subprocess() -> dict:
+    """★493.144 返工1（P0）：caps 检测隔离到**短命子进程**。
+
+    根因：常驻进程里依次初始化 cv2 + sounddevice + pyttsx3，响应返回后
+    C 扩展（重点 pyttsx3 COM）清理会触发 0xC0000005（星轨实测：/caps 200 后
+    daemon 立即 exit=-1073741819）。三库单独路径（/look、/speak、/listen）都不崩。
+
+    做法：拉一个短命进程跑 `sensory_bridge.py --cmd caps`，跑完即退，
+    C 扩展随进程正常清理，**不污染常驻进程**。
+    """
+    try:
+        _script = os.path.join(_HERE, "sensory_bridge.py")
+        _cp = subprocess.run([sys.executable, _script, "--cmd", "caps"],
+                             capture_output=True, text=True, check=False,
+                             timeout=40, encoding="utf-8", errors="replace")
+        for _ln in reversed((_cp.stdout or "").strip().splitlines()):
+            _t = _ln.strip()
+            if _t.startswith("{"):
+                try:
+                    _d = json.loads(_t)
+                    if isinstance(_d, dict):
+                        return _d
+                except Exception as _e_parse:
+                    silent_exc(_e_parse, where="sensory_bridge_daemon::caps.parse",
+                               level="debug")
+        return {"ok": False, "error": "caps_no_json", "rc": int(_cp.returncode or 0)}
+    except Exception as _e:
+        silent_exc(_e, where="sensory_bridge_daemon::caps.subprocess", level="warning")
+        return {"ok": False, "error": f"{type(_e).__name__}: {str(_e)[:200]}"}
 
 
 def _parent_alive(ppid: int) -> bool:
@@ -103,7 +135,8 @@ class _Handler(BaseHTTPRequestHandler):
             if self.path.split("?")[0] == "/ping":
                 return self._send({"ok": True, "ready": True})
             if self.path.split("?")[0] == "/caps":
-                return self._send(_sb.cmd_caps() or {"ok": False})
+                # ★返工1：短命子进程跑 caps，**不在常驻进程内**碰 cv2/sounddevice/pyttsx3
+                return self._send(_caps_in_subprocess() or {"ok": False})
             return self._send({"ok": False, "error": "not found"}, 404)
         except Exception as _e:
             silent_exc(_e, where="sensory_bridge_daemon::do_GET", level="warning")

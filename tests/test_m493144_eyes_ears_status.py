@@ -73,7 +73,12 @@ class TestM493144EyesEars(unittest.TestCase):
                 _inst._voice_running = False     # 只跑一轮
             return {"ok": True, "text": "你好"}
 
-        with mock.patch("organs.senses.PulseEars._m477_bridge_listen", _fake_listen):
+        # ★493.144 返工3：caps 预检必须 mock 掉 —— 否则真实调桥、caps 失败触发 60s 长退避
+        with mock.patch("nucleus.senses.sensory_bridge.caps",
+                        return_value={"ok": True}), \
+                mock.patch("organs.senses.PulseEars._m477_bridge_enabled",
+                           return_value=True), \
+                mock.patch("organs.senses.PulseEars._m477_bridge_listen", _fake_listen):
             _inst._bridge_listen_loop()
         self.assertTrue(_inst._m493144_last_listen_ok)
         self.assertEqual(_inst._m493144_last_listen_text_len, 2)

@@ -170,7 +170,10 @@ class _SensoryDaemon:
                 _d.setdefault("transport", "daemon")
                 self._fails = 0
                 return _d
-            except Exception as _e:
+            except BaseException as _e:
+                # ★493.144 返工2（P0）：daemon 崩后连接重置，3.14t 下 urllib 可能抛
+                #   KeyboardInterrupt（BaseException）—— 原来的 except Exception 漏掉它，
+                #   异常会传播到调用方。这里必须**绝不向上抛**（失败统一 return None 回退）。
                 silent_exc(_e, where="sensory_bridge::daemon.call", level="debug")
                 self._fails += 1
                 if self._fails >= _DAEMON_FAIL_LIMIT:

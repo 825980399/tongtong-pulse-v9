@@ -58,5 +58,50 @@ class TestM493144SensoryDaemon(unittest.TestCase):
         self.assertEqual(_r.get("error"), "disabled")
 
 
+    # ---------- ★493.144 返工：caps 不崩 + KeyboardInterrupt 回退 ----------
+    def test_05_caps_does_not_kill_daemon(self):
+        """起真 daemon（3.12）连打 /caps 2 次 ⇒ 每次都返回正确 JSON 且进程存活。"""
+        import json as _json
+        import time as _time
+        import urllib.request as _ur
+        _py312 = r"D://Program Files//Python312//python.exe"
+        if not os.path.isfile(_py312):
+            self.skipTest("无 3.12 解释器")
+        import subprocess as _sp
+        _script = os.path.join(_ROOT, "tools", "senses", "sensory_bridge_daemon.py")
+        _p = _sp.Popen([_py312, _script], stdout=_sp.PIPE, stderr=_sp.PIPE, text=True,
+                       encoding="utf-8", errors="replace",
+                       env={**os.environ, "PULSE_SIDECAR_PPID": "0"})
+        try:
+            _hs = _json.loads(_p.stdout.readline().strip())
+            _op = _ur.build_opener(_ur.ProxyHandler({}))
+            for _i in range(2):
+                with _op.open(f"http://127.0.0.1:{_hs['port']}/caps", timeout=60) as _r:
+                    _d = _json.loads(_r.read().decode("utf-8"))
+                self.assertTrue(_d.get("ok"), f"caps#{_i + 1} 失败: {_d}")
+                self.assertIsNone(_p.poll(), f"caps#{_i + 1} 后 daemon 退出了")
+                _time.sleep(0.3)
+        finally:
+            if _p.poll() is None:
+                _p.terminate()
+                try:
+                    _p.wait(timeout=5)
+                except Exception:
+                    _p.kill()
+
+    def test_06_keyboard_interrupt_falls_back_without_raise(self):
+        """返工2：urllib 抛 KeyboardInterrupt ⇒ call() 返回 None 且不向上抛。"""
+        _d = sb._SensoryDaemon()
+        _d._proc = object()
+        _d._port = 1
+        _d._fails = 0
+        _boom = mock.MagicMock()
+        _boom.open.side_effect = KeyboardInterrupt()
+        with mock.patch.object(sb.urllib.request, "build_opener", return_value=_boom):
+            _r = _d.call("look", {"save": None}, timeout=1.0)
+        self.assertIsNone(_r, "KeyboardInterrupt 时不应返回值")
+        self.assertGreaterEqual(_d._fails, 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
