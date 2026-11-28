@@ -54,7 +54,9 @@ class TestM493145ParentAlive(unittest.TestCase):
         for _rel in ("tools/senses/sensory_bridge_daemon.py",
                      "nucleus/evolution/task_ledger.py"):
             _p = os.path.join(_ROOT, _rel)
-            _tree = ast.parse(open(_p, encoding="utf-8").read(), filename=_p)
+            with open(_p, encoding="utf-8") as _f:
+                _src = _f.read()
+            _tree = ast.parse(_src, filename=_p)
             for _node in ast.walk(_tree):
                 if not isinstance(_node, ast.Call):
                     continue

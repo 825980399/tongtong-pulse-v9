@@ -69,25 +69,27 @@ class TestM493144SensoryDaemon(unittest.TestCase):
             self.skipTest("无 3.12 解释器")
         import subprocess as _sp
         _script = os.path.join(_ROOT, "tools", "senses", "sensory_bridge_daemon.py")
-        _p = _sp.Popen([_py312, _script], stdout=_sp.PIPE, stderr=_sp.PIPE, text=True,
+        # ★493.146 刀2：用 with 上下文管理器，退出时自动 close stdout/stderr 管道
+        #   （原实现 stderr 从未读、两个管道都未 close ⇒ ResourceWarning）
+        with _sp.Popen([_py312, _script], stdout=_sp.PIPE, stderr=_sp.PIPE, text=True,
                        encoding="utf-8", errors="replace",
-                       env={**os.environ, "PULSE_SIDECAR_PPID": "0"})
-        try:
-            _hs = _json.loads(_p.stdout.readline().strip())
-            _op = _ur.build_opener(_ur.ProxyHandler({}))
-            for _i in range(2):
-                with _op.open(f"http://127.0.0.1:{_hs['port']}/caps", timeout=60) as _r:
-                    _d = _json.loads(_r.read().decode("utf-8"))
-                self.assertTrue(_d.get("ok"), f"caps#{_i + 1} 失败: {_d}")
-                self.assertIsNone(_p.poll(), f"caps#{_i + 1} 后 daemon 退出了")
-                _time.sleep(0.3)
-        finally:
-            if _p.poll() is None:
-                _p.terminate()
-                try:
-                    _p.wait(timeout=5)
-                except Exception:
-                    _p.kill()
+                       env={**os.environ, "PULSE_SIDECAR_PPID": "0"}) as _p:
+            try:
+                _hs = _json.loads(_p.stdout.readline().strip())
+                _op = _ur.build_opener(_ur.ProxyHandler({}))
+                for _i in range(2):
+                    with _op.open(f"http://127.0.0.1:{_hs['port']}/caps", timeout=60) as _r:
+                        _d = _json.loads(_r.read().decode("utf-8"))
+                    self.assertTrue(_d.get("ok"), f"caps#{_i + 1} 失败: {_d}")
+                    self.assertIsNone(_p.poll(), f"caps#{_i + 1} 后 daemon 退出了")
+                    _time.sleep(0.3)
+            finally:
+                if _p.poll() is None:
+                    _p.terminate()
+                    try:
+                        _p.wait(timeout=5)
+                    except Exception:
+                        _p.kill()
 
     def test_06_keyboard_interrupt_falls_back_without_raise(self):
         """返工2：urllib 抛 KeyboardInterrupt ⇒ call() 返回 None 且不向上抛。"""

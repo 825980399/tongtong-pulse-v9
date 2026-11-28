@@ -189,19 +189,73 @@ def summarize_history(history: Any = None, verdicts: dict[str, dict] | None = No
     }
 
 
-def stale_info(path: str | None = None, now: float | None = None,
-               stale_after_sec: float = STALE_AFTER_SEC) -> dict[str, Any]:
-    """`effect_verify.json` 的新鲜度。
+def _verdict_ts(v: Any) -> float:
+    """单条 verdict 的"验证时刻"（兼容 verified_at / checked_at）。"""
+    if not isinstance(v, dict):
+        return 0.0
+    try:
+        return float(v.get("verified_at") or v.get("checked_at") or 0.0)
+    except (TypeError, ValueError) as _e:
+        silent_exc(_e, where="evolution.effect_verify_health:_verdict_ts", level="debug")
+        return 0.0
+
+
+def _last_verify_ts(verdicts: dict[str, dict]) -> tuple[float, float]:
+    """★493.146 刀1：分离「正常 verify」与「reconcile 批量补记」两个时钟。
+
+    `effect_verify.json` 的 `updated` 是**混合写时钟**（verify/mark_fixed/
+    check_recurrence/reconcile_verdicts 都写它）⇒ 只看 `updated` 会把
+    「11-26 的 76 条 reconcile 批量补记」误当成「刚验证过」。
 
     Returns:
-        ``{"state": ok|stale|missing|broken|unknown, "updated": float|None,
-           "age_sec": float|None, "stale": bool|None, "path": str, "reason": str}``
+        ``(last_normal_verify_ts, last_reconcile_ts)``；无记录返回 0.0。
+    """
+    _normal = 0.0
+    _rec = 0.0
+    for _v in (verdicts or {}).values():
+        _t = _verdict_ts(_v)
+        if _t <= 0:
+            continue
+        if isinstance(_v, dict) and _v.get("reconciled") is True:
+            _rec = max(_rec, _t)
+        else:
+            _normal = max(_normal, _t)
+    return _normal, _rec
+
+
+def stale_info(path: str | None = None, now: float | None = None,
+               stale_after_sec: float = STALE_AFTER_SEC,
+               history_file: str | None = None) -> dict[str, Any]:
+    """`effect_verify.json` 的新鲜度 —— **★493.146 刀1：三时钟口径**。
+
+    旧口径只看 `effect_verify.json` 的 `updated`（混合写时钟：verify / mark_fixed /
+    check_recurrence / reconcile_verdicts 都写它）⇒ 把「没有新 apply」误报成「台账 stale」。
+    新口径按**业务因果**判：
+
+    - `last_apply_ts`：最近一次补丁真正 apply 的时刻（`patch_history.json`）
+    - `last_normal_verify_ts`：最近一次**正常** verify（`reconciled != True`）
+    - `last_reconcile_ts`：最近一次 reconcile 批量补记（`reconciled == True`）
+
+    状态机（优先级从上到下）：
+        文件不可读 → missing/broken/unknown（保持旧行为）
+        **没有 apply 过** → ``idle`` / stale=False / reason=no_apply_ever
+        **很久没 apply**（> stale_after_sec）→ ``idle`` / stale=False / reason=no_recent_apply
+        **apply 后没 verify**（last_normal < last_apply）→ ``stale`` / stale=True
+        其余 → ``ok``
+
+    Returns:
+        ``{"state": ok|idle|stale|missing|broken|unknown, "updated": float|None,
+           "age_sec": float|None, "stale": bool|None, "path": str, "reason": str,
+           "idle": bool, "last_apply_ts": float|None,
+           "last_normal_verify_ts": float|None, "last_reconcile_ts": float|None}``
 
         ★`stale=None` 表示**判不了**（读不到 `updated`），不是"不旧"。
     """
     _p = path or verify_path()
     _out: dict[str, Any] = {"state": "missing", "updated": None, "age_sec": None,
-                            "stale": None, "path": _p, "reason": ""}
+                            "stale": None, "path": _p, "reason": "",
+                            "idle": False, "last_apply_ts": None,
+                            "last_normal_verify_ts": None, "last_reconcile_ts": None}
     if not os.path.exists(_p):
         _out["reason"] = "file_not_found"
         return _out
@@ -219,13 +273,39 @@ def stale_info(path: str | None = None, now: float | None = None,
         _out["state"] = "unknown"
         _out["reason"] = "updated_missing"
         return _out
+
+    # —— 三时钟 ——
+    try:
+        _hist = summarize_history(history=_read_json(history_file) if history_file else None)
+    except Exception as _e_hist:
+        silent_exc(_e_hist, where="evolution.effect_verify_health:stale_info:history",
+                   level="debug")
+        _hist = {}
+    _last_apply = _hist.get("last_applied_ts")
+    _normal_ts, _rec_ts = _last_verify_ts(load_verdicts(_p))
+    _out.update({
+        "last_apply_ts": _last_apply,
+        "last_normal_verify_ts": round(_normal_ts, 3) if _normal_ts > 0 else None,
+        "last_reconcile_ts": round(_rec_ts, 3) if _rec_ts > 0 else None,
+    })
+
     _now = float(now if now is not None else time.time())
     _age = round(max(0.0, _now - _upd), 1)
-    _out.update({"updated": round(_upd, 3), "age_sec": _age,
-                 "stale": bool(_age > float(stale_after_sec))})
-    _out["state"] = "stale" if _out["stale"] else "ok"
-    if _out["stale"]:
-        _out["reason"] = "age_sec>%ss" % int(stale_after_sec)
+    _out.update({"updated": round(_upd, 3), "age_sec": _age})
+
+    if not _last_apply:
+        _out.update({"state": "idle", "stale": False, "idle": True,
+                     "reason": "no_apply_ever"})
+        return _out
+    if _now - float(_last_apply) > float(stale_after_sec):
+        _out.update({"state": "idle", "stale": False, "idle": True,
+                     "reason": "no_recent_apply"})
+        return _out
+    if _normal_ts < float(_last_apply):
+        _out.update({"state": "stale", "stale": True, "idle": False,
+                     "reason": "apply_without_verify"})
+        return _out
+    _out.update({"state": "ok", "stale": False, "idle": False})
     return _out
 
 
@@ -251,6 +331,9 @@ def stale_level(path: str | None = None, now: float | None = None) -> str | None
     """
     _w, _e = _stale_thresholds()
     _s = stale_info(path=path, now=now, stale_after_sec=_w)
+    # ★493.146 刀1：idle（没活干）不是 stale，不报警
+    if _s.get("idle"):
+        return "ok"
     if _s["stale"] is None or _s["age_sec"] is None:
         return None
     if _s["age_sec"] > _e:
@@ -308,6 +391,11 @@ def snapshot_block(now: float | None = None) -> dict[str, Any]:
         "effect_verify_age_sec": _s["age_sec"],
         "effect_verify_updated": _s["updated"],
         "effect_verify_stale_level": _lv,
+        # ★493.146 刀1：idle 态与三时钟（观测口径）
+        "effect_verify_idle": bool(_s.get("idle")),
+        "last_apply_ts": _s.get("last_apply_ts"),
+        "last_normal_verify_ts": _s.get("last_normal_verify_ts"),
+        "last_reconcile_ts": _s.get("last_reconcile_ts"),
     }
 
 

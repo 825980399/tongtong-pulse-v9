@@ -200,21 +200,39 @@ def test_32_no_updated_field_is_unknown_not_fresh(tmp_path):
 
 
 def test_33_fresh_readout(tmp_path):
+    """★493.146：新口径下「ok」要求「有 apply 且 apply 后有正常 verify」。
+
+    （旧口径只看 updated；新口径按业务因果判，三个时钟见 stale_info docstring。）
+    """
     _now = 1_000_000.0
-    _p = _w(tmp_path, "ev.json", {"updated": _now - 3600.0})
-    _r = ev.stale_info(path=_p, now=_now)
+    _p = _w(tmp_path, "ev.json", {
+        "updated": _now - 3600.0,
+        "verdicts": {"p": {"verified_at": _now - 1800.0, "reconciled": False}},
+    })
+    _h = _w(tmp_path, "ph.json", [{"id": "p", "applied": True, "applied_at": _now - 3600.0}])
+    _r = ev.stale_info(path=_p, now=_now, history_file=_h)
     assert _r["state"] == "ok"
     assert _r["stale"] is False
     assert _r["age_sec"] == 3600.0
 
 
 def test_34_stale_after_default_24h(tmp_path):
+    """★493.146：stale 的判据从「updated 太旧」改为「apply 后没 verify」。
+
+    原断言（updated 超 24h ⇒ stale）在新口径下不再成立：没有 apply 时是 `idle`
+    （没活干），不是 stale（验证链坏了）。这里保留「会报 stale」的意图，
+    但把触发条件改成业务因果 —— 有 apply、且正常 verify 早于 apply。
+    """
     _now = 1_000_000.0
-    _p = _w(tmp_path, "ev.json", {"updated": _now - (ev.STALE_AFTER_SEC + 1)})
-    _r = ev.stale_info(path=_p, now=_now)
+    _p = _w(tmp_path, "ev.json", {
+        "updated": _now - (ev.STALE_AFTER_SEC + 1),
+        "verdicts": {"p": {"verified_at": _now - 90000.0, "reconciled": False}},
+    })
+    _h = _w(tmp_path, "ph.json", [{"id": "p", "applied": True, "applied_at": _now - 60.0}])
+    _r = ev.stale_info(path=_p, now=_now, history_file=_h)
     assert _r["state"] == "stale"
     assert _r["stale"] is True
-    assert "age_sec>" in _r["reason"]
+    assert _r["reason"] == "apply_without_verify"
 
 
 def test_35_broken_json_is_broken_not_stale(tmp_path):
@@ -238,7 +256,13 @@ def test_36_future_updated_does_not_go_negative(tmp_path):
 
 def test_41_snapshot_block_uses_data_root(tmp_path):
     _now = 1_000_000.0
-    _w(tmp_path, "evolution/effect_verify.json", {"updated": _now - 100.0})
+    # ★493.146：新口径需 patch_history（apply 时刻）与正常 verdict 才判 ok
+    _w(tmp_path, "evolution/effect_verify.json", {
+        "updated": _now - 100.0,
+        "verdicts": {"p": {"verified_at": _now - 50.0, "reconciled": False}},
+    })
+    _w(tmp_path, "patches/patch_history.json",
+       [{"id": "p", "applied": True, "applied_at": _now - 100.0}])
     _b = ev.snapshot_block(now=_now)
     # ★493.105 刀3（G-35）**正当引入** `effect_verify_stale_level`（warn/error 分级），
     #   故由「精确集合相等」改为「既有四字段子集 + 新增字段单独断言」。
