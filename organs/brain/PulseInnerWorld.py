@@ -5606,7 +5606,7 @@ class PulseInnerWorld(
         ★v24.0减负：重任务强制异步，避免阻塞心跳线程。
         """
         _adv_cfg = self._load_advanced_config()
-        _heavy_tasks = {"认知反思", "深度自我审视", "综合自我诊断会诊", "知识深度验证", "自我诊断与主动建议"}
+        _heavy_tasks = {"认知反思", "深度自我审视", "综合自我诊断会诊", "知识深度验证", "自我诊断与主动建议", "自主知识推导"}
 
         for _task in self._periodic_tasks:
             _name, _counter_name, _interval, _func, _condition, _is_async = _task
@@ -12238,6 +12238,20 @@ class PulseInnerWorld(
         except Exception as e:
             self._log(LogLevel.WARNING, f"快照自动精简异常: {e}")
     def _trigger_autonomous_derivation(self):
+        """★493.143 刀2：防重入壳 —— 加入 _heavy_tasks 后走异步池，可能在 adaptive 池并发触发。
+
+        推导逻辑本体见 `_trigger_autonomous_derivation_impl`（内容一字未改）。
+        """
+        if getattr(self, "_derivation_in_progress", False):
+            self._log(LogLevel.DEBUG, "自主推导跳过: 上一轮仍在进行（防重入）")
+            return
+        self._derivation_in_progress = True
+        try:
+            self._trigger_autonomous_derivation_impl()
+        finally:
+            self._derivation_in_progress = False
+
+    def _trigger_autonomous_derivation_impl(self):
         """
         触发自主知识推导：从已有知识中推导新知识。
 
