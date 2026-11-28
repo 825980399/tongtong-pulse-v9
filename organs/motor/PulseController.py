@@ -4007,14 +4007,15 @@ class PulseController(BasePulseOrgan):
         _scheduled = False
         try:
             import asyncio
-            _loop = asyncio.get_event_loop()
+            # ★493.138 刀3：get_running_loop() —— 非主线程下 get_event_loop() 必抛 RuntimeError（3.12+ 语义收紧）
+            _loop = asyncio.get_running_loop()
             if _loop is not None and _loop.is_running() and not _loop.is_closed():
                 # call_soon_threadsafe：不假定调用方就在循环线程里（搜索可能在别处走到这）
                 _loop.call_soon_threadsafe(
                     lambda: _loop.call_later(close_delay, _do_cleanup))
                 _scheduled = True
         except RuntimeError as e:
-            silent_exc(e, "organs/motor/PulseController.py:328_cleanup_schedule",
+            silent_exc(e, "organs/motor/PulseController.py:4008_cleanup_schedule",
                        level="debug")
         except Exception as e:
             self._log(LogLevel.DEBUG,

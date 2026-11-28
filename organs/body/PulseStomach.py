@@ -466,11 +466,18 @@ class PulseStomach(BasePulseOrgan):
                    untrusted: bool = False) -> dict[str, Any]:
         """执行知识消化（核心逻辑，可在异步线程中运行）"""
         # ===== 243批 档一：子代理通电观测窗（零行为探针） =====
-        # ★493.137 刀1：开关由 `ENABLE_SUBAGENT_RUNNER` 决定（136 已翻 True）⇒ 本调用点真起；
-        #   原为把 dry_run 写死为 True ⇒ 136 是「假开闸」（开关翻了但一个子代理都没放出去）。
+        # ★493.138 刀1：**本调用点已复位 dry_run 为 True（撤回通电）**。
+        #   历史：137 刀1 曾改 dry_run=None 让开关说话，活体（pid46944）实测 5 次真起
+        #   全部 exit=3（unknown op: None）—— 本点传的 {"prompt": ...} 不含 op，
+        #   worker 白名单只有 echo/sum/hash/noop/llm；且即便补 op=llm，
+        #   schema 默认 organ_spec 的四个中文字段胃消化内容也产不出 ⇒ exit 4。
+        #   更关键：本点拿到 _sa_res 后只打一条 DEBUG 就丢弃，零消费；digest 频率
+        #   1-2 分钟一次 ⇒ 真跑会半天烧光 1M 日闸。
+        #   ⇒ 结论：子代理缺的是「调用它的人」，不是「开关」。本点保持 dry_run 为 True，
+        #   待真实业务调用点出现后另行通电。不要再把这里改成 None。
         try:
             from nucleus.reasoning.subagent_runner import run_subagent
-            _sa_res = run_subagent({"prompt": (content or "")[:200]}, dry_run=None)
+            _sa_res = run_subagent({"prompt": (content or "")[:200]}, dry_run=True)
             self._log(LogLevel.DEBUG,
                       f"[243观测窗] 代谢digest触发子代理dry_run探针: {_sa_res.status}")
         except Exception as _sa_e:
