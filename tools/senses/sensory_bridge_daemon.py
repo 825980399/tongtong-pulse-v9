@@ -83,19 +83,26 @@ def _caps_in_subprocess() -> dict:
 
 
 def _parent_alive(ppid: int) -> bool:
-    """跨平台判断父进程是否还活着（Windows 用 OpenProcess 语义的 tasklist 太慢，
-    这里用 os.kill(pid, 0) 的近似：Windows 上 os.kill 对不存在的 pid 会抛 OSError）。"""
+    """跨平台判断父进程是否还活着 —— **只查存在性，绝不发信号**。
+
+    ★493.145 刀1（P0）：**禁用 `os.kill(ppid, 0)`**。
+    载荷事实：Windows 上 `CTRL_C_EVENT` 的常量值就是 **0**，CPython 的 `os.kill`
+    判断 `sig == CTRL_C_EVENT` 命中后实际执行
+    `GenerateConsoleCtrlEvent(CTRL_C_EVENT, pid)` —— **不是查存在性，是给父进程发 Ctrl+C**。
+    144 刀3 的原实现正是这个坑：daemon 的 `_watch_parent` 每秒调一次 ⇒
+    每秒给主进程发一次 Ctrl+C ⇒ 主进程 `signal_handler` 置 exit_requested ⇒
+    启动约 40 秒（眼睛初始化拉起 daemon 后 1 秒）自行退出。
+
+    对端白名单：只改 `os.kill(pid, 0)` 这一型；`os.kill(pid, SIGTERM)` 语义正常，不动。
+    """
     if ppid <= 0:
         return True
     try:
-        os.kill(ppid, 0)
-        return True
-    except OSError as _e_oserr:
-        # 父进程不存在是**正常路径**（sidecar 应自杀），不是故障 —— 但 cw2 要求留痕
-        silent_exc(_e_oserr, where="sensory_bridge_daemon::_parent_alive.oserror", level="debug")
-        return False
+        import psutil
+        return bool(psutil.pid_exists(ppid))
     except Exception as _e:
-        silent_exc(_e, where="sensory_bridge_daemon::_parent_alive", level="debug")
+        silent_exc(_e, where="sensory_bridge_daemon::_parent_alive.psutil", level="debug")
+        # psutil 不可用 ⇒ **保守返回 True**（不自杀）；绝不退回 os.kill
         return True
 
 

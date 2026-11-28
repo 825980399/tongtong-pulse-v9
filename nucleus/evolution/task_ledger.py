@@ -190,15 +190,23 @@ def _pid_state(pid: Any) -> str:
     except Exception as _e:
         silent_exc(_e, where="nucleus.evolution.task_ledger::_pid_state psutil",
                    level="debug")
+    # ★493.145 刀2（P1）：**禁用 `os.kill(_p, 0)` 兜底** —— 同 145 刀1 的 Windows 陷阱：
+    #   CTRL_C_EVENT 常量值 = 0 ⇒ os.kill 会实际执行 GenerateConsoleCtrlEvent，
+    #   给目标进程发 Ctrl+C，而不是查存在性。改用 OpenProcess 只查句柄。
     try:
-        os.kill(_p, 0)
-        return _PID_ALIVE
-    except OSError as _e:
-        # ★不得静默：POSIX 探测失败须留痕（ESRCH=确已死；EPERM=无权探测，语义不同）
-        silent_exc(_e, where="nucleus.evolution.task_ledger::_pid_state os.kill", level="debug")
-        return _PID_DEAD
+        import ctypes
+        _h = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(_p))  # QUERY_LIMITED_INFORMATION
+        if _h:
+            try:
+                ctypes.windll.kernel32.CloseHandle(_h)
+            except Exception as _e_ch:
+                silent_exc(_e_ch, where="task_ledger::_pid_state CloseHandle", level="debug")
+            return _PID_ALIVE
+        _err = ctypes.windll.kernel32.GetLastError()
+        # 5 = ACCESS_DENIED（进程存在但无权打开）⇒ 仍算 alive，不谎报 dead
+        return _PID_ALIVE if _err == 5 else _PID_DEAD
     except Exception as _e:
-        silent_exc(_e, where="nucleus.evolution.task_ledger::_pid_state os.kill",
+        silent_exc(_e, where="nucleus.evolution.task_ledger::_pid_state OpenProcess",
                    level="debug")
         return _PID_UNKNOWN
 
