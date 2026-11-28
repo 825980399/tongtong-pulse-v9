@@ -89,9 +89,16 @@ class PeriodicTestScheduler:
     #   - 磁盘上出现未登记的重型脚本 → 告警提示人工评估，不再静默纳入。
 
     # 自动跑：轻量验证脚本（每轮都跑）
+    # ★139刀2：`verify_semantic_kernel.py` 移出定期测试集。
+    #   原因：它在 PERIODIC_TEST_PYTHON_EXE（3.12）下**必然** 0xC0000005 段错误
+    #   （星轨 2026-11-28 复现：exit -1073741819），崩点在 fastembed/onnxruntime
+    #   推理阶段（模型就绪 0.1s 之后）；而 3.14t 缺 fastembed 走纯 Python 编码器，
+    #   同脚本 exit 0 全过。
+    #   ⇒ 它是「黄金评测集」（人工验收工具），不是回归测试；每 22 分钟跑一次既无收益
+    #     又固定产生一条假回归 WARNING。人工验收请用：
+    #     "D:\Program Files\Python314t\python.exe" tools\verify_semantic_kernel.py
     _AUTO_LIGHT: tuple[str, ...] = (
         "verify_phase17_1_5.py",
-        "verify_semantic_kernel.py",
     )
 
     # 自动跑：重负载脚本（低频，默认每 6 个周期跑一次）
@@ -118,9 +125,9 @@ class PeriodicTestScheduler:
     #   才允许自动跑；「黑名单」脚本（需停框架、写生产或半隔离）一律跳过，
     #   避免定期测试在框架运行期自扰 / 触发访问违规（0xC0000005）。
     #   当前黑名单留空，作为后续「必须停框架才跑」脚本的登记位。
+    # ★139刀2：verify_semantic_kernel.py 已不在任何自动集，白名单同步移除（避免"名单有、集里无"的悬空登记）
     _FRAMEWORK_SAFE: tuple[str, ...] = (
         "verify_phase17_1_5.py",
-        "verify_semantic_kernel.py",
     )
     _REQUIRE_FRAMEWORK_STOP: tuple[str, ...] = ()
 
