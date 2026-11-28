@@ -208,6 +208,8 @@ class PulseEyes(BasePulseOrgan):
             silent_exc(_e, where="PulseEyes::_m479_bridge_available", level="debug")
             return False
 
+    _m493144_last_look_ok: bool | None = None
+
     def m479_look(self, save: str | None = None) -> dict:
         """按需取景（走感官桥单次调用）。
 
@@ -216,8 +218,12 @@ class PulseEyes(BasePulseOrgan):
         """
         try:
             from nucleus.senses.sensory_bridge import look as _bridge_look
-            return _bridge_look(save)
+            _res = _bridge_look(save)
+            # ★493.144 刀1：记录最近一次取景结果（供 get_stats 显性化）
+            self._m493144_last_look_ok = bool(_res.get("ok")) if isinstance(_res, dict) else None
+            return _res
         except Exception as _e:
+            self._m493144_last_look_ok = False
             silent_exc(_e, where="PulseEyes::m479_look", level="debug")
             return {"ok": False, "error": f"{type(_e).__name__}: {str(_e)[:120]}"}
 
@@ -238,6 +244,10 @@ class PulseEyes(BasePulseOrgan):
     def on_pulse(self, pulse: dict[str, Any]) -> dict[str, Any] | None:
         event_type = pulse.get("event_type", "")
         payload = pulse.get("payload", {})
+
+        # ★493.144 刀1：按需取景（与 PulseVisualCortex::on_pulse 的 look 分支同构）
+        if payload.get("task_type") == "look":
+            return self.m479_look(payload.get("save"))
 
         if event_type == EyeEvent.SEARCH:
             return self._on_search(payload)
@@ -643,11 +653,17 @@ class PulseEyes(BasePulseOrgan):
     # ========== 统计信息 ==========
 
     def get_stats(self) -> dict[str, Any]:
+        _bridge_ok = self._m479_bridge_available()
         return {
             "organ": self.organ_name,
             "search_count": self._search_count,
             "resonance_available": self.resonance_engine is not None,
             "is_running": self.is_running,
+            # ★493.144 刀1：视觉状态显性化（旧四字段不删）
+            "vision_mode": ("stream" if getattr(self, "_stream_running", False)
+                            else ("bridge_on_demand" if _bridge_ok else "disabled")),
+            "bridge_available": _bridge_ok,
+            "last_look_ok": getattr(self, "_m493144_last_look_ok", None),
         }
 
     # ========== 检索方法 ==========
