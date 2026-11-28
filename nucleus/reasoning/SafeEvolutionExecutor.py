@@ -839,6 +839,15 @@ _LOCAL_FIXABLE_TYPES = frozenset({
 #   （产出「改了一个不存在的函数」的假补丁）。
 #
 # ⚠️ **不动 `_LOCAL_FIXABLE_TYPES`**（13 类既有内容一字不改）——本集合是**独立**的。
+# ★493.141 刀4：第 1 个「类型→本地规则」确定性映射的代码级源。
+#   与 _LOCAL_FIXABLE_TYPES / _M49398_NON_CODE_FIXABLE 都是**独立**集合，
+#   前两者内容一字不改（8 闸审过 155 次 22 approved 却 0 apply 的就是它）。
+#   依据：self_inspector:5556 扫描器 + patch_active_reprobe:417 AST 复现器 + patch_history 10 条。
+_M493141_EXTRA_CODE_FIXABLE = frozenset({
+    "periodic_task_no_reentry",
+})
+
+
 _M49398_NON_CODE_FIXABLE = frozenset({
     "business_empty_aggregate",
     "business_empty_index",
@@ -3620,7 +3629,8 @@ class SafeEvolutionExecutor:
             _type = _issue.get("type", "")
             _organ = _issue.get("organ", "")
             _method = _issue.get("method", "")
-            _local_ok = _type in _local_fixable_types
+            _local_ok = (_type in _local_fixable_types
+                         or _type in _M493141_EXTRA_CODE_FIXABLE)   # ★493.141 刀4
             if _local_ok:
                 _local_fixable += 1
             # ★A1修复（主线A）：日志类问题（有 organ 标签、无 file/method）此前
@@ -4343,7 +4353,8 @@ class SafeEvolutionExecutor:
             if _m84_ledger:
                 _m84_round_extra.update(_m84_ledger)
             record_evolution_round(
-                len(_sorted_issues[:_process_count]), _repaired, _m84_round_extra)
+                len(_sorted_issues[:_process_count]), _repaired, _m84_round_extra,
+                eligible_found=_local_fixable)   # ★493.141 刀2：透传，不再退化成 found
         except Exception as e:
             _module_logger.debug(f"修复率埋点异常已忽略: {type(e).__name__}: {e}")
         # ★463 刀3：逐层漏斗一次落盘，下一轮不必再从 10MB×5 滚动日志里拼
@@ -4361,6 +4372,13 @@ class SafeEvolutionExecutor:
                 "cool_skipped_by_policy": _m463_skipped_cool,
                 "cooldown_registered": _cooled_down,
                 "cooled_detail": _m463_cooled_rows,
+                # ★493.141 刀1：补接线。这些计数器 3470-3473 就已存在，
+                #   只是从未写进漏斗 ⇒ local_eligible 恒 0 属「没记」，不是「没料」。
+                "local_eligible": _local_fixable,      # :3470/:3624-3625
+                "local_generated": _local_patched,     # :3471
+                "local_verified": _local_verified,     # :3472
+                "submitted_to_approval": _repaired,    # :4302 = _local_submitted + _submitted
+                "eligible_found": _local_fixable,      # 与本轮 local_eligible 同口径
             })
         except Exception as _e:
             silent_exc(_e, where="SafeEvolutionExecutor::463 漏斗留痕",
@@ -8988,7 +9006,7 @@ class SafeEvolutionExecutor:
                 _result["output_rate"] = get_output_rate_stats()
             elif mode == "repair":
                 _local_fixable = _stats.get("local_fixable", "?")
-                _local_generated = _stats.get("local_generated", "?")
+                _local_generated = _stats.get("local_patched", "?")   # ★493.141 刀3：键名对齐 :4377
                 _local_verified = _stats.get("local_verified", "?")
                 _local_submitted = _stats.get("local_submitted", "?")
                 _module_logger.info(

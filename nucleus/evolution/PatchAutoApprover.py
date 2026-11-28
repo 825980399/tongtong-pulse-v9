@@ -977,9 +977,12 @@ def reset_patch_auto_approver() -> None:
         _monitor = None
 
 
-def record_evolution_round(found: int, fixed: int, extra: dict[str, Any] | None = None) -> None:
+def record_evolution_round(found: int, fixed: int,
+                           extra: dict[str, Any] | None = None,
+                           eligible_found: int | None = None) -> None:
     """供自主进化主流程调用：记录一轮的发现/修复数。"""
     try:
-        get_evolution_monitor().record_round(found, fixed, extra)
+        get_evolution_monitor().record_round(found, fixed, extra,
+                                             eligible_found=eligible_found)
     except Exception as e:
         _logger.debug(f"进化效能埋点异常已忽略: {type(e).__name__}: {e}")
