@@ -657,8 +657,43 @@ class PulseLegs(BasePulseOrgan):
         """★主线第49批 T2（P2-328）C：注入胃只读引用，供入库结果反馈。"""
         self._m49_stomach_ref = stomach
 
+    def _m493142_precheck_similar(self, direction: str):
+        """★493.142 刀2：生成前距离预检。
+
+        与 `_m49_dedup_hit` 用**同一窗口/阈值**（`_m49_dedup_cfg`），但**不改其本体**：
+        `_m49_dedup_hit` 继续做事后去重，本方法只做事前"换题"提示，双保险。
+        返回命中的历史主题（无则 None）。
+        """
+        _win, _ratio = self._m49_dedup_cfg()
+        if _win <= 0:
+            return None
+        _recent = list(self._m49_recent_topics)[-_win:]
+        for _old in _recent:
+            if _old == direction:
+                return _old
+            try:
+                if difflib.SequenceMatcher(None, _old, direction).ratio() >= _ratio:
+                    return _old
+            except Exception as _e_sim:
+                silent_exc(_e_sim,
+                           where="PulseLegs::_m493142_precheck_similar 493142",
+                           level="debug")
+        return None
+
     def _add_learn_task(self, direction: str, priority: str = "normal"):
         """向多路学习队列添加任务（智能去重 + 容量限制）"""
+        # ★493.142 刀2（P1）：生成前距离预检 —— 过近则先报换源信号；
+        #   **不 return、不放宽去重**（下方 _m49_dedup_hit 照旧生效，双保险）。
+        _pre = self._m493142_precheck_similar(direction)
+        if _pre is not None:
+            self._log(LogLevel.INFO,
+                      f"[493.142] 生成前距离预检命中，换题: "
+                      f"{str(direction)[:40]} ≈ {str(_pre)[:40]}")
+            try:
+                from nucleus.cognitive import growth_memory as _m493142_gm
+                _m493142_gm.note_dedup_skip(str(direction), threshold=3)
+            except Exception as _e_gm:
+                silent_exc(_e_gm, where="PulseLegs::493142 precheck reroute", level="debug")
         # ★主线第49批 T2（P2-328）B：相关性过滤（拒绝用户对话碎片作主题）
         if self._m49_topic_filter_on() and not self._m49_is_relevant_topic(direction):
             self._m49_skipped_irrelevant += 1
@@ -1320,7 +1355,20 @@ class PulseLegs(BasePulseOrgan):
         # ★修复：熔断检查——网络冷却期内直接放弃搜索，避免持续空转
         if time.time() < getattr(self, '_cooldown_until', 0.0):
             _remaining = int(getattr(self, '_cooldown_until', 0.0) - time.time())
-            self._log(LogLevel.DEBUG, f"搜索熔断冷却中，跳过({_remaining}秒后恢复)")
+            # ★493.142 刀1（P1）：熔断期不直接放弃 —— 先降级到本地节点池探索
+            #   （学不到新网页，但能登记本地可及题，避免整段冷却期零学习）。
+            if getattr(self, "node_pool", None) is not None:
+                try:
+                    _expl_ok = self._strategy_explore(query)
+                except Exception as _e_expl:
+                    _expl_ok = False
+                    silent_exc(_e_expl,
+                               where="PulseLegs::_search_web 493142 熔断降级",
+                               level="debug")
+                if _expl_ok:
+                    self._log(LogLevel.INFO, f"熔断降级走本地节点池(剩余{_remaining}s)")
+                    return None
+            self._log(LogLevel.WARNING, f"熔断降级无本地可及题(剩余{_remaining}s)")
             return None
 
         tried_templates = 0
