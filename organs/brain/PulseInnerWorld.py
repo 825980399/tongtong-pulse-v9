@@ -10293,13 +10293,13 @@ class PulseInnerWorld(
                 effective_strategy = "采用之前有效的深度学习方式"
 
         # 4. 生成学习路径规划
-        current_nodes = target_area.get("nodes", 0) if isinstance(target_area, dict) else 0  # type: ignore[possibly-unbound]
-        target_nodes = max(current_nodes * 2, 10) if current_nodes > 0 else 10
-
+        # ★493.142 刀3（P2）：目标口径从「节点数 4→10」改为「新增领域数 / 新主题占比」——
+        #   数节点数不数覆盖，方向会在已有节点间打转（原 current_nodes/target_nodes 已删）。
         pathway = (
             f"我计划集中加强「{target_label}」领域的学习——"
             f"{target_reason}。"
-            f"当前有{current_nodes}个相关节点，目标是增加到{target_nodes}个。"
+            f"当前知识库已覆盖多个领域，请优先探索未覆盖领域，"
+            f"目标是新增领域数 +1（新主题占比提升）。"
             f"策略是{effective_strategy}。"
         )
 
