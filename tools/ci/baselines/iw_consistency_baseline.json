@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "8575b2e91b987c6c7af6c90f7e528eb20e85804c",
- "observed_at": "2026-11-25T11:03:05",
+ "anchor_sha": "b9b5170cd26cec79e6916db1f2e3091c2adbb888",
+ "observed_at": "2026-11-28T14:05:21",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -10,19 +10,19 @@
  "files": {
   "organs/brain/PulseInnerWorld.py": {
    "metrics": {
-    "try": 270,
-    "except": 271,
+    "try": 272,
+    "except": 272,
     "except_pass": 0,
-    "if": 1936,
+    "if": 1938,
     "for": 302,
     "while": 1,
-    "return": 918,
+    "return": 921,
     "raise": 0,
     "await": 0,
     "emit_calls": 104,
-    "methods": 402,
-    "lines": 19426,
-    "ast_sha256_12": "1aa4ffd08a1d"
+    "methods": 405,
+    "lines": 19482,
+    "ast_sha256_12": "494abf38e6ca"
    },
    "priority_hist": {
     "2": 4,
@@ -49,7 +49,7 @@
     "emit_calls": 5,
     "methods": 14,
     "lines": 1160,
-    "ast_sha256_12": "0763188277c7"
+    "ast_sha256_12": "5e677b84f461"
    },
    "priority_hist": {
     "2": 1,
@@ -72,7 +72,7 @@
     "emit_calls": 0,
     "methods": 28,
     "lines": 655,
-    "ast_sha256_12": "0f383c58936c"
+    "ast_sha256_12": "8ee107b7b0e1"
    },
    "priority_hist": {},
    "event_hist": {}
@@ -91,7 +91,7 @@
     "emit_calls": 2,
     "methods": 30,
     "lines": 2650,
-    "ast_sha256_12": "cc60c83a4a44"
+    "ast_sha256_12": "aef4ece1c577"
    },
    "priority_hist": {
     "4": 1,
@@ -113,7 +113,7 @@
     "emit_calls": 1,
     "methods": 42,
     "lines": 2173,
-    "ast_sha256_12": "6b2ef43a2d04"
+    "ast_sha256_12": "21aa1e46d15a"
    },
    "priority_hist": {
     "2": 1
@@ -121,7 +121,7 @@
    "event_hist": {}
   }
  },
- "delta_reason": "493.123 刀2（M-4 前置计数）：PulseInnerWorld 新增 _m4_count / m4_front_stats 两个模块级函数 + 8 处 _m4_count 调用（1 total + 7 出口）⇒ try/except/if 各 +1（_m4_count 内的 try/except + 采样判断）、return +2（m4_front_stats 的 return + _m4_count 早退）、methods +2。纯计数、不改任何分支逻辑。",
+ "delta_reason": "493.143 刀2：PulseInnerWorld 的「自主知识推导」加入 _heavy_tasks（集合字面量 +1 项，不改控制流）并把原 _trigger_autonomous_derivation 拆为「防重入壳 + _impl（推导逻辑本体一字未改）」⇒ try +1（壳的 try/finally）、if +1（防重入判断）、return +1（重入早退）、methods +1（多一个 _impl）。推导逻辑本体（derive/_validate_derivation/PulseNode 写入/信任分数）零改动。",
  "expected_delta": {
   "try": 1,
   "except": 1,
