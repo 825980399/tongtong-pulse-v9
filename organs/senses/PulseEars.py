@@ -324,6 +324,10 @@ class PulseEars(BasePulseOrgan):
                     self._m49389_bridge_ok = True
                     self._m49389_bridge_fail_count = 0
                     self._m49389_bridge_last_success_ts = _m477t.time()
+                    # ★493.144 刀2：最近一次 listen 结果显性化（空文本也算成功）
+                    self._m493144_last_listen_ok = True
+                    self._m493144_last_listen_at = _m477t.time()
+                    self._m493144_last_listen_text_len = len(str(_r.get("text") or ""))
                     _text = str(_r.get("text") or "").strip()
                     if _text and self._is_valid_speech(_text):
                         self._log(LogLevel.INFO, f"语音识别(桥): {_text}")
@@ -331,6 +335,7 @@ class PulseEars(BasePulseOrgan):
                 else:
                     _fails += 1
                     self._m49389_bridge_ok = False
+                    self._m493144_last_listen_ok = False   # ★493.144 刀2
                     self._m49389_bridge_fail_count = _fails
                     self._m49389_bridge_last_error = str(_r.get("error") or "unknown")
                     # 只在第 1 次与每 10 次打日志（防刷屏）
@@ -341,6 +346,7 @@ class PulseEars(BasePulseOrgan):
                             % (_r.get("error"),
                                _fails, self._m49389_bridge_backoff(_fails)))
             except Exception as _m477e:  # noqa: BLE001
+                self._m493144_last_listen_ok = False   # ★493.144 刀2：异常同样记失败
                 silent_exc(_m477e, where="organs.senses.PulseEars::_bridge_listen_loop",
                            level="debug")
                 _fails += 1
@@ -707,6 +713,10 @@ class PulseEars(BasePulseOrgan):
             "bridge_fail_count": int(getattr(self, "_m49389_bridge_fail_count", 0) or 0),
             "bridge_last_success_ts": getattr(
                 self, "_m49389_bridge_last_success_ts", None),
+            # ★493.144 刀2：最近一次 listen 的 ok / 时间 / 文本长度
+            "last_listen_ok": getattr(self, "_m493144_last_listen_ok", None),
+            "last_listen_at": getattr(self, "_m493144_last_listen_at", None),
+            "last_listen_text_len": getattr(self, "_m493144_last_listen_text_len", None),
         }
 
     # ========== 共振条件 ==========
