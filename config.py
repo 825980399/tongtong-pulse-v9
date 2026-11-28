@@ -10160,7 +10160,7 @@ LUNG_LOCK_HOLD_WARN_S = 5.0
 # ★493.98 刀11 灰度开关：**默认 False（影子模式）**。
 #   False ⇒ 只记录「20s 会截断几次」到 `_m49398_budget_shadow`，**不真截断**；
 #   观察一个重启窗确认截断频率可接受后，再由星轨开 True。
-ENABLE_M49397_LUNG_TOTAL_BUDGET = False
+ENABLE_M49397_LUNG_TOTAL_BUDGET = True
 
 # ═══════════════════════════════════════════════════════════════════
 # ★493.102 刀3（M2-1b）：tracemalloc 常驻开关（native 7.17GB 归属定位）

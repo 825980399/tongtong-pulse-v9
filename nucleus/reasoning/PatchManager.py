@@ -3959,10 +3959,14 @@ class PatchManager:
             _res["skipped_reason"] = f"{type(_e).__name__}: {_e}"
         return _res
 
-    def save_pending_patch(self, patch: dict[str, Any]):
+    def save_pending_patch(self, patch: dict[str, Any]) -> bool:
         """
         保存待应用的补丁到队列。
         ★v23.0增强：自动补齐元数据 + 去重检查。
+        ★493.149 刀1：返回 **是否真的入队**（True=已 append 到 pending 并落盘；
+        False=被域过滤/去重/形态校验等拒绝，或写盘异常）。
+        调用方必须消费返回值 —— 旧实现多个静默 return + 调用方无条件审批，
+        造成 80 条「八闸通过但从未入队」的幽灵批准（见 493.149 刀2）。
         """
         # ★475刀1：曈曈主笔草稿的**影子旁路**（角色翻转第一步）。
         #   只读 patch（内部深拷贝）、只写自有台账，不改任何字段/状态/判据；
@@ -3988,7 +3992,7 @@ class PatchManager:
             _m344_ok, _m344_why = _m344_dg.guard_patch_entry(
                 patch, trace=lambda _f, *a: _module_logger.info(_f, *a))
             if not _m344_ok:
-                return
+                return False
         except Exception as _m344_dge:
             silent_exc(_m344_dge,
                        where="PatchManager.save_pending_patch 344补 3 域过滤",
@@ -4050,7 +4054,7 @@ class PatchManager:
                     "[493.108 刀3][生成层去重] 拒入队 key=%s 原补丁=%s 原状态=%s",
                     _m493108_r.get("key", ""), _m493108_r.get("orig_id", ""),
                     _m493108_r.get("orig_status", ""))
-                return
+                return False
         except Exception as _e493108_dd:  # noqa: BLE001
             # 闸门自身故障**不得**阻断入队（宁可放过，不可静默丢）
             silent_exc(_e493108_dd,
@@ -4091,7 +4095,7 @@ class PatchManager:
                 f"def={_def_name!r} method={_method_name!r} "
                 f"file={patch.get('file','')} "
                 f"(323真值归一后仍错配 ⇒ 真异常，计入回归指标)")
-            return
+            return False
         # ★第300批刀1：7 vs 5 口径对齐——入队口与派单侧**共用同一个** is_fragment_to_full，
         #   消除「各算各的」造成的口径差（295报7条 vs 烛微复算5条，疑 original 为空边界处理不同）。
         #   与295刀5/298刀1同源；源头拦比派单侧过滤更彻底（坏补丁根本不入队）。
@@ -4124,7 +4128,7 @@ class PatchManager:
                     f"[补丁入队][298刀1] 片段→完整形态拒绝入队: "
                     f"file={patch.get('file','')} method={_method_name} "
                     f"(original无def modified有def={_def_name!r})")
-                return
+                return False
         # ★第280批刀2：高危族按 issue_type 强制重定级（覆盖 LLM 自评分）。
         #   烛微279批发现：48条risk_level全为"低"，其中 sql_injection/lock_with_emit/
         #   non_atomic_write 共8条高危被误判低风险。高危族禁入免签视野、必须专项验证。
@@ -4384,7 +4388,7 @@ class PatchManager:
                 _module_logger.warning(
                     "[352去重] 拒收：无法定位时不入池 id=%s file=%r method=%r why=%s",
                     _m352_pid, patch.get("file"), patch.get("method"), _m352_dk["why"])
-                return
+                return False
             if _m352_dk["action"] == "filled":
                 _module_logger.info(
                     "[352去重] 补齐 dedup_key id=%s file=%s method=%s key=%s%s",
@@ -4473,7 +4477,7 @@ class PatchManager:
                     f"[补丁入队] 相似度去重跳过(>0.9): "
                     f"{patch.get('file','')}:{patch.get('method','')} "
                     f"source={patch.get('repair_source','?')}")
-                return
+                return False
             _same_topic = (
                 self._patch_dedup_key(_existing) == _new_key
                 or (
@@ -4517,7 +4521,7 @@ class PatchManager:
                     _module_logger.warning(
                         f"同题择优保留: {patch.get('file','')}:{patch.get('method','')} "
                         f"已有方案综合分 {_old_score:.1f} >= 新方案 {_new_score:.1f}，保留已有")
-                return
+                return False
         for _hist in history:
             # ★7-3：历史查重同样叠加新键（与上方 pending 查重保持同一判定口径，
             #   否则会出现「pending 里判为重复、历史里判为不重复」的口径错位）
@@ -4539,7 +4543,7 @@ class PatchManager:
                      else _module_logger.warning)(
                         f"去重跳过: 相同补丁已在历史中失败过 "
                         f"(原错误: {_hist.get('apply_error', '未知')})")
-                    return
+                    return False
 
         # ★438刀2：入队口写「修复前基线」——没有基线的 verified 是自证。
         #   为什么在入队口而不是验证时：验证发生在修复**之后**，那时日志里已经
@@ -4616,6 +4620,7 @@ class PatchManager:
             silent_exc(_e405p,
                        where="PatchManager::save_pending_patch 405提议发射",
                        level="debug")
+        return True   # ★493.149 刀1：真的入队了
 
     def _composite_score(self, patch: dict[str, Any]) -> float:
         """★多候选择优合并：综合分 = 0.4*审美 + 0.3*信任 + 0.3*价值（0~100 同量纲）。

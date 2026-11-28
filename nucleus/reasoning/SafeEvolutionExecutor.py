@@ -4137,13 +4137,19 @@ class SafeEvolutionExecutor:
                         _issue.get("file", ""), _method,
                         since=self._m41_baseline_since())
                     _local_patch["needs_runtime_verify"] = True
-                    self._patch_manager.save_pending_patch(_local_patch)
-                    _local_submitted += 1
-                    # ★447刀1：保存后立刻过审批桥（八闸不改，只多一层安全边界与留痕）
-                    _m447_try_approve(_local_patch, self._patch_manager, source="local")
-                    _module_logger.info(
-                        f"[自主修复] {_organ}.{_method} ({_type}) 本地补丁验证通过，提交待审批"
-                        f"{'（大模型方案更优，建议人工对比）' if _llm_is_better else ''}")  # type: ignore[possibly-unbound]
+                    # ★493.149 刀1：**save 成功才审批** —— 旧实现无条件 approve，
+                    #   而 save_pending_patch 有多个静默 return ⇒ 产生「幽灵批准」。
+                    if self._patch_manager.save_pending_patch(_local_patch):
+                        _local_submitted += 1
+                        # ★447刀1：保存后立刻过审批桥（八闸不改，只多一层安全边界与留痕）
+                        _m447_try_approve(_local_patch, self._patch_manager, source="local")
+                        _module_logger.info(
+                            f"[自主修复] {_organ}.{_method} ({_type}) 本地补丁验证通过，提交待审批"
+                            f"{'（大模型方案更优，建议人工对比）' if _llm_is_better else ''}")  # type: ignore[possibly-unbound]
+                    else:
+                        _module_logger.warning(
+                            f"[493.149] 本地补丁 save 被拒（未入队），跳过审批: "
+                            f"{_organ}.{_method} ({_type})")
                 except Exception as _se:
                     _module_logger.error(f"[自主修复] 本地补丁提交失败: {_se}")
             elif _llm_verify_passed and _llm_patch:
@@ -4156,12 +4162,16 @@ class SafeEvolutionExecutor:
                         _issue.get("file", ""), _method,
                         since=self._m41_baseline_since())
                     _llm_patch["needs_runtime_verify"] = True
-                    self._patch_manager.save_pending_patch(_llm_patch)
-                    _submitted += 1
-                    # ★447刀1：保存后立刻过审批桥（同上；LLM 件在八闸里本就难全过）
-                    _m447_try_approve(_llm_patch, self._patch_manager, source="llm")
-                    _module_logger.info(
-                        f"[自主修复] {_organ}.{_method} ({_type}) 本地修复失败，LLM补丁验证通过，提交待审批")
+                    # ★493.149 刀1：同上 —— save 成功才审批
+                    if self._patch_manager.save_pending_patch(_llm_patch):
+                        _submitted += 1
+                        _m447_try_approve(_llm_patch, self._patch_manager, source="llm")
+                        _module_logger.info(
+                            f"[自主修复] {_organ}.{_method} ({_type}) 本地修复失败，LLM补丁验证通过，提交待审批")
+                    else:
+                        _module_logger.warning(
+                            f"[493.149] LLM 补丁 save 被拒（未入队），跳过审批: "
+                            f"{_organ}.{_method} ({_type})")
                 except Exception as _se:
                     _module_logger.error(f"[自主修复] LLM补丁提交失败: {_se}")
 
@@ -5807,7 +5817,11 @@ class SafeEvolutionExecutor:
                             f"[LLM复核] 补丁语义复核未通过，信任分下调10: {_file}:{_method}"
                             f" - {str(_review.get('reason', ''))[:100]}")
                 _patch["status"] = "verified"
-                self._patch_manager.save_pending_patch(_patch)
+                # ★493.149 刀1：save 失败不得当成功上报
+                if not self._patch_manager.save_pending_patch(_patch):
+                    _module_logger.warning(
+                        f"[493.149] 补丁 save 被拒（未入队）: {_file}:{_method}")
+                    return False
                 return True
         except Exception as _e:
             # ★P1-4修复：补丁验证/落盘失败不再静默吞掉，记录可见告警便于定位
@@ -6849,8 +6863,12 @@ class SafeEvolutionExecutor:
                                 patch["status"] = "approved"
                     else:
                         patch["status"] = "verified"
-                    self._patch_manager.save_pending_patch(patch)
-                    _module_logger.info(f"补丁验证通过({patch['status']}): {patch['id'][:16]}... → {patch['diff_summary'][:60]}")
+                    # ★493.149 刀1：未入队不得打「验证通过(已入队)」
+                    if self._patch_manager.save_pending_patch(patch):
+                        _module_logger.info(f"补丁验证通过({patch['status']}): {patch['id'][:16]}... → {patch['diff_summary'][:60]}")
+                    else:
+                        _module_logger.warning(
+                            f"[493.149] 补丁 save 被拒（未入队）: {patch['id'][:16]}... → {patch['file']}")
                 else:
                     # 验证失败状态已由 while 循环内设置（verification_failed），无需重复处理
                     pass
@@ -7366,10 +7384,15 @@ class SafeEvolutionExecutor:
                     try:
                         _patch["status"] = "verified"
                         _patch["needs_runtime_verify"] = True
-                        self._patch_manager.save_pending_patch(_patch)
-                        _module_logger.info(
-                            "[M85 学习尝试] %s.%s (%s) 保守修复通过验证，已入队待审批"
-                            "（策略=%s）", organ, method, _type, _strategy)
+                        # ★493.149 刀1：未入队不得打「已入队待审批」
+                        if self._patch_manager.save_pending_patch(_patch):
+                            _module_logger.info(
+                                "[M85 学习尝试] %s.%s (%s) 保守修复通过验证，已入队待审批"
+                                "（策略=%s）", organ, method, _type, _strategy)
+                        else:
+                            _module_logger.warning(
+                                "[493.149] M85 补丁 save 被拒（未入队）: %s.%s (%s)",
+                                organ, method, _type)
                     except Exception as _qe:
                         _module_logger.warning(
                             "[M85 学习尝试] 入队失败（已忽略）: %s: %s",
@@ -8590,7 +8613,11 @@ class SafeEvolutionExecutor:
                         patch["status"] = "approved"
             else:
                 patch["status"] = "verified"
-            self._patch_manager.save_pending_patch(patch)
+            # ★493.149 刀1：save 失败不得当成功上报
+            if not self._patch_manager.save_pending_patch(patch):
+                _module_logger.warning(
+                    f"[493.149] 跨文件补丁 save 被拒（未入队）: {patch['id'][:16]}... → {patch['file']}")
+                return False
             _module_logger.info(
                 f"跨文件补丁验证通过({patch['status']}): {patch['id'][:16]}... → {patch['diff_summary'][:50]}")
             return True
