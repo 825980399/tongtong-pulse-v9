@@ -3163,6 +3163,10 @@ CONTROLLER_PERMISSION = {
     "deep_search_max_stages": 2,           # 最多几层深度搜索（1=只搜一次, 2=搜一次后打开具体页面）
     "deep_search_fetch_timeout": 5,        # 每次抓取网页的超时时间（秒）
     "deep_search_total_timeout": 60,       # 整个深度搜索流程的最大时间（秒）
+    "deep_search_inline_wait": 8,          # ★139刀1：L3 事件线程**最多**等深度搜索多久（秒）。
+                                           #   深度搜索是增值功能，不能为它把 tick 卡 60s。
+                                           #   Playwright 线程池里那条任务照旧按
+                                           #   deep_search_total_timeout(60) 跑完，互不牵连。
     "deep_search_cooldown": 30,            # 深度搜索冷却时间（秒），比普通搜索更长
     # ===== 搜索意图限定词（★R3治本：意图分类统一走 SearchIntentClassifier 的 5 类）=====
     # 说明：意图分类由 nucleus/SearchIntentClassifier 判定（本地规则 + LLM 兜底 + 规则自进化），

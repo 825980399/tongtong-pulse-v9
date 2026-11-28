@@ -608,7 +608,7 @@ class PulseController(BasePulseOrgan):
                 try:
                     self._headless_page.wait_for_load_state('domcontentloaded', timeout=5000)
                 except PlaywrightTimeout as e:  # type: ignore[possibly-unbound]
-                    silent_exc(e, "organs/motor/PulseController.py:379", level="warning")
+                    silent_exc(e, "organs/motor/PulseController.py:611_navigate_headless_domcontentloaded", level="warning")
             self._headless_last_used = time.time()
 
             human_cfg = self._get_headless_config("human_behavior", {})
@@ -3290,7 +3290,8 @@ class PulseController(BasePulseOrgan):
                 url, reason, search_topic, payload
             )
             try:
-                return future.result(timeout=self._get_config("deep_search_total_timeout", 60))
+                # ★139刀1：L3 线程只等 8s（深搜是增值功能）；Playwright 池里那条任务仍按 total_timeout=60 跑完
+                return future.result(timeout=self._get_config("deep_search_inline_wait", 8))
             except Exception as e:
                 # ★P0-2修复：超时/异常后取消未完成的 future，避免 Playwright 线程/浏览器残留导致内存泄漏
                 try:
