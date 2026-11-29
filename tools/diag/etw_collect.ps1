@@ -25,7 +25,7 @@ ETW 采集封装（M2 内存取证专用）
 param(
     [int]$Seconds = 120,
     [string[]]$Profiles = @("VirtualAllocation", "Heap"),
-    [string]$OutDir = "D:\xinrenlei\tongtong-pulse-v9\data\monitor\etw",
+    [string]$OutDir = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) "data\monitor\etw"),
     [int]$BufferKB = 0
 )
 

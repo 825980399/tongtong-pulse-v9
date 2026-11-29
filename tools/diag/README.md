@@ -42,7 +42,7 @@ pwsh -File tools\diag\etw_collect.ps1 -Seconds 120 -BufferKB 8192
 采集完用 PerfView 打开 ETL：
 
 ```
-D:\Tools\PerfView\PerfView.exe "D:\xinrenlei\tongtong-pulse-v9\data\monitor\etw\m2_etw_YYYYMMDD_HHMMSS.etl"
+D:\Tools\PerfView\PerfView.exe "<项目根>\data\monitor\etw\m2_etw_YYYYMMDD_HHMMSS.etl"
 ```
 
 看什么：CPU Stacks / Any Stacks 里按调用栈聚合的 commit 排行，找占大头的栈顶。

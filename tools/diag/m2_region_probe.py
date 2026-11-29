@@ -113,7 +113,7 @@ def main() -> int:
     ap.add_argument("--pid", type=int, required=True, help="目标进程 pid")
     ap.add_argument("--min-mb", type=float, default=16.0, help="只详细采样 >= 该 MiB 的区")
     ap.add_argument("--head-bytes", type=int, default=256, help="每个大区读取头部字节数")
-    ap.add_argument("--out-dir", default=r"D:\xinrenlei\tongtong-pulse-v9\data\monitor\memory")
+    ap.add_argument("--out-dir", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "monitor", "memory"))
     args = ap.parse_args()
 
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)

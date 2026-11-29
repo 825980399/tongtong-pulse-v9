@@ -26,7 +26,7 @@ import os
 import sys
 from collections import Counter, defaultdict
 
-ROOT = r"D:\xinrenlei\tongtong-pulse-v9"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 SKIP_DIR_NAMES = {
     "docs", "tmp", "tests", "test", "__pycache__", ".git", ".venv", "venv",

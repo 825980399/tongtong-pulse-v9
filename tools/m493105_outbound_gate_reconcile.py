@@ -62,8 +62,8 @@ SAMPLES: list[str] = [
     "https://pay.bing.com/login",
     # ── ④ url_whitelist 用 re.search 子串 ⇒ 路径/参数里带白名单域即放行 ──
     "https://evil.example/?next=baidu.com",
-    # ── ⑤ userinfo：A/C/D 拒，B 子串放行 ──
-    "https://user@baidu.com/",
+    # ── ⑤ userinfo：A/C/D 拒，B 子串放行（域用 .local 匿名域，路径带白名单子串）──
+    "https://user@example.local/?next=baidu.com",
     # ── ⑥ 后缀欺骗：A/C 拒（点边界），B 子串放行 ──
     "https://baidu.com.evil.example/",
     # ── ⑦ 白名单域 + 非标端口：A/B 放行，C/D 拒 ──

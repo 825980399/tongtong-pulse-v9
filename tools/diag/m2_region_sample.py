@@ -101,7 +101,7 @@ def main() -> int:
     ap.add_argument("--pid", type=int, required=True)
     ap.add_argument("--min-mb", type=float, default=16.0)
     ap.add_argument("--chunk", type=int, default=4096)
-    ap.add_argument("--out-dir", default=r"D:\xinrenlei\tongtong-pulse-v9\data\monitor\memory")
+    ap.add_argument("--out-dir", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "monitor", "memory"))
     args = ap.parse_args()
 
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
