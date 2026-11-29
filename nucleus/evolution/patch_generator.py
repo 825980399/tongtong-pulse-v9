@@ -2470,10 +2470,15 @@ def route_draft_to_approval(draft: dict, project_root: str | None = None,
             from nucleus.reasoning.PatchManager import PatchManager
 
             _pm = PatchManager(str(_root))
-            _pm.save_pending_patch(_rec)
-            _hist = list(getattr(_pm, "patch_history", []) or [])
-            _out["queued_method_level"] = any(
-                isinstance(x, dict) and x.get("id") == _pid for x in _hist)
+            # ★493.150 刀1：save 失败 ⇒ 直接 queued_method_level=False，不必再查 history
+            if _pm.save_pending_patch(_rec):
+                _hist = list(getattr(_pm, "patch_history", []) or [])
+                _out["queued_method_level"] = any(
+                    isinstance(x, dict) and x.get("id") == _pid for x in _hist)
+            else:
+                _module_logger.warning(
+                    "[493.150] 方法级入队口 save 被拒（未入队）: %s", _pid)
+                _out["queued_method_level"] = False
         except Exception as _qe:
             silent_exc(_qe, where="patch_generator::route_draft_to_approval also_queue", level="debug")
             _out["queued_method_level"] = False

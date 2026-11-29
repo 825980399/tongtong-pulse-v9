@@ -5578,9 +5578,15 @@ def main():
                             else:
                                 _improved["status"] = "approved"
                             _improved["reflection_of"] = _last_applied.get("id", "")
-                            _patch_mgr_ref.save_pending_patch(_improved)
-                            _logger.info("[自验证] 💡 反思改进版补丁已生成并通过验证，将在下次应用时自动落地")
-                            _reflection_applied = True
+                            # ★493.150 刀1：save 失败不得打「将在下次应用时自动落地」
+                            if _patch_mgr_ref.save_pending_patch(_improved):
+                                _logger.info("[自验证] 💡 反思改进版补丁已生成并通过验证，将在下次应用时自动落地")
+                                _reflection_applied = True
+                            else:
+                                _logger.warning(
+                                    "[493.150] 反思改进版补丁 save 失败，未入队: %s:%s",
+                                    _improved.get("file", ""), _improved.get("method", ""))
+                                _reflection_applied = False
                         else:
                             _logger.info("[自验证] 反思改进版补丁验证失败，回退到自动回退流程")
             except Exception as _reflect_e:

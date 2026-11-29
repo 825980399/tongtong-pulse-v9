@@ -3736,12 +3736,22 @@ class PulseCodeLearner(BasePulseOrgan):
                                 if _auto_apply_enabled and isinstance(_risk, int) and _risk <= _risk_max:
                                     # 总开关开启 + 低风险补丁：验证通过后自动应用
                                     _patch["auto_applied"] = True
-                                    _patch_mgr.save_pending_patch(_patch)
-                                    _auto_applied += 1
+                                    # ★493.150 刀1：save 成功才计入 auto_applied
+                                    if _patch_mgr.save_pending_patch(_patch):
+                                        _auto_applied += 1
+                                    else:
+                                        self._log(LogLevel.WARNING,
+                                                  f"[493.150] 自动应用补丁 save 失败（未入队）: "
+                                                  f"{_patch.get('id', '')[:16]}...")
                                 else:
                                     # 验证通过但总开关关闭 或 高风险补丁：存入待审核队列
-                                    _patch_mgr.save_pending_patch(_patch)
-                                    _pending_count += 1
+                                    # ★493.150 刀1：save 成功才计入 pending_count
+                                    if _patch_mgr.save_pending_patch(_patch):
+                                        _pending_count += 1
+                                    else:
+                                        self._log(LogLevel.WARNING,
+                                                  f"[493.150] 待审补丁 save 失败（未入队）: "
+                                                  f"{_patch.get('id', '')[:16]}...")
                             else:
                                 # ★修复：验证失败不落库，仅记录日志丢弃
                                 _errs = _verify_result.get("errors", [])

@@ -382,7 +382,8 @@ def _route_patch_candidate(entry: dict, root: str | None, now: float,
             _pm._pending_file = os.path.abspath(str(pending_path))
             _rec["pending_path_injected"] = True
             _rec["pending_path"] = _pm._pending_file
-        _pm.save_pending_patch({
+        # ★493.150 刀1：接返回值，False 时如实上报（不得把"没入队"当 approval_written=True）
+        _m493150_ok = _pm.save_pending_patch({
             "id": "pool_%s" % _id,
             "file": _rec["file"],
             "method": _rec["method"],
@@ -395,8 +396,12 @@ def _route_patch_candidate(entry: dict, root: str | None, now: float,
             "risk_level": "中",
             "status": "pending",
         })
-        _rec["approval_written"] = True
+        _rec["approval_written"] = bool(_m493150_ok)
         _rec["approval_patch_id"] = "pool_%s" % _id
+        if not _m493150_ok:
+            _module_logger.warning(
+                "[493.150] 问题池补丁 save 被拒（未入队）: patch_id=pool_%s file=%s",
+                _id, _rec.get("file"))
     except Exception as _e:
         silent_exc(_e, "audit_problem_pool_consumer._route_patch_candidate 入审批流",
                    level="warning")

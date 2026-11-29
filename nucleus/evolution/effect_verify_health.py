@@ -97,7 +97,8 @@ def history_path() -> str:
 
 def _read_json(path: str) -> Any:
     try:
-        return json.loads(io.open(path, encoding="utf-8").read())
+        with open(path, encoding="utf-8") as _f:
+            return json.load(_f)
     except Exception as _e:
         silent_exc(_e, where="evolution.effect_verify_health:_read_json", level="debug")
         return None

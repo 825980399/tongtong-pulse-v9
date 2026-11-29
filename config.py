@@ -9946,7 +9946,7 @@ M49390_L2_TICK_ALREADY_MERGED = True
 #   窗口增量、账本 schema，影响面远超「只想去抖」⇒ 拆独立开关。
 #   True ⇒ 仅累计 ghost_streak 用于去抖判定，**不改** matched/handled/dropped/
 #   emitted_delta 等任何账本字段（schema 逐字不变）。
-M49390_GHOST_DEBOUNCE_ENABLED = False
+M49390_GHOST_DEBOUNCE_ENABLED = True
 
 # ═══════════════════════════════════════════════════════════════════
 # ★493.90 刀3（P2，补 493.88 偏差7）：E3 creative_loop.tick 挂 DailyScheduler
