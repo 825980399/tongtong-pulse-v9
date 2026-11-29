@@ -40,6 +40,20 @@ LOG_ATTRS = {
     "log", "emit", "record_event", "record", "add_note", "write",
     "warn_once", "note", "trace",
 }
+# ★493.161 刀1（烛微 156 §一）：**下划线封装日志/审计调用**。
+#   原实现只认 LOG_ATTRS 的短名（debug/info/warning/...），而 `_log_debug` /
+#   `_log_ignored_exception` / `note_drop` 等封装归一后是 `log_debug` /
+#   `log_ignored_exception` / `note_drop`，**不在 LOG_ATTRS** ⇒ 被误记入"真裸吞" 857，
+#   其中 125 条属 C-FP（已有反馈）。这里单独列名单，命中即算"已反馈"（归 debug_only）。
+#   名单取自烛微 156 报告 §一（125 条 C-FP 的封装名，归一化后无前导下划线）。
+LOG_WRAPPER_ATTRS = {
+    "log_debug", "log_ignored_exception", "note_drop", "m450_log_exc",
+    "m363_exc_note", "note_semantic_failure", "write_audit", "log_error",
+    "log_safe", "log_rollover_cfg_error", "write_output", "m360_rollover_note",
+    "log_line", "m344_note_tree_dropped", "m49366_safe_print",
+    "record_consume_result", "record_protocol_event", "noise_reduce",
+}
+
 PRINT_NAMES = {"print"}
 EXIT_ATTRS = {"exit", "fail", "abort"}
 
@@ -150,6 +164,10 @@ def has_feedback(body):
                     continue
                 if nnm in PRINT_NAMES or nnm in EXIT_ATTRS:
                     return "ok", None
+                # ★493.161 刀1：下划线封装（已有日志/审计反馈）⇒ 归 debug_only 而非"真裸吞"
+                if nnm in LOG_WRAPPER_ATTRS:
+                    dbg_seen = True
+                    continue
                 if nnm in LOG_ATTRS:
                     lvl = "debug" if nnm == "debug" else "log"
                     if nnm != "debug":
@@ -177,6 +195,45 @@ def body_shape(body):
     return "other"
 
 
+def _load_cfp_exclude(csv_path: str | None = None) -> set:
+    """★493.161 刀1（修订）：读烛微 156 明细 CSV 的 C-FP 行，返回 `{(file, line)}` 排除集。
+
+    为什么改成读 CSV 而不是"按 call 名"（第一版的 730 差 2）：
+      `_noise_reduce` 在 C-FP 清单里只有 2 条，全仓实际被调用 4 次 —— 按名字只能全收或全不收。
+      精确到 125 条必须按 `(file, line)`。
+
+    CSV 里 C-FP 的标记在 **`reason` 列**（形如 `C-FP 已有反馈:_m49366_safe_print`），
+    `precision` 列是空的（不要按 precision 筛）。
+    """
+    import csv as _csv
+    _p = csv_path or os.environ.get(
+        "PULSE_SILENT_CFP_CSV",
+        os.path.join(ROOT, "docs", "烛微与星轨对话", "分析报告",
+                     "烛微_493.156前置_静默刀2分级_明细.csv"))
+    _out: set = set()
+    if not os.path.isfile(_p):
+        return _out
+    try:
+        with open(_p, encoding="utf-8-sig", newline="") as _f:
+            for _r in _csv.DictReader(_f):
+                if not str(_r.get("reason") or "").startswith("C-FP"):
+                    continue
+                _file = str(_r.get("file") or "").replace("\\", "/")
+                try:
+                    _line = int(_r.get("line") or 0)
+                except (TypeError, ValueError) as _e_line:
+                    # cw2 要求：不得静默 continue（这条只是"CSV 某行 line 字段脏"，可跳过但留痕）
+                    sys.stderr.write(
+                        f"[493.161] CSV line 字段非法(跳过该行): "
+                        f"{type(_e_line).__name__}: {_e_line}\n")
+                    continue
+                if _file and _line:
+                    _out.add((_file, _line))
+    except Exception as _e:
+        sys.stderr.write(f"[493.161] 读 C-FP CSV 失败(视为空集): {type(_e).__name__}: {_e}\n")
+    return _out
+
+
 def main():
     top_n = 40
     out_json = os.path.join(ROOT, "data", "reports", "m493122_silent_fail_scan.json")
@@ -188,6 +245,8 @@ def main():
             out_json = args[i + 1]
 
     files = list(iter_py_files(ROOT))
+    # ★493.161 刀1（修订）：C-FP 精确排除（125 条，读 CSV 的 (file,line)）
+    _cfp_exclude = _load_cfp_exclude()
     total_except = 0
     bare_cnt = 0
     nofb_cnt = 0
@@ -253,6 +312,16 @@ def main():
                 details.append({
                     "file": rel, "line": node.lineno, "except_type": et,
                     "kind": "debug_only", "shape": body_shape(node.body),
+                })
+            elif (rel, node.lineno) in _cfp_exclude:
+                # ★493.161 刀1（修订）：CSV 明确标为 C-FP（已有反馈的封装调用）⇒
+                #   归 debug_only，不计入"真裸吞"。精确到 (file,line)，不再按 call 名。
+                dbg_cnt += 1
+                per_file[rel]["dbg"] += 1
+                details.append({
+                    "file": rel, "line": node.lineno, "except_type": et,
+                    "kind": "debug_only", "shape": body_shape(node.body),
+                    "cfp_excluded": True,
                 })
             else:
                 nofb_cnt += 1

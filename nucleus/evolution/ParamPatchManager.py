@@ -292,6 +292,8 @@ class ParamPatchManager:
                 result["issues"].append(f"参数{param_name}不在RUNTIME_PARAMS中")
         except Exception as e:
             result["issues"].append(f"读取config失败: {e}")
+            # ★493.161 刀2 批1-A：读 config 失败（参数校验降级，有副作用）⇒ warning
+            silent_exc(e, where="ParamPatchManager::verify_patch.read_config", level="warning")
 
         # 2. 检查类型匹配
         if old_value is not None and new_value is not None:
@@ -698,6 +700,9 @@ class ParamPatchManager:
 
             except Exception as e:
                 result["failed"] += 1
+                # ★493.161 刀2 批1-A：单个补丁应用失败（状态已计入 failed）⇒ warning
+                silent_exc(e, where="ParamPatchManager::auto_apply_pending.apply_one",
+                     level="warning")
                 result["details"].append({
                     "patch_id": patch.get("id"),
                     "param": patch.get("param"),
@@ -975,6 +980,9 @@ class ParamPatchManager:
                             "error_delta": verify_result.get("delta", {}).get("errors", 0),
                         })
                     except Exception as _fe:
+                        # ★493.161 刀2 批1-A：效果验证超时/异常（进 details 但不吭声）⇒ warning
+                        silent_exc(_fe, where="ParamPatchManager::verify_effect_in_process.timeout",
+                             level="warning")
                         result["details"].append({
                             "patch_id": patch.get("id"),
                             "param": patch.get("param"),
@@ -987,11 +995,17 @@ class ParamPatchManager:
             except Exception as _pe:
                 # ReasoningWorkerPool不可用，回退到主进程验证
                 result["error"] = f"独立进程验证失败，回退主进程: {_pe}"
+                # ★493.161 刀2 批1-A：独立进程验证失败后回退（有副作用）⇒ warning
+                silent_exc(_pe, where="ParamPatchManager::verify_effect_in_process.fallback",
+                     level="warning")
                 fallback_result = self.verify_applied_patches_effect(log_file=log_file)
                 result.update(fallback_result)
 
         except Exception as e:
             result["error"] = str(e)
+            # ★493.161 刀2 批1-A：效果验证整体异常（结果不可信）⇒ warning
+            silent_exc(e, where="ParamPatchManager::verify_effect_in_process.error",
+                       level="warning")
 
         return result
 
@@ -1011,11 +1025,17 @@ class ParamPatchManager:
         self._auto_apply_running = True
         try:
             _delay = max(0.0, float(initial_delay or 0.0))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as _e_dly:
+            # ★493.161 刀2 批1-A：initial_delay 类型非法（降级为 0，不影响主流程）⇒ warning
+            silent_exc(_e_dly, where="ParamPatchManager::start_auto_apply.delay",
+                 level="warning")
             _delay = 0.0
         try:
             self._last_auto_apply = time.time() - float(interval) + _delay
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as _e_ts:
+            # ★493.161 刀2 批1-A：interval 类型非法（上次应用时刻降级为 0）⇒ warning
+            silent_exc(_e_ts, where="ParamPatchManager::start_auto_apply.last_ts",
+                 level="warning")
             self._last_auto_apply = 0.0
         self._auto_apply_thread = threading.Thread(
             target=self._auto_apply_loop, daemon=True, name="ParamPatchAutoApply")
@@ -1543,7 +1563,10 @@ class ParamPatchManager:
                     import config as _cfg
                     _rp = getattr(_cfg, 'RUNTIME_PARAMS', {})
                     control_value = _rp.get(param_name)
-                except Exception:
+                except Exception as _e_rp:
+                    # ★493.161 刀2 批1-A：读 RUNTIME_PARAMS 失败（当前值未知）⇒ warning
+                    silent_exc(_e_rp, where="ParamPatchManager::run_ab_test.read_param",
+                         level="warning")
                     control_value = None
             if control_value is None:
                 result["error"] = f"参数'{param_name}'不存在或无法获取当前值"
@@ -1586,6 +1609,9 @@ class ParamPatchManager:
                         result["patch_id"] = patch.get("id")
             except Exception as _pe:
                 result["error"] = f"独立进程AB测试失败，回退主进程: {_pe}"
+                # ★493.161 刀2 批1-A：AB 测试独立进程失败后回退（有副作用）⇒ warning
+                silent_exc(_pe, where="ParamPatchManager::run_ab_test.fallback",
+                     level="warning")
                 from nucleus.evolution.ParamABTestEngine import run_ab_test_in_process
                 test_config = {
                     "test_id": result["test_id"],
@@ -1599,6 +1625,8 @@ class ParamPatchManager:
                 result["result"] = ab_result
         except Exception as e:
             result["error"] = str(e)
+            # ★493.161 刀2 批1-A：AB 测试整体异常（结果不可信）⇒ warning
+            silent_exc(e, where="ParamPatchManager::run_ab_test.error", level="warning")
         return result
 
     def run_batch_ab_tests(self, param_names: list[str],
@@ -1611,6 +1639,9 @@ class ParamPatchManager:
                 results[param_name] = result
             except Exception as e:
                 results[param_name] = {"error": str(e)}
+                # ★493.161 刀2 批1-A：单个参数 AB 测试失败（批量结果缺项）⇒ warning
+                silent_exc(e, where="ParamPatchManager::run_batch_ab_tests.one",
+                     level="warning")
         return {
             "total_tests": len(param_names),
             "completed": sum(1 for r in results.values() if r.get("status") == "completed"),

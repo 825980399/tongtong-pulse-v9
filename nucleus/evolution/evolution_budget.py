@@ -131,6 +131,10 @@ def save_budget(data: dict, path: str | None = None,
             _last_exc = _e
             if _i < 2:
                 time.sleep(0.1)
+            else:
+                # ★493.161 刀2 批1-D：预算写回重试用尽仍失败（有副作用）⇒ warning
+                silent_exc(_e, where="evolution_budget::save_budget.replace",
+                           level="warning")
     if _last_exc is not None:
         # 保留 tmp 供取证（不删——删了现场就没了），异常交调用方
         raise _last_exc

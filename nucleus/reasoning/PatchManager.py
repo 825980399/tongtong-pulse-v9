@@ -5292,6 +5292,9 @@ class PatchManager:
                 #   与关2 文案同口径 —— 否则整份副本语法失败仍无法从日志区分
                 #   `TabError` / `IndentationError` / 其他。
                 result["errors"].append(f"语法错误({type(e).__name__}): {e}")
+                # ★493.161 刀2 批1-B：验证副本语法失败（补丁被打回，有副作用）⇒ warning
+                silent_exc(e, where="PatchManager::_verify_in_copy.syntax",
+                           level="warning")
                 result["stage"] = "syntax_check_failed"
                 result["failed_check"] = "syntax"
                 return result
@@ -5459,6 +5462,9 @@ class PatchManager:
                     f"entries={result.get('verify_entries')}")
         except Exception as e:
             result["errors"].append(f"验证异常: {e}")
+            # ★493.161 刀2 批1-B：验证整体异常（补丁被判不可用）⇒ warning
+            silent_exc(e, where="PatchManager::_verify_in_copy.exception",
+                       level="warning")
             result["stage"] = "exception"
         finally:
             try:
@@ -6816,6 +6822,9 @@ class PatchManager:
                         try:
                             ast.parse(modified_full, filename="<llm-patch>")
                         except SyntaxError as _se:
+                            # ★493.161 刀2 批1-B：应用后语法复验失败（补丁被拒、状态改回）⇒ warning
+                            silent_exc(_se, where="PatchManager::apply_all_pending.reverify",
+                                       level="warning")
                             patch["applied"] = False
                             patch["apply_error"] = f"补丁应用后语法校验失败（未写入）: {_se}"
                             results["failed"] += 1

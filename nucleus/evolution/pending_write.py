@@ -59,6 +59,10 @@ def _replace_with_retry(tmp_path: str, target_path: str,
             _last = _e
             if _i < max(1, int(retries)) - 1:
                 time.sleep(gap_s)
+            else:
+                # ★493.161 刀2 批1-D：pending 落盘替换重试用尽仍失败（有副作用）⇒ warning
+                silent_exc(_e, where="pending_write::_replace_with_retry",
+                           level="warning")
     if _last is not None:
         raise _last
     raise OSError("replace failed")

@@ -83,8 +83,10 @@ def _file_lock(lock_path: str, timeout: float = _LOCK_TIMEOUT):
                 if time.time() - os.path.getmtime(lock_path) > _STALE_LOCK_SEC:
                     os.remove(lock_path)      # 进程崩溃遗留锁
                     continue
-            except OSError:
-                pass
+            except OSError as _e_clr:
+                # ★493.161 刀2 批1-C：清残留锁失败（残留锁会阻塞后续提交）⇒ warning
+                silent_exc(_e_clr, where="state_committer::_file_lock.clear_stale",
+                           level="warning")
             if time.time() > _deadline:
                 raise TimeoutError(f"StateCommitter 锁超时: {lock_path}")
             time.sleep(0.005)
@@ -97,12 +99,16 @@ def _file_lock(lock_path: str, timeout: float = _LOCK_TIMEOUT):
     finally:
         try:
             os.close(_fd)
-        except OSError:
-            pass
+        except OSError as _e_cls:
+            # ★493.161 刀2 批1-C：fd 关闭失败（可能泄漏句柄）⇒ warning
+            silent_exc(_e_cls, where="state_committer::_file_lock.close_fd",
+                       level="warning")
         try:
             os.remove(lock_path)
-        except OSError:
-            pass
+        except OSError as _e_rm:
+            # ★493.161 刀2 批1-C：锁文件删除失败（残留锁）⇒ warning
+            silent_exc(_e_rm, where="state_committer::_file_lock.remove_lock",
+                       level="warning")
 
 
 class StateCommitter:

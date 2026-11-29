@@ -91,6 +91,10 @@ def _replace_with_retry(tmp_path, target_path, max_retries=3):
             _last_exc = _oe
             if _i < max_retries - 1:
                 time.sleep(0.05 * (_i + 1))
+            else:
+                # ★493.161 刀2 批1-D：重试用尽仍失败（落盘替换失败，有副作用）⇒ warning
+                silent_exc(_oe, where="DataAccessLayer::_replace_with_retry",
+                           level="warning")
     if _last_exc is not None:
         raise _last_exc
     raise OSError('replace failed')
