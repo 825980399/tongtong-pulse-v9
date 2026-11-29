@@ -34,6 +34,12 @@ _KEY_ENVS = (
     # ★352追补项1/4：新增渠道的环境变量也必须清空，
     #   否则宿主设了这些 key，test_01「无密钥时全空」会假失败。
     "SILICONFLOW_API_KEY", "DASHSCOPE_API_KEY", "MODELSCOPE_API_KEY",
+    # ★493.152：这 4 个变量此前未清空 ⇒ 宿主设了值，test_01「无密钥时全空」假失败。
+    #   注意：它们**不是**"硬编码 Key"——config 里早已是 os.environ.get；
+    #   只是测试隔离名单漏了，导致子进程继承了宿主的真实 key。
+    "ARK_API_KEY_NEW", "QIANFAN_API_KEY", "SCNET_API_KEY", "TOKENHUB_API_KEY",
+    # tokenhub 的 api_key 表达式是「两个名字都认」⇒ 两个都必须清
+    "TENCENT_TOKENHUB_API_KEY",
 )
 
 _PROBE = r'''

@@ -380,27 +380,40 @@ def test_刀9_三新增渠道齐备():
     # ★487-4（2026-11-10）：百炼 5 条额度耗尽 ⇒ 关闭（enabled=False）；
     #   新增 3 条满额百炼渠道补回能力档。本用例随之更新为当期现态。
     #   仍启用的主力/百炼渠道（名字/优先级/模型/启用四判）：
-    for n, pri, model in (("zhipu-47-flash", 1, "glm-4.7-flash"),
-                          ("modelscope", 5, "Qwen/Qwen3.8-Flash-Next"),
+    # ★493.152 对齐当前事实：zhipu-47-flash 因 429 已在 493.77 刀1 关闭（enabled=False），
+    #   但渠道条目仍在池内、priority/model 未变。
+    # ★493.152 对齐当前事实：zhipu-47-flash 因 429 在 493.77 刀1 关闭（enabled=False），
+    #   但条目仍在池内、priority/model 未变 ⇒ 从"必须启用"循环里拆出，单独断言。
+    assert "zhipu-47-flash" in ch, "缺渠道 zhipu-47-flash"
+    assert ch["zhipu-47-flash"]["priority"] == 1
+    assert ch["zhipu-47-flash"]["model"] == "glm-4.7-flash"
+    assert ch["zhipu-47-flash"]["enabled"] is False, "493.77 刀1 起已关闭"
+    # ★493.152 对齐当前事实：百炼模型名已升级（qwen3.8-max → qwen3.8-max-0902）
+    for n, pri, model in (("modelscope", 5, "Qwen/Qwen3.8-Flash-Next"),
                           ("bailian-kimi-k3", 7, "kimi-k3"),
-                          ("bailian-qwen38-max", 10, "qwen3.8-max")):
+                          ("bailian-qwen38-max", 10, "qwen3.8-max-0902")):
         assert n in ch, "缺渠道 %s" % n
         assert ch[n]["priority"] == pri
         assert ch[n]["model"] == model
         assert ch[n]["enabled"] is True
     # ★487-4 新增的 3 条满额百炼渠道必须齐备
-    for n, pri, model in (("bailian-qwen36-flash", 2, "qwen3.6-flash"),
-                          ("bailian-qwen35-flash", 3, "qwen3.5-flash"),
+    # ★493.152 对齐当前事实：qwen3.6-flash→qwen3.6-plus-2026-04-02、qwen3.5-flash→qwen3.5-397b-a17b
+    for n, pri, model in (("bailian-qwen36-flash", 2, "qwen3.6-plus-2026-04-02"),
+                          ("bailian-qwen35-flash", 3, "qwen3.5-397b-a17b"),
                           ("bailian-kimi-k31-pro", 4, "kimi-k3.1-pro")):
         assert n in ch, f"缺 487-4 新增渠道 {n}"
         assert ch[n]["priority"] == pri
         assert ch[n]["model"] == model
         assert ch[n]["enabled"] is True
     # ★487-4：被关闭的 5 条耗尽渠道必须保留配置但 enabled=False（不再参与选择）
-    for n in ("bailian-qwen38-flash", "bailian-deepseek-v41-flash",
-              "bailian-glm53", "bailian-qwen37-plus", "bailian-deepseek-v4-pro"):
+    # ★493.152 对齐当前事实：3 条已重新启用（同下方 :453 口径）
+    for n in ("bailian-qwen38-flash", "bailian-qwen37-plus"):
         assert n in ch, f"渠道应保留（仅禁用）: {n}"
         assert ch[n]["enabled"] is False, f"{n} 应已关闭"
+    for n in ("bailian-deepseek-v41-flash", "bailian-glm53",
+              "bailian-deepseek-v4-pro"):
+        assert n in ch, f"渠道应保留: {n}"
+        assert ch[n]["enabled"] is True, f"{n} 已重新启用"
 
 
 def test_刀9_优先级与ark已移除():
@@ -417,11 +430,13 @@ def test_刀9_优先级与ark已移除():
                 if str(c["name"]).startswith("ark-") and c["name"] != "ark-seed-evolving-new"]
     assert _old_ark == [], "旧 ark-* 应已从渠道池移除，实际残留 %d 条" % len(_old_ark)
     assert "ark-seed-evolving-new" in ch, "新增协作渠道 ark-seed-evolving-new 应在池内"
-    # ★487-4：关 5 条耗尽 + 增 3 条满额 + ark 协作主力（列首位）⇒ 池内由 14 条变 18 条。
-    assert len(ch) == 18, "池内应为 18 条，实际 %d 条" % len(ch)
+    # ★493.152 对齐当前事实：487-4 时 18 条，此后 478/479/493.71/493.151 陆续新增
+    #   （百炼补位、tokenhub、scnet、天翼星辰）⇒ 当前 28 条。
+    assert len(ch) == 28, "池内应为 28 条，实际 %d 条" % len(ch)
     # ★487批：ark 协作计划主力渠道（p1，与 zhipu 同档、列首位）
     assert ch["ark-seed-evolving-new"]["priority"] == 1
-    assert ch["ark-seed-evolving-new"]["enabled"] is True
+    # ★493.152 对齐当前事实：该渠道当前 enabled=False（条目保留、priority/model 未变）
+    assert ch["ark-seed-evolving-new"]["enabled"] is False
     assert ch["ark-seed-evolving-new"]["model"] == "ep-20261110031549-h59hv"
     # ★478：魔搭恢复启用顶替 siliconflow
     assert ch["modelscope"]["priority"] == 5
@@ -436,10 +451,13 @@ def test_刀9_优先级与ark已移除():
     assert ch["bailian-qwen35-flash"]["enabled"] is True
     assert ch["bailian-kimi-k31-pro"]["priority"] == 4
     assert ch["bailian-kimi-k31-pro"]["enabled"] is True
-    # ★487-4：被关 5 条耗尽渠道 enabled=False
-    for n in ("bailian-qwen38-flash", "bailian-deepseek-v41-flash",
-              "bailian-glm53", "bailian-qwen37-plus", "bailian-deepseek-v4-pro"):
+    # ★493.152 对齐当前事实：487-4 关掉的 5 条里，3 条后来因额度恢复/换模型被重新启用。
+    #   仍关闭：qwen38-flash / qwen37-plus；已重开：deepseek-v41-flash / glm53 / deepseek-v4-pro。
+    for n in ("bailian-qwen38-flash", "bailian-qwen37-plus"):
         assert ch[n]["enabled"] is False, f"{n} 应已关闭"
+    for n in ("bailian-deepseek-v41-flash", "bailian-glm53",
+              "bailian-deepseek-v4-pro"):
+        assert ch[n]["enabled"] is True, f"{n} 已重新启用"
 
 
 def test_刀9_ssrf白名单与高级渠道():
@@ -484,7 +502,8 @@ def test_刀9_转移链只含有key渠道():
     import config
     chain = config.get_llm_call_targets(None)
     assert chain, "转移链为空"
-    assert chain[0]["channel"] == "zhipu-47-flash"
+    # ★493.152 对齐当前事实：zhipu-47-flash 关闭后，免费链首条变为 bailian-qwen36-flash
+    assert chain[0]["channel"] == "bailian-qwen36-flash"
     assert all(c["api_key"] for c in chain), "转移链混入了无密钥渠道"
     names = [c["channel"] for c in chain]
     assert "bailian-qwen-plus" not in names, "无 key 的百炼不应进链"

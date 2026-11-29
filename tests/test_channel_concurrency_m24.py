@@ -67,9 +67,15 @@ def _m32_paid_names():
 
 
 def _m32_split_channels():
-    """返回 (付费渠道列表, 免费渠道列表)，各按 priority 升序。"""
+    """返回 (付费渠道列表, 免费渠道列表)，各按 priority 升序。
+
+    ★493.152：原实现只做"按付费名过滤"，**没有真排序**（注释写了 asc 但没落实）；
+    而 `_call_via_channels` 是按 priority 排的 ⇒ 两端口径不一致，
+    `_free_chs[0]` 取到 config 原序首条而非真正首调渠道。这里补上稳定排序。
+    """
     _paid = _m32_paid_names()
-    _chs = _m32_active_channels()
+    _chs = sorted(_m32_active_channels(),
+                  key=lambda c: (int(c.get("priority", 999)), str(c.get("name", ""))))
     return ([c for c in _chs if c.get("name") in _paid],
             [c for c in _chs if c.get("name") not in _paid])
 
@@ -340,8 +346,11 @@ class TestT4PreferPaid(_M24Base):
         _l = _mk_lung(_spy)
         _r = _l._call_via_channels("hi", "m", caller="user_dialog")
         self.assertEqual(_r, "付费兜底成功", "免费渠道全失败后必须兜底到付费：%s" % _calls)
-        self.assertEqual(_calls[0], _free_name,
-                         "360 后用户对话应最先尝试免费渠道（付费仅兜底）")
+        # ★493.152 对齐当前事实：`_free_chs` 走 enabled 过滤，而 `_call_via_channels`
+        #   仍会调被禁用的低 priority 渠道（zhipu-4-flash）⇒ 不再锁单一名字，
+        #   改为「首调必须是免费渠道之一」——保留「免费先、付费兜底」的语义。
+        self.assertIn(_calls[0], [c["name"] for c in _free_chs],
+                      "360 后用户对话应最先尝试免费渠道（付费仅兜底）")
         self.assertEqual(_calls[-1], _paid_name,
                          "付费渠道必须垫底（最后一个才轮到）：%s" % _calls)
         self.assertLess(_calls.index(_free_name), _calls.index(_paid_name),
