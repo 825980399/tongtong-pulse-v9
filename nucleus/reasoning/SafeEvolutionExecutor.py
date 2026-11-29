@@ -4397,6 +4397,9 @@ class SafeEvolutionExecutor:
                 "local_verified": _local_verified,     # :3472
                 "submitted_to_approval": _repaired,    # :4302 = _local_submitted + _submitted
                 "eligible_found": _local_fixable,      # 与本轮 local_eligible 同口径
+                # ★493.159 刀2：LLM 两段计数进漏斗（note() 的字段表 493.98 刀17 已支持）
+                "llm_attempted": int(m49398_llm_stats().get("attempted", 0)),
+                "llm_verified": int(m49398_llm_stats().get("verified", 0)),
             })
         except Exception as _e:
             silent_exc(_e, where="SafeEvolutionExecutor::463 漏斗留痕",
@@ -4420,6 +4423,9 @@ class SafeEvolutionExecutor:
             "submitted": _submitted,
             # ★PHASE12-P1-3：LLM 门禁拦截次数（可观测：省下了多少次无效调用）
             "llm_skipped_pending": _llm_skipped_pending,
+            # ★493.159 刀2：LLM 四段卡点可分辨（attempted=真发起调用、verified=验证通过）
+            "llm_attempted": int(m49398_llm_stats().get("attempted", 0)),
+            "llm_verified": int(m49398_llm_stats().get("verified", 0)),
             # ★PHASE13-P1-3：僵尸冷却隔离成效（长期为 0 说明已无可排队的僵尸）
             "cooldown_skipped": _cooldown_skipped,
             "cooldown_registered": _cooled_down,

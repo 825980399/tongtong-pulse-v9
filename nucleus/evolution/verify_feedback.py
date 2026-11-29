@@ -189,8 +189,26 @@ def map_verdict_to_entry(verdict: dict, entries: list) -> dict:
     if len(_hits) == 1:
         return {"state": "ok", "by": "file_type", "entry": _hits[0]}
     if len(_hits) > 1:
+        # ★493.159 刀1（P1）：ambiguous **列候选**（不再只报条数）。
+        #   350 回灌断点就在这里：`patch_llm_*` 走不到 `pool_` 前缀，
+        #   落到 (file, issue_type) 时同键多条 ⇒ 只打"命中 N 条"，
+        #   人工/后续逻辑无从裁决。这里把候选摊开（上限 10 条），
+        #   **state 仍是 ambiguous、仍不猜**（只让信息可见）。
+        _cands = []
+        for _e in _hits[:10]:
+            _cands.append({
+                "dedup_key": str(_e.get("dedup_key") or ""),
+                "patch_id": str(_e.get("patch_id") or _e.get("id") or ""),
+                "file": str(_e.get("file") or ""),
+                "issue_type": str(_e.get("issue_type") or ""),
+                "ts": (_e.get("generated_at") or _e.get("saved_at")
+                       or _e.get("applied_at") or _e.get("at")),
+            })
         return {"state": "ambiguous", "by": "file_type",
-                "why": "%s::%s 命中 %d 条（不猜）" % (_f, _t, len(_hits))}
+                "why": "%s::%s 命中 %d 条（不猜）" % (_f, _t, len(_hits)),
+                "candidates": _cands,
+                "candidates_total": len(_hits),
+                "candidates_truncated": len(_hits) > len(_cands)}
     # ★365裁决落地（事项1）：unmap 分两种，别再混成一句话——
     #   ① `file_absent`：池里连这个文件的条目都没有（补丁针对的问题**从未入池**）；
     #   ② `type_mismatch`：池里同文件有条目，但类型不同（两侧描述的**不是同一个问题**）。

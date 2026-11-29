@@ -3728,6 +3728,12 @@ class SelfInspector(SilentLogMixin):
         file_name = os.path.basename(file_path) if file_path else "未知文件"
 
         suggestions = {
+            # ★493.159 刀3：补 158 的 fallback 瑕疵（158 只加了检测器，没加建议模板）
+            "comparison_with_none": (
+                f"在 {file_name} 的 {method} 方法第{line}行附近，"
+                f"用 `== None` / `!= None` 比较 None（E711 反模式）。"
+                f"建议：改 `is None` / `is not None` —— 避免触发自定义 `__eq__` 的重载歧义。"
+            ),
             "silent_exception": (
                 f"在 {file_name} 的 {method} 方法第{line}行附近，"
                 f"存在静默异常捕获(except Exception: pass)。"
@@ -5396,7 +5402,8 @@ class SelfInspector(SilentLogMixin):
         """
         try:
             _src = textwrap.dedent(body or "")
-            _tree = ast.parse(_src)
+            # ★493.159 刀3 附带：补 filename=（158 漏传，被 m83 lint 捕获）
+            _tree = ast.parse(_src, filename=file_path or "<method>")
         except (SyntaxError, ValueError) as _e:  # 片段不可解析 ⇒ 本检测器静默跳过
             silent_exc(_e, where="self_inspector::_check_comparison_with_none.parse",
                        level="debug")
