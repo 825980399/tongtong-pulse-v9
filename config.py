@@ -2140,6 +2140,23 @@ REMOTE_API_CHANNELS = {
             "adapter": "openai_compatible",
             "max_concurrent": 2,
         },
+        {
+            # ★493.151（2026-11-29 小林提供）：天翼星辰 Xing4.1-Preview，中国电信官方 OpenAI 兼容。
+            #   ★小林确认 11 亿免费额度 ⇒ 按免费渠道接入，priority=9 免费档（不进 PAID_CHANNELS）。
+            #   补 4 个问题渠道（qianfan exhausted / bailian exhausted /
+            #   tokenhub auth_failed / scnet auth_failed）的可用量兜底。
+            #   api_key 铁律：走环境变量，不硬编码。
+            "name": "teleai-xing41-preview",
+            "model": "Xing4.1-Preview",
+            "quota_type": "permanent_free",
+            "quota_limit": 1100000000,
+            "api_url": "https://api-maas.teleai.com.cn/v1/chat/completions",
+            "api_key": os.environ.get("TELEAI_API_KEY", ""),
+            "priority": 9,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 2,
+        },
     ],
 
     # ── 渠道健康度参数（内存缓存，不持久化）──

@@ -110,7 +110,7 @@ ARTIFACT_SPECS: list[dict[str, Any]] = [
     {
         "id": "task_ledger",
         "glob": "data/evolution/task_ledger.json",
-        "producer_hint": "SafeEvolutionExecutor.task_ledger",
+        "producer_hint": "（无生产者：task_ledger 三写 API 当前 0 生产调用，观测面待接线）",
         "expect_consumer": True,
         "note": "任务态账本（O-A1）",
     },

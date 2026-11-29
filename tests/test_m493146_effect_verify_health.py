@@ -26,11 +26,12 @@ from nucleus.evolution import effect_verify_health as h
 def _mk_root(tmp: str, verdicts: dict, history: list) -> None:
     os.makedirs(os.path.join(tmp, "evolution"), exist_ok=True)
     os.makedirs(os.path.join(tmp, "patches"), exist_ok=True)
-    json.dump({"updated": time.time(), "verdicts": verdicts},
-              open(os.path.join(tmp, "evolution", "effect_verify.json"), "w",
-                   encoding="utf-8"), ensure_ascii=False)
-    json.dump(history, open(os.path.join(tmp, "patches", "patch_history.json"), "w",
-                            encoding="utf-8"), ensure_ascii=False)
+    with open(os.path.join(tmp, "evolution", "effect_verify.json"), "w",
+              encoding="utf-8") as _f:
+        json.dump({"updated": time.time(), "verdicts": verdicts}, _f, ensure_ascii=False)
+    with open(os.path.join(tmp, "patches", "patch_history.json"), "w",
+              encoding="utf-8") as _f:
+        json.dump(history, _f, ensure_ascii=False)
 
 
 class TestM493146EffectVerifyHealth(unittest.TestCase):
