@@ -18,7 +18,7 @@ import time
 from typing import Any
 
 from nucleus._silent_except import silent_exc
-from nucleus.const import LogLevel
+from nucleus.const import InferenceEngineEvent, LogLevel, SystemEvent
 from nucleus.evolution.DiffArchiver import DiffArchiver
 from nucleus.evolution.EvolutionDriver import EvolutionDriver
 from nucleus.evolution.LogAnalyzer import LogAnalyzer
@@ -279,6 +279,141 @@ class EvolutionLoop(SilentLogMixin):
         "description": ("description", "message", "msg", "detail"),
     }
 
+    #: ★493.162 刀3：L2-A 孤儿消费者的**动态白名单**（非静态发射，静态扫描看不见）。
+    _L2_ORPHAN_SKIP_EVENTS = frozenset({
+        SystemEvent.TIME_TICK,          # TimeCore._broadcast 动态广播（493.162 已修字典，留作兜底）
+        InferenceEngineEvent.EXECUTE,   # 任务表驱动，静态不可见
+    })
+    _L2_ORPHAN_SKIP_PREFIX = ("system.",)
+
+    def _discover_l2_protocol_issues(self, max_issues: int = 10) -> list[dict]:
+        """★493.162 刀3：从 `event_dictionary.json` 的 `orphan_consumer` 产 L2-A issue。
+
+        六要素齐（file/method/type/description/severity/evidence）才产出；
+        字典过期（`generated_at` 超 7 天）⇒ 直接跳过并告警，**不猜**。
+        """
+        import json as _json
+        import os as _os
+        import time as _t
+        _out: list[dict] = []
+        _root = _os.path.dirname(_os.path.dirname(_os.path.dirname(
+            _os.path.abspath(__file__))))
+        _p = _os.path.join(_root, "data", "contracts", "event_dictionary.json")
+        try:
+            with open(_p, encoding="utf-8") as _f:
+                _d = _json.load(_f)
+        except Exception as _e:
+            _module_logger.warning(f"[L2-A] 事件字典不可读，跳过本轮: {_e}")
+            return _out
+        _gen = str(_d.get("generated_at") or "")
+        try:
+            import datetime as _dt
+            _age_s = _t.time() - _dt.datetime.strptime(
+                _gen[:19], "%Y-%m-%dT%H:%M:%S").timestamp()
+            if _age_s > 7 * 86400:
+                _module_logger.warning(
+                    f"[L2-A] 事件字典过期 {_age_s / 86400:.1f} 天（{_gen}），跳过不猜")
+                return _out
+        except Exception as _e:
+            _module_logger.warning(f"[L2-A] 字典时间戳不可解析（{_gen}），跳过不猜: {_e}")
+            return _out
+
+        # ★493.162 返工刀1：`orphan_consumer` 是**纯字符串列表**（生成器写
+        #   `sorted(buckets["orphan_consumer"])`）。首交按 dict 行取 `_r.get("event")`
+        #   ⇒ `isinstance(_r, dict)` 恒 False ⇒ 一条都产不出（实测空转）。
+        #   正确口径：逐条事件名到 `events[ev]` 取记录（记录里才有 consumers/scheduled_by）。
+        _names = (_d.get("never_emitted_breakdown") or {}).get("orphan_consumer") or []
+        _events = _d.get("events") or {}
+        # ★返工刀1：EvolutionLoop **没有** `self.self_inspector` 属性（首交 hasattr 恒 False
+        #   ⇒ 索引恒空）；唯一实例入口是模块级 `get_self_inspector()`（与 discover_all_issues 一致）。
+        try:
+            from nucleus.self_inspector import get_self_inspector
+            _insp = get_self_inspector()
+        except Exception as _e:
+            _module_logger.warning(f"[L2-A] SelfInspector 不可用，跳过本轮（不猜路径）: {_e}")
+            return _out
+        if _insp is None:
+            _module_logger.warning("[L2-A] SelfInspector 为 None，跳过本轮（不猜路径）")
+            return _out
+
+        _method = "get_resonance_conditions"
+        _seen: set = set()
+        _no_file = 0          # 索引无该类 / 指向备份文档
+        _no_method = 0        # 类在索引里但没有 get_resonance_conditions ⇒ 六要素不齐
+        _hit_max = False
+        for _ev in _names:
+            _ev = str(_ev or "")
+            if not _ev or _ev in self._L2_ORPHAN_SKIP_EVENTS:
+                continue
+            if _ev.startswith(self._L2_ORPHAN_SKIP_PREFIX):
+                continue
+            _meta = _events.get(_ev) or {}
+            if not _meta:
+                continue
+            if _meta.get("scheduled_by"):
+                continue
+            _cons = _meta.get("consumers") or []
+            if not _cons:
+                continue
+            for _c in _cons:
+                # ★返工刀1：走 `_lookup_class_in_project`（懒构建 + 双检锁缓存），
+                #   不要直接 `_build_project_class_index()`——那会每轮全仓重建索引。
+                try:
+                    _info = _insp._lookup_class_in_project(str(_c))
+                except Exception as _e:
+                    _module_logger.warning(f"[L2-A] 类索引查询失败（{_c}）: {_e}")
+                    _info = None
+                _file = (_info or {}).get("file_path") or ""
+                _norm = _file.replace("\\", "/")
+                _bn = _norm.rsplit("/", 1)[-1]
+                # ★返工刀1：备份副本 / 文档一律跳过（宁可少产，不准 issue 指向 .bak）。
+                #   实测：同名类「先到先得」，PulseController 曾指到
+                #   docs/台账/历史备份归档/.bak_batch347_PulseController.py。
+                if (not _file or "docs" in _norm.split("/")
+                        or "历史备份归档" in _norm
+                        or _bn.startswith(".bak") or _bn.endswith(".bak")):
+                    _no_file += 1
+                    continue
+                _ln = 0
+                for _m in (_info or {}).get("methods") or []:
+                    if _m.get("name") == _method:
+                        _ln = int(_m.get("line_number") or 0)
+                        break
+                if _ln <= 0:
+                    _no_method += 1
+                    continue
+                _key = (_file, _method, _ev)
+                if _key in _seen:
+                    continue
+                _seen.add(_key)
+                _out.append({
+                    "file": _file,
+                    "method": _method,
+                    "type": "l2_orphan_consumer",
+                    "organ": str(_c),
+                    "line": _ln,
+                    "description": (f"[L2-A] {_c} 订阅了 `{_ev}` 但全仓无发射方"
+                                    f"（孤儿消费者，可能已死订阅）"),
+                    "severity": "medium",
+                    "evidence": {"event": _ev, "consumers": list(_cons),
+                                 "generated_at": _gen},
+                    "source": "l2_protocol",
+                })
+                if len(_out) >= max_issues:
+                    _hit_max = True
+                    break
+            if _hit_max:
+                break
+
+        _msg = (f"[L2-A] 孤儿消费者 {len(_out)} 条（severity=medium，进半自动池）"
+                f"｜跳过：无可用文件 {_no_file} 条 / 缺方法 {_no_method} 条"
+                + ("｜已达上限 %d" % max_issues if _hit_max else ""))
+        if _out:
+            _module_logger.info(_msg)
+        else:
+            _module_logger.warning(_msg + "｜本轮零产出，请核对字典与类索引")
+        return _out
+
     @classmethod
     def _normalize_issue(cls, raw: dict) -> dict:
         """把任意来源的 issue 归一化为下游契约 {file,type,organ,method,line,description}。"""
@@ -391,6 +526,16 @@ class EvolutionLoop(SilentLogMixin):
             # self_inspector 不可用时静默降级（不因问题源失败而中断进化循环）
             _module_logger.debug(
                 f"[自主进化] self_inspector 问题源不可用: {_insp_err}")
+        # ★493.162 刀3：L2-A 孤儿消费者源（六要素齐才产，只告警不自动修）
+        try:
+            _l2_issues = self._discover_l2_protocol_issues(max_issues=10)
+            if _l2_issues:
+                all_issues.extend(_l2_issues)
+                _module_logger.info(
+                    f"[L2-A] 孤儿消费者 %d 条（severity=medium，进半自动池）",
+                    len(_l2_issues))
+        except Exception as _l2_e:
+            _module_logger.debug(f"[L2-A] 源不可用（已忽略）: {_l2_e}")
         # ★T3：归一化必须在去重之前，否则去重键会用到错误的字段名。
         all_issues = [self._normalize_issue(_i) for _i in all_issues
                       if isinstance(_i, dict)]

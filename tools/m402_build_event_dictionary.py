@@ -74,6 +74,10 @@ _EMIT_EVENT_POS = {
     "emit_event": 0,
     "publish": 0,
     "emit": 0,
+    # ★493.162 刀1：`_emit_consent(event_type, payload, priority)` 的第 0 参是事件
+    #   （`PatchManager.py:85` 定义；`:4639` PROPOSE / `:5000` DECIDE 调用）。
+    #   不补这条 ⇒ consent.propose / consent.decide 必被判 orphan（假孤儿）。
+    "_emit_consent": 0,
 }
 
 #: 器官名形态：`core.emit("耳朵", Event.X)` 的第一实参是**器官**不是事件。
@@ -285,10 +289,38 @@ def _event_arg_index(func) -> int:
     return _EMIT_EVENT_POS.get(attr or "", 0)
 
 
+#: ★493.162 刀1：`from X import Y as Z` 的**别名**收集表。
+#:   根因：`_emit_consent(_CE405p.PROPOSE, ...)`（PatchManager:4639）解出 ref 是
+#:   `_CE405p.PROPOSE`，而 `ref_to_value` 键是 `ConsentEvent.PROPOSE` ⇒ 映射失败
+#:   ⇒ producers 为空 ⇒ consent.propose/decide 被判 orphan（假孤儿）。
+_IMPORT_ALIASES = {}
+
+
+def _collect_import_aliases(tree) -> None:
+    """收集一个模块的 `import ... as ...` 别名（供 _const_ref 归一）。
+
+    ★493.162 返工刀4：**每次调用先清空**。原实现只 `setdefault` 从不清空，
+    别名表会在 os.walk 的文件间累积 ⇒ 若 A 文件 `import const as _c`、
+    B 文件 `import config as _c`，B 的 `_c.X` 会被解成 `const.X`（结果依赖遍历顺序）。
+    实测当前仓库 ref 命中冲突别名 0 次（改前/改后字典一致），但必须堵住。
+    """
+    _IMPORT_ALIASES.clear()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom):
+            for a in n.names:
+                if a.asname and a.name:
+                    _IMPORT_ALIASES.setdefault(a.asname, a.name)
+        elif isinstance(n, ast.Import):
+            for a in n.names:
+                if a.asname and a.name:
+                    _IMPORT_ALIASES.setdefault(a.asname, a.name.split(".")[-1])
+
+
 def _const_ref(node) -> str | None:
     """把 `Event.X` / `HeartEvent.BEAT` 还原成 (类, 名) 字符串键。"""
     if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-        return "%s.%s" % (node.value.id, node.attr)
+        _cls = _IMPORT_ALIASES.get(node.value.id, node.value.id)
+        return "%s.%s" % (_cls, node.attr)
     return None
 
 
@@ -322,6 +354,7 @@ def scan_emits(root: str) -> dict:
         tree = _parse_cached(root, rel, fp)
         if tree is None:
             continue
+        _collect_import_aliases(tree)   # ★493.162：先收别名再扫 emit
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
@@ -349,6 +382,15 @@ def scan_emits(root: str) -> dict:
                 if payload_node is None and len(node.args) > pidx:
                     payload_node = node.args[pidx]
 
+            # ★493.162 刀1（续）：**dict 字面量承载事件**形态
+            #   `field.publish({"event_type": SystemEvent.TIME_TICK, ...})`
+            #   （TimeCore._broadcast:305）—— 事件在 dict 的 event_type 键里，
+            #   不在实参位置 ⇒ `_const_ref(arg)` 看不到 ⇒ time.tick 假孤儿。
+            if isinstance(arg, ast.Dict):
+                for _dk, _dv in zip(arg.keys, arg.values):
+                    if isinstance(_dk, ast.Constant) and str(_dk.value) in _KW_EVENT:
+                        arg = _dv
+                        break
             ref = _const_ref(arg)
             literal = None
             if isinstance(arg, ast.Constant) and isinstance(arg.value, str):

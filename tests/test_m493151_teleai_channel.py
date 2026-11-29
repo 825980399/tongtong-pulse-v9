@@ -48,9 +48,21 @@ class TestM493151TeleaiChannel(unittest.TestCase):
             self.assertIn(_k, _c, f"缺字段 {_k}")
 
     def test_02_api_key_from_env_not_hardcoded(self):
-        _c = _by_name("teleai-xing41-preview")
-        self.assertEqual(_c["api_key"], os.environ.get("TELEAI_API_KEY", ""))
-        self.assertNotIn("sk-", str(_c["api_key"]))
+        """★493.162 返工刀3：改判**源码文本**。
+
+        原断言「运行时 `_c["api_key"]` 不含 sk-」在宿主注入真 key 时必红——
+        运行时值有前缀是正常的，它证明不了「没有硬编码」。
+        真正的硬编码是源码里写死字面量 ⇒ 与 152 的 test_03 同口径看 config.py 文本。
+        """
+        with open(os.path.join(_ROOT, "config.py"), encoding="utf-8") as _f:
+            _src = _f.read()
+        _i = _src.find('"name": "teleai-xing41-preview"')
+        self.assertGreater(_i, 0, "源码里找不到天翼渠道")
+        _j = _src.find('"name": "', _i + 10)
+        _blk = _src[_i:_j if _j > 0 else _i + 2000]
+        self.assertIn('os.environ.get("TELEAI_API_KEY"', _blk,
+                      "api_key 行未从 TELEAI_API_KEY 读取（疑似硬编码）")
+        self.assertNotIn('"api_key": "sk-', _blk, "api_key 出现明文 sk- 字面量")
 
     def test_03_not_in_paid_channels(self):
         """★任务书修订（2026-11-29）：天翼有 11 亿免费额度 ⇒ 免费渠道，**不进** PAID_CHANNELS。"""

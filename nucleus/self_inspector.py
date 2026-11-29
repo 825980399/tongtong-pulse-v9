@@ -2030,14 +2030,21 @@ class SelfInspector(SilentLogMixin):
             if not os.path.isdir(project_root) and os.path.isdir(_fallback_root):
                 project_root = _fallback_root
 
+            # ★493.162：补 `docs` / `_archive` —— 实测 `docs/台账/历史备份归档/`
+            #   下有 `.bak_batch347_PulseController.py`，原逻辑会把它当成
+            #   `PulseController` 的**唯一**归属文件（先到先得），导致下游
+            #   L2-A 孤儿消费者的 issue 指向备份路径。`_archive/` 同理。
             _skip_dirs = {"__pycache__", ".git", "venv", ".venv", "node_modules",
                           "logs", "data", "backups", "models", ".idea", ".vscode",
-                          "dist", "build", ".pytest_cache", "tmp"}
+                          "dist", "build", ".pytest_cache", "tmp",
+                          "docs", "_archive"}
             for _dirpath, _dirnames, _filenames in os.walk(project_root):
                 _dirnames[:] = [d for d in _dirnames if d not in _skip_dirs
                                 and not d.startswith(".")]
                 for _fn in _filenames:
-                    if not _fn.endswith(".py") or _fn.startswith("_"):
+                    # ★493.162：`.bak_*` / `~$*` 这类备份副本也不许进索引
+                    if (not _fn.endswith(".py") or _fn.startswith("_")
+                            or _fn.startswith(".") or _fn.startswith("~$")):
                         continue
                     _fp = os.path.join(_dirpath, _fn)
                     try:

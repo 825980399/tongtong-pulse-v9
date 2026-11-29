@@ -272,13 +272,20 @@ class TestNeverEmitted(unittest.TestCase):
             self.assertIn("契约断裂", e["never_reason"])
 
     def test_43_consent_is_a_real_break(self):
-        """★实证样本：PulseConsent 声称"承接提议与决策"，但全库没人发这两个事件。"""
+        """★493.162 口径更新：consent.propose/decide 曾是**假孤儿** ——
+        `_emit_consent` 未进发射名单 + `from ... import ConsentEvent as _CE405p`
+        别名未被识别，producer 解不出 ⇒ 误判死信。162 刀1 修好后已不再判死信。
+        本用例改为守「不得回退成死信」（回退即红）。
+        """
         d = _dict()
         for v in ("consent.propose", "consent.decide"):
             e = d["events"][v]
-            self.assertTrue(e["never_emitted"], "%s 应零发射" % v)
+            self.assertFalse(e["never_emitted"],
+                             "%s 不应再被判零发射（162 已修 producer 识别）" % v)
             self.assertIn("PulseConsent", e["consumers"])
-            self.assertEqual(e["never_bucket"], "orphan_consumer")
+            self.assertTrue(e["producers"],
+                            "%s 必须有 producer（PatchManager._emit_consent）" % v)
+            self.assertIn("PatchManager", "".join(e["producers"]))
 
     def test_44_test_only_is_empty_here(self):
         """★票面要求三类里的「仅测试发」在本项目是空集。

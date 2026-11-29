@@ -40,6 +40,9 @@ _KEY_ENVS = (
     "ARK_API_KEY_NEW", "QIANFAN_API_KEY", "SCNET_API_KEY", "TOKENHUB_API_KEY",
     # tokenhub 的 api_key 表达式是「两个名字都认」⇒ 两个都必须清
     "TENCENT_TOKENHUB_API_KEY",
+    # ★493.162 返工刀3：151 新渠道天翼星辰（priority 9）的变量，名单漏了它
+    #   ⇒ 宿主设了真 key，子进程继承 ⇒ test_01「无密钥时全空」假失败。
+    "TELEAI_API_KEY",
 )
 
 _PROBE = r'''
