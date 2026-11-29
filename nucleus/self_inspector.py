@@ -869,6 +869,8 @@ class SelfInspector(SilentLogMixin):
             "mutable_default": "medium",
             "hardcoded_abs_path": "medium",
             "print_debug": "low",
+            # ★493.158：E711 反模式（== None / != None）⇒ medium，进候选成可修
+            "comparison_with_none": "medium",
         }
         # ★Kimi 设计参考借鉴（§6.3）：问题类型 → 具体失败场景映射
         # 「不给失败场景的审查没有行动价值」——每条发现必须说明什么输入/时序下会导致什么后果。
@@ -5009,6 +5011,8 @@ class SelfInspector(SilentLogMixin):
                 self._check_mutable_default(body, file_path, organ_name, method_name, start_line, all_issues)
                 self._check_hardcoded_abs_path(body, file_path, organ_name, method_name, start_line, all_issues)
                 self._check_print_debug(body, file_path, organ_name, method_name, start_line, all_issues)
+                # ★493.158 刀1：E711 反模式检测（== None / != None）
+                self._check_comparison_with_none(body, file_path, organ_name, method_name, start_line, all_issues)
         # ★374刀6（D2）第二道：出口按 **(file, 行号, 类型, 签名)** 去重。
         #   签名取描述文本（检测器用命中的代码构造它，同一处代码两次命中逐字相同）；
         #   **不含 method**——外层方法名与嵌套函数名正是重复计数唯一的区别。
@@ -5378,6 +5382,59 @@ class SelfInspector(SilentLogMixin):
                     "description": "_on_status_request 未统一调用 self.get_stats()，可能存在重复代码",
                     "suggestion": suggestion,
                 })
+    def _check_comparison_with_none(self, body: str, file_path: str, organ: str,
+                                    method: str, start_line: int, issues: list):
+        """★493.158 刀1：检测 `x == None` / `x != None`（E711 反模式）。
+
+        约束（与修复药方 `SafeEvolutionExecutor.py:7660-7666` 的「可修形态」严格对齐）：
+          · **只报正向**：左侧 `Name`/`Attribute`，右侧 `Constant(None)`。
+            反向 `None == x` **不报** —— 修复正则只匹配正向，报了也修不了。
+          · **跳过** 左侧是 `Call` / `Subscript` / `BoolOp` 等 —— 这些可能重载 `__eq__`
+            （numpy/pandas/SQLAlchemy 的 `col == None` 返回表达式对象），
+            改 `is None` 会改坏语义，不可机械判定。
+          · 链式比较（`a == None == b`）不报（`len(ops) != 1`）。
+        """
+        try:
+            _src = textwrap.dedent(body or "")
+            _tree = ast.parse(_src)
+        except (SyntaxError, ValueError) as _e:  # 片段不可解析 ⇒ 本检测器静默跳过
+            silent_exc(_e, where="self_inspector::_check_comparison_with_none.parse",
+                       level="debug")
+            return
+        for _node in ast.walk(_tree):
+            if not isinstance(_node, ast.Compare):
+                continue
+            if len(_node.ops) != 1 or len(_node.comparators) != 1:
+                continue
+            if not isinstance(_node.ops[0], (ast.Eq, ast.NotEq)):
+                continue
+            _left = _node.left
+            _right = _node.comparators[0]
+            # 只认正向：x == None / x != None
+            if not (isinstance(_right, ast.Constant) and _right.value is None):
+                continue
+            if not isinstance(_left, (ast.Name, ast.Attribute)):
+                continue
+            _op = "==" if isinstance(_node.ops[0], ast.Eq) else "!="
+            _line = start_line + int(getattr(_node, "lineno", 1)) - 1
+            try:
+                _txt = f"{ast.unparse(_left)} {_op} None"
+            except Exception as _e_txt:  # noqa: BLE001
+                silent_exc(_e_txt, where="self_inspector::_check_comparison_with_none.unparse",
+                           level="debug")
+                _txt = f"<expr> {_op} None"
+            issues.append({
+                "file": file_path,
+                "organ": organ,
+                "method": method,
+                "line": _line,
+                "type": "comparison_with_none",
+                "description": (f"用 `{_txt}` 比较 None（E711 反模式，"
+                                f"应改 `is None` / `is not None`）"),
+                "suggestion": self._generate_fix_suggestion(
+                    "comparison_with_none", file_path, method, _line),
+            })
+
     def _check_bare_except(self, body: str, file_path: str, organ: str, method: str, start_line: int, issues: list):
         """检测裸 except: 语句"""
         pattern = re.compile(r'^\s*except\s*:')
