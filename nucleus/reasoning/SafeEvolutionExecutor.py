@@ -3589,10 +3589,18 @@ class SafeEvolutionExecutor:
         if bool(getattr(_cfg463, "ENABLE_M463_REPRO_PRIORITY", True)):
             try:
                 from nucleus.evolution import cooldown_policy as _m463_cp
+                # ★493.153 刀1（P1）：排序必须与 :3632 的判定同口径。
+                #   原实现只把 `_local_fixable_types`（13 类）当 priority=0，
+                #   而 493.141 刀4 加进 `_M493141_EXTRA_CODE_FIXABLE` 的
+                #   `periodic_task_no_reentry` 不在其中 ⇒ 它排到 priority=2/9，
+                #   被 `_process_count` 切片切掉 ⇒ processed 里永远没有它
+                #   ⇒ `local_eligible` 恒 0（就是洞鉴说的"入口断"）。
+                _m493153_sort_types = (
+                    set(_local_fixable_types) | set(_M493141_EXTRA_CODE_FIXABLE))
                 _sorted_issues = sorted(
                     _unique_issues,
                     key=lambda _x: _m463_cp.priority(
-                        _x, local_fixable_types=_local_fixable_types)
+                        _x, local_fixable_types=_m493153_sort_types)
                     if isinstance(_x, dict) else 99)
             except Exception as _e:
                 silent_exc(_e, where="SafeEvolutionExecutor::463 排序",

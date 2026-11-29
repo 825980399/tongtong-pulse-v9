@@ -4609,6 +4609,28 @@ class PatchManager:
             f"[补丁入队] {patch.get('id','')[:16]} {patch.get('file','')}:"
             f"{patch.get('method','')} trust={patch.get('trust_score','?')} "
             f"src={patch.get('repair_source','?')}")
+        # ★493.153 刀2（P1，方案 A）：**回读确认条目真的留在 pending 里**。
+        #   机制：`_save_patch_list` 内部会走 `_m280_converge_pending`
+        #   （`:7798`），它会把「284刀5 结构缺陷」条目**从 data 里剔掉**再写盘。
+        #   于是 `save_pending_patch` 写盘成功、`return True`，但 pending 里没有这条
+        #   ⇒ 调用方（149 已改的 `save 成功才审批`）拿到 True 去 approve
+        #   ⇒ `approve_patch_by_id` 返回 `not_found=True / blocked=status_write_not_found`
+        #   ⇒ 这就是 77 条历史账「八闸 8/8 过、死在 status_write」的死因。
+        #   这里回读一次：条目没留下 ⇒ 视为 save 失败（返回 False），
+        #   调用方就不会去 approve，断链从源头消失。
+        try:
+            _m493153_chk = self._load_patch_list(self._pending_file)
+            _m493153_pid = str(patch.get("id") or "")
+            if _m493153_pid and not any(
+                    str(_x.get("id") or "") == _m493153_pid
+                    for _x in (_m493153_chk or []) if isinstance(_x, dict)):
+                _module_logger.warning(
+                    "[493.153] 入队后被收敛清理（未留在 pending）⇒ 视为 save 失败: %s",
+                    _m493153_pid[:32])
+                return False
+        except Exception as _e493153:
+            silent_exc(_e493153, where="PatchManager::save_pending_patch 493153 回读确认",
+                       level="warning")
         # ★405刀3：入队 = 一次"重大变更提议" ⇒ 发 ConsentEvent.PROPOSE。
         #   位置刻意放在 `_save_patch_list` **之后**：只有真落了盘才算提议成立，
         #   入队被拒/写盘失败的路径不该让共同决策那边看到幽灵提议。
