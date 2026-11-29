@@ -7,6 +7,7 @@
 本测试以真实文件为准，逻辑与任务书验收一致（≥5 条非 gold 入当日复核）。
 """
 import os
+import re
 import sys
 import json
 
@@ -59,15 +60,15 @@ def test_dao1_gold_control_adds_reference():
 def test_dao6_no_hardcoded_api_keys():
     """刀6（安全）：config.py 中不得再含硬编码的 ark / modelscope Key **明文值**。
 
-    注：注释里写 `ark-d2daf5cb-...` / `ms-ccd9cbd3-...`（带省略号）属说明，不误伤；
-    真正风险是字符串值 `"ark-d2daf5cb-...完整串"` / `"ms-ccd9cbd3-...完整串"` 出现。
+    注：注释里带省略号的前缀属说明，不误伤；本测试用正则只匹配
+    `ark-/ms-` + 完整 UUID 形态的字符串值，不把任何真实凭据写进代码。
     """
     import config
     _cfg = open(os.path.join(_ROOT, "config.py"), encoding="utf-8").read()
     # 仅检查「作为字符串值的完整明文」缺失
-    assert '"ark-d2daf5cb-f321-4e42-9eca-ff533b0f5de3-a1b40"' not in _cfg, \
+    assert not re.search(r'"ark-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-', _cfg), \
         "config.py 仍硬编码 ark Key 明文值"
-    assert '"ms-ccd9cbd3-14f2-4a0c-8c65-5abc3ef39c14"' not in _cfg, \
+    assert not re.search(r'"ms-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-', _cfg), \
         "config.py 仍硬编码 modelscope Key 明文值"
     # 相关渠道的 api_key 实际取值不得含明文（必须来自环境变量）
     _chs = {c["name"]: c for c in config.REMOTE_API_CHANNELS["default_channels"]}

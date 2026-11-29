@@ -10,6 +10,7 @@
 ★纪律：写面全部 tmp 隔离；只读生产文件用显式路径。
 """
 import json
+import re
 import os
 import time
 
@@ -470,7 +471,7 @@ def test_dao7_modelscope_channels():
     _cfg = open(os.path.join(os.path.dirname(__file__), "..", "config.py"),
                 encoding="utf-8").read()
     # 仅检查完整明文值缺失（注释里 `ms-ccd9cbd3-...` 带省略号不误伤）
-    assert '"ms-ccd9cbd3-14f2-4a0c-8c65-5abc3ef39c14"' not in _cfg, \
+    assert not re.search(r'"ms-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-', _cfg), \
         "config.py 仍含硬编码 modelscope Key 明文值（刀6 未改回环境变量）"
     assert _c["api_url"] == "https://api-inference.modelscope.cn/v1/chat/completions"
     assert _c["enabled"] is True
