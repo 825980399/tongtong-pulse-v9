@@ -454,6 +454,7 @@ class ReproductionEthicsEvent:
     ETHICS_RESULT = "reproduction.ethics_result"
 class QICAEvent:
     """QICA心智模型相关事件"""
+    # @deprecated 生产路径已改 classify_internal 内部直调（PulseSemanticComprehension:369-371），本事件不再使用
     CLASSIFY = "qica.classify"
     CLASSIFY_RESULT = "qica.classify_result"
 class EthicsEvent:

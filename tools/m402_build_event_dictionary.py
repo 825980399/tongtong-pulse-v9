@@ -935,8 +935,10 @@ def build_dictionary(root: str, *, max_payload_samples: int = 12) -> dict:
     #     deprecated       有废弃线索（注释 / 同义事件已在发）
     never = [v for v, r in events.items() if r["never_emitted"]]
     buckets = {"orphan_consumer": [], "wildcard_only": [], "deprecated": [],
-               "reserved": [], "test_only": [], "inbound_only": []}
+               "reserved": [], "test_only": [], "inbound_only": [],
+               "dynamic_unresolved": []}
     why = {}
+    _dep_by_comment: set = set()      # ★166：由 const.py 注释判据归入 deprecated 的事件
     for v in never:
         if events[v]["test_emit_count"] > 0:
             buckets["test_only"].append(v)
@@ -954,6 +956,7 @@ def build_dictionary(root: str, *, max_payload_samples: int = 12) -> dict:
         if any(h in ctx for h in _DEPRECATED_HINTS) and not (
                 _mv and _mv[0] == "broken_route"):
             buckets["deprecated"].append(v)
+            _dep_by_comment.add(v)
             why[v] = "const.py 定义处注释含废弃线索"
             continue
         norm = re.sub(r"^(?:controller|system|organ)\.", "", v)
@@ -998,13 +1001,43 @@ def build_dictionary(root: str, *, max_payload_samples: int = 12) -> dict:
             why[v] = ("★入站接口：%s 的 `on_pulse` 有 dispatch 分支（全仓无发射）⇒ "
                       "外部入口/悬空接口待裁定，**不是**契约断裂"
                       % "、".join(inbound[v][:2]))
-    _inb_cands = _collect_inbound_candidates(root, buckets["inbound_only"], inbound)
+    # ★493.166 刀1/刀3：**切分前的入站全集快照**。
+    #   = `orphan_consumer ∩ inbound` + 已被注释判据归入 deprecated 的入站事件
+    #   （qica.classify 走 const.py 的 `不再使用` 注释）。实测 13 条。
+    #   ❗不能直接用 `sorted(inbound)`：`inbound` 是全仓 `on_pulse` 接收声明全集（131 条），
+    #   其中只有「零发射」的这一小撮才是本批对象，直接遍历会引 118 条噪声。
+    _inb_all = sorted(set(buckets["inbound_only"])
+                      | {v for v in _dep_by_comment if v in inbound})
+    _inb_cands = _collect_inbound_candidates(root, _inb_all, inbound)
+
+    # ★493.166 刀1：**dynamic 三拆** —— 候选里出现 `return event_type` 的，说明
+    #   发射源已定位（跨函数返回动作 dict）但静态不可解 ⇒ 检测能力债，不是入站契约。
+    for _v in list(buckets["inbound_only"]):
+        _dyn_hit = [c for c in (_inb_cands.get(_v) or []) if "return event_type" in c]
+        if _dyn_hit:
+            buckets["inbound_only"].remove(_v)
+            buckets["dynamic_unresolved"].append(_v)
+            why[_v] = ("★动态发射源已定位（%s）但静态不可解 ⇒ 检测能力债，"
+                       "**不是**入站契约" % _dyn_hit[0])
+    # 反向校验（硬）：只在**真实项目根**构建时生效（fixture 根没有 controller 事件，
+    #   不该被这条守卫卡住）；不满足直接中止构建，不许静默降级。
+    # ★事件字符串门禁：事件名必须引用 const 枚举，不写裸点分字面量（gate: event-string）
+    from nucleus.const import ControllerEvent as _CtrlEv
+    _dyn_expect = {_CtrlEv.LAUNCH_APP, _CtrlEv.LIST_DIRECTORY, _CtrlEv.READ_FILE}
+    if os.path.abspath(root) == os.path.abspath(_ROOT) \
+            and (len(buckets["dynamic_unresolved"]) != 3
+                 or set(buckets["dynamic_unresolved"]) != _dyn_expect):
+        raise SystemExit(
+            "dynamic_unresolved 计数不符: 期望 3 实际 %d（%s）"
+            % (len(buckets["dynamic_unresolved"]),
+               sorted(buckets["dynamic_unresolved"])))
 
     for v in never:
         events[v]["never_reason"] = why.get(v, "")
         events[v]["never_bucket"] = next(
-            (b for b in ("test_only", "deprecated", "inbound_only", "orphan_consumer",
-                         "wildcard_only", "reserved") if v in buckets[b]), "reserved")
+            (b for b in ("test_only", "deprecated", "dynamic_unresolved", "inbound_only",
+                         "orphan_consumer", "wildcard_only", "reserved")
+             if v in buckets[b]), "reserved")
 
     # 重复值分组
     dups = {}
@@ -1051,29 +1084,40 @@ def build_dictionary(root: str, *, max_payload_samples: int = 12) -> dict:
         "never_emitted_breakdown": {
             "counts": {k: len(x) for k, x in buckets.items()},
             "note": ("票面三类中的「仅测试发」在本项目为空集（tests 只用虚构事件名）；"
-                     "改按诊断价值分五类：orphan_consumer 才是契约断裂（刀2 死信输入），"
-                     "inbound_only 是「器官 on_pulse 显式 dispatch 接收、但全仓无发射」的"
-                     "入站接口事件 ⇒ 外部入口/悬空接口待裁定，**不是**已修复"),
+                     "按诊断价值分六类，三段口径："
+                     "① orphan_consumer = 有精确订阅、零发射、也无入站声明 ⇒ **契约断裂**；"
+                     "② dynamic_unresolved = 动态发射源已定位（函数 return event_type）"
+                     "但静态不可解 ⇒ **检测能力债**；"
+                     "③ inbound_only = 只有 `on_pulse` 接收声明、全仓无发射 ⇒ **入站契约**"
+                     "（外部入口待裁定，**不是**已修复）；"
+                     "deprecated = 契约冗余 / 已有废弃线索"),
             "test_only": sorted(buckets["test_only"]),
             "deprecated": sorted(buckets["deprecated"]),
             "orphan_consumer": sorted(buckets["orphan_consumer"]),
+            "dynamic_unresolved": sorted(buckets["dynamic_unresolved"]),
             "inbound_only": sorted(buckets["inbound_only"]),
             "wildcard_only": sorted(buckets["wildcard_only"]),
             "reserved": sorted(buckets["reserved"]),
         },
-        # ★493.164 刀1/刀2：入站接口事件的证据（dispatch 位置 + 机械候选生产方）
+        # ★493.164 刀1/刀2 / ★493.166 刀3：入站全集证据（13 条，含 kind 三分）
         "inbound_evidence": {
-            "note": ("items 里的每个事件都满足：某器官 `on_pulse` 有 "
-                     "`if event_type == X` 的 dispatch 分支（接收声明），而全仓无任何 "
-                     "emit 调用。语义是**外部入口/悬空接口**，不是'已修复'，也不计入"
-                     "契约断裂。candidates 只给机械同名方法证据（`def X` / `def X_*` /"
-                     "`def _X` / `def on_X`），空列表 = 无候选，需人判。"),
+            "note": ("items 覆盖**切分前的 13 条**入站全集（9 inbound_contract + "
+                     "3 dynamic_unresolved + 1 deprecated），每条都满足：某器官 "
+                     "`on_pulse` 有 `if event_type == X` 的 dispatch 分支（接收声明），"
+                     "而全仓无任何 emit 调用。`kind` 是所在桶的反查值："
+                     "dynamic_unresolved=检测能力债，inbound_contract=入站契约，"
+                     "deprecated=已废弃。candidates 只给机械同名方法证据，空列表 = 无候选。"),
             "files_scanned": _inb_stats.get("files_scanned", 0),
             "parse_skip": _inb_stats.get("parse_skip", []),
             "unresolved": _inb_stats.get("unresolved", []),
             "items": {_ev: {"dispatch": inbound[_ev],
-                            "candidates": _inb_cands.get(_ev, [])}
-                      for _ev in sorted(buckets["inbound_only"])},
+                            "candidates": _inb_cands.get(_ev, []),
+                            "kind": {"inbound_only": "inbound_contract",
+                                     "dynamic_unresolved": "dynamic_unresolved",
+                                     "deprecated": "deprecated"}.get(
+                                         events[_ev]["never_bucket"],
+                                         "inbound_contract")}
+                      for _ev in _inb_all},
         },
         "duplicates": {
             "reuse_by_registry": reuse,
@@ -1147,6 +1191,8 @@ def main(argv=None) -> int:
         print("  从未发射        : %d" % t["never_emitted"])
         _bc = d["never_emitted_breakdown"]["counts"]
         print("     契约断裂(有精确订阅却零发射) : %d" % _bc.get("orphan_consumer", 0))
+        print("     动态不可解(检测能力债)      : %d" % _bc.get("dynamic_unresolved", 0))
+        print("     入站契约(外部入口待裁定)    : %d" % _bc.get("inbound_only", 0))
         print("     仅通配订阅                  : %d" % _bc.get("wildcard_only", 0))
         print("     预留未接线(无订阅)          : %d" % _bc.get("reserved", 0))
         print("     废弃未清                    : %d" % _bc.get("deprecated", 0))

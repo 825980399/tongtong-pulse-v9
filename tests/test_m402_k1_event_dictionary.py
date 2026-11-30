@@ -243,7 +243,7 @@ class TestNeverEmitted(unittest.TestCase):
         d = _dict()
         b = d["never_emitted_breakdown"]
         names = ("test_only", "deprecated", "orphan_consumer", "inbound_only",
-                 "wildcard_only", "reserved")
+                 "dynamic_unresolved", "wildcard_only", "reserved")
         union = []
         for n in names:
             self.assertIn(n, b)
@@ -251,6 +251,7 @@ class TestNeverEmitted(unittest.TestCase):
         self.assertEqual(len(union), len(set(union)), "桶之间不得重复")
         self.assertEqual(set(union), set(d["never_emitted_breakdown"]["orphan_consumer"])
                          | set(b["inbound_only"])
+                         | set(b["dynamic_unresolved"])
                          | set(b["wildcard_only"]) | set(b["deprecated"])
                          | set(b["reserved"]) | set(b["test_only"]))
         never_from_events = {v for v, e in d["events"].items() if e["never_emitted"]}
