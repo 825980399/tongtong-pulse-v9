@@ -4156,6 +4156,28 @@ class PulseMetricsCollector(BasePulseOrgan):
                            where="PulseMetricsCollector::snapshot::m4_front",
                            level="warning")
                 _sub["m4_front"] = {"error": type(_e_m9m).__name__}
+            # ★493.165.1 刀2：沙箱词表自检锚点（判据唯一源在 sandbox_limits）
+            try:
+                from nucleus.security.sandbox_limits import check_ethics_keyword_table as _kw165
+                _sub["sandbox"] = {"keyword_table": _kw165()}
+            except Exception as _e_kw165:
+                silent_exc(_e_kw165,
+                           where="PulseMetricsCollector::snapshot::sandbox_kw",
+                           level="warning")
+                _sub["sandbox"] = {"keyword_table": {"ok": False, "reason": "probe_error"}}
+            # ★493.165.1 刀2：皮肤规则来源锚点（PulseSkin 写、本处只读）
+            try:
+                from nucleus.security.sandbox_limits import get_skin_rules_source as _sk165
+                _sk_src = _sk165()
+                _sub["skin"] = {
+                    "rules_source": _sk_src.get("dangerous") or "",
+                    "suspicious_source": _sk_src.get("suspicious") or "",
+                }
+            except Exception as _e_sk165:
+                silent_exc(_e_sk165,
+                           where="PulseMetricsCollector::snapshot::skin_rules",
+                           level="warning")
+                _sub["skin"] = {"rules_source": {"error": type(_e_sk165).__name__}}
             snapshot["subsystems"] = _sub
 
         # ★493.126 刀3：内稳态块（只观测，异常不得影响快照组装）

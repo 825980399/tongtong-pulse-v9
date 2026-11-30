@@ -649,27 +649,63 @@ def execute_code_in_subprocess(
 
 
 def check_ethics_keyword_table() -> dict:
-    """★493.129 刀32：启动自检 —— 检测 SandboxCore 依赖的伦理词表是否为空。
+    """★493.129 刀32 / ★493.165.1 刀1：伦理词表自检 —— **全仓唯一判据源**。
 
-    只读：**不修改 config，不改 SandboxCore**（红线）。返回
-    ``{"ok": bool, "count": int, "reason": str}``。
+    判据（与 165 的 SandboxCore 同源，只此一处实现）：
+      · 长度 `>= 14`；
+      · 且必须包含「暴力」（防"只剩其它 13 个词"的静默缩水）。
 
-    ★493.131 刀2 已挂载至 `main.py` 启动段（`framework.start()` 之前，红线特批只增不减）。
-    自检失败/异常均不阻塞启动：异常被 except 吃掉并 silent_exc(debug)，词表异常仅 WARNING。
+    只读：**不修改 config，不改 SandboxCore 的判定逻辑**（SandboxCore 只调用本函数）。
+    返回 ``{"ok": bool, "count": int, "reason": str}``。
+    失败/异常均不抛：异常走 silent_exc(warning) 并返回 ``ok=False``。
     """
     try:
         import config as _c
         _kw = (_c.ETHICS_CONFIG or {}).get("forbidden_keywords") or []
-        _n = len(list(_kw))
+        _kw_list = list(_kw)
+        _n = len(_kw_list)
         if _n == 0:
             return {"ok": False, "count": 0,
                     "reason": "keyword_table_unavailable"}
         if _n < 14:
-            return {"ok": False, "count": _n, "reason": "keyword_table_shrunk"}
+            return {"ok": False, "count": _n,
+                    "reason": "keyword_table_shrunk"}
+        if "暴力" not in _kw_list:
+            return {"ok": False, "count": _n,
+                    "reason": "keyword_table_invalid"}
         return {"ok": True, "count": _n, "reason": ""}
     except Exception as _e_chk:
         # 自检自身失败也要可见（cw2 要求不静默吞）
-        from nucleus._silent_except import silent_exc as _se_chk
-        _se_chk(_e_chk, where="sandbox_limits::ethics_probe 493129", level="warning")
+        silent_exc(_e_chk, where="sandbox_limits::ethics_probe 493129", level="warning")
         return {"ok": False, "count": 0,
                 "reason": "probe_error:%s" % type(_e_chk).__name__}
+
+
+#: ★493.165.1 刀1：皮肤规则来源的模块级状态（health 锚点 `subsystems.skin` 的数据源）。
+#:   为什么放这里：`PulseMetricsCollector` 只 import 安全模块做只读探测，拿不到器官实例；
+#:   `PulseSkin` 写入、快照读取，中间用本模块做唯一交接点。
+_SKIN_RULES_SOURCE = {"dangerous": "", "suspicious": "", "ts": 0.0}
+_SKIN_RULES_LOCK = threading.Lock()
+
+
+def set_skin_rules_source(dangerous: str, suspicious: str) -> None:
+    """★493.165.1：写入皮肤规则来源（健康锚点的**唯一数据源**）。
+
+    Args:
+        dangerous: `config` / `fallback_default` / `fallback`
+        suspicious: 同上
+    持锁写，`ts` 记写入时刻；任何异常不外抛（调用方是器官装配路径）。
+    """
+    with _SKIN_RULES_LOCK:
+        _SKIN_RULES_SOURCE["dangerous"] = str(dangerous or "")
+        _SKIN_RULES_SOURCE["suspicious"] = str(suspicious or "")
+        _SKIN_RULES_SOURCE["ts"] = time.time()
+
+
+def get_skin_rules_source() -> dict:
+    """★493.165.1：读取皮肤规则来源（健康锚点的**唯一数据源**）。
+
+    持锁读并**返回副本** —— 调用方改返回值不会影响内部状态。
+    """
+    with _SKIN_RULES_LOCK:
+        return dict(_SKIN_RULES_SOURCE)

@@ -47,6 +47,12 @@ class PulseSkin(BasePulseOrgan):
     def __init__(self, organ_name: str = "皮肤"):
         super().__init__(organ_name)
 
+        # ★493.165 刀2：来源字段**先置初值**，杜绝"正常分支从未赋值 ⇒ get_stats 时
+        #   AttributeError"（原实现只有 except 分支设 `_dangerous_patterns_source`）。
+        self._dangerous_patterns_source = ""
+        self._suspicious_patterns_source = ""
+        self._degrade_warned = False
+
         # 从config加载皮肤安全配置
         self._load_skin_config()
 
@@ -55,10 +61,19 @@ class PulseSkin(BasePulseOrgan):
         self._blocked_count = 0
         self.sandbox_core = None
     def _load_skin_config(self):
-        """从config加载皮肤安全配置，失败时使用兜底值"""
+        """从config加载皮肤安全配置，失败时使用兜底值。
+
+        ★493.165 刀2：**正常分支也标来源** ——
+          · config 里有该键 ⇒ `"config"`
+          · config 里没有该键、用的内联默认表 ⇒ `"fallback_default"`
+          · 读取异常 ⇒ `"fallback"`（493.129 P1-4 既有口径）
+        降级信号通过 `get_stats()` 与一次性 WARNING 可见（health 落点见交付报告）。
+        """
         try:
             import config
             cfg = getattr(config, 'SKIN_CONFIG', {})
+            _has_danger = "dangerous_patterns" in cfg
+            _has_susp = "suspicious_patterns" in cfg
             self._dangerous_patterns = cfg.get("dangerous_patterns", [
                 "rm -rf", "del /f", "format c:", "DROP TABLE",
                 "os.system", "subprocess.call", "eval(", "exec(",
@@ -68,6 +83,8 @@ class PulseSkin(BasePulseOrgan):
                 "open(", "file.write", "socket.", "requests.post",
                 "shutil.rmtree", "os.remove", "os.unlink",
             ])
+            self._dangerous_patterns_source = "config" if _has_danger else "fallback_default"
+            self._suspicious_patterns_source = "config" if _has_susp else "fallback_default"
         except Exception as e:
             # ★493.129 P1-4：配置失败回落硬编码模式表，升级可见 + 标来源
             self._log(LogLevel.WARNING, f"[PulseSkin] 配置加载失败，模式表回落硬编码: {type(e).__name__}: {e}")
@@ -82,6 +99,33 @@ class PulseSkin(BasePulseOrgan):
                 "open(", "file.write", "socket.", "requests.post",
                 "shutil.rmtree", "os.remove", "os.unlink",
             ]
+        self._warn_degrade_once()
+        # ★493.165.1 刀3：把来源上报为**模块级状态**，供 health 快照只读消费
+        #   （`subsystems.skin.rules_source`）。延迟 import，避免模块级依赖环。
+        try:
+            from nucleus.security.sandbox_limits import set_skin_rules_source
+            set_skin_rules_source(self._dangerous_patterns_source,
+                                  self._suspicious_patterns_source)
+        except Exception as _e_src165:
+            self._log(LogLevel.WARNING,
+                      f"[PulseSkin] 规则来源上报失败: "
+                      f"{type(_e_src165).__name__}: {_e_src165}")
+
+    def _warn_degrade_once(self) -> None:
+        """★493.165 刀2：来源非 `config` 时告警一次（`_degrade_warned` 去重）。
+
+        只告警一次，避免每轮刷屏；正常（config）来源零噪音。
+        """
+        if self._degrade_warned:
+            return
+        if (self._dangerous_patterns_source == "config"
+                and self._suspicious_patterns_source == "config"):
+            return
+        self._degrade_warned = True
+        self._log(LogLevel.WARNING,
+                  f"[PulseSkin] 模式表非 config 来源（降级可见）: "
+                  f"dangerous={self._dangerous_patterns_source} "
+                  f"suspicious={self._suspicious_patterns_source}")
 
     def set_sandbox_core(self, core):
         self.sandbox_core = core
@@ -191,6 +235,9 @@ class PulseSkin(BasePulseOrgan):
             "review_count": self._review_count,
             "blocked_count": self._blocked_count,
             "dangerous_patterns": len(self._dangerous_patterns),
+            # ★493.165 刀2：来源可见（config / fallback_default / fallback）
+            "dangerous_patterns_source": self._dangerous_patterns_source,
+            "suspicious_patterns_source": self._suspicious_patterns_source,
             "is_running": self.is_running,
         }
 

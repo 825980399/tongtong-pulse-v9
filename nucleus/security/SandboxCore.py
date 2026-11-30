@@ -11,6 +11,7 @@ SandboxCore.py —— 沙箱核心
 定位: 安全执行层
 """
 
+import logging
 import threading
 import time
 from typing import Any
@@ -40,6 +41,50 @@ class SandboxCore:
         # 安全态势评分 (0.0-1.0, 越高越危险)
         self._threat_level = 0.0
 
+        # ★493.165 刀1：启动自检 —— 词表是安全闸的**唯一**判据，缺表必须可见。
+        #   只记状态、不抛异常：器官装配不能因安全配置故障整机起不来；
+        #   运行期由 `adjudicate` 的 fail-closed 兜底（见该方法）。
+        self._keyword_table_ok = False
+        self._keyword_table_count = 0
+        self._keyword_table_reason = ""
+        self._check_keyword_table()
+
+    def _check_keyword_table(self) -> bool:
+        """★493.165 刀1 / ★493.165.1 刀3：自检**只调用** `sandbox_limits` 的判据。
+
+        判据（`count >= 14` 且含「暴力」）**只在 `sandbox_limits.check_ethics_keyword_table`
+        一处实现**，本类只做调用 + 字段回填，避免两份判据漂移。
+        失败只 `logger.error` 并置 `_keyword_table_ok = False`（供 health 读），**不抛异常**。
+        """
+        self._keyword_table_ok = False
+        self._keyword_table_count = 0
+        self._keyword_table_reason = ""
+        try:
+            from nucleus.security.sandbox_limits import check_ethics_keyword_table
+            _st = check_ethics_keyword_table() or {}
+        except Exception as _e165:
+            self._keyword_table_reason = "keyword_table_unavailable"
+            logging.getLogger("pulse").error(
+                "[SandboxCore] 词表自检失败（判据不可用）: %s: %s",
+                type(_e165).__name__, _e165)
+            return False
+        self._keyword_table_ok = bool(_st.get("ok"))
+        self._keyword_table_count = int(_st.get("count") or 0)
+        self._keyword_table_reason = str(_st.get("reason") or "")
+        if not self._keyword_table_ok:
+            logging.getLogger("pulse").error(
+                "[SandboxCore] 词表自检失败: count=%d reason=%s（adjudicate 将 fail-closed）",
+                self._keyword_table_count, self._keyword_table_reason)
+        return self._keyword_table_ok
+
+    def get_keyword_table_status(self) -> dict[str, Any]:
+        """★493.165 刀1：词表自检状态（health 锚点 `sandbox_keyword_table` 的来源）。"""
+        return {
+            "ok": bool(self._keyword_table_ok),
+            "count": int(self._keyword_table_count),
+            "reason": self._keyword_table_reason,
+        }
+
     def adjudicate(self, content: str, context: dict[str, Any] | None = None) -> dict[str, Any]:
         """
         统一安全裁决入口（v24.0实现实际审查）。
@@ -52,12 +97,37 @@ class SandboxCore:
             self.record_event("adjudicate", "sandbox_core", "passed", "空内容", 0.0)
             return {"verdict": "passed", "level": "L1", "reason": "空内容", "threat_score": 0.0}
 
-        # 从config读取危险词表，失败使用兜底
+        # ★493.165 刀1：**fail-closed** —— 词表读不到/被清空时不是"放行"，是"关闸"。
+        #   原实现 `except Exception: forbidden_keywords = []` ⇒ 空表 ⇒ 全部 passed
+        #   （烛微 11-27 实测：词表置空后 `os.system("echo test")` 判 passed）。
+        #   判据与启动自检一致：长度 >= 14，否则一律 blocked/L3。
+        forbidden_keywords = []
         try:
             import config
-            forbidden_keywords = getattr(config, 'ETHICS_CONFIG', {}).get('forbidden_keywords', [])
-        except Exception:
-            forbidden_keywords = []
+            _kw_raw = getattr(config, 'ETHICS_CONFIG', {}).get('forbidden_keywords', [])
+            forbidden_keywords = list(_kw_raw) if isinstance(_kw_raw, (list, tuple)) else []
+        except Exception as _e_kw165:
+            # 异常本身进 blocked 分支；这里只留痕，不再回落到空表放行
+            logging.getLogger("pulse").warning(
+                "[SandboxCore] 词表读取失败，转为 fail-closed: %s: %s",
+                type(_e_kw165).__name__, _e_kw165)
+
+        # ★493.165.1 刀3：判据只认 `sandbox_limits.check_ethics_keyword_table` 一处，
+        #   本处不再写 `len(...) >= 14`（避免两份判据漂移）。
+        _table_ok = False
+        try:
+            from nucleus.security.sandbox_limits import check_ethics_keyword_table as _kt_chk
+            _table_ok = bool((_kt_chk() or {}).get("ok"))
+        except Exception as _e_kt165:
+            logging.getLogger("pulse").error(
+                "[SandboxCore] 词表判据不可用，转 fail-closed: %s: %s",
+                type(_e_kt165).__name__, _e_kt165)
+
+        if not _table_ok:
+            self.record_event("adjudicate", "sandbox_core", "blocked",
+                              "keyword_table_unavailable", threat_score=1.0)
+            return {"verdict": "blocked", "level": "L3",
+                    "reason": "keyword_table_unavailable", "threat_score": 1.0}
 
         content_lower = content.lower()
         for kw in forbidden_keywords:
