@@ -324,6 +324,69 @@ def _const_ref(node) -> str | None:
     return None
 
 
+def _const_ref_multi(node) -> list:
+    """★493.163 刀1：右值 → 事件引用列表（只有常量引用/三元两侧才算）。
+
+    `PulseProprioception:415` 的真实形态是**三元**：
+        `_ev = SystemEvent.DEVICE_ATTACHED if _on else SystemEvent.DEVICE_DETACHED`
+        `self._emit(_ev, {...})`
+    两侧都是常量引用 ⇒ 两条事件都记 producer；`ast.Name`/`ast.Call`/`ast.Subscript`
+    一律返回空（只追 1 层，不跨函数、不猜下标）。
+    """
+    if isinstance(node, ast.IfExp):
+        _out = []
+        for _side in (node.body, node.orelse):
+            _r = _const_ref(_side)
+            if _r:
+                _out.append(_r)
+        return _out
+    _r = _const_ref(node)
+    return [_r] if _r else []
+
+
+def _collect_scope_assigns(func_node) -> dict:
+    """★493.163 刀1：收集**单个函数作用域**内的 `name -> 右值节点`。
+
+    - 只记 `ast.Name` 单目标（`a, b = ...` / 属性赋值不记）；
+    - 不下钻嵌套函数/类/lambda（作用域隔离，函数退出即失效）；
+    - 同函数多次赋值以**最后一次**为准（后写覆盖前写）。
+    """
+    _tbl: dict = {}
+    _stack = list(func_node.body)
+    while _stack:
+        _n = _stack.pop()
+        if isinstance(_n, (ast.FunctionDef, ast.AsyncFunctionDef,
+                           ast.ClassDef, ast.Lambda)):
+            continue
+        if isinstance(_n, ast.Assign) and len(_n.targets) == 1 \
+                and isinstance(_n.targets[0], ast.Name):
+            _tbl[_n.targets[0].id] = _n.value
+        _stack.extend(ast.iter_child_nodes(_n))
+    return _tbl
+
+
+def _iter_calls_with_scope(tree):
+    """★493.163 刀1：DFS 产出 `(call_node, 当前函数赋值表)`。
+
+    模块级调用拿到空表；进入函数换成该函数的表；嵌套函数各用各的表
+    （这样「函数 A 赋值、函数 B 使用」天然不会串）。
+    """
+    _out = []
+
+    def _walk(node, tbl):
+        for _ch in ast.iter_child_nodes(node):
+            if isinstance(_ch, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                _walk(_ch, _collect_scope_assigns(_ch))
+                continue
+            if isinstance(_ch, ast.Call):
+                _out.append((_ch, tbl))
+            _walk(_ch, tbl)
+
+    _walk(tree, {})
+    return _out
+
+
+
 def _dict_keys(node) -> list | None:
     if isinstance(node, ast.Dict):
         out = []
@@ -355,7 +418,8 @@ def scan_emits(root: str) -> dict:
         if tree is None:
             continue
         _collect_import_aliases(tree)   # ★493.162：先收别名再扫 emit
-        for node in ast.walk(tree):
+        # ★493.163 刀1：改带作用域的遍历 —— 每个 Call 自带其所在函数的赋值表
+        for node, _scope_tbl in _iter_calls_with_scope(tree):
             if not isinstance(node, ast.Call):
                 continue
             attr = getattr(node.func, "attr", None)
@@ -391,23 +455,34 @@ def scan_emits(root: str) -> dict:
                     if isinstance(_dk, ast.Constant) and str(_dk.value) in _KW_EVENT:
                         arg = _dv
                         break
-            ref = _const_ref(arg)
+            # ★493.163 刀1：**同函数局部变量承载**形态
+            #   `_ev = SystemEvent.DEVICE_ATTACHED if _on else SystemEvent.DEVICE_DETACHED`
+            #   `self._emit(_ev, {...})`（PulseProprioception:415-416）
+            #   只追 1 层：右值仍是 Name / Call / Subscript ⇒ 不追，照旧计入 unknown。
+            _refs: list = []
             literal = None
             if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                 literal = arg.value
-            elif ref is None:
-                unknown["dynamic_event(%s)" % type(arg).__name__] += 1
-                continue
-            key = ("REF", ref) if ref else ("LIT", literal)
+            else:
+                _r = _const_ref(arg)
+                if _r is not None:
+                    _refs = [_r]
+                elif isinstance(arg, ast.Name) and arg.id in _scope_tbl:
+                    _refs = _const_ref_multi(_scope_tbl[arg.id])
+                if not _refs and not literal:
+                    unknown["dynamic_event(%s)" % type(arg).__name__] += 1
+                    continue
+            _keys_list = [("LIT", literal)] if literal else [("REF", _r) for _r in _refs]
 
             keys = _dict_keys(payload_node) if payload_node is not None else None
-            if payload_node is not None and keys is None \
-                    and not isinstance(payload_node, ast.Constant):
-                out[key]["dynamic_payload"] += 1
-            out[key]["producers"].append(rel)
-            out[key]["sites"] += 1
-            if keys:
-                out[key]["payload_keys"].extend(keys)
+            for key in _keys_list:
+                if payload_node is not None and keys is None \
+                        and not isinstance(payload_node, ast.Constant):
+                    out[key]["dynamic_payload"] += 1
+                out[key]["producers"].append(rel)
+                out[key]["sites"] += 1
+                if keys:
+                    out[key]["payload_keys"].extend(keys)
     return {"by_key": out, "unknown": unknown}
 
 
