@@ -96,14 +96,15 @@ class TestM493163DynamicProducer(unittest.TestCase):
     # ---------- 刀3-④ ----------
     @unittest.skipUnless(os.path.exists(_DICT), "字典未生成（gitignored），跳过")
     def test_05_real_orphans_not_swallowed(self):
-        """9 条真 orphan 必须仍在 orphan 列表里（防误消）。"""
+        """9 条真 orphan 不得凭空消失（★493.164 起它们分账到 inbound_only）。"""
         with io.open(_DICT, encoding="utf-8") as _f:
-            _o = set(json.load(_f)["never_emitted_breakdown"]["orphan_consumer"])
+            _nb = json.load(_f)["never_emitted_breakdown"]
+        _kept = set(_nb["orphan_consumer"]) | set(_nb.get("inbound_only") or [])
         for _ev in ("device.allocate", "eyes.search", "hands.execute",
                     "heart.task.register", "persona.query", "persona.update",
                     "sensor.camera.frame", "system.health_check",
                     "system.start_service"):
-            self.assertIn(_ev, _o, f"真 orphan 被误消: {_ev}")
+            self.assertIn(_ev, _kept, f"真 orphan 被误消: {_ev}")
 
 
 if __name__ == "__main__":

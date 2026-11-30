@@ -242,7 +242,7 @@ class TestNeverEmitted(unittest.TestCase):
         """各桶必须互斥且并集 == never 全集（不漏不重）。"""
         d = _dict()
         b = d["never_emitted_breakdown"]
-        names = ("test_only", "deprecated", "orphan_consumer",
+        names = ("test_only", "deprecated", "orphan_consumer", "inbound_only",
                  "wildcard_only", "reserved")
         union = []
         for n in names:
@@ -250,6 +250,7 @@ class TestNeverEmitted(unittest.TestCase):
             union.extend(b[n])
         self.assertEqual(len(union), len(set(union)), "桶之间不得重复")
         self.assertEqual(set(union), set(d["never_emitted_breakdown"]["orphan_consumer"])
+                         | set(b["inbound_only"])
                          | set(b["wildcard_only"]) | set(b["deprecated"])
                          | set(b["reserved"]) | set(b["test_only"]))
         never_from_events = {v for v, e in d["events"].items() if e["never_emitted"]}
@@ -343,8 +344,11 @@ class TestScheduleChannel(unittest.TestCase):
         e = d["events"]["eyes.search"]
         self.assertEqual(e["manual_verdict"], "broken_route")
         self.assertTrue(e["never_emitted"], "eyes.search 确实零发射")
-        self.assertEqual(e["never_bucket"], "orphan_consumer",
-                         "不得因注释误读而改判")
+        # ★493.164：eyes.search 有 `on_pulse` dispatch 分支 ⇒ 分账到 inbound_only；
+        #   本用例守的是「不得被注释启发式改判成 deprecated」，两种桶都可接受。
+        self.assertIn(e["never_bucket"], ("orphan_consumer", "inbound_only"),
+                      "不得因注释误读而改判")
+        self.assertNotEqual(e["never_bucket"], "deprecated")
 
     def test_74_near_comment_stops_at_class_boundary(self):
         """上一个类的注释不得污染下一个类的常量。"""

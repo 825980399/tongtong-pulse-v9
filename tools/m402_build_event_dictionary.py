@@ -349,9 +349,9 @@ def _collect_scope_assigns(func_node) -> dict:
 
     - 只记 `ast.Name` 单目标（`a, b = ...` / 属性赋值不记）；
     - 不下钻嵌套函数/类/lambda（作用域隔离，函数退出即失效）；
-    - 同函数多次赋值以**最后一次**为准（后写覆盖前写）。
+    - 同函数多次赋值以**最后一次**为准（按源码 `(lineno, col_offset)` 升序重放）。
     """
-    _tbl: dict = {}
+    _rows = []
     _stack = list(func_node.body)
     while _stack:
         _n = _stack.pop()
@@ -360,9 +360,14 @@ def _collect_scope_assigns(func_node) -> dict:
             continue
         if isinstance(_n, ast.Assign) and len(_n.targets) == 1 \
                 and isinstance(_n.targets[0], ast.Name):
-            _tbl[_n.targets[0].id] = _n.value
+            _rows.append((_n.lineno, _n.col_offset,
+                          _n.targets[0].id, _n.value))
         _stack.extend(ast.iter_child_nodes(_n))
-    return _tbl
+    # ★493.164 刀3：原实现直接用 `_stack.pop()` 的遍历顺序写入，那是**后序**
+    #   （与源码顺序相反），注释声称的「后赋值覆盖前写」实际是**反向覆盖** ——
+    #   同函数里 `if/else` 各赋一次 `_ev` 时会取错分支。改为按源码顺序升序重放。
+    _rows.sort(key=lambda _r: (_r[0], _r[1]))
+    return {_name: _val for _, _, _name, _val in _rows}
 
 
 def _iter_calls_with_scope(tree):
@@ -596,6 +601,165 @@ def _organ_of_class(tree, fn) -> str | None:
     return None
 
 
+# ============================ 3.5) 入站接口事件 ============================
+
+def _iter_ifs_in_scope(func_node):
+    """产出函数体内（**不递归**进嵌套 def/lambda/class）的全部 `ast.If`。"""
+    _out = []
+    _stack = list(func_node.body)
+    while _stack:
+        _n = _stack.pop()
+        if isinstance(_n, (ast.FunctionDef, ast.AsyncFunctionDef,
+                           ast.ClassDef, ast.Lambda)):
+            continue
+        if isinstance(_n, ast.If):
+            _out.append(_n)
+        _stack.extend(ast.iter_child_nodes(_n))
+    return _out
+
+
+def _collect_inbound_events(root: str, stats: dict | None = None) -> dict:
+    """★493.164 刀1：器官 `on_pulse` 的 dispatch 分支 = 入站接口事件（接收声明）。
+
+    判据全部机械，不认任何事件名白名单：
+      · 函数名**恰为** `on_pulse`（本批不认 `on_event`/`handle_event` 等别名）；
+      · 不递归进嵌套 `FunctionDef`/`Lambda`/`ClassDef`；
+      · `if <Name "event_type"> == <comparator>`（`elif` 是嵌套 If，天然覆盖）；
+      · comparator：`ast.Attribute` → 用 `nucleus/const.py` 真实常量表解析成事件值；
+        字符串字面量直接用；其余（Name/Call/Subscript）记入 `stats["unresolved"]`
+        （带 `file:line`），**不猜**。
+
+    Returns:
+        {事件值: ["rel:lineno", ...]}（同一事件多处 dispatch 证据全收）
+    """
+    if stats is None:
+        stats = {}
+    stats.setdefault("parse_skip", [])
+    stats.setdefault("unresolved", [])
+    stats.setdefault("files_scanned", 0)
+    try:
+        _refmap = {"%s.%s" % (_e["class"], _e["name"]): _e["value"]
+                   for _e in collect_constants(root)["entries"] if _e["value"]}
+    except Exception as _e:
+        # 常量表拿不到 ⇒ 只能认字符串字面量，Attribute 一律进 unresolved（不猜）
+        silent_exc(_e, where="m402._collect_inbound_events:const_table", level="warning")
+        _refmap = {}
+    out: dict = {}
+    for rel, fp in iter_py(root):
+        tree = _parse_cached(root, rel, fp)
+        if tree is None:
+            stats["parse_skip"].append(rel)
+            continue
+        stats["files_scanned"] += 1
+        _collect_import_aliases(tree)
+        for _fn in ast.walk(tree):
+            if not isinstance(_fn, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                    or _fn.name != "on_pulse":
+                continue
+            for _if in _iter_ifs_in_scope(_fn):
+                _t = _if.test
+                if not (isinstance(_t, ast.Compare)
+                        and isinstance(_t.left, ast.Name)
+                        and _t.left.id == "event_type"):
+                    continue
+                for _cmp, _op in zip(_t.comparators, _t.ops):
+                    if not isinstance(_op, ast.Eq):
+                        continue
+                    _val = None
+                    if isinstance(_cmp, ast.Constant) and isinstance(_cmp.value, str):
+                        _val = _cmp.value
+                    else:
+                        _ref = _const_ref(_cmp)
+                        if _ref is not None:
+                            _val = _refmap.get(_ref)
+                    if not _val:
+                        stats["unresolved"].append("%s:%d" % (rel, _if.lineno))
+                        continue
+                    _sites = out.setdefault(_val, [])
+                    _site = "%s:%d" % (rel, _if.lineno)
+                    if _site not in _sites:
+                        _sites.append(_site)
+    return {_k: sorted(_v) for _k, _v in sorted(out.items())}
+
+
+def _iter_returns_in_scope(func_node):
+    """产出函数体内（**不递归**进嵌套 def/lambda/class）的全部 `ast.Return`。"""
+    _out = []
+    _stack = list(func_node.body)
+    while _stack:
+        _n = _stack.pop()
+        if isinstance(_n, (ast.FunctionDef, ast.AsyncFunctionDef,
+                           ast.ClassDef, ast.Lambda)):
+            continue
+        if isinstance(_n, ast.Return):
+            _out.append(_n)
+        _stack.extend(ast.iter_child_nodes(_n))
+    return _out
+
+
+def _collect_inbound_candidates(root: str, events, dispatch: dict | None = None) -> dict:
+    """★493.164 刀2：给入站事件找**机械的候选生产方**（不做语义判断）。
+
+    三条机械规则（都不含事件名白名单）：
+      A. 全仓方法名 == 事件末段（`def allocate` ↔ `device.allocate`）；
+      B. 事件末段 `X` 的近名方法（`X_*` / `_X` / `on_X`），**只在该事件的 dispatch 文件内**
+         （避免 `search_web` 这类跨器官噪声）；
+      C. 某函数 `return {"event_type": X, ...}` —— 跨函数返回动作 dict 的**真实动态发射源**。
+
+    找不到 ⇒ `[]`（报告里判为外部入口，不许猜）。
+    """
+    _refmap = {}
+    try:
+        _refmap = {"%s.%s" % (_e["class"], _e["name"]): _e["value"]
+                   for _e in collect_constants(root)["entries"] if _e["value"]}
+    except Exception as _e:
+        silent_exc(_e, where="m402._collect_inbound_candidates:const_table", level="warning")
+    _want = set(events)
+    _exact: dict = {}          # 方法名 -> ["rel:line"]
+    _by_file: dict = {}        # rel -> {方法名: line}
+    _ret: dict = {}            # 事件 -> ["rel:line def X（return event_type）"]
+    for rel, fp in iter_py(root):
+        tree = _parse_cached(root, rel, fp)
+        if tree is None:
+            continue
+        _collect_import_aliases(tree)
+        for _fn in ast.walk(tree):
+            if not isinstance(_fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            _exact.setdefault(_fn.name, []).append("%s:%d" % (rel, _fn.lineno))
+            _by_file.setdefault(rel, {})[_fn.name] = _fn.lineno
+            for _r in _iter_returns_in_scope(_fn):
+                if not isinstance(_r.value, ast.Dict):
+                    continue
+                for _dk, _dv in zip(_r.value.keys, _r.value.values):
+                    if isinstance(_dk, ast.Constant) and _dk.value == "event_type":
+                        _ref = _const_ref(_dv)
+                        _val = _refmap.get(_ref) if _ref else None
+                        if _val in _want:
+                            _ret.setdefault(_val, []).append(
+                                "%s:%d def %s（return event_type）"
+                                % (rel, _fn.lineno, _fn.name))
+    out = {}
+    for _ev in sorted(_want):
+        _seg = _ev.rsplit(".", 1)[-1]
+        _dsp = (dispatch or {}).get(_ev) or [""]
+        _dsp_file = _dsp[0].rsplit(":", 1)[0]
+        _local = _by_file.get(_dsp_file) or {}
+        _hits = []
+        # 顺序即证据强度：同文件近名 → 同文件同名 → return event_type → 全仓同名
+        for _name, _ln in _local.items():
+            if _name != _seg and (_name.startswith(_seg + "_")
+                                  or _name.endswith("_" + _seg)
+                                  or _name == "on_" + _seg):
+                _hits.append("%s:%d def %s" % (_dsp_file, _ln, _name))
+        if _seg in _local:
+            _hits.append("%s:%d def %s" % (_dsp_file, _local[_seg], _seg))
+        _hits.extend(_ret.get(_ev, []))
+        _hits.extend(_exact.get(_seg, []))
+        out[_ev] = list(dict.fromkeys(_hits))[:8]
+    return out
+
+
 # ============================ 4) 组装 ============================
 
 _LIT_EVENT_RE = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$")
@@ -771,7 +935,7 @@ def build_dictionary(root: str, *, max_payload_samples: int = 12) -> dict:
     #     deprecated       有废弃线索（注释 / 同义事件已在发）
     never = [v for v, r in events.items() if r["never_emitted"]]
     buckets = {"orphan_consumer": [], "wildcard_only": [], "deprecated": [],
-               "reserved": [], "test_only": []}
+               "reserved": [], "test_only": [], "inbound_only": []}
     why = {}
     for v in never:
         if events[v]["test_emit_count"] > 0:
@@ -818,10 +982,28 @@ def build_dictionary(root: str, *, max_payload_samples: int = 12) -> dict:
         buckets["reserved"].append(v)
         why[v] = "既无发射也无订阅 ⇒ 预留或未接线"
 
+    # ★493.164 刀1：**入站接口事件分账**。
+    #   器官 `on_pulse` 里 `if event_type == <常量>` 的 dispatch 分支，就是该器官
+    #   "我是这个事件的接收方"的硬声明（比 EventBus 订阅表更直接，两者同源）。
+    #   这类事件零发射不是"本器官欠发"，而是**外部入口/悬空接口待裁定** ⇒ 单列，
+    #   不计入契约断裂。判据完全由 `_collect_inbound_events` 机械解析得出，无白名单。
+    _inb_stats: dict = {}
+    inbound = _collect_inbound_events(root, _inb_stats)
+    buckets["inbound_only"] = sorted(v for v in buckets["orphan_consumer"]
+                                     if v in inbound)
+    if buckets["inbound_only"]:
+        buckets["orphan_consumer"] = [v for v in buckets["orphan_consumer"]
+                                      if v not in inbound]
+        for v in buckets["inbound_only"]:
+            why[v] = ("★入站接口：%s 的 `on_pulse` 有 dispatch 分支（全仓无发射）⇒ "
+                      "外部入口/悬空接口待裁定，**不是**契约断裂"
+                      % "、".join(inbound[v][:2]))
+    _inb_cands = _collect_inbound_candidates(root, buckets["inbound_only"], inbound)
+
     for v in never:
         events[v]["never_reason"] = why.get(v, "")
         events[v]["never_bucket"] = next(
-            (b for b in ("test_only", "deprecated", "orphan_consumer",
+            (b for b in ("test_only", "deprecated", "inbound_only", "orphan_consumer",
                          "wildcard_only", "reserved") if v in buckets[b]), "reserved")
 
     # 重复值分组
@@ -869,12 +1051,29 @@ def build_dictionary(root: str, *, max_payload_samples: int = 12) -> dict:
         "never_emitted_breakdown": {
             "counts": {k: len(x) for k, x in buckets.items()},
             "note": ("票面三类中的「仅测试发」在本项目为空集（tests 只用虚构事件名）；"
-                     "改按诊断价值分四类，orphan_consumer 即契约断裂（刀2 死信输入）"),
+                     "改按诊断价值分五类：orphan_consumer 才是契约断裂（刀2 死信输入），"
+                     "inbound_only 是「器官 on_pulse 显式 dispatch 接收、但全仓无发射」的"
+                     "入站接口事件 ⇒ 外部入口/悬空接口待裁定，**不是**已修复"),
             "test_only": sorted(buckets["test_only"]),
             "deprecated": sorted(buckets["deprecated"]),
             "orphan_consumer": sorted(buckets["orphan_consumer"]),
+            "inbound_only": sorted(buckets["inbound_only"]),
             "wildcard_only": sorted(buckets["wildcard_only"]),
             "reserved": sorted(buckets["reserved"]),
+        },
+        # ★493.164 刀1/刀2：入站接口事件的证据（dispatch 位置 + 机械候选生产方）
+        "inbound_evidence": {
+            "note": ("items 里的每个事件都满足：某器官 `on_pulse` 有 "
+                     "`if event_type == X` 的 dispatch 分支（接收声明），而全仓无任何 "
+                     "emit 调用。语义是**外部入口/悬空接口**，不是'已修复'，也不计入"
+                     "契约断裂。candidates 只给机械同名方法证据（`def X` / `def X_*` /"
+                     "`def _X` / `def on_X`），空列表 = 无候选，需人判。"),
+            "files_scanned": _inb_stats.get("files_scanned", 0),
+            "parse_skip": _inb_stats.get("parse_skip", []),
+            "unresolved": _inb_stats.get("unresolved", []),
+            "items": {_ev: {"dispatch": inbound[_ev],
+                            "candidates": _inb_cands.get(_ev, [])}
+                      for _ev in sorted(buckets["inbound_only"])},
         },
         "duplicates": {
             "reuse_by_registry": reuse,
