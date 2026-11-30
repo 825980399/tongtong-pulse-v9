@@ -270,22 +270,6 @@
   "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）"
  },
  {
-  "path": "nucleus/diagnostics.py",
-  "qualname": "get_quality_score_v2",
-  "nth": 0,
-  "sha16": "c3bb9ca340627366",
-  "tname": "Exception",
-  "kind": "ret",
-  "has_log": true,
-  "has_reraise": false,
-  "lineno": 264,
-  "legacy_lineno": 264,
-  "match": "migrated(A5五元组)",
-  "scope": "prod",
-  "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）",
-  "note": "177批刀13 UP031 块体内字符串改写致指纹漂移，重锚（非新增静默except）"
- },
- {
   "path": "nucleus/llm/model_self_updater.py",
   "qualname": "check_for_updates",
   "nth": 0,
