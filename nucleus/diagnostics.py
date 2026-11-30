@@ -83,6 +83,7 @@ class FrameworkDiagnostics:
                     diagnosis["warnings"].append(f"系统负载偏高: CPU={field_stats.get('cpu_usage', 0):.1f}%, MEM={field_stats.get('mem_usage', 0):.1f}%")
 
             except Exception as e:
+                silent_exc(e, where="nucleus/diagnostics.py::get_full_diagnosis.85", level="debug")
                 diagnosis["issues"].append(f"无法获取脉冲统计: {e}")
 
         # 2. 知识演化健康度
@@ -110,6 +111,7 @@ class FrameworkDiagnostics:
                     diagnosis["warnings"].append("L3智慧节点较少，知识深度有待提升")
 
             except Exception as e:
+                silent_exc(e, where="nucleus/diagnostics.py::get_full_diagnosis.112", level="debug")
                 diagnosis["warnings"].append(f"无法获取知识统计: {e}")
 
         # 3. 器官健康度
@@ -132,6 +134,7 @@ class FrameworkDiagnostics:
                     diagnosis["overall_health"] = "critical"
 
             except Exception as e:
+                silent_exc(e, where="nucleus/diagnostics.py::get_full_diagnosis.134", level="debug")
                 diagnosis["warnings"].append(f"无法获取器官状态: {e}")
 
         # 4. 外部操作健康度
@@ -262,6 +265,7 @@ class FrameworkDiagnostics:
                 _m51_rec(_r)
             return _r
         except Exception as _e:      # 只读入口，异常不得冒泡
+            silent_exc(_e, where="nucleus/diagnostics.py::get_quality_score_v2.264", level="debug")
             return {"score": None, "dimensions": {}, "available": [],
                     "error": "{}: {}".format(type(_e).__name__, _e)}
 
@@ -329,6 +333,7 @@ class FrameworkDiagnostics:
                 if board_stats.get("active_entries", 0) == 0 and board_stats.get("total_entries", 0) > 0:
                     results["warnings"].append("洞察黑板无活跃条目（所有洞察已过期）")
             except Exception as e:
+                silent_exc(e, where="nucleus/diagnostics.py::get_extended_diagnosis.331", level="debug")
                 results["modules"]["insight_board"] = {"status": "error", "error": str(e)[:80]}
                 results["issues"].append(f"洞察黑板检查失败: {str(e)[:60]}")
         else:
@@ -346,6 +351,7 @@ class FrameworkDiagnostics:
                 if mem_count >= _mem_limit * 0.9:
                     results["warnings"].append(f"对话记忆库接近上限({mem_count}/{_mem_limit})")
             except Exception as e:
+                silent_exc(e, where="nucleus/diagnostics.py::get_extended_diagnosis.348", level="debug")
                 results["modules"]["conversation_memory"] = {"status": "error", "error": str(e)[:80]}
         else:
             results["modules"]["conversation_memory"] = {"status": "not_initialized"}
@@ -360,6 +366,7 @@ class FrameworkDiagnostics:
                     "types": deriver_stats.get("type_distribution", {}),
                 }
             except Exception as e:
+                silent_exc(e, where="nucleus/diagnostics.py::get_extended_diagnosis.362", level="debug")
                 results["modules"]["autonomous_deriver"] = {"status": "error", "error": str(e)[:80]}
         else:
             results["modules"]["autonomous_deriver"] = {"status": "not_injected"}
@@ -376,6 +383,7 @@ class FrameworkDiagnostics:
                     "progress": f"{understood}/{total} ({pct}%)",
                 }
             except Exception as e:
+                silent_exc(e, where="nucleus/diagnostics.py::get_extended_diagnosis.378", level="debug")
                 results["modules"]["code_understanding"] = {"status": "error", "error": str(e)[:80]}
         else:
             results["modules"]["code_understanding"] = {"status": "not_initialized"}
@@ -393,6 +401,7 @@ class FrameworkDiagnostics:
                 if len(active) > 5:
                     results["warnings"].append(f"存在{len(active)}对未解决的知识矛盾")
             except Exception as e:
+                silent_exc(e, where="nucleus/diagnostics.py::get_extended_diagnosis.395", level="debug")
                 results["modules"]["knowledge_verification"] = {"status": "error", "error": str(e)[:80]}
         else:
             results["modules"]["knowledge_verification"] = {"status": "not_initialized"}
@@ -415,6 +424,7 @@ class FrameworkDiagnostics:
                 else:
                     results["modules"]["active_learning_goal"] = {"status": "idle"}
             except Exception as e:
+                silent_exc(e, where="nucleus/diagnostics.py::get_extended_diagnosis.417", level="debug")
                 results["modules"]["active_learning_goal"] = {"status": "error", "error": str(e)[:80]}
         else:
             results["modules"]["active_learning_goal"] = {"status": "not_initialized"}
@@ -431,6 +441,7 @@ class FrameworkDiagnostics:
                 if exp_count >= _exp_limit * 0.9:
                     results["warnings"].append(f"搜索经验库接近上限({exp_count}/{_exp_limit})")
             except Exception as e:
+                silent_exc(e, where="nucleus/diagnostics.py::get_extended_diagnosis.433", level="debug")
                 results["modules"]["search_experience"] = {"status": "error", "error": str(e)[:80]}
         else:
             results["modules"]["search_experience"] = {"status": "not_initialized"}

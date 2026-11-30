@@ -55,7 +55,8 @@ def _get_logger():
     try:
         from nucleus.logger import get_module_logger
         return get_module_logger("self_inspector")
-    except Exception:
+    except Exception as _e170:
+        silent_exc(_e170, where="nucleus/self_inspector.py::_get_logger.58", level="debug")
         import logging
         return logging.getLogger("self_inspector")
 
@@ -346,7 +347,8 @@ def _body_loc_tick(kind: str, offset: float | None = None) -> None:
                 _BODY_LOC_ENABLED = bool(
                     getattr(_c, "SELF_INSPECTOR_LOG", {})
                     .get("aggregate_body_loc_log", True))
-            except Exception:
+            except Exception as _e170:
+                silent_exc(_e170, where="nucleus/self_inspector.py::_body_loc_tick.349", level="debug")
                 _BODY_LOC_ENABLED = True
         if not _BODY_LOC_ENABLED:
             return
@@ -1180,7 +1182,8 @@ class SelfInspector(SilentLogMixin):
 
         try:
             entries = sorted(os.listdir(root))
-        except PermissionError:
+        except PermissionError as _e170:
+            silent_exc(_e170, where="nucleus/self_inspector.py::_scan_directory.1181", level="debug")
             return result
 
         for entry in entries:
@@ -1198,7 +1201,8 @@ class SelfInspector(SilentLogMixin):
                 if ext in self._allowed_extensions:
                     try:
                         size = os.path.getsize(full_path)
-                    except Exception:
+                    except Exception as _e170:
+                        silent_exc(_e170, where="nucleus/self_inspector.py::_scan_directory.1199", level="debug")
                         size = 0
                     result["children"].append({
                         "name": entry,
@@ -1290,8 +1294,9 @@ class SelfInspector(SilentLogMixin):
 
             return result
 
-        except Exception:
+        except Exception as _e170:
             # 扫描失败时降级：尝试从config读取
+            silent_exc(_e170, where="nucleus/self_inspector.py::_get_organ_categories.1291", level="debug")
             try:
                 import config
                 return {
@@ -1305,7 +1310,8 @@ class SelfInspector(SilentLogMixin):
                     "遗传系统": getattr(config, 'ORGANS_GENETIC', []),
                     "核心支撑": getattr(config, 'ORGANS_CORE', []),
                 }
-            except Exception:
+            except Exception as _e170:
+                silent_exc(_e170, where="nucleus/self_inspector.py::_get_organ_categories.1306", level="debug")
                 return {}
     def _get_organ_count(self) -> int:
         """获取器官总数"""
@@ -1567,8 +1573,9 @@ class SelfInspector(SilentLogMixin):
                     return "\n".join(body_lines)
             return None
 
-        except Exception:
+        except Exception as _e170:
             # AST解析失败时，回退到旧的缩进检测方法
+            silent_exc(_e170, where="nucleus/self_inspector.py::_read_method_body.1568", level="debug")
             return self._read_method_body_fallback(file_path, start_line)
 
     def _read_method_body_fallback(self, file_path: str, start_line: int) -> str | None:
@@ -2566,7 +2573,8 @@ class SelfInspector(SilentLogMixin):
                         if _cfp:
                             try:
                                 _crel = os.path.relpath(_cfp, _base).replace(_bs, "/")
-                            except Exception:
+                            except Exception as _e170:
+                                silent_exc(_e170, where="nucleus/self_inspector.py::locate_issue.2560", level="debug")
                                 _crel = _cfp.replace(_bs, "/")
                             if os.path.isfile(os.path.join(_base, _crel)):
                                 _file, _conf = _crel, 0.75
@@ -2629,7 +2637,8 @@ class SelfInspector(SilentLogMixin):
                     _conf = min(0.95, _conf + 0.15)
                 else:
                     _conf = max(0.0, _conf - 0.2)   # 方法名在文件里找不到 → 降置信
-            except Exception:
+            except Exception as _e170:
+                silent_exc(_e170, where="nucleus/self_inspector.py::locate_issue.2623", level="debug")
                 _conf = max(0.0, _conf - 0.2)
 
         _out.update({"file": _file, "method": _method, "line": _line,
@@ -2736,7 +2745,8 @@ class SelfInspector(SilentLogMixin):
                     "avg_response_ms": None,   # 待埋点
                     "blast_radius": _blast.get(_o["class_name"], 0),
                 }
-        except Exception:
+        except Exception as _e170:
+            silent_exc(_e170, where="nucleus/self_inspector.py::build_organ_metadata.2730", level="debug")
             for _o in organs:
                 health[_o["class_name"]] = {
                     "recent_errors": 0, "avg_response_ms": None,
@@ -2822,6 +2832,7 @@ class SelfInspector(SilentLogMixin):
             _engine = CodeAnalysisLayers()
             return _engine.analyze(file_path, node_pool=node_pool)
         except Exception as e:
+            silent_exc(e, where="nucleus/self_inspector.py::analyze_code_layered.2815", level="debug")
             return {"error": f"四层分析失败: {e}"}
     def _parse_classes(self, file_path: str) -> list[dict[str, Any]]:
         """
@@ -3251,7 +3262,8 @@ class SelfInspector(SilentLogMixin):
         try:
             import psutil
             _cpu = psutil.cpu_percent(interval=None)
-        except Exception:
+        except Exception as _e170:
+            silent_exc(_e170, where="nucleus/self_inspector.py::_get_adaptive_cache_ttl.3245", level="debug")
             _cpu = 0.0
         if _cpu > 80.0:
             _ttl = 600.0
@@ -3490,7 +3502,8 @@ class SelfInspector(SilentLogMixin):
                     "自我反思与成长规划",
                 ],
             }
-        except Exception:
+        except Exception as _e170:
+            silent_exc(_e170, where="nucleus/self_inspector.py::get_system_summary.3484", level="debug")
             return {
                 "system_name": "曈曈",
                 "system_version": "v9.5",
@@ -3651,7 +3664,8 @@ class SelfInspector(SilentLogMixin):
                     self._ast_content_cache = {}
                 self._ast_content_cache[file_path] = _c
             return _c.splitlines()
-        except Exception:
+        except Exception as _e170:
+            silent_exc(_e170, where="nucleus/self_inspector.py::_read_file_lines.3645", level="debug")
             return []
 
     def _check_mutable_default(self, body: str, file_path: str, organ: str, method: str, start_line: int, issues: list):
@@ -4757,14 +4771,16 @@ class SelfInspector(SilentLogMixin):
         """
         try:
             from nucleus.code_learning_memory import CheckedIssueMemory
-        except Exception:
+        except Exception as _e170:
+            silent_exc(_e170, where="nucleus/self_inspector.py::_apply_code_learning_memory.4745", level="debug")
             return issues
         try:
             import config as _cfg
             if not getattr(_cfg, "ENABLE_CODE_LEARNING_MEMORY", True):
                 return issues
             _expiry = int(getattr(_cfg, "CODE_LEARNING_MEMORY_EXPIRY_DAYS", 7))
-        except Exception:
+        except Exception as _e170:
+            silent_exc(_e170, where="nucleus/self_inspector.py::_apply_code_learning_memory.4752", level="debug")
             _expiry = 7
         _mem = CheckedIssueMemory(expiry_days=_expiry)
         _kept: list[dict[str, Any]] = []
@@ -5094,7 +5110,8 @@ class SelfInspector(SilentLogMixin):
                     _issue["line"] = _issue.get("line", 0)
                     _issues.append(_issue)
             return _issues
-        except Exception:
+        except Exception as _e170:
+            silent_exc(_e170, where="nucleus/self_inspector.py::run_tool_checks.5080", level="debug")
             return []
 
     def analyze_issue_trends(self) -> dict[str, Any]:
@@ -5964,6 +5981,7 @@ class SelfInspector(SilentLogMixin):
             try:
                 return func()
             except Exception as e:
+                silent_exc(e, where="nucleus/self_inspector.py::get_info_by_field.5895", level="debug")
                 return f"获取信息失败: {e}"
         return None
 
@@ -5999,7 +6017,8 @@ class SelfInspector(SilentLogMixin):
                     "L3_count": evol_dist.get("L3", 0),
                     "instinct_count": stats.get("instinct_count", 0),
                 }
-            except Exception:
+            except Exception as _e170:
+                silent_exc(_e170, where="nucleus/self_inspector.py::get_dynamic_state_report.5931", level="debug")
                 report["knowledge"] = {"total_nodes": 0, "error": "node_pool读取失败"}
 
         # 2. 推理质量（由调用方注入）
@@ -6043,7 +6062,8 @@ class SelfInspector(SilentLogMixin):
                     "load_level": field_stats.get("load_level", "unknown"),
                     "layer_pools": list(field_stats.get("layer_pools", {}).keys()),
                 }
-            except Exception:
+            except Exception as _e170:
+                silent_exc(_e170, where="nucleus/self_inspector.py::get_dynamic_state_report.5975", level="debug")
                 report["resources"] = {"error": "info_field读取失败"}
 
         # 5. 代码健康（保留原数据，重命名为更明确的结构）
@@ -6494,7 +6514,8 @@ class SelfInspector(SilentLogMixin):
                 _covered.add(_f)
                 try:
                     _ln = int(_n.get("line", 0) or 0)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError) as _e170:
+                    silent_exc(_e170, where="nucleus/self_inspector.py::_m305_load_graph_index.6426", level="debug")
                     _ln = 0
                 if _ln:
                     _id_by_fileline[(_f, _ln)] = _nid
