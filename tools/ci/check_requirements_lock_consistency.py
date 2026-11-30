@@ -16,6 +16,9 @@ pip 上无此包，由部署环境单独提供），不要求锁定——与 req
 import os
 import re
 import sys
+import sys as _sys169
+_sys169.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from nucleus._silent_except import silent_exc  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -134,12 +137,14 @@ def import_check(req_path: str, lock_path: str, ci_path: str) -> int:
     for _n in subset:
         try:
             _md.distribution(_n)
-        except _md.PackageNotFoundError:
+        except _md.PackageNotFoundError as _e169:
+            silent_exc(_e169, where="tools/ci/check_requirements_lock_consistency.py::import_check.137", level="debug")
             missing.append(_n)
             continue
         try:
             importlib.import_module(_n.replace("-", "_"))
-        except ImportError:
+        except ImportError as _e169:
+            silent_exc(_e169, where="tools/ci/check_requirements_lock_consistency.py::import_check.142", level="debug")
             warned.append(_n)
     if missing:
         print(f"[FAIL] 镜像内导入自检：{len(missing)} 个 PyPI 依赖未安装：")

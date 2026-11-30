@@ -200,7 +200,8 @@ def emit_baseline(path):
         src = git_read_worktree(rel) or ""
         try:
             hs = extract_handlers(src, rel)
-        except SyntaxError:
+        except SyntaxError as _e169:
+            silent_exc(_e169, where="tools/ci/cw2_t2e_ci_gate_silent_except.py::emit_baseline.203", level="debug")
             continue
         if hs:
             base[rel] = hs
