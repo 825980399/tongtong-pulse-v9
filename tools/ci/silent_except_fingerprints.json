@@ -490,20 +490,6 @@
   "reason": "prod: 遍历中跳过单条坏数据（非关键链路），364 人工复核判 C 档"
  },
  {
-  "path": "nucleus/llm/semantic_cache.py",
-  "qualname": "_worker_loop",
-  "nth": 0,
-  "sha16": "e256ee8e7aff6957",
-  "tname": "queue.Empty",
-  "kind": "cont",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 456,
-  "match": "added(A5新形态)",
-  "scope": "prod",
-  "reason": "prod: 标准队列轮询——空队列即正常控制流，非吞异常（364 人工复核第 7-9 条同型）"
- },
- {
   "path": "nucleus/self_awareness/daily_reader.py",
   "qualname": "_read_last_queue_stats",
   "nth": 0,
@@ -1135,20 +1121,6 @@
  },
  {
   "path": "tools/ci/cw2_t2e_ci_gate_silent_except.py",
-  "qualname": "emit_baseline",
-  "nth": 0,
-  "sha16": "e256ee8e7aff6957",
-  "tname": "SyntaxError",
-  "kind": "cont",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 196,
-  "match": "added(A5新形态)",
-  "scope": "scan",
-  "reason": "scan: 工具面遍历跳过不可解析/不可读文件（371A5 五元组切换机械豁免）"
- },
- {
-  "path": "tools/ci/cw2_t2e_ci_gate_silent_except.py",
   "qualname": "main",
   "nth": 0,
   "sha16": "fbcc52ac53b5e142",
@@ -1358,20 +1330,6 @@
   "reason": "scan: 工具面遍历跳过不可解析/不可读文件（371A5 五元组切换机械豁免）"
  },
  {
-  "path": "tools/mark_duplicate_nodes.py",
-  "qualname": "mark_and_rewrite",
-  "nth": 0,
-  "sha16": "e256ee8e7aff6957",
-  "tname": "Exception",
-  "kind": "cont",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 172,
-  "match": "added(A5新形态)",
-  "scope": "scan",
-  "reason": "scan: 工具面遍历跳过不可解析/不可读文件（371A5 五元组切换机械豁免）"
- },
- {
   "path": "tools/measure_baseline.py",
   "qualname": "dir_size_bytes",
   "nth": 0,
@@ -1465,20 +1423,6 @@
   "has_log": false,
   "has_reraise": false,
   "lineno": 274,
-  "match": "added(A5新形态)",
-  "scope": "scan",
-  "reason": "scan: 工具面遍历跳过不可解析/不可读文件（371A5 五元组切换机械豁免）"
- },
- {
-  "path": "tools/stress/collect_stress_baseline.py",
-  "qualname": "_ledger",
-  "nth": 0,
-  "sha16": "e256ee8e7aff6957",
-  "tname": "ValueError",
-  "kind": "cont",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 91,
   "match": "added(A5新形态)",
   "scope": "scan",
   "reason": "scan: 工具面遍历跳过不可解析/不可读文件（371A5 五元组切换机械豁免）"
@@ -1850,21 +1794,6 @@
   "match": "493.16 新增（absorb 证据账加载兜底）",
   "scope": "prod",
   "reason": "493.16 加载已落盘 absorb_trace.jsonl，文件缺失/损坏兜底返回空列表"
- },
- {
-  "path": "nucleus/self_index/shadow_rules.py",
-  "qualname": "record_shadow_compare",
-  "nth": 0,
-  "sha16": "e256ee8e7aff6957",
-  "tname": "Exception",
-  "kind": "cont",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 127,
-  "legacy_lineno": 0,
-  "match": "493.21 新增（去重读取兜底）",
-  "scope": "prod",
-  "reason": "493.21 刀2 compare 按 query+rule_id 去重：读历史行单条解析失败则 continue 跳过（不阻断去重与写入）"
  },
  {
   "path": "nucleus/_silent_except.py",
