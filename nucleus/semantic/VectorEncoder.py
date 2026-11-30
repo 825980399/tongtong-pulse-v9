@@ -316,6 +316,15 @@ class VectorEncoder:
                 self._last_error = f"维度异常: 期望 ({len(texts)}, {_dim})，实际 {arr.shape}"
                 _module_logger.warning(f"[语义内核] {self._last_error}")
                 return None
+            # ★493.167 刀3：**非零校验**（V1 四判据之一，放在调用侧）。
+            #   shape 已在上面判过（(N, dim) 且 dtype 由 asarray 强制 float32）；
+            #   这里补最后一条：任一行为全零 ⇒ 判 sidecar `degraded`，返回 None 回落关键词。
+            #   原逻辑 `norm[norm == 0] = 1.0` 会把全零当合法向量放行，绝不能保留这个口子。
+            if not bool(np.all(np.linalg.norm(arr, axis=1) > 0)):
+                self._fail_count += 1
+                self._last_error = "编码返回全零向量（sidecar degraded）"
+                _module_logger.warning(f"[语义内核] {self._last_error}，回落关键词通道")
+                return None
             # ★质量门禁：L2 归一化 + 校验（红线 6.2 断言点 3）
             norm = np.linalg.norm(arr, axis=1, keepdims=True)
             norm[norm == 0] = 1.0

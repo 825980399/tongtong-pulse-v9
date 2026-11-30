@@ -63,6 +63,16 @@ EXPECT_DIM = 512
 MAX_TEXTS = 512          # 单请求上限，防一次塞爆
 _ENC_LOCK = threading.Lock()   # fastembed 的 embed 不保证线程安全
 
+# ★493.167 刀1：**握手落文件**（替代 stdout 一次性握手）。
+#   根因：3.14t 父进程持有的 stdout 管道句柄会失效，`sys.stdout.flush()` 抛
+#   `OSError [Errno 22]`（err.log 338 次同栈）⇒ 握手根本没进管道。
+#   现在改：原子写 `data/semantic/sidecar_port.json`，父进程轮询该文件。
+_PORT_DIR = os.path.join(_ROOT, "data", "semantic")
+_PORT_FILE = os.path.join(_PORT_DIR, "sidecar_port.json")
+_PORT_TTL_SEC = 120      # 超过即视为陈旧（父进程也按同一 TTL 判）
+_START_TS = time.time()
+_INSTANCE = f"{os.getpid()}-{int(_START_TS)}"
+
 
 def _load_model(model_name: str = DEFAULT_MODEL, cache_dir: str = DEFAULT_CACHE):
     """加载本地模型。**只读本地缓存**，不联网。"""
@@ -92,6 +102,72 @@ def _encode(model, texts: list[str], batch_size: int = 32) -> dict:
     }
 
 
+def _write_stdout_line(obj: dict) -> None:
+    """★493.167 刀1：stdout 握手**降级为尽力而为**。
+
+    管道句柄失效（`OSError [Errno 22]`）在 3.14t 下是常态；它**不得**影响服务启动。
+    """
+    try:
+        sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="encoder_sidecar::stdout_handshake(降级)", level="debug")
+
+
+def _write_port_file(payload: dict) -> bool:
+    """★493.167 刀1：原子写 port 文件（tmp → fsync → `os.replace`）。
+
+    禁止直接覆盖正式文件：父进程可能正在读，半截 JSON 会被判成损坏。
+    失败只 `silent_exc(warning)` 并返回 False，**不抛**。
+    """
+    try:
+        os.makedirs(_PORT_DIR, exist_ok=True)
+        _tmp = _PORT_FILE + ".tmp"
+        with open(_tmp, "w", encoding="utf-8") as _f:
+            json.dump(payload, _f, ensure_ascii=False)
+            _f.flush()
+            os.fsync(_f.fileno())
+        os.replace(_tmp, _PORT_FILE)
+        return True
+    except (OSError, ValueError, TypeError) as _e:
+        silent_exc(_e, where="encoder_sidecar::write_port_file", level="warning")
+        return False
+
+
+def _cleanup_stale_port() -> None:
+    """★493.167 刀1：启动时**只删自己的过期件**。
+
+    判据（满足其一才删）：`pid` 经 `psutil.pid_exists` 判不存在，或 `ts` 距今超 TTL。
+    **禁止无条件删** —— 多实例/他人进程的 port 文件不得误删。
+    """
+    try:
+        if not os.path.isfile(_PORT_FILE):
+            return
+        with open(_PORT_FILE, encoding="utf-8") as _f:
+            _d = json.load(_f)
+        _pid = int(_d.get("pid") or 0)
+        _ts = float(_d.get("ts") or 0.0)
+    except (OSError, ValueError, TypeError) as _e:
+        silent_exc(_e, where="encoder_sidecar::cleanup_stale(read)", level="debug")
+        return
+    _stale = (time.time() - _ts) > _PORT_TTL_SEC
+    if not _stale and _pid > 0:
+        try:
+            import psutil
+            _stale = not bool(psutil.pid_exists(_pid))
+        except Exception as _e:  # noqa: BLE001
+            # 判不了 ⇒ 不当陈旧（安全侧：绝不误删）
+            silent_exc(_e, where="encoder_sidecar::cleanup_stale(pid_exists)",
+                       level="debug")
+            _stale = False
+    if not _stale:
+        return
+    try:
+        os.remove(_PORT_FILE)
+    except OSError as _e:
+        silent_exc(_e, where="encoder_sidecar::cleanup_stale(remove)", level="debug")
+
+
 class _Handler(BaseHTTPRequestHandler):
     """极简 JSON 服务。模型句柄挂在类属性上（由 main 注入）。"""
 
@@ -115,8 +191,11 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path.rstrip("/") == "/ping":
+            # ★493.167 刀1：补 pid/instance/ts —— 父进程要用它们做**多实例认领**
             self._send({"ok": True, "ready": self.model is not None,
-                        "dim": EXPECT_DIM, "model": DEFAULT_MODEL})
+                        "dim": EXPECT_DIM, "model": DEFAULT_MODEL,
+                        "pid": os.getpid(), "instance": _INSTANCE,
+                        "ts": round(_START_TS, 3)})
         else:
             self._send({"ok": False, "error": "unknown path"}, 404)
 
@@ -149,15 +228,19 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 def _serve_http() -> int:
+    # ★493.167 刀1：先清自己的陈旧件（不无条件删他人件）
+    _cleanup_stale_port()
     try:
         _model, _cost = _load_model()
     except Exception as _e:
         silent_exc(_e, where="encoder_sidecar::load", level="error")
-        sys.stdout.write(json.dumps({
-            "ok": False, "ready": False, "dim": EXPECT_DIM,
-            "error": f"{type(_e).__name__}: {str(_e)[:200]}",
-        }, ensure_ascii=False) + "\n")
-        sys.stdout.flush()
+        _err = f"{type(_e).__name__}: {str(_e)[:200]}"
+        # ★失败也要落盘：让父进程**快速失败**，而不是干等 10s 超时
+        _write_port_file({"ok": False, "ready": False, "error": _err,
+                          "pid": os.getpid(), "instance": _INSTANCE,
+                          "ts": time.time()})
+        _write_stdout_line({"ok": False, "ready": False, "dim": EXPECT_DIM,
+                            "error": _err})
         return 1
 
     _watch_parent()
@@ -166,21 +249,23 @@ def _serve_http() -> int:
         _srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     except OSError as _e:
         silent_exc(_e, where="encoder_sidecar::bind", level="error")
-        sys.stdout.write(json.dumps({
-            "ok": False, "ready": False, "dim": EXPECT_DIM,
-            "error": f"端口绑定失败: {str(_e)[:150]}",
-        }, ensure_ascii=False) + "\n")
-        sys.stdout.flush()
+        _err = f"端口绑定失败: {str(_e)[:150]}"
+        _write_port_file({"ok": False, "ready": False, "error": _err,
+                          "pid": os.getpid(), "instance": _INSTANCE,
+                          "ts": time.time()})
+        _write_stdout_line({"ok": False, "ready": False, "dim": EXPECT_DIM,
+                            "error": _err})
         return 1
     _srv.daemon_threads = True
     _port = int(_srv.server_address[1])
 
-    # ★唯一的管道用途：把端口告诉父进程。之后父进程不再依赖管道。
-    sys.stdout.write(json.dumps({
-        "ok": True, "ready": True, "port": _port, "dim": EXPECT_DIM,
-        "model": DEFAULT_MODEL, "load_cost": _cost, "mode": "http",
-    }, ensure_ascii=False) + "\n")
-    sys.stdout.flush()
+    # ★493.167 刀1：主路径 = **port 文件**；stdout 那一行保留但已降级为尽力而为。
+    _payload = {"ok": True, "ready": True, "port": _port, "dim": EXPECT_DIM,
+                "pid": os.getpid(), "instance": _INSTANCE,
+                "model": DEFAULT_MODEL, "load_cost": _cost, "mode": "http",
+                "ts": time.time()}
+    _write_port_file(_payload)
+    _write_stdout_line(_payload)
 
     try:
         _srv.serve_forever(poll_interval=0.5)

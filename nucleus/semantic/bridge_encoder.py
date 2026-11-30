@@ -47,6 +47,7 @@ import json
 import os
 import subprocess
 import threading
+import time
 import urllib.error
 import urllib.request
 from typing import Any
@@ -58,6 +59,12 @@ _DEFAULT_ERR_LOG = os.path.join("logs", "encoder_sidecar.err.log")
 _EXPECT_DIM = 512
 _MAX_RESTART = 5
 _FAIL_LIMIT = 3
+
+# ★493.167 刀2：sidecar 的 port 文件（与 `tools/semantic/encoder_sidecar.py` 同一路径约定）。
+_PORT_FILE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "data", "semantic", "sidecar_port.json")
+_PORT_TTL_SEC = 120
 
 _lock = threading.RLock()
 # 用字符串注解：类还没定义，避免任何运行时求值风险
@@ -80,13 +87,20 @@ class BridgeEncoder:
     """把 3.12 编码 sidecar 包成 fastembed 风格的对象（HTTP 传输）。"""
 
     def __init__(self, python_exe: str | None = None, script: str | None = None,
-                 timeout: float = 30.0, err_log: str | None = None):
+                 timeout: float = 30.0, err_log: str | None = None,
+                 port_file: str | None = None, spawn_timeout: float = 10.0):
         # ★493.132 刀5：默认 312 是设计（主进程 314t 无 fastembed），勿改 sys.executable
         self._py = str(python_exe or _cfg(
             "SEMANTIC_BRIDGE_PYTHON", r"D:\Program Files\Python312\python.exe"))
         self._script = str(script or _cfg("SEMANTIC_BRIDGE_SCRIPT", _DEFAULT_SCRIPT))
         self._timeout = float(timeout)
         self._err_log = str(err_log or _cfg("SEMANTIC_BRIDGE_ERR_LOG", _DEFAULT_ERR_LOG))
+        # ★493.167：握手文件路径与等待上限（单测注入临时路径/短超时）
+        self._port_file = str(port_file or _PORT_FILE)
+        self._spawn_timeout = float(spawn_timeout)
+        self._prev_port_ts = 0.0
+        self._ping_info: dict = {}
+        self._handshake_elapsed = 0.0
         self._proc: subprocess.Popen | None = None
         self._err_fh = None
         self._base = ""
@@ -100,7 +114,13 @@ class BridgeEncoder:
 
     # ---------------- 生命周期 ----------------
     def _spawn(self) -> bool:
-        """启动 sidecar，读一行握手拿端口。**调用方必须已持锁**。"""
+        """启动 sidecar 并完成**双校验握手**（port 文件轮询 + `/ping`）。
+
+        ★493.167 刀2：**不再 `readline()`**。原实现在 stdout 上阻塞读一行握手，
+        而 3.14t 父进程持有的管道句柄会失效（sidecar 侧 `flush()` 抛 Errno 22），
+        sidecar 若不写 stdout 就永久阻塞。现在 stdout 全部交给 drain，握手走文件。
+        **调用方必须已持锁**。
+        """
         if not os.path.isfile(self._script):
             self._last_error = f"sidecar 脚本不存在: {self._script}"
             self._state_reason = self._last_error
@@ -109,6 +129,10 @@ class BridgeEncoder:
             self._last_error = f"桥解释器不存在: {self._py}"
             self._state_reason = self._last_error
             return False
+
+        _t0 = time.time()
+        # ① 启动前只读一次旧 port 文件（仅作判据，**不删他人件**）
+        self._prev_port_ts = self._read_port_ts()
 
         # ★stderr 落文件，不 PIPE：①不会撑满缓冲区阻塞 sidecar ②失败时可回读诊断
         try:
@@ -140,42 +164,7 @@ class BridgeEncoder:
             self._state_reason = self._last_error
             return False
 
-        # 握手只有一行（读端口），之后不再用管道
-        try:
-            _line = self._proc.stdout.readline() if self._proc.stdout else ""
-        except (OSError, ValueError) as _e:
-            silent_exc(_e, where="bridge_encoder::handshake", level="warning")
-            _line = ""
-        if not _line:
-            self._last_error = f"sidecar 未输出握手（进程可能立即退出）{self._err_tail()}"
-            self._state_reason = self._last_error
-            self._kill()
-            return False
-        try:
-            _h = json.loads(_line)
-        except (json.JSONDecodeError, ValueError) as _e:
-            silent_exc(_e, where="bridge_encoder::handshake parse", level="warning")
-            _h = {}
-        if not (_h.get("ok") and _h.get("ready")):
-            self._last_error = str(_h.get("error") or "握手失败")
-            self._state_reason = self._last_error
-            self._kill()
-            return False
-        self._port = int(_h.get("port") or 0)
-        if not self._port:
-            self._last_error = f"握手缺 port（mode={_h.get('mode')}）"
-            self._state_reason = self._last_error
-            self._kill()
-            return False
-        self._base = f"http://127.0.0.1:{self._port}"
-        self._dim = int(_h.get("dim") or _EXPECT_DIM)
-        # ★493.96 刀6（H2S-10）：**stdout 有界采集**。
-        #   改前：握手读一行后**再也不读 PIPE** ⇒ ① 管道写满会让 sidecar 阻塞；
-        #   ② 崩溃时 stdout 里的诊断永久丢失。
-        #   现在起 daemon drain 线程，把**后续内容**追加到有界文件
-        #   （单次 ≤4KB、1MB 轮转到 `.1`）。
-        #   ★493.114 刀5（B）：`start_drain` 已删「首行跳过」参数——
-        #   它只采**调用方 readline 之后**的剩余内容，不做首行跳过（本处握手已消费首行）。
+        # ② ★493.167 刀2：drain **立即**起（采全部 stdout；不再 readline 消费首行）
         try:
             from nucleus import subprocess_drain as _drain96
             _drain96.start_drain(
@@ -184,12 +173,120 @@ class BridgeEncoder:
                 os.path.join(os.path.dirname(self._err_log),
                              "encoder_sidecar_out.log"))
         except Exception as _e_d96:  # noqa: BLE001
-            silent_exc(_e_d96, where="bridge_encoder::spawn.drain",
-                       level="debug")
+            silent_exc(_e_d96, where="bridge_encoder::spawn.drain", level="debug")
+
+        # ③ 双校验：port 文件（pid + ts + ok/ready）→ `/ping`（ok/dim/pid/instance）
+        _h = self._await_port(self._spawn_timeout)
+        if _h is None:
+            _poll = self._proc.poll() if self._proc is not None else "no-proc"
+            self._last_error = f"sidecar 未落 port 文件（poll={_poll}）{self._err_tail()}"
+            self._state_reason = "sidecar_handshake_unavailable"
+            self._kill()
+            return False
+        try:
+            self._port = int(_h.get("port") or 0)
+        except (TypeError, ValueError) as _e:
+            silent_exc(_e, where="bridge_encoder::spawn port parse", level="warning")
+            self._port = 0
+        if not self._port:
+            self._last_error = f"port 文件缺 port（mode={_h.get('mode')}）"
+            self._state_reason = "sidecar_handshake_unavailable"
+            self._kill()
+            return False
+        self._base = f"http://127.0.0.1:{self._port}"
+        _p = self._ping(self._base, expect=_h)
+        if _p is None:
+            self._last_error = ("sidecar /ping 校验失败（ok/dim/pid/instance 不符）"
+                                + self._err_tail())
+            self._state_reason = "sidecar_handshake_unavailable"
+            self._kill()
+            return False
+        try:
+            self._dim = int(_h.get("dim") or _EXPECT_DIM)
+        except (TypeError, ValueError) as _e:
+            silent_exc(_e, where="bridge_encoder::spawn dim parse", level="debug")
+            self._dim = _EXPECT_DIM
+        self._ping_info = _p
+        self._handshake_elapsed = round(time.time() - _t0, 3)
         self._ready = True
         self._state_reason = (f"就绪（model={_h.get('model')}, dim={self._dim}, "
-                             f"port={self._port}, load={_h.get('load_cost')}s）")
+                             f"port={self._port}, load={_h.get('load_cost')}s, "
+                             f"handshake={self._handshake_elapsed}s）")
         return True
+
+    def _read_port_file(self) -> dict | None:
+        """读 port 文件（不存在/损坏 ⇒ None，不抛）。"""
+        try:
+            with open(self._port_file, encoding="utf-8") as _f:
+                _d = json.load(_f)
+            return _d if isinstance(_d, dict) else None
+        except (OSError, ValueError, TypeError) as _e:
+            silent_exc(_e, where="bridge_encoder::read_port_file", level="debug")
+            return None
+
+    def _read_port_ts(self) -> float:
+        """只取旧 port 文件的 ts（启动前判陈旧用；不删件）。"""
+        _d = self._read_port_file() or {}
+        try:
+            return float(_d.get("ts") or 0.0)
+        except (TypeError, ValueError) as _e:
+            silent_exc(_e, where="bridge_encoder::read_port_ts", level="debug")
+            return 0.0
+
+    def _await_port(self, timeout: float | None = None) -> dict | None:
+        """★493.167 刀2：轮询 port 文件，认出**自己 Popen 出来的那个** sidecar。
+
+        认领三条件全满足：`ok and ready` + `int(pid) == self._proc.pid` + `ts` 在 TTL 内。
+        每轮先看 `_proc.poll()`：进程已退立即返回 None（不空等满超时）。
+        """
+        _limit = time.time() + float(self._spawn_timeout if timeout is None else timeout)
+        while time.time() < _limit:
+            if self._proc is None or self._proc.poll() is not None:
+                return None
+            _d = self._read_port_file()
+            if _d is not None:
+                _ok = False
+                try:
+                    _ok = (bool(_d.get("ok")) and bool(_d.get("ready"))
+                           and int(_d.get("pid") or 0) == int(self._proc.pid)
+                           and (time.time() - float(_d.get("ts") or 0.0))
+                           <= _PORT_TTL_SEC)
+                except (TypeError, ValueError) as _e:
+                    silent_exc(_e, where="bridge_encoder::await_port 判据",
+                               level="debug")
+                    _ok = False
+                if _ok:
+                    return _d
+            time.sleep(0.1)
+        return None
+
+    def _ping(self, base: str, timeout: float = 3.0,
+              expect: dict | None = None) -> dict | None:
+        """★493.167 刀2：`GET /ping` 校验；任一不符返回 None（判未通过）。"""
+        _url = str(base).rstrip("/") + "/ping"
+        try:
+            with _OPENER.open(_url, timeout=timeout) as _r:
+                _raw = _r.read()
+            _d = json.loads(_raw.decode("utf-8", "replace"))
+        except (urllib.error.URLError, urllib.error.HTTPError, OSError,
+                ValueError) as _e:
+            silent_exc(_e, where="bridge_encoder::ping", level="warning")
+            return None
+        if not isinstance(_d, dict) or _d.get("ok") is not True:
+            return None
+        try:
+            if int(_d.get("dim") or 0) != _EXPECT_DIM:
+                return None
+            if expect is not None:
+                if int(_d.get("pid") or 0) != int(expect.get("pid") or 0):
+                    return None
+                if str(_d.get("instance") or "") != str(expect.get("instance") or ""):
+                    return None
+        except (TypeError, ValueError) as _e:
+            silent_exc(_e, where="bridge_encoder::ping 判据", level="debug")
+            return None
+        return _d
+
 
     def _err_tail(self, lines: int = 3) -> str:
         """回读 sidecar 的 stderr 末几行（诊断用，失败也不抛）。"""
@@ -244,11 +341,21 @@ class BridgeEncoder:
         return self._ready or self._ensure()
 
     def status(self) -> dict:
+        """状态快照。★493.167 刀3：新增 `state` 三态（不改既有 key）。"""
+        _alive = self._proc is not None and self._proc.poll() is None
+        if self._ready and _alive:
+            _state = "degraded" if self._fails > 0 else "ready"
+        else:
+            _state = "unavailable"
         return {
+            "state": _state,
             "ready": self._ready, "dim": self._dim, "port": self._port,
             "restarts": self._restarts, "fails": self._fails,
             "reason": self._state_reason, "last_error": self._last_error,
             "python": self._py, "script": self._script, "err_log": self._err_log,
+            "port_file": self._port_file,
+            "handshake": {"elapsed": self._handshake_elapsed,
+                          "ping": dict(self._ping_info or {})},
         }
 
     def _ensure(self) -> bool:
