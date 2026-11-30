@@ -365,13 +365,15 @@ class PeriodicTestScheduler:
                 })
                 if not _passed:
                     _all_passed = False
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as _e168:
+                silent_exc(_e168, where="nucleus/evolution/PeriodicTestScheduler.py::_run_scripts.368", level="warning")
                 _results.append({
                     "script": _fname, "passed": False,
                     "returncode": -1, "output_tail": f"超时({timeout}s)",
                 })
                 _all_passed = False
             except Exception as _e:
+                silent_exc(_e, where="nucleus/evolution/PeriodicTestScheduler.py::_run_scripts.374", level="warning")
                 _results.append({
                     "script": _fname, "passed": False,
                     "returncode": -2, "output_tail": f"异常: {_e}",

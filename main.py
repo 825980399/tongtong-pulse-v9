@@ -3827,10 +3827,15 @@ class PulseFramework:
                     # ★P0-1修复(2026-09-03)：退出时强制全量保存。
                     # 增量保存8700节点需170s(读全文件+解析+写回)，全量仅9s，
                     # 退出时距上次全量保存近会触发增量导致90s超时。
-                    self.snapshot.save(force_full=True)
-                    self.snapshot.save_l1()
+                    _ok = self.snapshot.save(force_full=True)
+                    _l1 = self.snapshot.save_l1()
+                    _inst = True
                     if hasattr(self, 'instinct_snapshot') and self.instinct_snapshot:
-                        self.instinct_snapshot.save(force_full=True)
+                        _inst = self.instinct_snapshot.save(force_full=True)
+                    # ★493.168 刀2：save/save_l1 都返回 bool；False 不得当成功（仍继续往下走，不中断退出流程）
+                    if not (_ok and _l1 and _inst):
+                        self._log(LogLevel.WARNING,
+                                  f"退出保存返回失败: snapshot={_ok} l1={_l1} instinct={_inst}")
                 except Exception as _e:
                     self._log(LogLevel.WARNING, f"快照保存异常: {_e}")
 
@@ -4308,14 +4313,19 @@ class PulseFramework:
     def _on_auto_save(self, pulse):
         """处理自动保存事件"""
         try:
-            self.snapshot.save()
-            self.snapshot.save_l1()
+            _ok = self.snapshot.save()
+            _l1 = self.snapshot.save_l1()
             # ★第159批 刀4 D-4：节流命中（pending_flush）表示未真正写盘，
             #   不得误报「已保存」，据标志如实区分状态。
             if getattr(self.snapshot, "pending_flush", False):
                 self._log(LogLevel.DEBUG,
                           "自动保存延迟（节流命中，内存持有最新数据，pending_flush=True）")
                 return {"status": "auto_deferred"}
+            # ★493.168 刀2：save()/save_l1() 都返回 bool —— 返回 False 却记「完成」是假成功。
+            if not (_ok and _l1):
+                self._log(LogLevel.WARNING,
+                          f"自动保存返回失败: snapshot={_ok} l1={_l1}（未写盘，不记完成）")
+                return {"status": "auto_failed"}
             self._log(LogLevel.INFO, "自动保存完成")
         except Exception as e:
             self._log(LogLevel.WARNING, f"自动保存失败: {e}")
@@ -6164,8 +6174,12 @@ def main():
         try:
             if framework and hasattr(framework, 'snapshot'):
                 framework._log(LogLevel.CRITICAL, f"紧急保存: 运行时异常 {_main_loop_e}")
-                framework.snapshot.save()
-                framework.snapshot.save_l1()
+                _ok = framework.snapshot.save()
+                _l1 = framework.snapshot.save_l1()
+                # ★493.168 刀2：返回 False 不得静默（外层 except 兜底，不新增异常路径）
+                if not (_ok and _l1):
+                    framework._log(LogLevel.WARNING,
+                                   f"紧急保存返回失败: snapshot={_ok} l1={_l1}")
         except Exception as _se:
             silent_exc(_se, "main.py:3656", level="debug")
     finally:

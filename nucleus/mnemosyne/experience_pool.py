@@ -1508,6 +1508,7 @@ class ExperiencePool:
                     _last_error = None
                     break
                 except OSError as _e:
+                    silent_exc(_e, where="nucleus/mnemosyne/experience_pool.py::_save.1510", level="warning")
                     _last_error = _e
                     if _attempt < 2:
                         time.sleep(0.1)

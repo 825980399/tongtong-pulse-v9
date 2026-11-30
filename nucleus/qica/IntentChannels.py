@@ -1072,6 +1072,7 @@ def run_channels(qica: Any, text: str, anchor: dict[str, Any],
         channel_scores["keyword"] = ch_keyword(qica, text, words, ctx)
         ctx["kw_scores"] = channel_scores["keyword"]
     except Exception as e:
+        silent_exc(e, where="nucleus/qica/IntentChannels.py::run_channels.1074", level="warning")
         ctx["errors"].append("keyword(pre): {}: {}".format(type(e).__name__, e))
         channel_scores["keyword"] = _zero_scores()
         ctx["kw_scores"] = channel_scores["keyword"]
@@ -1084,9 +1085,11 @@ def run_channels(qica: Any, text: str, anchor: dict[str, Any],
                 try:
                     channel_scores[n] = f.result()
                 except Exception as e:
+                    silent_exc(e, where="nucleus/qica/IntentChannels.py::run_channels.1086", level="warning")
                     ctx["errors"].append("{}: {}: {}".format(n, type(e).__name__, e))
                     channel_scores[n] = _zero_scores()
     except Exception as e:
+        silent_exc(e, where="nucleus/qica/IntentChannels.py::run_channels.1089", level="warning")
         ctx["errors"].append("executor: {}: {}".format(type(e).__name__, e))
         for n in rest:
             channel_scores.setdefault(n, _zero_scores())

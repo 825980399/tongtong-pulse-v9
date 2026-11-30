@@ -591,7 +591,8 @@ class PulseFileDigester(BasePulseOrgan):
             return True  # 无路径时由调用方处理
         try:
             real_path = os.path.realpath(file_path)
-        except Exception:
+        except Exception as _e168:
+            silent_exc(_e168, where="organs/motor/PulseFileDigester.py::_check_file_path_permission.594", level="warning")
             real_path = os.path.abspath(file_path)
         real_path_lower = real_path.lower()
 
@@ -599,7 +600,8 @@ class PulseFileDigester(BasePulseOrgan):
         for pattern in blacklist:
             try:
                 pattern_real = os.path.realpath(pattern) if os.path.exists(pattern) else pattern
-            except Exception:
+            except Exception as _e168:
+                silent_exc(_e168, where="organs/motor/PulseFileDigester.py::_check_file_path_permission.602", level="warning")
                 pattern_real = pattern
             pattern_lower = pattern_real.lower().rstrip(os.sep)
             if real_path_lower == pattern_lower or real_path_lower.startswith(pattern_lower + os.sep):
@@ -611,7 +613,8 @@ class PulseFileDigester(BasePulseOrgan):
         for pattern in whitelist:
             try:
                 pattern_real = os.path.realpath(pattern) if os.path.exists(pattern) else pattern
-            except Exception:
+            except Exception as _e168:
+                silent_exc(_e168, where="organs/motor/PulseFileDigester.py::_check_file_path_permission.614", level="warning")
                 pattern_real = pattern
             pattern_lower = pattern_real.lower().rstrip(os.sep)
             if real_path_lower == pattern_lower or real_path_lower.startswith(pattern_lower + os.sep):

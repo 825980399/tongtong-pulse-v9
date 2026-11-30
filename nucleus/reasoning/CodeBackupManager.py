@@ -19,6 +19,7 @@ from typing import Any
 from nucleus.const import LogLevel
 from nucleus.data.DataAccessLayer import safe_read_json, safe_write_json
 from nucleus.logging.SilentLogMixin import SilentLogMixin  # ★P0-1: 幽灵_log兜底
+from nucleus._silent_except import silent_exc
 
 
 class CodeBackupManager(SilentLogMixin):
@@ -116,7 +117,8 @@ class CodeBackupManager(SilentLogMixin):
                 os.makedirs(os.path.dirname(target_file), exist_ok=True)
                 shutil.copy2(backup_file, target_file)
                 restored.append(rel_path)
-            except Exception:
+            except Exception as _e168:
+                silent_exc(_e168, where="nucleus/reasoning/CodeBackupManager.py::restore_backup.119", level="warning")
                 failed.append(rel_path)
 
         return {

@@ -203,12 +203,14 @@ class ReportBus:
                     return False
             except Exception as _gw_e:
                 # 守卫不可用时按原行为继续（不使用裸 pass）
+                silent_exc(_gw_e, where="nucleus/reporting/report_bus.py::_write.204", level="warning")
                 self._last_error = "write_guard 不可用: {}".format(type(_gw_e).__name__)
             os.makedirs(os.path.dirname(_p), exist_ok=True)
             with io.open(_p, "w", encoding="utf-8") as _f:
                 _f.write(json.dumps(env.to_dict(), ensure_ascii=False, indent=2))
             return True
         except (OSError, IOError, TypeError, ValueError) as _e:
+            silent_exc(_e, where="nucleus/reporting/report_bus.py::_write.211", level="warning")
             self._last_error = "{}: {}".format(type(_e).__name__, _e)
             return False
 
@@ -741,6 +743,7 @@ class ReportBus:
                         if os.path.isfile(_fp):
                             _files.append((os.path.getmtime(_fp), _fp))
                 except OSError as _e:
+                    silent_exc(_e, where="nucleus/reporting/report_bus.py::_prune_disk.743", level="warning")
                     _out["errors"].append("{}: {}".format(_t, _e))
                     continue
                 _files.sort()                       # 旧 → 新
@@ -754,6 +757,7 @@ class ReportBus:
                         _out["pruned"] += 1
                         _kept_names.append(os.path.basename(_fp))
                     except OSError as _e:
+                        silent_exc(_e, where="nucleus/reporting/report_bus.py::_prune_disk.756", level="warning")
                         _out["errors"].append("{}: {}".format(_fp, _e))
                 _out["kept"] += min(_limit, len(_files))
             if _out["pruned"]:
@@ -768,6 +772,7 @@ class ReportBus:
                 except Exception as _le:
                     sys.stderr.write("[ReportBus] 回收日志失败: {}\n".format(type(_le).__name__))
         except Exception as _e:                      # 回收失败不影响发布
+            silent_exc(_e, where="nucleus/reporting/report_bus.py::_prune_disk.770", level="warning")
             _out["errors"].append("{}: {}".format(type(_e).__name__, _e))
         return _out
 

@@ -1747,7 +1747,8 @@ class QICA(BasePulseOrgan):
                   or _os.path.join("data", "self_index", "absorb_trace.jsonl"))
             try:
                 _os.makedirs(_os.path.dirname(_p) or ".", exist_ok=True)
-            except Exception:
+            except Exception as _e168:
+                silent_exc(_e168, where="nucleus/qica/QICA.py::_m49315_absorb_record.1750", level="warning")
                 pass
             with open(_p, "a", encoding="utf-8") as _f:
                 _f.write(_json.dumps(_entry, ensure_ascii=False) + "\n")

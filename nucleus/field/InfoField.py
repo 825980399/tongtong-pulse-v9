@@ -1182,7 +1182,8 @@ class InfoField(SilentLogMixin):
                 mem_usage_raw = gpu_info.get("memory_usage_percent", 0.0)
                 try:
                     self._hardware_snapshot["gpu_memory_usage"] = float(mem_usage_raw) if mem_usage_raw else 0.0
-                except (ValueError, TypeError):
+                except (ValueError, TypeError) as _e168:
+                    silent_exc(_e168, where="nucleus/field/InfoField.py::publish.1185", level="warning")
                     self._hardware_snapshot["gpu_memory_usage"] = 0.0
 
                 # 同步变量
@@ -1223,7 +1224,8 @@ class InfoField(SilentLogMixin):
         if self.pulse_core is not None and pulse.get("payload"):
             try:
                 _dedup_key = self.pulse_core.business_fingerprint(pulse)
-            except Exception:
+            except Exception as _e168:
+                silent_exc(_e168, where="nucleus/field/InfoField.py::publish.1226", level="warning")
                 _dedup_key = pulse_id
         if self._is_duplicate(_dedup_key, event_type):
             with self._lock:
@@ -1652,6 +1654,7 @@ class InfoField(SilentLogMixin):
                 _fut.result(timeout=20.0)
                 _results.append((_org, "handled"))
             except Exception as _e:
+                silent_exc(_e, where="nucleus/field/InfoField.py::_audit_boot_completeness.1654", level="warning")
                 _name = type(_e).__name__
                 if _name == "CancelledError":
                     _results.append((_org, "cancelled"))
@@ -4840,7 +4843,8 @@ class InfoField(SilentLogMixin):
                     from config import RUNTIME_PARAMS as _RP_pat
                     _pat_freq_thresh = _RP_pat.get("infofield_pattern_freq_threshold", 0.3)
                     _pat_count_thresh = _RP_pat.get("infofield_pattern_count_threshold", 5)
-                except Exception:
+                except Exception as _e168:
+                    silent_exc(_e168, where="nucleus/field/InfoField.py::_apply_discovered_patterns.4843", level="warning")
                     _pat_freq_thresh, _pat_count_thresh = 0.3, 5
                 # 只处理高频重复模式
                 if ptype != 'repeated' or freq < _pat_freq_thresh or count < _pat_count_thresh:

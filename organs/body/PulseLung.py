@@ -1428,13 +1428,15 @@ class PulseLung(BasePulseOrgan):
                 _err_body = ""
                 try:
                     _err_body = _he.read().decode("utf-8", "ignore")[:400]
-                except Exception:
+                except Exception as _e168:
+                    silent_exc(_e168, where="organs/body/PulseLung.py::_call_channel.1431", level="warning")
                     _err_body = "(响应体读取失败)"
                 _err_code = ""
                 try:
                     _err_code = str((_json.loads(_err_body) or {}).get("error", {})
                                     .get("code", ""))
-                except Exception:
+                except Exception as _e168:
+                    silent_exc(_e168, where="organs/body/PulseLung.py::_call_channel.1437", level="warning")
                     _err_code = ""
                 self._log(LogLevel.WARNING,
                           f"[渠道] {_name} HTTP {_he.code}"
@@ -1468,7 +1470,8 @@ class PulseLung(BasePulseOrgan):
             if callable(_m94_extract):
                 try:
                     _m94_usage = _m94_extract(_data)
-                except Exception:
+                except Exception as _e168:
+                    silent_exc(_e168, where="organs/body/PulseLung.py::_call_channel.1471", level="warning")
                     _m94_usage = None
             if _m94_usage is None:
                 _m94_usage = _data.get("usage") if isinstance(_data, dict) else None

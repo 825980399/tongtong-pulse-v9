@@ -23,6 +23,8 @@ os.environ.setdefault(
 
 import numpy as np
 
+from nucleus._silent_except import silent_exc  # noqa: E402
+
 import config as CFG
 
 # ★第158批 N-8（P1）：验证脚本自身诊断行双写到 logs/pytest.log
@@ -190,6 +192,7 @@ def t2_atomic_write():
         check("T2-b 落盘失败时返回 False 且**不抛异常**", ok is False,
               "flush 返回 False，异常被内部吞掉")
     except Exception as _e:
+        silent_exc(_e, where="tools/verify_phase17_1_5.py::t2_atomic_write.192", level="warning")
         check("T2-b 落盘失败时返回 False 且不抛异常", False, f"异常漏出: {_e}")
     finally:
         np.savez = _orig_savez
@@ -202,7 +205,8 @@ def t2_atomic_write():
     try:
         data = np.load(vec_path)
         ok = data["matrix"].shape[1] == DIM
-    except Exception:
+    except Exception as _e168:
+        silent_exc(_e168, where="tools/verify_phase17_1_5.py::t2_atomic_write.205", level="warning")
         ok = False
     check("T2-c 落盘失败后**旧文件仍完好**（未被半截写入破坏）", ok)
 

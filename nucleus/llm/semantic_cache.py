@@ -265,7 +265,8 @@ class SemanticCache:
                                    default=str) + "\n")
             self._stat["writes"] += 1
             return True
-        except Exception:
+        except Exception as _e168:
+            silent_exc(_e168, where="nucleus/llm/semantic_cache.py::_append_line.268", level="warning")
             self._stat["errors"] += 1
             return False
 
@@ -416,7 +417,8 @@ class SemanticCache:
         while True:
             try:
                 _item = self._q.get_nowait()
-            except queue.Empty:
+            except queue.Empty as _e168:
+                silent_exc(_e168, where="nucleus/llm/semantic_cache.py::process_pending.419", level="warning")
                 break
             self._handle(_item)
             _n += 1

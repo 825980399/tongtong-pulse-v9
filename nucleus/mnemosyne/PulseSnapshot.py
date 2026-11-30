@@ -2799,6 +2799,7 @@ class PulseSnapshot:
             else:
                 _parts.append(f"文件不存在={_p}")
         except Exception as _e:
+            silent_exc(_e, where="nucleus/mnemosyne/PulseSnapshot.py::_snapshot_diagnostic.2801", level="warning")
             _parts.append(f"文件信息读取失败={type(_e).__name__}")
         try:
             if isinstance(data, dict):
@@ -2813,6 +2814,7 @@ class PulseSnapshot:
             else:
                 _parts.append(f"data 顶层类型异常={type(data).__name__}")
         except Exception as _e:
+            silent_exc(_e, where="nucleus/mnemosyne/PulseSnapshot.py::_snapshot_diagnostic.2815", level="warning")
             _parts.append(f"反序列化信息异常={type(_e).__name__}: {_e}")
         return "; ".join(_parts)
 

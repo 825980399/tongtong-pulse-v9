@@ -4952,7 +4952,8 @@ class PulseController(BasePulseOrgan):
         # 规范化路径，消除 .. 和符号链接
         try:
             real_path = os.path.realpath(path)
-        except Exception:
+        except Exception as _e168:
+            silent_exc(_e168, where="organs/motor/PulseController.py::_check_file_permission.4955", level="warning")
             real_path = os.path.abspath(path)
         real_path_lower = real_path.lower()
 
@@ -4975,7 +4976,8 @@ class PulseController(BasePulseOrgan):
         for pattern in file_whitelist:
             try:
                 pattern_real = os.path.realpath(pattern) if os.path.exists(pattern) else pattern
-            except Exception:
+            except Exception as _e168:
+                silent_exc(_e168, where="organs/motor/PulseController.py::_check_file_permission.4978", level="warning")
                 pattern_real = pattern
             pattern_lower = pattern_real.lower().rstrip(os.sep)
             if real_path_lower == pattern_lower or real_path_lower.startswith(pattern_lower + os.sep):

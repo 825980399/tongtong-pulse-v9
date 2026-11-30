@@ -474,10 +474,12 @@ if __name__ == "__main__":
                 else:
                     _failed += 1
                     _details.append(f"{os.path.basename(_script)}")
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as _e168:
+                silent_exc(_e168, where="nucleus/evolution/TestGenerator.py::_run_regression_tests.477", level="warning")
                 _failed += 1
                 _details.append(f"{os.path.basename(_script)}: 超时")
-            except Exception:
+            except Exception as _e168:
+                silent_exc(_e168, where="nucleus/evolution/TestGenerator.py::_run_regression_tests.480", level="warning")
                 _failed += 1
                 _details.append(f"{os.path.basename(_script)}")
 

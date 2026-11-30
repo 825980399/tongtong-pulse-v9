@@ -217,6 +217,7 @@ class ReasoningExperienceIndexer:
             result["json_written"] = True
         except Exception as _e:
             # JSON 写失败 → 事务中止，节点副本不写
+            silent_exc(_e, where="nucleus/reasoning/ReasoningExperienceIndexer.py::record_with_index.218", level="warning")
             result["error"] = f"{type(_e).__name__}: {_e}"
             return result
 
@@ -261,8 +262,10 @@ class ReasoningExperienceIndexer:
                     self._queue.submit(_node_id, _value)
                 except Exception as _e:
                     # 编码入队失败不阻断主流程（节点已入知识树，对账会兜底）
+                    silent_exc(_e, where="nucleus/reasoning/ReasoningExperienceIndexer.py::record_with_index.262", level="warning")
                     result["error"] = f"encode_submit_failed: {_e}"
         except Exception as _e:
+            silent_exc(_e, where="nucleus/reasoning/ReasoningExperienceIndexer.py::record_with_index.265", level="warning")
             result["error"] = f"{type(_e).__name__}: {_e}"
 
         return result

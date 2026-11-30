@@ -377,12 +377,14 @@ def migrate_legacy(legacy_root: str = LEGACY_BACKUP_ROOT,
             try:
                 json.load(open(_mf, encoding="utf-8"))
             except ValueError as _e:
+                silent_exc(_e, where="tools/tmp_backup.py::migrate_legacy.379", level="warning")
                 _out["errors"].append(f"{_n} MANIFEST 损坏: {_e}")
                 continue
         try:
             shutil.move(_s, _d)
             _out["moved"].append(_n)
         except (OSError, shutil.Error) as _e:
+            silent_exc(_e, where="tools/tmp_backup.py::migrate_legacy.385", level="warning")
             _out["errors"].append(f"{_n}: {type(_e).__name__}: {_e}")
 
     # 仅当全部成功且旧目录为空时才删除
@@ -395,6 +397,7 @@ def migrate_legacy(legacy_root: str = LEGACY_BACKUP_ROOT,
             else:
                 _out["skipped"].append("旧目录仍残留 %d 项，保留" % len(_left))
         except OSError as _e:
+            silent_exc(_e, where="tools/tmp_backup.py::migrate_legacy.397", level="warning")
             _out["errors"].append(f"删除旧目录失败: {_e}")
     return _out
 

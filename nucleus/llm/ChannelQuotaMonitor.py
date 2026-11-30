@@ -405,7 +405,8 @@ class ChannelQuotaMonitor:
                 if _r < _degrade:
                     try:
                         _c2["priority"] = int(_ch.get("priority", 999)) + 3
-                    except Exception:
+                    except Exception as _e168:
+                        silent_exc(_e168, where="nucleus/llm/ChannelQuotaMonitor.py::apply_to_channels.408", level="warning")
                         _c2["priority"] = 999
                     if self._warn_once(_n, "degrade", _r):
                         _module_logger.warning(

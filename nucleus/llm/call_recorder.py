@@ -856,7 +856,8 @@ class LLMCallRecorder:
         }
         try:
             _line = json.dumps(_rec, ensure_ascii=False, default=str)
-        except Exception:
+        except Exception as _e168:
+            silent_exc(_e168, where="nucleus/llm/call_recorder.py::record.859", level="warning")
             self._failed += 1
             return None
         try:
@@ -874,7 +875,8 @@ class LLMCallRecorder:
             #   统计失败绝不能让"调用记录"这件事失败。
             self._m352b_update_daily(_rec, _ts)
             return _tid
-        except Exception:
+        except Exception as _e168:
+            silent_exc(_e168, where="nucleus/llm/call_recorder.py::record.877", level="warning")
             self._failed += 1
             return None
 
