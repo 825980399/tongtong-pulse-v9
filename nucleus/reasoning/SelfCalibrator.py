@@ -86,7 +86,8 @@ class SelfCalibrator:
         """
         try:
             _p = float(predicted_conf)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as _e169:
+            silent_exc(_e169, where="nucleus/reasoning/SelfCalibrator.py::record_outcome.89", level="debug")
             _p = 50.0
         _actual = 100.0 if correct else 0.0
         _err = _actual - _p  # 实际 - 预测；负 = 过度自信
@@ -274,7 +275,8 @@ class EvidenceCalibrator:
         """
         try:
             _w = float(weight)
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/reasoning/SelfCalibrator.py::record_weighted.277", level="debug")
             _w = 1.0
         if _w <= 0:
             return

@@ -670,13 +670,15 @@ class InfoField(SilentLogMixin):
         # ★主线第6批 P1-42续：细化扩缩容参数（从 config.FEATURE 读取）
         try:
             from config import FEATURE as _FEAT
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/field/InfoField.py::__init__.673", level="debug")
             _FEAT = {}
         # ★主线第75批 T1：扩缩稳定性配置（滞回+冷却+平滑），从 config.L3_SCALING_STABILITY 读取
         #   （铁律C1：该块以 append 形式置于 config.py 末尾，不改 FEATURE 字面量）
         try:
             from config import L3_SCALING_STABILITY as _L3STAB
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/field/InfoField.py::__init__.679", level="debug")
             _L3STAB = {}
         _scale_cooldown = float(_L3STAB.get("scale_cooldown_sec", 60.0))
         self._l3_scale_up_cooldown = _scale_cooldown        # 扩容冷却（统一≥60s）
@@ -1987,7 +1989,8 @@ class InfoField(SilentLogMixin):
                     #   提取卡死线程的栈帧（不中断、不重启，仅采集诊断信息）。
                     try:
                         _frames = sys._current_frames()
-                    except Exception:
+                    except Exception as _e169:
+                        silent_exc(_e169, where="nucleus/field/InfoField.py::_l0_watchdog_loop.1987", level="debug")
                         _frames = {}
                     for _pid, _org, _entry in _stuck:
                         _tid = _entry[2] if len(_entry) >= 3 else None
@@ -2249,7 +2252,8 @@ class InfoField(SilentLogMixin):
                 import psutil
                 cpu_percent = psutil.cpu_percent(interval=0.1)
                 mem_percent = psutil.virtual_memory().percent
-            except ImportError:
+            except ImportError as _e169:
+                silent_exc(_e169, where="nucleus/field/InfoField.py::_check_high_load.2249", level="debug")
                 cpu_percent = 0
                 mem_percent = 0
             except Exception as _probe_err:
@@ -2717,7 +2721,8 @@ class InfoField(SilentLogMixin):
                 return default
             _v = int(value)
             return _v if _v >= 0 else default
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/field/InfoField.py::_as_int.2717", level="debug")
             return default
 
     # ==================================================================
@@ -5140,7 +5145,8 @@ if __name__ == "__main__":
                 return None
             try:
                 return self.on_pulse(pulse)
-            except Exception:
+            except Exception as _e169:
+                silent_exc(_e169, where="nucleus/field/InfoField.py::_handle_pulse_safe.5139", level="debug")
                 with self._lock:
                     self._error_count += 1
                     if self._error_count >= self._fuse_threshold:

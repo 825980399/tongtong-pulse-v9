@@ -38,6 +38,7 @@ import json
 import os
 import sys
 from typing import Any
+from nucleus._silent_except import silent_exc
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -176,7 +177,8 @@ def apply_file(path: str, version: str = BACKFILL_PROMPT_VERSION) -> dict[str, A
                 continue
             try:
                 _rec = json.loads(_s)
-            except Exception:
+            except Exception as _e169:
+                silent_exc(_e169, where="tools/backfill_llm_trace_fields.py::apply_file.179", level="debug")
                 _out.append(_s)
                 continue
             if not isinstance(_rec, dict):

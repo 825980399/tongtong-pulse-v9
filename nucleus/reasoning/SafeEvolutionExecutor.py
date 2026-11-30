@@ -7887,6 +7887,7 @@ class SafeEvolutionExecutor:
                             _issues.append(f"语法错误: {_final_err}")
                             _score -= 50
         except Exception as _syntax_err:
+            silent_exc(_syntax_err, where="nucleus/reasoning/SafeEvolutionExecutor.py::_assess_patch_quality.7883", level="debug")
             _issues.append(f"语法检查异常: {_syntax_err}")
             _score -= 10
 

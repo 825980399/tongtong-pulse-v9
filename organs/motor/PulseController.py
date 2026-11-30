@@ -41,7 +41,8 @@ try:
     )
     from playwright.sync_api import sync_playwright  # type: ignore[possibly-unbound]
     PLAYWRIGHT_AVAILABLE = True
-except ImportError:
+except ImportError as _e169:
+    silent_exc(_e169, where="organs/motor/PulseController.py::<module>.44", level="debug")
     PLAYWRIGHT_AVAILABLE = False
 from concurrent.futures import ThreadPoolExecutor
 
@@ -89,7 +90,8 @@ def budget_guard(consumer: str = "search"):
                         _log(LogLevel.DEBUG,
                              f"资源预算闸门：高负载下[{consumer}]动作跳过（自我保护）")
                     return None
-            except Exception:
+            except Exception as _e169:
+                silent_exc(_e169, where="organs/motor/PulseController.py::_wrapper.92", level="debug")
                 _budget = None  # 预算模块不可用 → 透明放行
             try:
                 return func(*args, **kwargs)
@@ -535,7 +537,8 @@ class PulseController(BasePulseOrgan):
                 self._headless_page.title()
                 self._headless_last_used = time.time()
                 return True
-            except Exception:
+            except Exception as _e169:
+                silent_exc(_e169, where="organs/motor/PulseController.py::_start_headless_browser.538", level="debug")
                 self._headless_browser = None
                 self._headless_page = None
 
@@ -2198,7 +2201,8 @@ class PulseController(BasePulseOrgan):
 
             return new_concepts[:3]
 
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="organs/motor/PulseController.py::_extract_new_concepts_from_article.2201", level="debug")
             return []
 
     def _select_headless_search_url(self, topic: str) -> str:
@@ -2982,7 +2986,8 @@ class PulseController(BasePulseOrgan):
                         self._permission_config.get("operation_cooldown_seconds", 15))
             max_per_hour = RUNTIME_PARAMS.get("search_max_per_hour",
                            self._permission_config.get("max_url_opens_per_hour", 30))
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="organs/motor/PulseController.py::_on_open_url.2985", level="debug")
             cooldown = self._permission_config.get("operation_cooldown_seconds", 15)
             max_per_hour = self._permission_config.get("max_url_opens_per_hour", 30)
         now = time.time()
@@ -3585,7 +3590,8 @@ class PulseController(BasePulseOrgan):
 
             try:
                 domain = clean_url.split("/")[2] if "://" in clean_url else clean_url.split("/")[0]
-            except IndexError:
+            except IndexError as _e169:
+                silent_exc(_e169, where="organs/motor/PulseController.py::_extract_best_links.3588", level="debug")
                 domain = clean_url
             if domain in seen_domains:
                 continue
@@ -3991,8 +3997,9 @@ class PulseController(BasePulseOrgan):
                         os.kill(int(pid), signal.SIGTERM)
                     if pid in self._browser_windows:
                         self._browser_windows.remove(pid)
-                except ProcessLookupError:
+                except ProcessLookupError as _e169:
                     # 进程已自行退出：正常路径，不是异常（原实现由 taskkill 非 0 静默吞掉）
+                    silent_exc(_e169, where="organs/motor/PulseController.py::_do_cleanup.3994", level="debug")
                     if pid in self._browser_windows:
                         self._browser_windows.remove(pid)
                 except OSError as e:
@@ -4039,7 +4046,8 @@ class PulseController(BasePulseOrgan):
             import config
             cfg = getattr(config, 'HEADLESS_BROWSER', {})
             return cfg.get(key, default)
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="organs/motor/PulseController.py::_get_headless_config.4042", level="debug")
             return default
 
     def _emit_digest(self, content: str, trigger_reason: str,
@@ -4832,12 +4840,14 @@ class PulseController(BasePulseOrgan):
                 entry_type = "dir" if os.path.isdir(full_path) else "file"
                 try:
                     size = os.path.getsize(full_path) if entry_type == "file" else 0
-                except Exception:
+                except Exception as _e169:
+                    silent_exc(_e169, where="organs/motor/PulseController.py::_on_list_directory.4835", level="debug")
                     size = 0
                 entries.append({"name": entry, "type": entry_type, "size": size})
 
             return {"status": "success", "path": path, "entries": entries[:100]}
         except Exception as e:
+            silent_exc(e, where="organs/motor/PulseController.py::_on_list_directory.4840", level="debug")
             return {"status": "error", "error": str(e)}
 
     def _on_launch_app(self, payload: dict) -> dict[str, Any]:
@@ -4999,7 +5009,8 @@ class PulseController(BasePulseOrgan):
         regex = regex.replace("__DBL__", r".*")
         try:
             return re.search(regex, text) is not None
-        except re.error:
+        except re.error as _e169:
+            silent_exc(_e169, where="organs/motor/PulseController.py::_wildcard_match.5000", level="debug")
             return pattern in text
 
     # ══════════════════════════════════════════════════════════════════

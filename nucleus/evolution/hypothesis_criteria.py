@@ -174,7 +174,8 @@ def validate(entry: Any, now: float | None = None) -> dict:
     if _due is not None:
         try:
             float(_due)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as _e169:
+            silent_exc(_e169, where="nucleus/evolution/hypothesis_criteria.py::validate.177", level="debug")
             _warnings.append(f"due_at 不是数值: {_due!r}")
     # 判据能结构化就顺手验一下 kind 是否在册
     _crit = entry.get(F_CRITERION)

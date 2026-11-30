@@ -512,6 +512,7 @@ def ch_keyword(qica: Any, text: str, words: set, ctx: dict) -> dict[str, float]:
                 prio = float(rule.get("priority", 1))
                 scores[intent] += hit * (1.0 + prio * 0.1)
     except Exception as e:
+        silent_exc(e, where="nucleus/qica/IntentChannels.py::ch_keyword.514", level="debug")
         ctx.setdefault("errors", []).append("keyword: {}: {}".format(type(e).__name__, e))
     return _norm_scores(scores)
 
@@ -605,6 +606,7 @@ def ch_expansion(qica: Any, text: str, words: set, ctx: dict) -> dict[str, float
         ext = ext / w_sum
         return _norm_scores(store.similarities(ext))
     except Exception as e:
+        silent_exc(e, where="nucleus/qica/IntentChannels.py::ch_expansion.607", level="debug")
         ctx.setdefault("errors", []).append("expansion: {}: {}".format(type(e).__name__, e))
         return _zero_scores()
 
@@ -636,6 +638,7 @@ def ch_entity(qica: Any, text: str, words: set, ctx: dict) -> dict[str, float]:
                 w in text for w in ("现在几点", "什么时候", "多久", "日程", "提醒")):
             scores["时间日程"] += 0.7
     except Exception as e:
+        silent_exc(e, where="nucleus/qica/IntentChannels.py::ch_entity.638", level="debug")
         ctx.setdefault("errors", []).append("entity: {}: {}".format(type(e).__name__, e))
     return _norm_scores(scores)
 
@@ -673,6 +676,7 @@ def ch_sentence(qica: Any, text: str, words: set, ctx: dict) -> dict[str, float]
         if len(text) <= 12 and any(w in text for w in ("然后", "为什么", "具体", "什么意思", "接着")):
             scores["追问澄清"] += 0.7
     except Exception as e:
+        silent_exc(e, where="nucleus/qica/IntentChannels.py::ch_sentence.675", level="debug")
         ctx.setdefault("errors", []).append("sentence: {}: {}".format(type(e).__name__, e))
     return _norm_scores(scores)
 
@@ -698,6 +702,7 @@ def ch_context(qica: Any, text: str, words: set, ctx: dict) -> dict[str, float]:
                 scores[prev] += 0.3
             scores["追问澄清"] += 0.3
     except Exception as e:
+        silent_exc(e, where="nucleus/qica/IntentChannels.py::ch_context.700", level="debug")
         ctx.setdefault("errors", []).append("context: {}: {}".format(type(e).__name__, e))
     return _norm_scores(scores)
 
@@ -732,6 +737,7 @@ def ch_complexity(qica: Any, text: str, words: set, ctx: dict) -> dict[str, floa
         scores["情感问候"] += (1.0 - complexity) * 0.5
         scores["追问澄清"] += (1.0 - complexity) * 0.4
     except Exception as e:
+        silent_exc(e, where="nucleus/qica/IntentChannels.py::ch_complexity.734", level="debug")
         ctx.setdefault("errors", []).append("complexity: {}: {}".format(type(e).__name__, e))
     return _norm_scores(scores)
 
@@ -759,6 +765,7 @@ def ch_feedback(qica: Any, text: str, words: set, ctx: dict) -> dict[str, float]
         if not any_data:
             return {k: 0.5 for k in ALL_INTENTS}
     except Exception as e:
+        silent_exc(e, where="nucleus/qica/IntentChannels.py::ch_feedback.761", level="debug")
         ctx.setdefault("errors", []).append("feedback: {}: {}".format(type(e).__name__, e))
         return {k: 0.5 for k in ALL_INTENTS}
     return _norm_scores(scores)
@@ -1166,6 +1173,7 @@ def encode_text(text: str, wait_timeout: float = 60.0) -> Any:
         vec = enc.encode_one(text)
         st.update(checked=True, ok=True, ts=time.time())
         return vec
-    except Exception:
+    except Exception as _e169:
+        silent_exc(_e169, where="nucleus/qica/IntentChannels.py::encode_text.1166", level="debug")
         st.update(checked=True, ok=False, ts=time.time())
         return None

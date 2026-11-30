@@ -99,6 +99,7 @@ def check_1_isolated(base: str) -> None:
               "rows": len(_rows), "bad_lines": _bad, "reason": _r.get("reason", ""),
               "bytes": (os.path.getsize(_want) if _exists else 0)})
     except Exception as _e:
+        silent_exc(_e, where="tools/m417_manual_deferred_verify.py::check_1_isolated.101", level="debug")
         _rec("1", "persist_daily 隔离落盘", False,
              {"error": "%s:%s" % (type(_e).__name__, _e), "tb": traceback.format_exc()[-800:]})
 
@@ -133,6 +134,7 @@ def check_1b_production(base: str, keep: bool) -> None:
               "reason": _r.get("reason", ""),
               "rolled_back": (not keep and not _had_file)})
     except Exception as _e:
+        silent_exc(_e, where="tools/m417_manual_deferred_verify.py::check_1b_production.135", level="debug")
         _rec("1b", "persist_daily 生产路径真写", False,
              {"error": "%s:%s" % (type(_e).__name__, _e), "tb": traceback.format_exc()[-800:]})
         return
@@ -199,6 +201,7 @@ def check_1c_real_caller(base: str) -> None:
               "digest_keys": sorted((_r.get("digest") or {}).keys()),
               "reason": _r.get("reason", "")})
     except Exception as _e:
+        silent_exc(_e, where="tools/m417_manual_deferred_verify.py::check_1c_real_caller.201", level="debug")
         _rec("1c", "PulseNarrativeSelf.persist 真调用方", False,
              {"error": "%s:%s" % (type(_e).__name__, _e), "tb": traceback.format_exc()[-1200:]})
 
@@ -299,6 +302,7 @@ def check_2b_templates_write(base: str) -> None:
               "template_weight": _eg.TEMPLATE_WEIGHT,
               "sample_key": ((_marked[0].get("template_key") or "")[:48] if _marked else "")})
     except Exception as _e:
+        silent_exc(_e, where="tools/m417_manual_deferred_verify.py::check_2b_templates_write.301", level="debug")
         _rec("2b", "隔离池 annotate 真写 + 新实例读回", False,
              {"error": "%s:%s" % (type(_e).__name__, _e), "tb": traceback.format_exc()[-1200:]})
 

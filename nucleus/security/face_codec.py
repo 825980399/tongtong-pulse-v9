@@ -111,6 +111,7 @@ def save_roster(path: str, data: dict) -> bool:
                 _tmp = None
                 return True
             except OSError as _oe:
+                silent_exc(_oe, where="nucleus/security/face_codec.py::save_roster.113", level="debug")
                 _last_exc = _oe
                 if _i < 2:
                     time.sleep(0.05 * (_i + 1))

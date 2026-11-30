@@ -2117,7 +2117,8 @@ class PulseStomach(BasePulseOrgan):
                     import config as _cfg
                     _size = int((getattr(_cfg, "BACKGROUND_LEARNING_QUALITY_CONFIG", {}) or {})
                                 .get("rejected_ring_size", 100))
-                except Exception:
+                except Exception as _e169:
+                    silent_exc(_e169, where="organs/body/PulseStomach.py::_record_rejected_digestion.2120", level="debug")
                     _size = 100
                 _ring = _deque(maxlen=max(10, _size))
                 self._rejected_digestion_ring = _ring

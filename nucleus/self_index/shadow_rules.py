@@ -164,7 +164,8 @@ def record_shadow_compare(suggestion: dict, path: str = None,
                         continue
                     try:
                         _old = json.loads(_line)
-                    except Exception:
+                    except Exception as _e169:
+                        silent_exc(_e169, where="nucleus/self_index/shadow_rules.py::record_shadow_compare.167", level="debug")
                         continue
                     _seen.add((_old.get("query"), _old.get("rule_id")))
         except Exception as _e:

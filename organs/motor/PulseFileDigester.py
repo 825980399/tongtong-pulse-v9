@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from base.BasePulseOrgan import BasePulseOrgan
 from nucleus._silent_except import silent_exc
 from nucleus.const import KnowledgeEvent, LogLevel, MediaEvent, MotorEvent
+from nucleus._silent_except import silent_exc
 
 
 class PulseFileDigester(BasePulseOrgan):
@@ -209,7 +210,8 @@ class PulseFileDigester(BasePulseOrgan):
             import config as _cfg
             _rp = getattr(_cfg, 'RUNTIME_PARAMS', {})
             self._max_recent = _rp.get("file_digester_max_recent", 50)
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="organs/motor/PulseFileDigester.py::__init__.212", level="debug")
             self._max_recent = 50
         # ★v24.0新增：加载权限配置用于文件读取检查
         self._permission_config: dict[str, Any] = {}

@@ -444,9 +444,11 @@ class ProductionConsumptionMatcher:
                     _src = f.read()
                 _tree = ast.parse(_src, filename=_rel)
             except SyntaxError as e:
+                silent_exc(e, where="nucleus/self_awareness/ProductionConsumptionMatcher.py::scan.446", level="debug")
                 _parse_errors.append({"file": _rel, "error": f"SyntaxError: {e}"})
                 continue
             except Exception as e:  # 单文件失败不中断全盘扫描
+                silent_exc(e, where="nucleus/self_awareness/ProductionConsumptionMatcher.py::scan.449", level="debug")
                 _parse_errors.append({"file": _rel,
                                       "error": f"{type(e).__name__}: {e}"})
                 continue

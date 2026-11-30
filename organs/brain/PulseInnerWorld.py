@@ -11914,6 +11914,7 @@ class PulseInnerWorld(
             if _trend_summary and len(_trend_summary) > 10:
                 review_parts.append(f"趋势分析：{_trend_summary}")
         except Exception as e:
+            silent_exc(e, where="organs/brain/PulseInnerWorld.py::_deep_self_review.11916", level="debug")
             review_parts.append(f"代码审视异常：{str(e)[:40]}")
 
         # ===== 维度2：知识质量 =====
@@ -11927,6 +11928,7 @@ class PulseInnerWorld(
                 overall_score -= 10
                 issues_found.append(f"存在{contradiction_active}对未解决的知识矛盾")
         except Exception as e:
+            silent_exc(e, where="organs/brain/PulseInnerWorld.py::_deep_self_review.11929", level="debug")
             review_parts.append(f"知识质量评估异常：{str(e)[:40]}")
 
         # ===== 维度3：学习进展 =====
@@ -11952,6 +11954,7 @@ class PulseInnerWorld(
 
             review_parts.append(f"学习进展：{goal_info}{code_progress}")
         except Exception as e:
+            silent_exc(e, where="organs/brain/PulseInnerWorld.py::_deep_self_review.11954", level="debug")
             review_parts.append(f"学习进展评估异常：{str(e)[:40]}")
 
         # ===== 维度4：决策效率 =====
@@ -11981,6 +11984,7 @@ class PulseInnerWorld(
                     overall_score -= 10
                     issues_found.append("推理低置信度比例偏高，建议补充薄弱领域知识")
         except Exception as e:
+            silent_exc(e, where="organs/brain/PulseInnerWorld.py::_deep_self_review.11983", level="debug")
             review_parts.append(f"决策效率评估异常：{str(e)[:40]}")
 
         # ===== 维度5：资源感知 =====
@@ -12003,6 +12007,7 @@ class PulseInnerWorld(
                 overall_score -= 5
                 issues_found.append(f"快照文件较大({total_size_kb}KB)，建议触发精简")
         except Exception as e:
+            silent_exc(e, where="organs/brain/PulseInnerWorld.py::_deep_self_review.12005", level="debug")
             review_parts.append(f"资源感知异常：{str(e)[:40]}")
 
         # ===== 综合评分与报告 =====

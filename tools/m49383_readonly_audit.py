@@ -131,6 +131,7 @@ def audit_tests() -> dict:
         try:
             _tree = ast.parse(_src)
         except SyntaxError as _e:
+            silent_exc(_e, where="tools/m49383_readonly_audit.py::audit_tests.133", level="debug")
             _parse_err.append({"file": _rel, "error": f"SyntaxError: {_e}"})
             continue
         # 过时判定：文件里 import 的模块是否还存在

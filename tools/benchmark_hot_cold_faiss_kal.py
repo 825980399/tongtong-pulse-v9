@@ -365,7 +365,8 @@ def _load_real_nodes(parquet_dir):
         try:
             import pyarrow.parquet as pq
             _rows = pq.read_table(f).to_pylist()
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="tools/benchmark_hot_cold_faiss_kal.py::_load_real_nodes.368", level="debug")
             try:
                 import pandas as pd
                 _rows = pd.read_parquet(f).to_dict(orient="records")

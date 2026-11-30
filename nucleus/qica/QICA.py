@@ -638,7 +638,8 @@ class QICA(BasePulseOrgan):
                 PATH_TO_CHANNEL,
                 linguistic_refine_intent,
             )
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/qica/QICA.py::_apply_intent_refine.641", level="debug")
             return anchor
         _scores = (anchor.get("fusion") or {}).get("intent_scores")
         # ★451刀1：先走**高频意图硬规则兜底**，再走既有语言学精修。

@@ -125,7 +125,8 @@ def _encode(encoder: Any, texts: list[str]) -> list[Any]:
     for _t in texts:
         try:
             _out.append(encoder.encode_one(_t))
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="tools/calibrate_semantic_threshold.py::_encode.128", level="debug")
             _out.append(None)
     return _out
 

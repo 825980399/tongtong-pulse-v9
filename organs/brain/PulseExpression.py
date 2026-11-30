@@ -14,6 +14,7 @@ PulseExpression —— 表达增强模块
 import random
 import re
 import time
+from nucleus._silent_except import silent_exc
 
 
 class PulseExpression:
@@ -111,7 +112,8 @@ class PulseExpression:
             import config as _ln2_cfg
             _ln2_chars = int(getattr(_ln2_cfg, "LATE_NIGHT_TRUNCATE_CHARS", 100) or 100)
             _ln2_sent = int(getattr(_ln2_cfg, "LATE_NIGHT_TRUNCATE_SENTENCES", 2) or 2)
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="organs/brain/PulseExpression.py::_apply_late_night_mode.114", level="debug")
             _ln2_chars, _ln2_sent = 100, 2
         if _hour < 6 and len(answer) > _ln2_chars:
             _sentences = answer.replace('\n', '。').split('。')
@@ -297,7 +299,8 @@ class PulseExpression:
             _ex_limit = int(getattr(_ex_cfg, "DIALOG_REPLY_TRUNCATE_CHARS", 1000) or 0)
             _ex_min_sent = int(getattr(_ex_cfg,
                                        "DIALOG_REPLY_TRUNCATE_MIN_SENTENCES", 6) or 6)
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="organs/brain/PulseExpression.py::_apply_length_smoothing.300", level="debug")
             _ex_limit, _ex_min_sent = 1000, 6
         if is_inference or _ex_limit <= 0 or len(answer) <= _ex_limit:
             return answer

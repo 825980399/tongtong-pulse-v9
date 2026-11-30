@@ -20,6 +20,7 @@ from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
+from nucleus._silent_except import silent_exc
 
 
 class TaskStatus(Enum):
@@ -209,6 +210,7 @@ class TaskOrchestrator:
                 try:
                     result.summary = aggregator(results_dict)
                 except Exception as e:
+                    silent_exc(e, where="nucleus/TaskOrchestrator.py::run.211", level="debug")
                     result.errors.append(f"汇总失败: {e}")
 
             # 判定最终状态

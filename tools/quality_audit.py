@@ -94,6 +94,7 @@ def scan_bare_except(roots: list[str]) -> tuple[int, list[str]]:
                         _snip = _line.strip()[:80]
                         _details.append(f"{_rel}:{_i}: {_snip}")
         except Exception as _e:  # 单文件读取失败不应中断整体扫描
+            silent_exc(_e, where="tools/quality_audit.py::scan_bare_except.96", level="debug")
             _details.append(f"{_rel}: 读取失败({type(_e).__name__})")
     return _count, _details
 
@@ -116,9 +117,11 @@ def count_v10_header(roots: list[str]) -> tuple[int, list[str]]:
             if _RE_V10_HEADER.search(_doc):
                 _count += 1
                 _details.append(_rel)
-        except SyntaxError:
+        except SyntaxError as _e169:
+            silent_exc(_e169, where="tools/quality_audit.py::count_v10_header.119", level="debug")
             _details.append(f"{_rel}: 语法错误跳过")
         except Exception as _e:
+            silent_exc(_e, where="tools/quality_audit.py::count_v10_header.121", level="debug")
             _details.append(f"{_rel}: 读取失败({type(_e).__name__})")
     return _count, _details
 

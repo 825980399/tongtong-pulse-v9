@@ -25,6 +25,9 @@ import json
 import os
 import sys
 from collections import Counter, defaultdict
+import sys as _sys169
+_sys169.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from nucleus._silent_except import silent_exc  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -266,6 +269,7 @@ def main():
                 src = f.read()
             tree = ast.parse(src, filename=fp)
         except (SyntaxError, UnicodeDecodeError) as e:
+            silent_exc(e, where="tools/xingrui/silent_fail_scan.py::main.209", level="debug")
             parse_err.append((fp, type(e).__name__))
             continue
 

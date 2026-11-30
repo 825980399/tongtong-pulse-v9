@@ -31,7 +31,8 @@ from nucleus.mnemosyne.PulseNode import PulseNode
 
 try:
     from config import PARQUET_COMPRESSION, PARQUET_SHARD_BY_EVOL_LEVEL
-except Exception:
+except Exception as _e169:
+    silent_exc(_e169, where="nucleus/mnemosyne/PulseSnapshot.py::<module>.34", level="debug")
     PARQUET_COMPRESSION = "snappy"  # ★第109批 T-109a：config 键缺失时回落
     PARQUET_SHARD_BY_EVOL_LEVEL = True
 
@@ -56,7 +57,8 @@ def _snapshot_slow_threshold() -> float:
         if isinstance(_val, bool) or not isinstance(_val, (int, float)):
             return _default
         return max(1.0, float(_val))
-    except Exception:
+    except Exception as _e169:
+        silent_exc(_e169, where="nucleus/mnemosyne/PulseSnapshot.py::_snapshot_slow_threshold.59", level="debug")
         return _default
 
 
@@ -304,7 +306,8 @@ class PulseSnapshot:
         try:
             from config import FEATURE as _FEATURE
             self._use_parquet = bool(_FEATURE.get("use_parquet_snapshot", False))
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/mnemosyne/PulseSnapshot.py::__init__.307", level="debug")
             self._use_parquet = False
 
         # ★主线第13批 P2-88：清理系统临时目录下 pytest 残留的 snap_t4_* 文件。
@@ -802,7 +805,8 @@ class PulseSnapshot:
         try:
             import config as _cfg67
             return int(getattr(_cfg67, "SNAPSHOT_FULL_SAVE_INTERVAL", self.FULL_SAVE_INTERVAL))
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/mnemosyne/PulseSnapshot.py::_m67_full_save_interval.805", level="debug")
             return self.FULL_SAVE_INTERVAL
 
     def _m67_incremental_max_nodes(self) -> int:
@@ -810,7 +814,8 @@ class PulseSnapshot:
         try:
             import config as _cfg67
             return int(getattr(_cfg67, "SNAPSHOT_INCREMENTAL_MAX_NODES", self.INCREMENTAL_MAX_NODES))
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/mnemosyne/PulseSnapshot.py::_m67_incremental_max_nodes.813", level="debug")
             return self.INCREMENTAL_MAX_NODES
 
     def _save_async(self) -> bool:
@@ -1595,7 +1600,8 @@ class PulseSnapshot:
         """
         try:
             import pyarrow.parquet as _pq68
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/mnemosyne/PulseSnapshot.py::_m68_verify_parquet.1598", level="debug")
             return -1
         _base = root if root is not None else self._m68_parquet_dir()
         if not os.path.isdir(_base):
@@ -3300,7 +3306,8 @@ class PulseSnapshot:
         try:
             decoded = json.loads(raw)
             return decoded if isinstance(decoded, str) else raw
-        except (json.JSONDecodeError, TypeError):
+        except (json.JSONDecodeError, TypeError) as _e169:
+            silent_exc(_e169, where="nucleus/mnemosyne/PulseSnapshot.py::_decode_parquet_value.3301", level="debug")
             return raw
 
     def _parquet_row_to_dict(self, _row: dict[str, Any], level: str | None = None) -> dict[str, Any]:
@@ -3613,7 +3620,8 @@ def _m102_dangling_guard_on() -> bool:
         import config as _cfg
         return bool(getattr(_cfg, "ENABLE_M102_DANGLING_EDGE_GUARD",
                             _M102_DANGLING_GUARD_DEFAULT))
-    except Exception:
+    except Exception as _e169:
+        silent_exc(_e169, where="nucleus/mnemosyne/PulseSnapshot.py::_m102_dangling_guard_on.3614", level="debug")
         return _M102_DANGLING_GUARD_DEFAULT
 
 

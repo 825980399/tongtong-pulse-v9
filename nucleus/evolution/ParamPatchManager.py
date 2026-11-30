@@ -843,6 +843,7 @@ class ParamPatchManager:
             self._save_history()
 
         except Exception as e:
+            silent_exc(e, where="nucleus/evolution/ParamPatchManager.py::verify_applied_patches_effect.840", level="debug")
             result["error"] = str(e)
 
         return result
@@ -1215,6 +1216,7 @@ class ParamPatchManager:
                         f"建议调整幅度或暂停此参数的自动调整")
 
         except Exception as e:
+            silent_exc(e, where="nucleus/evolution/ParamPatchManager.py::learn_from_history.1197", level="debug")
             result["error"] = str(e)
 
         return result
@@ -1360,6 +1362,7 @@ class ParamPatchManager:
             }
 
         except Exception as e:
+            silent_exc(e, where="nucleus/evolution/ParamPatchManager.py::adjust_safe_ranges_from_history.1342", level="debug")
             result["error"] = str(e)
 
         return result
@@ -1542,6 +1545,7 @@ class ParamPatchManager:
             self._save_history()
 
         except Exception as e:
+            silent_exc(e, where="nucleus/evolution/ParamPatchManager.py::detect_patch_conflicts.1524", level="debug")
             result["error"] = str(e)
 
         return result

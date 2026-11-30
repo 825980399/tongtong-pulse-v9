@@ -145,26 +145,30 @@ class SemanticCache:
                 return float(_pre or DEFAULT_THRESHOLD)
             return float(_cfg("SEMANTIC_CACHE_THRESHOLD", DEFAULT_THRESHOLD)
                          or DEFAULT_THRESHOLD)
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/llm/semantic_cache.py::threshold.148", level="debug")
             return DEFAULT_THRESHOLD
 
     def capacity(self) -> int:
         try:
             return max(1, int(_cfg("SEMANTIC_CACHE_CAPACITY", DEFAULT_CAPACITY) or 1))
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/llm/semantic_cache.py::capacity.154", level="debug")
             return DEFAULT_CAPACITY
 
     def ttl_sec(self) -> float:
         try:
             _d = float(_cfg("SEMANTIC_CACHE_TTL_DAYS", DEFAULT_TTL_DAYS) or 0)
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/llm/semantic_cache.py::ttl_sec.160", level="debug")
             _d = DEFAULT_TTL_DAYS
         return _d * 86400.0 if _d > 0 else 0.0
 
     def max_text(self) -> int:
         try:
             return max(1, int(_cfg("SEMANTIC_CACHE_MAX_TEXT", DEFAULT_MAX_TEXT) or 1))
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/llm/semantic_cache.py::max_text.167", level="debug")
             return DEFAULT_MAX_TEXT
 
     def base_dir(self) -> str:
@@ -191,7 +195,8 @@ class SemanticCache:
         try:
             from nucleus.semantic.VectorEncoder import get_vector_encoder
             self._encoder_resolved = get_vector_encoder()
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/llm/semantic_cache.py::_encoder.194", level="debug")
             self._encoder_resolved = None
         return self._encoder_resolved
 
@@ -204,7 +209,8 @@ class SemanticCache:
             if _v is None:
                 return None
             return [float(x) for x in _v]
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/llm/semantic_cache.py::_encode_one.207", level="debug")
             self._stat["errors"] += 1
             return None
 
@@ -407,7 +413,8 @@ class SemanticCache:
             self._q.put_nowait({"prompt": prompt, "response": response,
                                 "origin": origin, "ts": time.time()})
             return True
-        except queue.Full:
+        except queue.Full as _e169:
+            silent_exc(_e169, where="nucleus/llm/semantic_cache.py::observe_async.409", level="debug")
             self._stat["dropped"] += 1
             return False
 
@@ -437,7 +444,8 @@ class SemanticCache:
             self.lookup(item["prompt"])          # 只更新命中统计，返回值为统计
             self.add(item["prompt"], item.get("response", ""))
             self.flush()                         # ★B156-10：hit_count 落盘回写
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/llm/semantic_cache.py::_handle.438", level="debug")
             self._stat["errors"] += 1
 
     def _ensure_worker(self) -> None:
@@ -454,7 +462,8 @@ class SemanticCache:
         while not self._stop_flag:
             try:
                 _item = self._q.get(timeout=1.0)
-            except queue.Empty:
+            except queue.Empty as _e169:
+                silent_exc(_e169, where="nucleus/llm/semantic_cache.py::_worker_loop.455", level="debug")
                 continue
             self._handle(_item)
 

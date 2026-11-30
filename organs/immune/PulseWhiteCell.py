@@ -599,6 +599,7 @@ class PulseWhiteCell(BasePulseOrgan):
             return {"success": True, "file": patch.get("file")}
 
         except Exception as _e:
+            silent_exc(_e, where="organs/immune/PulseWhiteCell.py::_apply_attribute_init_patch.601", level="debug")
             return {"success": False, "error": str(_e)}
 
     # ========== 自动修复 ==========

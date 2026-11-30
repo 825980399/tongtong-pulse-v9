@@ -222,6 +222,7 @@ if __name__ == "__main__":
         try:
             compile(script_code, "<script>", "exec")
         except SyntaxError as e:
+            silent_exc(e, where="nucleus/review/ScriptExecutor.py::validate_script.224", level="debug")
             result["valid"] = False
             result["errors"].append(f"语法错误: {e}")
             return result

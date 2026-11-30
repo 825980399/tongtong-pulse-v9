@@ -47,6 +47,9 @@ from nucleus.knowledge.DuplicateNodeDetector import (
     FLAG_DUPLICATE,
     DuplicateNodeDetector,
 )
+import sys as _sys169
+_sys169.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from nucleus._silent_except import silent_exc  # noqa: E402
 
 DEFAULT_SNAPSHOT = os.path.join(
     _PROJECT_ROOT, "data", "knowledge", "pulse_knowledge_snapshot.json")
@@ -180,7 +183,8 @@ def mark_and_rewrite(path: str, marks: dict[str, dict[str, Any]],
         for _s, _e, _raw in iter_node_spans(path):
             try:
                 _node = json.loads(_raw.decode("utf-8"))
-            except Exception:
+            except Exception as _e169:
+                silent_exc(_e169, where="tools/mark_duplicate_nodes.py::mark_and_rewrite.183", level="debug")
                 continue
             _fields = marks.get(str(_node.get("node_id", "")))
             if not _fields:

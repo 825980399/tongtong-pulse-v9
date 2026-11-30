@@ -902,7 +902,8 @@ class LLMCallRecorder:
                       "a", encoding="utf-8") as _f:
                 _f.write(_line + "\n")
             return True
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/llm/call_recorder.py::record_feedback.903", level="debug")
             self._failed += 1
             return False
 

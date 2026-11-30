@@ -135,7 +135,8 @@ class ReportBus:
                 import config as _cfg
                 max_reports_on_disk = getattr(
                     _cfg, "MAX_REPORTS_ON_DISK", MAX_REPORTS_ON_DISK)
-            except Exception:
+            except Exception as _e169:
+                silent_exc(_e169, where="nucleus/reporting/report_bus.py::__init__.138", level="debug")
                 max_reports_on_disk = MAX_REPORTS_ON_DISK
         self._max_on_disk = int(max_reports_on_disk or MAX_REPORTS_ON_DISK)
         self._disk_prune_total = 0
@@ -160,7 +161,8 @@ class ReportBus:
             import config as _cfg
             self._consumer_staleness_threshold = float(getattr(
                 _cfg, "REPORT_CONSUMER_STALENESS_SECONDS", 3600))
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/reporting/report_bus.py::__init__.163", level="debug")
             self._consumer_staleness_threshold = 3600.0
         self._last_staleness_warn_at: float = 0.0
         # ★第169批 C1（T-报告契约-2）：发射方「期望消费类别」声明表
@@ -176,7 +178,8 @@ class ReportBus:
             import config as _cfg
             self._resolution_window = float(getattr(
                 _cfg, "REPORT_RESOLUTION_WINDOW_SECONDS", 2592000))
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="nucleus/reporting/report_bus.py::__init__.179", level="debug")
             self._resolution_window = 2592000.0
 
     # ---------- 落盘 ----------

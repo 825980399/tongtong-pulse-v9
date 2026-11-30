@@ -34,6 +34,7 @@ from nucleus.data.path_utils import (
     safe_relpath as _safe_relpath,  # ★第55批 T3（跨盘安全，同盘行为与 os.path.relpath 一致）
 )
 from nucleus.logger import get_module_logger
+from nucleus._silent_except import silent_exc
 
 _logger = get_module_logger("FakeLoopDetector")
 
@@ -500,9 +501,11 @@ class FakeLoopDetector:
                     _src = f.read()
                 _tree = ast.parse(_src, filename=_rel)
             except SyntaxError as e:
+                silent_exc(e, where="nucleus/self_awareness/FakeLoopDetector.py::scan.502", level="debug")
                 _parse_errors.append({"file": _rel, "error": f"SyntaxError: {e}"})
                 continue
             except Exception as e:
+                silent_exc(e, where="nucleus/self_awareness/FakeLoopDetector.py::scan.505", level="debug")
                 _parse_errors.append({"file": _rel,
                                       "error": f"{type(e).__name__}: {e}"})
                 continue

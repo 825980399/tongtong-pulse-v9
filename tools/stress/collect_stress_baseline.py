@@ -88,7 +88,8 @@ def _ledger() -> dict:
                     continue
                 try:
                     _rows.append(json.loads(_line))
-                except ValueError:
+                except ValueError as _e169:
+                    silent_exc(_e169, where="tools/stress/collect_stress_baseline.py::_ledger.91", level="debug")
                     continue
     except Exception as _e:
         print(f"[WARN] ledger 不可读: {_e}")

@@ -66,6 +66,7 @@ MANIFEST = "MANIFEST.json"
 #   便于其他模块复用（避免每处各写一遍 try/except）。
 from nucleus._silent_except import silent_exc
 from nucleus.data.path_utils import safe_relpath as _safe_relpath
+from nucleus._silent_except import silent_exc
 
 
 def _rel(path: str, root: str = ROOT) -> str:
@@ -126,6 +127,7 @@ def snapshot(tmp_dir: str = TMP_DIR, backup_root: str = BACKUP_ROOT,
             _files.append({"name": _n, "bytes": os.path.getsize(_fp),
                            "sha256": _sha256(_fp)})
         except OSError as _e:
+            silent_exc(_e, where="tools/tmp_backup.py::snapshot.128", level="debug")
             _files.append({"name": _n, "error": f"{type(_e).__name__}: {_e}"})
 
     _dirs = [_n for _n, _ in iter_tmp_dirs(tmp_dir)]
@@ -190,6 +192,7 @@ def prune(keep: int = 5, backup_root: str = BACKUP_ROOT) -> dict:
             shutil.rmtree(_b["path"])
             _removed.append(_b["snapshot"])
         except OSError as _e:
+            silent_exc(_e, where="tools/tmp_backup.py::prune.192", level="debug")
             _removed.append({"snapshot": _b["snapshot"],
                              "error": f"{type(_e).__name__}: {_e}"})
     return {"keep": keep, "total": len(_all), "removed": _removed,
@@ -226,6 +229,7 @@ def restore(snapshot_id: str, tmp_dir: str = TMP_DIR,
             shutil.copy2(_s, _d)
             _restored.append({"name": _n, "sha256": _sha256(_d)})
         except OSError as _e:
+            silent_exc(_e, where="tools/tmp_backup.py::restore.228", level="debug")
             _errors.append({"name": _n, "error": f"{type(_e).__name__}: {_e}"})
 
     # 校验：与 MANIFEST 记录的 sha256 比对

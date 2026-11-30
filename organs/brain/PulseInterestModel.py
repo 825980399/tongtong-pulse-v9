@@ -37,6 +37,7 @@ from nucleus.const import (
     SubconsciousEvent,
     SystemEvent,
 )
+from nucleus._silent_except import silent_exc
 
 
 class PulseInterestModel(BasePulseOrgan):
@@ -501,7 +502,8 @@ class PulseInterestModel(BasePulseOrgan):
             try:
                 from config import RUNTIME_PARAMS as _RP_decay
                 _decay_rate = _RP_decay.get("interest_decay_rate", self._decay_rate)
-            except Exception:
+            except Exception as _e169:
+                silent_exc(_e169, where="organs/brain/PulseInterestModel.py::_apply_decay.504", level="debug")
                 _decay_rate = self._decay_rate
             for dimension in self.INTEREST_DIMENSIONS:
                 old_value = self._interests[dimension]
@@ -715,7 +717,8 @@ class PulseInterestModel(BasePulseOrgan):
                     try:
                         from config import RUNTIME_PARAMS as _RP_exp
                         _explore_boost = _RP_exp.get("interest_explore_success_boost", 0.5)
-                    except Exception:
+                    except Exception as _e169:
+                        silent_exc(_e169, where="organs/brain/PulseInterestModel.py::record_exploration_feedback.718", level="debug")
                         _explore_boost = 0.5
                     boost = self._boost_amount * insight_quality * _explore_boost
                     new_value = min(self._max_interest, old_value + boost)

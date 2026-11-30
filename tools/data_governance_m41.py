@@ -176,7 +176,8 @@ def govern_quarantine_expiry(dry: bool = False) -> dict:
                     try:
                         _freed += os.path.getsize(_p)
                         os.remove(_p)
-                    except OSError:
+                    except OSError as _e169:
+                        silent_exc(_e169, where="tools/data_governance_m41.py::govern_quarantine_expiry.179", level="debug")
                         _kept.append(_e)
                         continue
                 else:

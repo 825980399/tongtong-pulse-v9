@@ -31,6 +31,7 @@ import time
 from nucleus.data.path_utils import (
     safe_relpath as _safe_relpath,  # ★第55批 T3（跨盘安全，同盘行为与 os.path.relpath 一致）
 )
+from nucleus._silent_except import silent_exc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPORTS_DIR = os.path.join(ROOT, "data", "reports")
@@ -102,6 +103,7 @@ def apply_plan(plan: dict, base: str = REPORTS_DIR,
             shutil.move(_x["path"], _to)
             _out["moved"] += 1
         except (OSError, shutil.Error) as _e:
+            silent_exc(_e, where="tools/cleanup_reports.py::apply_plan.104", level="debug")
             _out["errors"].append("{}: {}".format(_x["path"], _e))
     return _out
 
@@ -123,6 +125,7 @@ def restore_archive(label: str = "test", base: str = REPORTS_DIR) -> dict:
                 shutil.move(_fp, _to)
                 _out["restored"] += 1
             except (OSError, shutil.Error) as _e:
+                silent_exc(_e, where="tools/cleanup_reports.py::restore_archive.125", level="debug")
                 _out["errors"].append(f"{_fp}: {_e}")
     return _out
 

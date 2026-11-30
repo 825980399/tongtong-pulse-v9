@@ -365,7 +365,8 @@ class ReasoningWorkerPool:
                         _node = PulseNode.from_dict(_node_dict)
                         _codec.encode_node(_node)
                         _results.append(_node.frequency_signature)
-                    except Exception:
+                    except Exception as _e169:
+                        silent_exc(_e169, where="nucleus/reasoning/ReasoningWorkerPool.py::_execute_reasoning_task.368", level="debug")
                         _results.append(0.0)
                 return _results
             except Exception as e:

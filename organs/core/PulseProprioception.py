@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from base.BasePulseOrgan import BasePulseOrgan
 from nucleus._silent_except import silent_exc
 from nucleus.const import DeviceEvent, HeartEvent, LogLevel, ProprioceptionEvent, SystemEvent
+from nucleus._silent_except import silent_exc
 
 
 class PulseProprioception(BasePulseOrgan):
@@ -473,7 +474,8 @@ class PulseProprioception(BasePulseOrgan):
                 if "/dev/video" in output.stdout:
                     result["has_camera"] = True
                     result["devices"].append("V4L2 摄像头")
-            except Exception:
+            except Exception as _e169:
+                silent_exc(_e169, where="organs/core/PulseProprioception.py::_detect_camera.476", level="debug")
                 if os.path.exists("/dev/video0"):
                     result["has_camera"] = True
                     result["devices"].append("/dev/video0")

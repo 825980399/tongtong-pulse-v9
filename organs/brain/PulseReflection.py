@@ -584,7 +584,8 @@ class PulseReflection(BasePulseOrgan):
                 from config import RUNTIME_PARAMS as _RP_ref
                 _success_imp = _RP_ref.get("reflection_success_importance", "B")
                 _issue_imp = _RP_ref.get("reflection_issue_importance", "B")
-            except Exception:
+            except Exception as _e169:
+                silent_exc(_e169, where="organs/brain/PulseReflection.py::_write_insight_to_knowledge.587", level="debug")
                 _success_imp, _issue_imp = "B", "B"
             _imp_map = {"A": PulseNode.IMPORTANCE_A, "B": PulseNode.IMPORTANCE_B, "C": PulseNode.IMPORTANCE_C}
 

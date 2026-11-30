@@ -988,7 +988,8 @@ class PulseHormones(BasePulseOrgan):
                 if os.path.exists(log_path):
                     try:
                         log_data = safe_read_json(log_path, default=[])
-                    except Exception:
+                    except Exception as _e169:
+                        silent_exc(_e169, where="organs/endocrine/PulseHormones.py::_write_emotion_log.991", level="debug")
                         log_data = []
                 log_data.append(entry)
                 if len(log_data) > 50:

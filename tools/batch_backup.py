@@ -185,6 +185,7 @@ def backup(batch_no: int, root: str = ROOT, dry_run: bool = False) -> dict:
                 shutil.copy2(src, dst)
             copied += 1
         except Exception as _e:                      # 单个文件失败不中断整批
+            silent_exc(_e, where="tools/batch_backup.py::backup.187", level="debug")
             errors.append(f"{rel}: {type(_e).__name__}: {_e}")
     return {
         "batch": batch_no,

@@ -121,7 +121,8 @@ def _m415_build_experience_fragment(question: str, hits=None):
         _used += len(_line)
         try:
             _obs["weights"].append(round(float(_h.get("weight", 1.0) or 1.0), 4))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as _e169:
+            silent_exc(_e169, where="organs/body/PulseLung.py::_m415_build_experience_fragment.124", level="debug")
             _obs["weights"].append(1.0)
         _obs["ids"].append(str(_h.get("id") or ""))
         _obs["texts"].append(_t[:40])
@@ -1249,7 +1250,8 @@ class PulseLung(BasePulseOrgan):
             return _global
         try:
             return float(_ch)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as _e169:
+            silent_exc(_e169, where="organs/body/PulseLung.py::_resolve_channel_timeout.1252", level="debug")
             return _global
 
     def get_last_channel(self) -> str | None:
@@ -1700,12 +1702,14 @@ class PulseLung(BasePulseOrgan):
         try:
             import hashlib as _hashlib
             _ph = _hashlib.md5(str(prompt or "").encode("utf-8")).hexdigest()[:12]
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="organs/body/PulseLung.py::_dedup_key.1700", level="debug")
             _ph = str(abs(hash(str(prompt or ""))))
         try:
             import config as _cfg_dd
             _with_user = bool(getattr(_cfg_dd, "REQUEST_DEDUP_KEY_INCLUDE_USER", True))
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="organs/body/PulseLung.py::_dedup_key.1705", level="debug")
             _with_user = True
         return f"{user_name}|{_ph}" if _with_user else _ph
 
@@ -1806,7 +1810,8 @@ class PulseLung(BasePulseOrgan):
             if not _req or _req in str(prompt):
                 return prompt
             return f"{prompt}{_req}"
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="organs/body/PulseLung.py::_append_background_learning_requirement.1806", level="debug")
             return prompt
 
     # ==================================================================
@@ -1946,7 +1951,8 @@ class PulseLung(BasePulseOrgan):
         try:
             import config as _cfg
             _turns = max(1, int(getattr(_cfg, "DIALOG_HISTORY_TURNS", 5) or 5))
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="organs/body/PulseLung.py::append_dialog_turn.1946", level="debug")
             _turns = 5
         with self._dialog_history_lock:
             _maxlen = _turns * 2     # 一轮 = user + assistant
@@ -1973,7 +1979,8 @@ class PulseLung(BasePulseOrgan):
         try:
             import config as _cfg
             _budget = max(0, int(getattr(_cfg, "DIALOG_HISTORY_MAX_TOKENS", 2000) or 2000))
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="organs/body/PulseLung.py::_trim_history_by_budget.1973", level="debug")
             _budget = 2000
         _kept: list = []
         _used = 0
@@ -2000,14 +2007,16 @@ class PulseLung(BasePulseOrgan):
         try:
             import config as _cfg
             _hint = getattr(_cfg, "DIALOG_PROGRESS_HINT_CONFIG", {}) or {}
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="organs/body/PulseLung.py::emit_dialog_progress.2000", level="debug")
             _hint = {}
         if not _hint.get("enabled", True):
             return False
         _now = time.time()
         try:
             _min_iv = float(_hint.get("min_interval", 2.0) or 0.0)
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="organs/body/PulseLung.py::emit_dialog_progress.2007", level="debug")
             _min_iv = 2.0
         if _min_iv > 0 and (_now - float(getattr(self, "_last_progress_ts", 0.0) or 0.0)) < _min_iv:
             return False
@@ -2233,7 +2242,8 @@ class PulseLung(BasePulseOrgan):
                      if not (isinstance(c, dict) and c.get("name") in _paid)]
             _pref.sort(key=lambda c: c.get("priority", 999))
             return _pref + _rest
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="organs/body/PulseLung.py::_prefer_paid_channels.2233", level="debug")
             return candidates
 
     def _m32_record_quota_usage(self, channel_name: str, data) -> None:
@@ -2454,7 +2464,8 @@ class PulseLung(BasePulseOrgan):
             # 白名单内按渠道池优先级排序（priority 小者先）
             _pref.sort(key=lambda c: c.get("priority", 999))
             return _pref + _rest
-        except Exception:
+        except Exception as _e169:
+            silent_exc(_e169, where="organs/body/PulseLung.py::_prefer_cheap_channels.2454", level="debug")
             return candidates
 
     def _call_via_channels(self, prompt: str, model: str,
@@ -2674,7 +2685,8 @@ class PulseLung(BasePulseOrgan):
         if _mgr is not None:
             try:
                 _wait_s = float(_mgr._cfg.get("all_channels_full_wait", 1.0) or 1.0)
-            except Exception:
+            except Exception as _e169:
+                silent_exc(_e169, where="organs/body/PulseLung.py::_call_via_channels.2674", level="debug")
                 _wait_s = 1.0
 
         # ★第360批 刀0-1：高级任务质量门状态（免费档失败计数 / 截断标记）

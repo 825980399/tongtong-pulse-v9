@@ -39,6 +39,9 @@ import re
 import sys
 import threading
 import time
+import sys as _sys169
+_sys169.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from nucleus._silent_except import silent_exc  # noqa: E402
 
 _log = logging.getLogger("pulse.module.backup_retention")
 
@@ -128,6 +131,7 @@ def scan(root: str = "data", max_age_days: float = 7.0,
             try:
                 _st = os.stat(_full)
             except OSError as _e:
+                silent_exc(_e, where="utils/backup_retention.py::scan.130", level="debug")
                 _skipped.append({"path": _rel, "why": f"stat 失败: {_e}"})
                 continue
             _scanned += 1
@@ -204,6 +208,7 @@ def sweep(root: str = "data", max_age_days: float = 7.0,
                 os.remove(_p)
                 _deleted.append(_it)
             except OSError as _e:
+                silent_exc(_e, where="utils/backup_retention.py::sweep.206", level="debug")
                 _failed.append({"rel": _it["rel"], "why": f"{type(_e).__name__}: {_e}"})
 
     _out = dict(_rep)

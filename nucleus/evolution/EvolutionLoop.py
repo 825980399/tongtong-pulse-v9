@@ -1078,6 +1078,7 @@ class EvolutionLoop(SilentLogMixin):
                 "stats": stats,
             }
         except Exception as e:
+            silent_exc(e, where="nucleus/evolution/EvolutionLoop.py::auto_apply_param_patches.935", level="debug")
             return {"error": str(e), "apply": {"attempted": 0, "applied": 0}}
 
     # ========== ★P3 补丁间零冲突检查 ==========

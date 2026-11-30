@@ -29,6 +29,7 @@ from nucleus.const import EarEvent, Event, HeartEvent, HormonesEvent, LogLevel, 
 
 # ★第169批 C7'：危机词表单一来源（与 PulseEthics 共引同一常量）
 from nucleus.security.crisis_keywords import crisis_self_harm_keywords
+from nucleus._silent_except import silent_exc
 
 
 class PulseRiskPerception(BasePulseOrgan):
@@ -113,7 +114,8 @@ class PulseRiskPerception(BasePulseOrgan):
                         from config import RUNTIME_PARAMS as _RP_risk
                         _fp_threshold = _RP_risk.get("risk_false_positive_threshold", 0.5)
                         _fp_min_samples = _RP_risk.get("risk_false_positive_min_samples", 5)
-                    except Exception:
+                    except Exception as _e169:
+                        silent_exc(_e169, where="organs/brain/PulseRiskPerception.py::record_alert_feedback.116", level="debug")
                         _fp_threshold, _fp_min_samples = 0.5, 5
                     # 误报率过高时自动调整全局风险等级
                     if false_positive_rate > _fp_threshold and total_with_feedback >= _fp_min_samples:
