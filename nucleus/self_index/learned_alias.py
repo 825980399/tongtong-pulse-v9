@@ -125,7 +125,8 @@ def get_alias_overlay(use_cache: bool = True) -> dict:
 def _now_iso() -> str:
     try:
         return datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
-    except Exception:
+    except Exception as _e171:
+        silent_exc(_e171, where="nucleus/self_index/learned_alias.py::_now_iso.128", level="debug")
         return ""
 
 
@@ -244,8 +245,9 @@ def _in_pollution(query: str) -> bool:
     try:
         from nucleus.self_index.fastpath import fastpath_should_skip
         return bool(fastpath_should_skip(query))
-    except Exception:
+    except Exception as _e171:
         # 兜底：简单规则
+        silent_exc(_e171, where="nucleus/self_index/learned_alias.py::_in_pollution.247", level="debug")
         if len(str(query)) > 80 or "\n" in str(query):
             return True
         return False
@@ -274,7 +276,8 @@ def extract_candidates_from_shadow_row(row: dict) -> list:
     try:
         from nucleus.self_index.alias_labeler import label_shadow_row
         _label = label_shadow_row(row)
-    except Exception:
+    except Exception as _e171:
+        silent_exc(_e171, where="nucleus/self_index/learned_alias.py::extract_candidates_from_shadow_row.277", level="debug")
         _label = None
     if _label not in ("alias_correct", "alias_miss"):
         return []
@@ -429,7 +432,8 @@ def _row_date_str(ts) -> str:
     """
     try:
         return datetime.datetime.fromtimestamp(float(ts)).strftime("%Y-%m-%d")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError) as _e171:
+        silent_exc(_e171, where="nucleus/self_index/learned_alias.py::_row_date_str.432", level="debug")
         _s = str(ts or "")
         if "T" in _s:
             _s = _s.split("T", 1)[0]
@@ -459,7 +463,8 @@ def fuse_shadow_to_overlay(shadow_path: str = None, date: str = None) -> int:
                     continue
                 try:
                     _row = json.loads(_line)
-                except Exception:
+                except Exception as _e171:
+                    silent_exc(_e171, where="nucleus/self_index/learned_alias.py::fuse_shadow_to_overlay.462", level="debug")
                     continue
                 if date:
                     # ★493.12-4：真实影子 ts 是 float（如 1794352372.817），
@@ -527,7 +532,8 @@ def _active_cap() -> int:
         from nucleus.cognitive.organ_inventory import export_organ_inventory
         _n = len(export_organ_inventory().get("organs", []))
         return max(int(_n * MAX_ACTIVE_RATIO), 1)
-    except Exception:
+    except Exception as _e171:
+        silent_exc(_e171, where="nucleus/self_index/learned_alias.py::_active_cap.530", level="debug")
         return 50
 
 
@@ -537,7 +543,8 @@ def _days_since(iso: str) -> int:
     try:
         _d = datetime.datetime.strptime(iso[:10], "%Y-%m-%d")
         return (datetime.datetime.now() - _d).days
-    except Exception:
+    except Exception as _e171:
+        silent_exc(_e171, where="nucleus/self_index/learned_alias.py::_days_since.540", level="debug")
         return 999
 
 
@@ -596,7 +603,8 @@ def _dryrun_existing_keys() -> set:
                         continue
                     try:
                         _r = json.loads(_line)
-                    except Exception:
+                    except Exception as _e171:
+                        silent_exc(_e171, where="nucleus/self_index/learned_alias.py::_dryrun_existing_keys.599", level="debug")
                         continue
                     _keys.add(f"{_r.get('query')}|{_r.get('organ')}|{_r.get('label')}")
     except Exception as _e:
@@ -623,7 +631,8 @@ def _scan_dryrun_candidates(shadow_path: str = None) -> list:
                     continue
                 try:
                     _row = json.loads(_line)
-                except Exception:
+                except Exception as _e171:
+                    silent_exc(_e171, where="nucleus/self_index/learned_alias.py::_scan_dryrun_candidates.626", level="debug")
                     continue
                 for _c in extract_candidates_from_shadow_row(_row):
                     _c = dict(_c)
@@ -756,7 +765,8 @@ def _dryrun_file_promotion_ready() -> int:
                         continue
                     try:
                         _r = json.loads(_line)
-                    except Exception:
+                    except Exception as _e171:
+                        silent_exc(_e171, where="nucleus/self_index/learned_alias.py::_dryrun_file_promotion_ready.759", level="debug")
                         continue
                     _k = (str(_r.get("query")), str(_r.get("organ")))
                     _groups[_k] = _groups.get(_k, 0) + 1

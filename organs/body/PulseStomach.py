@@ -108,7 +108,8 @@ class PulseStomach(BasePulseOrgan):
             )
             self._digestion_quality_loop = create_digestion_quality_loop(
                 log_fn=lambda msg: self._log(LogLevel.INFO, msg))
-        except Exception:
+        except Exception as _e171:
+            silent_exc(_e171, where="organs/body/PulseStomach.py::__init__.111", level="debug")
             self._digestion_quality_loop = None
 
         # 累积式动态词表（运行时自动扩展，不设上限）
@@ -138,7 +139,8 @@ class PulseStomach(BasePulseOrgan):
                 get_verification_learning_hub,
             )
             self._vl_hub = get_verification_learning_hub()
-        except Exception:
+        except Exception as _e171:
+            silent_exc(_e171, where="organs/body/PulseStomach.py::__init__.141", level="debug")
             self._vl_hub = None
         self._ethics_max_retries = 2  # ★P2优化：最多重试2次（总共3次尝试）
         # ★2026-09-03 P0修复：本地快速伦理检查（脉冲通信不可靠导致持续超时）
@@ -790,7 +792,8 @@ class PulseStomach(BasePulseOrgan):
                         import config as _cfg_bal
                         _bal_on = bool(getattr(_cfg_bal,
                                                "ENABLE_STOMACH_JSON_BALANCED_EXTRACT", True))
-                    except Exception:
+                    except Exception as _e171:
+                        silent_exc(_e171, where="organs/body/PulseStomach.py::_do_digest.793", level="debug")
                         _bal_on = True
                     if _bal_on:
                         _cand = self._balanced_json_extract(_json_text)
@@ -798,6 +801,7 @@ class PulseStomach(BasePulseOrgan):
                             try:
                                 _parsed = _json.loads(_cand)
                             except Exception as e:
+                                silent_exc(e, where="organs/body/PulseStomach.py::_do_digest.800", level="debug")
                                 _last_err = e
                                 _json_match = _json_match or _re_match_candidate(_cand)
 
@@ -839,7 +843,8 @@ class PulseStomach(BasePulseOrgan):
 
                         import config as _cfg68_st
                         _ft_on = bool(getattr(_cfg68_st, "STOMACH_JSON_FAULT_TOLERANT", True))
-                    except Exception:
+                    except Exception as _e171:
+                        silent_exc(_e171, where="organs/body/PulseStomach.py::_do_digest.842", level="debug")
                         _ft_on = True
                     if _ft_on:
                         try:
@@ -1154,7 +1159,8 @@ class PulseStomach(BasePulseOrgan):
                     import config as _cfg_bk
                     _bk_min = int((getattr(_cfg_bk, "BACKGROUND_LEARNING_QUALITY_CONFIG", {}) or {})
                                   .get("min_keywords", 3))
-                except Exception:
+                except Exception as _e171:
+                    silent_exc(_e171, where="organs/body/PulseStomach.py::_do_digest.1157", level="debug")
                     _bk_min = 3
                 _bk_kws = [k for k in (keywords or [])
                            if k and len(str(k).strip()) >= 2]
@@ -1548,7 +1554,8 @@ class PulseStomach(BasePulseOrgan):
             _kw_min_len = _RP.get("stomach_keyword_min_length", 2)
             _kw_max_len = _RP.get("stomach_keyword_max_length", 8)
             _kw_purity_thresh = _RP.get("stomach_purity_threshold", 0.3)
-        except Exception:
+        except Exception as _e171:
+            silent_exc(_e171, where="organs/body/PulseStomach.py::_extract_keywords.1551", level="debug")
             _kw_min_len, _kw_max_len, _kw_purity_thresh = 2, 8, 0.3
 
         if len(candidates) < 3:
@@ -1715,7 +1722,8 @@ class PulseStomach(BasePulseOrgan):
                 _expanded_kws.add(kw.lower())
                 for syn in _syn.expand([kw]):
                     _expanded_kws.add(syn.lower())
-        except Exception:
+        except Exception as _e171:
+            silent_exc(_e171, where="organs/body/PulseStomach.py::_adaptive_path_match.1718", level="debug")
             _expanded_kws = {kw.lower() for kw in keywords}
 
         best_path = None
@@ -2173,7 +2181,8 @@ class PulseStomach(BasePulseOrgan):
         try:
             from config import RUNTIME_PARAMS as _RP_vq
             _min_kw_len = _RP_vq.get("stomach_keyword_min_length", 2)
-        except Exception:
+        except Exception as _e171:
+            silent_exc(_e171, where="organs/body/PulseStomach.py::_verify_digestion_quality.2175", level="debug")
             _min_kw_len = 2
         _valid_kw = [kw for kw in keywords if kw and len(kw) >= _min_kw_len]
         if _is_code_learning:
@@ -2316,7 +2325,8 @@ class PulseStomach(BasePulseOrgan):
         for _k, _pat in _fields.items():
             try:
                 _m = re.search(_pat, text)
-            except Exception:
+            except Exception as _e171:
+                silent_exc(_e171, where="organs/body/PulseStomach.py::_extract_code_analysis_partial.2318", level="debug")
                 _m = None
             if _m:
                 _v = _m.group(1).strip().strip('"').strip()
@@ -2418,7 +2428,8 @@ class PulseStomach(BasePulseOrgan):
                 if getattr(config, "ENABLE_STOMACH_JSON_REPAIR", True):
                     from nucleus.parsing.JsonRepair import get_json_failure_tracker
                     _warn = get_json_failure_tracker().should_warn(_txt)
-            except Exception:
+            except Exception as _e171:
+                silent_exc(_e171, where="organs/body/PulseStomach.py::_report_json_failure.2420", level="debug")
                 _warn = True
             self._log(LogLevel.WARNING if _warn else LogLevel.DEBUG, _ctx)
 

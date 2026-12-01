@@ -33,7 +33,8 @@ _module_logger = get_module_logger("PulseNodePool")
 
 try:
     from config import PARQUET_BATCH_SIZE, PARQUET_COMPRESSION
-except Exception:
+except Exception as _e171:
+    silent_exc(_e171, where="nucleus/mnemosyne/PulseNodePool.py::<module>.36", level="debug")
     PARQUET_COMPRESSION = "snappy"  # ★第109批 T-109a：config 键缺失时回落
     PARQUET_BATCH_SIZE = 5000
 
@@ -212,7 +213,8 @@ class PulseNodePool(SilentLogMixin):
             self._promotion_threshold = int(getattr(_cfg69, "NODE_PROMOTION_THRESHOLD", 100))
             self._demotion_threshold = int(getattr(_cfg69, "NODE_DEMOTION_THRESHOLD", 10))
             self._memory_warning_threshold = float(getattr(_cfg69, "MEMORY_USAGE_WARNING_THRESHOLD", 0.8))
-        except Exception:
+        except Exception as _e171:
+            silent_exc(_e171, where="nucleus/mnemosyne/PulseNodePool.py::__init__.215", level="debug")
             self._hot_cold_enabled = True
             self._warm_cache_size = 10000
             self._promotion_threshold = 100
@@ -1128,6 +1130,7 @@ class PulseNodePool(SilentLogMixin):
                 _out["consistent"] = False
                 _out["detail"] = "单边存在"
         except Exception as _e:
+            silent_exc(_e, where="nucleus/mnemosyne/PulseNodePool.py::check_consistency.1130", level="debug")
             _out["detail"] = "比对异常: {}: {}".format(type(_e).__name__, _e)
         return _out
 
@@ -1198,7 +1201,8 @@ class PulseNodePool(SilentLogMixin):
             return (float(getattr(config, "NEO4J_READ_COMPARE_WARN_THRESHOLD", 0.05)),
                     float(getattr(config, "NEO4J_READ_COMPARE_FALLBACK_THRESHOLD", 0.10)),
                     int(getattr(config, "NEO4J_READ_COMPARE_MIN_SAMPLES", 10)))
-        except Exception:
+        except Exception as _e171:
+            silent_exc(_e171, where="nucleus/mnemosyne/PulseNodePool.py::_m73_compare_thresholds.1201", level="debug")
             return (0.05, 0.10, 10)
 
     def get_relationships_neo4j(self, node_id, direction="both"):
@@ -1378,7 +1382,8 @@ class PulseNodePool(SilentLogMixin):
         try:
             import config
             _r = float(getattr(config, "INFLUXDB_SAMPLE_RATE", 0.0))
-        except Exception:
+        except Exception as _e171:
+            silent_exc(_e171, where="nucleus/mnemosyne/PulseNodePool.py::_m71_influx_sample.1381", level="debug")
             _r = 0.0
         if _r <= 0.0:
             return False
@@ -2224,7 +2229,8 @@ class PulseNodePool(SilentLogMixin):
             #   =0 → 首次即等一个完整周期（与第61批改造前完全一致）——零回归。
             try:
                 _first_delay = max(0.0, float(initial_delay_hours)) * 3600.0
-            except (TypeError, ValueError):
+            except (TypeError, ValueError) as _e171:
+                silent_exc(_e171, where="nucleus/mnemosyne/PulseNodePool.py::_loop.2227", level="debug")
                 _first_delay = 0.0
             # ★主线第62批 T1/P1（星轨裁决方案B）：修正语义为「推迟」
             #   旧行为（第61批）：_first_delay > 0 -> 首次只等 _first_delay（把首跑提前，
@@ -3118,7 +3124,8 @@ class PulseNodePool(SilentLogMixin):
         try:
             import config as _cfg81
             return getattr(_cfg81, name, default)
-        except Exception:
+        except Exception as _e171:
+            silent_exc(_e171, where="nucleus/mnemosyne/PulseNodePool.py::_m81_cold_cfg.3121", level="debug")
             return default
 
     def _cold_buf_lock(self):
@@ -3513,7 +3520,8 @@ class PulseNodePool(SilentLogMixin):
         self.flush_cold_buffer()
         try:
             import pyarrow.parquet as pq  # noqa: F401
-        except Exception:
+        except Exception as _e171:
+            silent_exc(_e171, where="nucleus/mnemosyne/PulseNodePool.py::recall_cold_nodes_batch.3516", level="debug")
             return []
         _rows = self._read_cold_all_rows()
         _by_id = {}
@@ -4085,7 +4093,8 @@ class PulseNodePool(SilentLogMixin):
         import pyarrow.parquet as pq
         try:
             import pyarrow.compute as _pc
-        except Exception:
+        except Exception as _e171:
+            silent_exc(_e171, where="nucleus/mnemosyne/PulseNodePool.py::_read_cold_partition_tolerant.4088", level="debug")
             _pc = None
 
         # ★第81批 T4：目录解析兼容两种布局。
@@ -4200,8 +4209,9 @@ class PulseNodePool(SilentLogMixin):
             _aligned.append(_t.select(_all_cols))
         try:
             return pa.concat_tables(_aligned, promote_options="permissive"), _skipped
-        except Exception:
+        except Exception as _e171:
             # promote 失败时退化为按首个表的 schema 强转（仍优于直接失败）
+            silent_exc(_e171, where="nucleus/mnemosyne/PulseNodePool.py::_read_cold_partition_tolerant.4203", level="debug")
             return pa.concat_tables(_aligned), _skipped
 
     def maybe_compact_cold_storage(
