@@ -575,7 +575,8 @@ def main():
     _cm, _um, _rm = fp_rule_signature_verify(_tf2.name)
     try:
         os.unlink(_tf2.name)
-    except OSError:
+    except OSError as _e180:
+        silent_exc(_e180, where="tools/ci/verify_fingerprint_gate.py::main.578", level="debug")
         pass
     if "TT002" not in _um or "TT003" not in _um:
         failures.append("⑩ 新增未登记规则应被报出（实际 %s）" % _um)
@@ -589,7 +590,8 @@ def main():
     _cc, _uc, _rc = fp_rule_signature_verify(_tf3.name)
     try:
         os.unlink(_tf3.name)
-    except OSError:
+    except OSError as _e180:
+        silent_exc(_e180, where="tools/ci/verify_fingerprint_gate.py::main.592", level="debug")
         pass
     if "TT001" not in _cc:
         failures.append("⑩ 签名篡改应被报 changed（实际 %s）" % _cc)

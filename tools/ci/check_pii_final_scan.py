@@ -33,6 +33,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
+from nucleus._silent_except import silent_exc  # noqa: E402
 
 RC_CLEAN = 0
 RC_DIRTY = 1
@@ -116,7 +117,8 @@ def _changed_files_in_push(args) -> set:
                                cwd=ROOT, capture_output=True, text=True,
                                encoding="utf-8", errors="replace",
                                env=env, timeout=120)
-        except Exception:
+        except Exception as _e180:
+            silent_exc(_e180, where="tools/ci/check_pii_final_scan.py::_changed_files_in_push.119", level="debug")
             continue
         if r.returncode == 0 and r.stdout.strip():
             return {ln.strip().replace("\\", "/")
@@ -158,7 +160,8 @@ def tier_s2(args) -> int:
     for name in names:
         try:
             blob = _run_git(["cat-file", "-p", f"HEAD:{name}"], timeout=60)
-        except Exception:
+        except Exception as _e180:
+            silent_exc(_e180, where="tools/ci/check_pii_final_scan.py::tier_s2.161", level="debug")
             continue
         if blob.returncode != 0:
             continue

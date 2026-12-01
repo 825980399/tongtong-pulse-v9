@@ -19,6 +19,17 @@ import json
 import os
 import subprocess
 import sys
+import os as _os180
+import sys as _sys180
+_p = _os180.path.dirname(_os180.path.abspath(__file__))
+while _p and not _os180.path.isfile(_os180.path.join(_p, "nucleus", "_silent_except.py")):
+    _np = _os180.path.dirname(_p)
+    if _np == _p:
+        break
+    _p = _np
+if _p and _p not in _sys180.path:
+    _sys180.path.insert(0, _p)
+from nucleus._silent_except import silent_exc
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
@@ -155,7 +166,8 @@ def main():
         if os.path.exists(bl):
             try:
                 _old = json.load(open(bl, encoding='utf-8-sig'))
-            except Exception:
+            except Exception as _e180:
+                silent_exc(_e180, where="tools/ci/cw3_consistency_gate.py::main.158", level="debug")
                 _old = {}
         payload = {'schema': 'cw3-consistency/1', 'anchor_rev': a.base,
                    'anchor_sha': subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=a.root,

@@ -33,6 +33,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from collections import Counter
 
 from ci_common import extract_handlers, handler_identity
+import os as _os180
+import sys as _sys180
+_p = _os180.path.dirname(_os180.path.abspath(__file__))
+while _p and not _os180.path.isfile(_os180.path.join(_p, "nucleus", "_silent_except.py")):
+    _np = _os180.path.dirname(_p)
+    if _np == _p:
+        break
+    _p = _np
+if _p and _p not in _sys180.path:
+    _sys180.path.insert(0, _p)
+from nucleus._silent_except import silent_exc
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -175,7 +186,8 @@ def full_repo_scan(KNOWN):
             continue
         try:
             hs = extract_handlers(src, rel)
-        except SyntaxError:
+        except SyntaxError as _e180:
+            silent_exc(_e180, where="tools/ci/cw2_t2e_ci_gate_silent_except.py::full_repo_scan.178", level="debug")
             continue
         full.update(handler_identity(x) for x in hs)
     untracked_bad = []
@@ -185,7 +197,8 @@ def full_repo_scan(KNOWN):
             continue
         try:
             hs = extract_handlers(src, rel)
-        except SyntaxError:
+        except SyntaxError as _e180:
+            silent_exc(_e180, where="tools/ci/cw2_t2e_ci_gate_silent_except.py::full_repo_scan.188", level="debug")
             continue
         for fp in hs:
             if handler_identity(fp) not in KNOWN:
@@ -262,12 +275,14 @@ def main():
             old = ""
         try:
             so = Counter(handler_identity(x) for x in extract_handlers(old, rel))
-        except SyntaxError:
+        except SyntaxError as _e180:
+            silent_exc(_e180, where="tools/ci/cw2_t2e_ci_gate_silent_except.py::main.265", level="debug")
             parse_errs += 1
             continue
         try:
             sn = Counter(handler_identity(x) for x in extract_handlers(new, rel))
-        except SyntaxError:
+        except SyntaxError as _e180:
+            silent_exc(_e180, where="tools/ci/cw2_t2e_ci_gate_silent_except.py::main.270", level="debug")
             parse_errs += 1
             continue
         # ★371A5：Counter 差集（sn - (so + KNOWN) 只保留正计数）

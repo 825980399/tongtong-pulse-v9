@@ -36,6 +36,16 @@ import subprocess
 import sys
 from collections import Counter, defaultdict
 
+import os as _os180
+import sys as _sys180
+_p = _os180.path.dirname(_os180.path.abspath(__file__))
+while _p and not _os180.path.isfile(_os180.path.join(_p, "nucleus", "_silent_except.py")):
+    _np = _os180.path.dirname(_p)
+    if _np == _p:
+        break
+    _p = _np
+if _p and _p not in _sys180.path:
+    _sys180.path.insert(0, _p)
 from nucleus._silent_except import silent_exc
 
 
@@ -156,7 +166,8 @@ def list_py_files():
         if out.returncode == 0 and out.stdout.strip():
             rels = [p for p in out.stdout.split(chr(0)) if p]
             origin = "git-ls-files"
-    except Exception:
+    except Exception as _e180:
+        silent_exc(_e180, where="tools/ci/check_write_only_gates.py::list_py_files.159", level="debug")
         rels = None
     if rels is None:
         files = []
@@ -207,7 +218,8 @@ class Index:
     def rel(self, p):
         try:
             return os.path.relpath(p, ROOT).replace("\\", "/")
-        except Exception:
+        except Exception as _e180:
+            silent_exc(_e180, where="tools/ci/check_write_only_gates.py::Index.rel.210", level="debug")
             return str(p)
 
     def is_test(self, p):
@@ -233,7 +245,8 @@ class Index:
             try:
                 with open(p, "r", encoding="utf-8", errors="replace") as fh:
                     self.srcs[p] = fh.read()
-            except Exception:
+            except Exception as _e180:
+                silent_exc(_e180, where="tools/ci/check_write_only_gates.py::Index.src.236", level="debug")
                 self.srcs[p] = ""
         return self.srcs[p]
 
@@ -367,7 +380,8 @@ def d1_dead_config(ix: Index) -> dict:
     getter_map = defaultdict(set)
     try:
         ct = ast.parse(src)
-    except SyntaxError:
+    except SyntaxError as _e180:
+        silent_exc(_e180, where="tools/ci/check_write_only_gates.py::d1_dead_config.370", level="debug")
         ct = None
     if ct is not None:
         for fnode in [x for x in ast.walk(ct)
@@ -560,7 +574,8 @@ def d3_dead_consumer(ix: Index) -> dict:
             continue
         try:
             tree = ast.parse(ix.src(f))
-        except SyntaxError:
+        except SyntaxError as _e180:
+            silent_exc(_e180, where="tools/ci/check_write_only_gates.py::d3_dead_consumer.563", level="debug")
             continue
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Call)

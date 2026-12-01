@@ -16,6 +16,17 @@ import ast
 import json
 import os
 import re
+import os as _os180
+import sys as _sys180
+_p = _os180.path.dirname(_os180.path.abspath(__file__))
+while _p and not _os180.path.isfile(_os180.path.join(_p, "nucleus", "_silent_except.py")):
+    _np = _os180.path.dirname(_p)
+    if _np == _p:
+        break
+    _p = _np
+if _p and _p not in _sys180.path:
+    _sys180.path.insert(0, _p)
+from nucleus._silent_except import silent_exc
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(_HERE))  # tools/ci -> tools -> 仓库根
@@ -92,7 +103,8 @@ def _scan_one(name, surface):
         # --- AST 三类 ---
         try:
             tree = ast.parse(src)
-        except SyntaxError:
+        except SyntaxError as _e180:
+            silent_exc(_e180, where="tools/ci/scan_dead_method_refs_370.py::_scan_one.95", level="debug")
             continue
         call_func_nodes = set()
         for n in ast.walk(tree):
