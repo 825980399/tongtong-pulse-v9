@@ -182,20 +182,6 @@
   "reason": "prod: 标准队列轮询——空队列即正常控制流，非吞异常（364 人工复核第 7-9 条同型）"
  },
  {
-  "path": "nucleus/self_awareness/daily_reader.py",
-  "qualname": "_read_last_queue_stats",
-  "nth": 0,
-  "sha16": "e256ee8e7aff6957",
-  "tname": "OSError",
-  "kind": "cont",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 450,
-  "match": "added(A5新形态)",
-  "scope": "prod",
-  "reason": "prod: 遍历中跳过单条坏数据（非关键链路），364 人工复核判 C 档"
- },
- {
   "path": "nucleus/semantic/AsyncEncodeQueue.py",
   "qualname": "_worker",
   "nth": 0,
@@ -1092,20 +1078,6 @@
   "reason": "scan: 工具面遍历跳过不可解析/不可读文件（371A5 五元组切换机械豁免）"
  },
  {
-  "path": "nucleus/evolution/perf_delta_probe.py",
-  "qualname": "_m428_parses_standalone",
-  "nth": 0,
-  "sha16": "e706fa9325ded821",
-  "tname": "SyntaxError",
-  "kind": "ret",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 199,
-  "match": "added(A5新形态)",
-  "scope": "prod",
-  "reason": "prod: 428刀3：判断片段能否独立成模块（决定 A/B 模式）。SyntaxError ⇒ 返回 False 即答案"
- },
- {
   "path": "tools/m4936_acceptance.py",
   "qualname": "run_fastpath_scenarios",
   "nth": 0,
@@ -1136,21 +1108,6 @@
   "legacy_lineno": 68
  },
  {
-  "path": "nucleus/self_index/fastpath.py",
-  "qualname": "_is_effect_card_stale",
-  "nth": 0,
-  "sha16": "e706fa9325ded821",
-  "tname": "Exception",
-  "kind": "ret",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 0,
-  "legacy_lineno": 0,
-  "match": "493.13 新增（prod 兜底）",
-  "scope": "prod",
-  "reason": "493.13 效果卡过期判定兜底（日期解析失败不阻断效果卡命中）"
- },
- {
   "path": "organs/brain/PulseInnerWorld.py",
   "qualname": "get_last_organ",
   "nth": 0,
@@ -1175,17 +1132,6 @@
   "has_log": false,
   "has_reraise": false,
   "reason": "493.90 刀4：silent_exc 的 warning 分支喂 G3 软伤；note_soft 抛异常时**必须**吞掉，否则 silent_exc → note_soft → silent_exc 无限递归（任务书刀4 红线 a）"
- },
- {
-  "path": "nucleus/stdout_tee.py",
-  "qualname": "_tee",
-  "nth": 0,
-  "sha16": "4b96a95db1974bf6",
-  "tname": "Exception",
-  "kind": "assign",
-  "has_log": false,
-  "has_reraise": false,
-  "reason": "493.91 刀1：`_TeeStream._tee` 是 print 第二通道的热路径，**任何异常都必须吞**（print 绝不能因 tee 报错），且**绝不能回调 silent_exc**（silent_exc 会写日志 → 又走 tee → 无限递归）。这是任务书刀1「防递归（硬门槛）」的组成部分。"
  },
  {
   "path": "tools/m493105_outbound_gate_reconcile.py",
