@@ -28,6 +28,16 @@ import sys
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+import os as _os181
+import sys as _sys181
+_p = _os181.path.dirname(_os181.path.abspath(__file__))
+while _p and not _os181.path.isfile(_os181.path.join(_p, "nucleus", "_silent_except.py")):
+    _np = _os181.path.dirname(_p)
+    if _np == _p:
+        break
+    _p = _np
+if _p and _p not in _sys181.path:
+    _sys181.path.insert(0, _p)
 from nucleus._silent_except import silent_exc
 
 # ===================== STDP 参数定值（参数指纹来源） =====================
@@ -81,18 +91,18 @@ def load_traces(paths: List[str]) -> List[Dict[str, Any]]:
                     try:
                         _o = json.loads(_ln)
                     except Exception as e:
-                        silent_exc(e, level="debug")
+                        silent_exc(e, where="tools/stdp_experiment.py::load_traces.84", level="debug")
                         continue
                     if not isinstance(_o, dict) or "ts" not in _o:
                         continue
                     try:
                         _o["ts"] = float(_o["ts"])
                     except Exception as e:
-                        silent_exc(e, level="debug")
+                        silent_exc(e, where="tools/stdp_experiment.py::load_traces.91", level="debug")
                         continue
                     records.append(_o)
         except Exception as e:
-            silent_exc(e, level="debug")
+            silent_exc(e, where="tools/stdp_experiment.py::load_traces.95", level="debug")
     return records
 
 
@@ -173,7 +183,7 @@ def run_experiment(input_paths: List[str],
                     _of.write(json.dumps(_r, ensure_ascii=False))
                     _of.write("\n")
         except Exception as e:
-            silent_exc(e, level="debug")
+            silent_exc(e, where="tools/stdp_experiment.py::run_experiment.176", level="debug")
 
     return {
         "results": results,
@@ -214,7 +224,7 @@ def load_pulse_pairs(paths: List[str]) -> Dict[str, Any]:
                     try:
                         _o = json.loads(_ln)
                     except Exception as e:
-                        silent_exc(e, level="debug")
+                        silent_exc(e, where="tools/stdp_experiment.py::load_pulse_pairs.217", level="debug")
                         continue
                     _pid = _o.get("pulse_id")
                     if not _pid:
@@ -225,7 +235,7 @@ def load_pulse_pairs(paths: List[str]) -> Dict[str, Any]:
                     elif _o.get("type") == "receive":
                         _g["receives"].append(_o)
         except Exception as e:
-            silent_exc(e, level="debug")
+            silent_exc(e, where="tools/stdp_experiment.py::load_pulse_pairs.228", level="debug")
     return _groups
 
 
@@ -284,7 +294,7 @@ def run_pair_experiment(input_paths: List[str], out_path: Optional[str] = None,
                     _of.write(json.dumps(_r, ensure_ascii=False))
                     _of.write("\n")
         except Exception as e:
-            silent_exc(e, level="debug")
+            silent_exc(e, where="tools/stdp_experiment.py::run_pair_experiment.287", level="debug")
     return {
         "results": results, "weights": _weights, "params": fp,
         "pair_count": _pair_count, "out_path": out_path,

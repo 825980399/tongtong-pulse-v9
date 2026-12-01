@@ -34,6 +34,16 @@ import os
 import time
 from typing import Any
 
+import os as _os181
+import sys as _sys181
+_p = _os181.path.dirname(_os181.path.abspath(__file__))
+while _p and not _os181.path.isfile(_os181.path.join(_p, "nucleus", "_silent_except.py")):
+    _np = _os181.path.dirname(_p)
+    if _np == _p:
+        break
+    _p = _np
+if _p and _p not in _sys181.path:
+    _sys181.path.insert(0, _p)
 from nucleus._silent_except import silent_exc
 from nucleus.cognitive.organ_inventory import scan_organ_classes
 from nucleus.logger import get_module_logger
