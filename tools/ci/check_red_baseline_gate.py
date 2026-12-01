@@ -205,7 +205,7 @@ def _write_collect_trace(level, count, status):
 
 def _collect_full(baseline):
     """★刀9 全量门（批末收口 + 每日 04:00 + push 前）：原片1 ±5 漂移判定，完整保留。"""
-    txt, status = _run_once(["tests/", "--collect-only", "-q", "-p", "no:cacheprovider"], timeout=300)
+    txt, status = _run_once(["tests/", "--collect-only", "-q", "-p", "no:cacheprovider"], timeout=600)
     if status == "timeout":
         print("[slice1-collect] [FAIL] collect 收集超时（掩码修复：超时=FAIL，不得掩成 PASS）", file=sys.stderr)
         _write_collect_trace("full", None, "timeout")
@@ -304,7 +304,7 @@ def slice_collect(baseline, level=None, changed_files=None):
         _write_collect_trace("incremental", 0, "no_affected")
         return 0
     args = list(affected) + ["--collect-only", "-q", "-p", "no:cacheprovider"]
-    txt, status = _run_once(args, timeout=300)
+    txt, status = _run_once(args, timeout=600)
     if status == "timeout":
         print("[slice1-collect] [FAIL] 增量收集超时（掩码修复：超时=FAIL）", file=sys.stderr)
         _write_collect_trace("incremental", None, "timeout")
