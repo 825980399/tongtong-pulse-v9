@@ -1196,7 +1196,8 @@ class HealthHandler(BaseHTTPRequestHandler):
                 "reentry_count": _rt.get("reentry_count", 0),
                 "error_snapshots": _rt.get("error_snapshots", [])[-10:],
             }
-        except Exception:
+        except Exception as _e172:
+            silent_exc(_e172, where="functions/health_ui.py::_serve_runtime_metrics.1199", level="debug")
             _data = {"pulse_count": 0, "pulse_errors": 0, "pulse_avg_ms": 0, "error_snapshots": []}
         self.send_response(200)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
@@ -1214,7 +1215,8 @@ class HealthHandler(BaseHTTPRequestHandler):
         try:
             from nucleus.LLMDependencyMetrics import get_dependency_snapshot
             _data = get_dependency_snapshot() or {}
-        except Exception:
+        except Exception as _e172:
+            silent_exc(_e172, where="functions/health_ui.py::_serve_llmdep.1217", level="debug")
             _data = {}
         self.send_response(200)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
@@ -1237,7 +1239,8 @@ class HealthHandler(BaseHTTPRequestHandler):
                 "sample_interval": getattr(_rt, "_sample_interval", 5.0),
                 "points": _history,
             }
-        except Exception:
+        except Exception as _e172:
+            silent_exc(_e172, where="functions/health_ui.py::_serve_runtime_metrics_history.1240", level="debug")
             _data = {"sample_interval": 5.0, "points": []}
         self.send_response(200)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
@@ -1255,7 +1258,8 @@ class HealthHandler(BaseHTTPRequestHandler):
             from nucleus.TaskPipeline import get_recent_pipelines
             _pipelines = get_recent_pipelines(limit=50)
             _data = {"count": len(_pipelines), "pipelines": _pipelines}
-        except Exception:
+        except Exception as _e172:
+            silent_exc(_e172, where="functions/health_ui.py::_serve_task_pipeline_history.1258", level="debug")
             _data = {"count": 0, "pipelines": []}
         self.send_response(200)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
@@ -1520,7 +1524,8 @@ setInterval(loadData, 60000);
             if data["score"] == 85:
                 data["score"] = round(sum(m["score"] for m in _modules) / max(1, len(_modules)))
 
-        except Exception:
+        except Exception as _e172:
+            silent_exc(_e172, where="functions/health_ui.py::_serve_evolution_data.1523", level="debug")
             data["timeline"].append({
                 "time": "现在",
                 "event": "进化仪表盘已就绪，等待首次深度审视报告生成。"
@@ -1717,6 +1722,7 @@ setInterval(loadKGData, 30000);
                 data["links"] = data["links"][:200]
 
         except Exception as e:
+            silent_exc(e, where="functions/health_ui.py::_serve_knowledge_graph_data.1719", level="debug")
             data["error"] = str(e)[:80]
 
         result = json.dumps(data, ensure_ascii=False)
@@ -1815,6 +1821,7 @@ setInterval(loadKGData, 30000);
                 presets = ParamPresets()
                 result = presets.apply_preset(preset_key)
         except Exception as e:
+            silent_exc(e, where="functions/health_ui.py::_serve_apply_preset.1817", level="debug")
             result = {"success": False, "message": str(e)[:100]}
         self.send_response(200)
         self.send_header('Content-Type', 'application/json; charset=utf-8')

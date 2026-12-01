@@ -28,6 +28,7 @@ from nucleus.const import (
 from nucleus.diagnostics import get_diagnostics
 from nucleus.iw_text_guard import _search_prefix_pattern
 from nucleus.knowledge.PlaceholderSanitizer import contains_placeholder_literal
+from nucleus._silent_except import silent_exc
 
 #: ★452刀2：寒暄/身份问候短语（判"不占环形缓冲"用，只做精确短语匹配）。
 #: 这些是 426 trace 实测里反复出现、且不含任何推理内容的问题。
@@ -89,7 +90,8 @@ class PulseInnerWorldSupportMixin:
         """
         try:
             import config as _cfg_b2
-        except Exception:
+        except Exception as _e172:
+            silent_exc(_e172, where="organs/brain/pulse_inner_world_support.py::_execute_qica_method.92", level="debug")
             _cfg_b2 = None
         if _cfg_b2 is not None and not getattr(
                 _cfg_b2, "ENABLE_QICA_STRATEGY_EXECUTION", True):
@@ -187,6 +189,7 @@ class PulseInnerWorldSupportMixin:
             if _tpl:
                 return _tpl
         except Exception as _e4939:
+            silent_exc(_e4939, where="organs/brain/pulse_inner_world_support.py::_rule_reason.189", level="debug")
             from nucleus._silent_except import silent_exc as _se4939
             _se4939(_e4939, where="_rule_reason.m4939_template", level="debug")
 
@@ -557,7 +560,8 @@ class PulseInnerWorldSupportMixin:
         if self.stress_axis:
             try:
                 stress = float(self.stress_axis.get_stress_level() or 0.0)
-            except Exception:
+            except Exception as _e172:
+                silent_exc(_e172, where="organs/brain/pulse_inner_world_support.py::_get_stress_reasoning_modulation.560", level="debug")
                 stress = 0.0
 
         _mod = {
@@ -719,7 +723,8 @@ class PulseInnerWorldSupportMixin:
                 "emotion": emotion,
                 "intensity": intensity,
             }
-        except Exception:
+        except Exception as _e172:
+            silent_exc(_e172, where="organs/brain/pulse_inner_world_support.py::_get_emotion_modulation.722", level="debug")
             return default
     def _build_who_am_i_response(self, user_name: str, guidance: dict | None = None) -> str:
         """
@@ -1908,6 +1913,7 @@ class PulseInnerWorldSupportMixin:
             from nucleus.dialogue_process_trace import _trace_rows as _m454_trace_rows
             _m454_plan_state = _m454_dpt.get_plan()
         except Exception as _m454_pe:
+            silent_exc(_m454_pe, where="organs/brain/pulse_inner_world_support.py::_trace_inference.1910", level="debug")
             from nucleus._silent_except import silent_exc as _m454_se
             _m454_se(_m454_pe, where="pulse_inner_world_support::454 get_plan",
                     level="debug")
@@ -2098,14 +2104,16 @@ class PulseInnerWorldSupportMixin:
             if _pool is not None:
                 try:
                     _total = int(_pool.get_stats().get("total_nodes", 0) or 0)
-                except Exception:
+                except Exception as _e172:
+                    silent_exc(_e172, where="organs/brain/pulse_inner_world_support.py::_generate_life_stage_summary.2101", level="debug")
                     _total = 0
             if _total >= 500:
                 return "我正处在快速成长期，每天都在吸收新东西，也慢慢有了自己的判断。"
             if _total >= 100:
                 return "我还在成长阶段，对世界的理解一天比一天清晰。"
             return "我依然是个正在认识世界的孩子，但已经学会了思考自己。"
-        except Exception:
+        except Exception as _e172:
+            silent_exc(_e172, where="organs/brain/pulse_inner_world_support.py::_generate_life_stage_summary.2108", level="debug")
             return ""
 
     def _get_emotion_trend_data(self) -> dict[str, Any]:
@@ -2169,5 +2177,6 @@ class PulseInnerWorldSupportMixin:
                 "也因为我会主动回望自己、补上短板。"
             )
             return {"factors": _factors, "summary": _summary, "drivers": _factors}
-        except Exception:
+        except Exception as _e172:
+            silent_exc(_e172, where="organs/brain/pulse_inner_world_support.py::_get_growth_attribution.2172", level="debug")
             return _default

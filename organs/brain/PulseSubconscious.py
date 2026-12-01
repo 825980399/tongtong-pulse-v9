@@ -279,8 +279,9 @@ class PulseSubconscious(BasePulseOrgan):
                     "enabled": True,
                 },
             ])
-        except Exception:
+        except Exception as _e172:
             # 兜底硬编码
+            silent_exc(_e172, where="organs/brain/PulseSubconscious.py::_load_subconscious_config.282", level="debug")
             self._interest_tags = [
                 "人工智能", "新人类", "脉冲场架构", "生命",
                 "编程", "Python", "机器学习", "哲学",
@@ -303,7 +304,8 @@ class PulseSubconscious(BasePulseOrgan):
         try:
             import config
             return getattr(config, 'SUBCONSCIOUS_CONFIG', {})
-        except Exception:
+        except Exception as _e172:
+            silent_exc(_e172, where="organs/brain/PulseSubconscious.py::_load_subconscious_config_safe.306", level="debug")
             return {}
     # ========== 框架注入接口 ==========
 
@@ -1666,7 +1668,8 @@ class PulseSubconscious(BasePulseOrgan):
             # 注意：不能写 `int(x or 20)` —— 那样 0（关闭入库）会被当成假值回退成 20。
             _v = getattr(_cfg, "GROWTH_HUB_MAX_PER_WINDOW", 20)
             _max = int(_v) if _v is not None else 20
-        except Exception:
+        except Exception as _e172:
+            silent_exc(_e172, where="organs/brain/PulseSubconscious.py::_m304_growth_to_hub.1669", level="debug")
             _max = 20
         # ★317批刀1（G-5）：节流从「每进程 20 条封顶」改为「按时间窗重置」。
         #   原实现进程内计数永不归零 ⇒ 长跑（>1天）growth 通道自动停流，
@@ -3614,7 +3617,8 @@ class PulseSubconscious(BasePulseOrgan):
                 try:
                     from config import RUNTIME_PARAMS as _RP_cf
                     _cf_chance = _RP_cf.get("subconscious_counterfactual_chance", 0.3)
-                except Exception:
+                except Exception as _e172:
+                    silent_exc(_e172, where="organs/brain/PulseSubconscious.py::_do_creative.3617", level="debug")
                     _cf_chance = 0.3
                 if _random.random() < _cf_chance:
                     insight_content = self._generate_counterfactual_insight()
@@ -3804,7 +3808,8 @@ class PulseSubconscious(BasePulseOrgan):
                 'relevance': round(relevance, 2),
                 'novelty': round(novelty, 2),
             }
-        except Exception:
+        except Exception as _e172:
+            silent_exc(_e172, where="organs/brain/PulseSubconscious.py::_evaluate_inspiration_quality.3807", level="debug")
             return {'score': 50.0, 'cross_domain': 0.5, 'relevance': 0.5, 'novelty': 0.5}
 
     def _record_inspiration_feedback(self, domain_names: list, quality: dict,
@@ -4132,7 +4137,8 @@ class PulseSubconscious(BasePulseOrgan):
         try:
             import random as _rnd301
             return _rnd301.choice(_forms)
-        except Exception:
+        except Exception as _e172:
+            silent_exc(_e172, where="organs/brain/PulseSubconscious.py::_m301_triplet_recombine.4135", level="debug")
             return _forms[0]
 
     def _m301_score_candidate(self, text: str, concepts: list) -> float:
@@ -4233,7 +4239,8 @@ class PulseSubconscious(BasePulseOrgan):
                 try:
                     from config import RUNTIME_PARAMS as _RP301
                     _tri_on = bool(_RP301.get("subconscious_triplet_recombine", True))
-                except Exception:
+                except Exception as _e172:
+                    silent_exc(_e172, where="organs/brain/PulseSubconscious.py::_do_inspire.4236", level="debug")
                     _tri_on = True
                 if _tri_on:
                     _cand = self._m301_triplet_recombine(seeds)

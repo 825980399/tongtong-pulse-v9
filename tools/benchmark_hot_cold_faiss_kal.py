@@ -67,6 +67,7 @@ def _config_snapshot():
             "ENABLE_DISTRIBUTED": g("ENABLE_DISTRIBUTED"),
         }
     except Exception as e:  # pragma: no cover
+        silent_exc(e, where="tools/benchmark_hot_cold_faiss_kal.py::_config_snapshot.69", level="debug")
         return {"error": "{}: {}".format(type(e).__name__, e)}
 
 
@@ -166,7 +167,8 @@ def stage_faiss(count=2000, dim=512, k=10, queries=200, seed=42):
 
     try:
         _fs = store.get_stats()
-    except Exception:
+    except Exception as _e172:
+        silent_exc(_e172, where="tools/benchmark_hot_cold_faiss_kal.py::stage_faiss.169", level="debug")
         _fs = {}
     stored = int(_fs.get("vector_count", 0))
     index_ready = bool(_fs.get("index_ready", False))
@@ -425,7 +427,8 @@ def stage_node_pool_real(parquet_dir="data/knowledge/parquet", sample_gets=2000)
     for d in raw:
         try:
             built.append(PulseNode.from_dict(d))
-        except Exception:
+        except Exception as _e172:
+            silent_exc(_e172, where="tools/benchmark_hot_cold_faiss_kal.py::stage_node_pool_real.427", level="debug")
             continue
 
     t0 = time.perf_counter()
@@ -434,7 +437,8 @@ def stage_node_pool_real(parquet_dir="data/knowledge/parquet", sample_gets=2000)
         try:
             pool.add(n)
             added += 1
-        except Exception:
+        except Exception as _e172:
+            silent_exc(_e172, where="tools/benchmark_hot_cold_faiss_kal.py::stage_node_pool_real.436", level="debug")
             continue
     add_dt = time.perf_counter() - t0
 
@@ -520,6 +524,7 @@ def main():
         try:
             result["stages"][name] = fn()
         except Exception as e:
+            silent_exc(e, where="tools/benchmark_hot_cold_faiss_kal.py::main.521", level="debug")
             result["stages"][name] = {
                 "status": "SKIPPED",
                 "reason": "{}: {}".format(type(e).__name__, str(e)[:300]),
@@ -529,6 +534,7 @@ def main():
         try:
             result["stages"]["node_pool_real"] = stage_node_pool_real(a.parquet_dir)
         except Exception as e:
+            silent_exc(e, where="tools/benchmark_hot_cold_faiss_kal.py::main.530", level="debug")
             result["stages"]["node_pool_real"] = {
                 "status": "SKIPPED",
                 "reason": "{}: {}".format(type(e).__name__, str(e)[:300]),
@@ -543,6 +549,7 @@ def main():
                 count=_cnt, dim=a.faiss_dim, topks=_topks,
                 queries=a.faiss_queries, seed=a.seed)
         except Exception as e:
+            silent_exc(e, where="tools/benchmark_hot_cold_faiss_kal.py::main.544", level="debug")
             result["stages"]["faiss_fix"] = {
                 "status": "SKIPPED",
                 "reason": "{}: {}".format(type(e).__name__, str(e)[:300]),
