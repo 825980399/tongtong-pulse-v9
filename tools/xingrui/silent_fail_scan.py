@@ -82,7 +82,7 @@ ERR_KEY_TOKENS = ("error", "err", "fail", "exception", "reason", "problem", "iss
 CONTAINER_TOKENS = ("fail", "error", "err", "reject", "drop", "skip", "miss", "problem", "issue", "result", "results")
 DELEGATE_TOKENS = ("fail", "error", "exception", "reject", "handle_", "_handle", "report_", "_report", "note_", "_note")
 
-DEFAULT_EXEMPT = os.path.join(ROOT, "data", "contracts", "silent_permanent_exempt.json")
+DEFAULT_EXEMPT = os.path.join(ROOT, "tools", "xingrui", "silent_permanent_exempt.json")
 
 
 def iter_py_files(root, excludes=()):
