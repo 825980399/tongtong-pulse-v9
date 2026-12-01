@@ -182,7 +182,8 @@ class PulseHeart(BasePulseOrgan):
             self.base_interval = _rp.get("heart_base_interval", self.base_interval)
             self.min_interval = _rp.get("heart_min_interval", 3.0)
             self.max_interval = _rp.get("heart_max_interval", 60.0)
-        except Exception:
+        except Exception as _e176:
+            silent_exc(_e176, where="organs/body/PulseHeart.py::__init__.185", level="debug")
             self.min_interval = 3.0
             self.max_interval = 60.0
         self.current_interval = self.base_interval

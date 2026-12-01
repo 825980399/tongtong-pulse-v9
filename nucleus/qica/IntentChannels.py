@@ -252,6 +252,7 @@ class IntentPrototypeStore:
                 self._loaded = True
                 return True
             except Exception as e:
+                silent_exc(e, where="nucleus/qica/IntentChannels.py::load.254", level="debug")
                 self._load_error = "{}: {}".format(type(e).__name__, e)
                 self._loaded = True
                 return False
@@ -473,6 +474,7 @@ class IntentHierarchy:
                 self._loaded = True
                 return bool(self._l1)
             except Exception as e:
+                silent_exc(e, where="nucleus/qica/IntentChannels.py::load.475", level="debug")
                 self._error = "{}: {}".format(type(e).__name__, e)
                 self._loaded = True
                 return False

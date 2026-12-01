@@ -416,7 +416,8 @@ class PulseNode:
                         _m83_caller = "{}:{}".format(
                             _fn.replace(chr(92), "/"), getattr(_fr, "lineno", 0))
                         break
-            except Exception:
+            except Exception as _e176:
+                silent_exc(_e176, where="nucleus/mnemosyne/PulseNode.py::from_dict.419", level="debug")
                 _m83_caller = "?"
             _module_logger.warning(
                 "[第80批 T2/第83批 T-d1] from_dict 缺失 evol_level，将静默默认 L1"
@@ -1002,7 +1003,8 @@ def _m102_linked_derived_on() -> bool:
         import config as _cfg
         return bool(getattr(_cfg, "ENABLE_M102_LINKED_NODES_DERIVED",
                             _M102_LINKED_DERIVED_DEFAULT))
-    except Exception:
+    except Exception as _e176:
+        silent_exc(_e176, where="nucleus/mnemosyne/PulseNode.py::_m102_linked_derived_on.1005", level="debug")
         return _M102_LINKED_DERIVED_DEFAULT
 
 

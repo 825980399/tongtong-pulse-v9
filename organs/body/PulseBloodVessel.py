@@ -23,6 +23,7 @@ import config
 from base.BasePulseOrgan import BasePulseOrgan
 from nucleus.const import SILENCE_EXEMPT_ORGANS, HeartEvent, LogLevel, VascularEvent
 from nucleus.organ_identity import resolve_organ_key  # ★T-112d：器官名归一化
+from nucleus._silent_except import silent_exc
 
 
 class PulseBloodVessel(BasePulseOrgan):
@@ -62,7 +63,8 @@ class PulseBloodVessel(BasePulseOrgan):
             self._escalation_alert_cooldown = _rp.get('vessel_alert_cooldown', 300.0)
             self._escalation_restart_threshold = _rp.get('vessel_restart_threshold', 2)
             self._escalation_degrade_threshold = _rp.get('vessel_degrade_threshold', 4)
-        except Exception:
+        except Exception as _e176:
+            silent_exc(_e176, where="organs/body/PulseBloodVessel.py::__init__.65", level="debug")
             self._silence_threshold = 15
             self._check_interval = 3
             self._escalation_alert_cooldown = 300.0

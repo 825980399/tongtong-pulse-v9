@@ -63,7 +63,8 @@ class SearchScheduler:
             self._dedup_interval = cfg.get("dedup_interval", 1800)  # 30分钟
             self._queue_warning_threshold = cfg.get("queue_warning_threshold", 5)
             self._queue_downgrade_threshold = cfg.get("queue_downgrade_threshold", 10)
-        except Exception:
+        except Exception as _e176:
+            silent_exc(_e176, where="nucleus/search_scheduler.py::_load_config.66", level="debug")
             self._max_concurrent = 2
             self._dedup_interval = 1800
             self._queue_warning_threshold = 5
@@ -114,6 +115,7 @@ class SearchScheduler:
                         "result": result
                     }
                 except Exception as e:
+                    silent_exc(e, where="nucleus/search_scheduler.py::try_schedule.116", level="debug")
                     return {
                         "status": "downgraded_failed",
                         "reason": f"降级搜索也失败了: {e}"
@@ -156,6 +158,7 @@ class SearchScheduler:
                 "result": result
             }
         except Exception as e:
+            silent_exc(e, where="nucleus/search_scheduler.py::try_schedule.158", level="debug")
             # 执行失败，尝试降级
             if fallback_func:
                 try:
@@ -166,6 +169,7 @@ class SearchScheduler:
                         "result": result
                     }
                 except Exception as e2:
+                    silent_exc(e2, where="nucleus/search_scheduler.py::try_schedule.168", level="debug")
                     return {
                         "status": "failed",
                         "reason": f"主搜索和降级搜索均失败: {e}, {e2}"

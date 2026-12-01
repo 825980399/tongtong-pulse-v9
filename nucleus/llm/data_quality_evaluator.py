@@ -219,11 +219,13 @@ def load_records(path: str, limit: int = 0) -> list:
                     continue
                 try:
                     _r = json.loads(_line)
-                except ValueError:
+                except ValueError as _e176:
+                    silent_exc(_e176, where="nucleus/llm/data_quality_evaluator.py::load_records.222", level="debug")
                     continue
                 if isinstance(_r, dict):
                     _out.append(_r)
-    except OSError:
+    except OSError as _e176:
+        silent_exc(_e176, where="nucleus/llm/data_quality_evaluator.py::load_records.226", level="debug")
         return _out
     return _out
 

@@ -191,7 +191,8 @@ class ChannelConcurrencyManager:
             import config as _cfg
             _raw = getattr(_cfg, "DYNAMIC_CONCURRENCY_CONFIG", None)
             return dict(_raw) if isinstance(_raw, dict) else {}
-        except Exception:
+        except Exception as _e176:
+            silent_exc(_e176, where="nucleus/llm/ChannelConcurrency.py::load_project_config.194", level="debug")
             return {}
 
     @property

@@ -11,6 +11,7 @@
 import threading
 import time
 from typing import Any
+from nucleus._silent_except import silent_exc
 
 
 class Actuator:
@@ -91,7 +92,8 @@ class Actuator:
         try:
             from utils.safe_hw_probe import safe_audio_devices
             res = safe_audio_devices(False)
-        except Exception:
+        except Exception as _e176:
+            silent_exc(_e176, where="somatics/actuator.py::_detect_audio_output.94", level="debug")
             res = None
         if isinstance(res, dict) and res.get("devices"):
             info = res["devices"][0]
@@ -163,6 +165,7 @@ class Actuator:
             }
 
         except Exception as e:
+            silent_exc(e, where="somatics/actuator.py::execute.165", level="debug")
             # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
             self._total_failures += 1
             return {

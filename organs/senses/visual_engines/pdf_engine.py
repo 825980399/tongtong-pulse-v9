@@ -7,6 +7,7 @@
 
 import os
 from typing import Any
+from nucleus._silent_except import silent_exc
 
 
 def process(file_path: str, max_pages: int = 10) -> dict[str, Any]:
@@ -54,9 +55,11 @@ def process(file_path: str, max_pages: int = 10) -> dict[str, Any]:
         else:
             result["error"] = "PDF中未提取到文字内容"
 
-    except ImportError:
+    except ImportError as _e176:
+        silent_exc(_e176, where="organs/senses/visual_engines/pdf_engine.py::process.57", level="debug")
         result["error"] = "PyMuPDF(fitz)未安装，请运行: pip install PyMuPDF"
     except Exception as e:
+        silent_exc(e, where="organs/senses/visual_engines/pdf_engine.py::process.59", level="debug")
         result["error"] = f"PDF提取异常: {str(e)[:80]}"
 
     return result

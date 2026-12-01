@@ -285,7 +285,8 @@ class ResonanceEngine:
         try:
             from config import FEATURE
             _enabled = bool(FEATURE.get("use_cython_extensions", False))
-        except Exception:
+        except Exception as _e176:
+            silent_exc(_e176, where="nucleus/synapsys/ResonanceEngine.py::_try_load_resonance_cy.288", level="debug")
             _enabled = False
 
         if not _enabled:
@@ -453,7 +454,8 @@ class ResonanceEngine:
                                         if isinstance(_e, dict))
                         _report["experience"] = {"polluted": _exp_polluted,
                                                  "total": _exp_total}
-                except Exception:
+                except Exception as _e176:
+                    silent_exc(_e176, where="nucleus/synapsys/ResonanceEngine.py::_get_data_quality_guard.456", level="debug")
                     _report.setdefault("experience", {"polluted": 0, "total": 0})
                 _nd = _report.get("nodes", {})
                 _du = _report.get("duplicates", {})
@@ -1227,7 +1229,8 @@ class ResonanceEngine:
         try:
             import config as _cfg
             _thr = float(getattr(_cfg, "STALE_THRESHOLD_DAYS", 365))
-        except Exception:
+        except Exception as _e176:
+            silent_exc(_e176, where="nucleus/synapsys/ResonanceEngine.py::_is_potentially_stale.1230", level="debug")
             _thr = 365.0
         _acq = node.get("acquired_time", node.get("created_at", 0))
         if not _acq or _acq <= 0:

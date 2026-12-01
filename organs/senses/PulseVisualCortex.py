@@ -132,7 +132,8 @@ class PulseVisualCortex(BasePulseOrgan):
             self._window_size = _rp.get("visual_window_size", 56)
             self._stable_presence_ratio = _rp.get("visual_stable_presence_ratio", 0.4)
             self._stable_absence_ratio = _rp.get("visual_stable_absence_ratio", 0.1)
-        except Exception:
+        except Exception as _e176:
+            silent_exc(_e176, where="organs/senses/PulseVisualCortex.py::__init__.135", level="debug")
             self._window_size = 56
             self._stable_presence_ratio = 0.4
             self._stable_absence_ratio = 0.1
@@ -236,7 +237,8 @@ class PulseVisualCortex(BasePulseOrgan):
         try:
             import cv2  # noqa: F401
             self._has_opencv = True
-        except ImportError:
+        except ImportError as _e176:
+            silent_exc(_e176, where="organs/senses/PulseVisualCortex.py::_detect_capabilities.239", level="debug")
             self._has_opencv = False
 
         # 2. MediaPipe 安全导入
@@ -667,9 +669,11 @@ class PulseVisualCortex(BasePulseOrgan):
                 self._log(LogLevel.INFO,
                          f"OCR识别完成: {len(result['text'])}字符, "
                          f"方法={result['method']}, 置信度={result['confidence']}")
-            except ImportError:
+            except ImportError as _e176:
+                silent_exc(_e176, where="organs/senses/PulseVisualCortex.py::_on_visual_query.670", level="debug")
                 result["error"] = "ocr_engine插件未安装"
             except Exception as e:
+                silent_exc(e, where="organs/senses/PulseVisualCortex.py::_on_visual_query.672", level="debug")
                 result["error"] = f"OCR处理异常: {str(e)[:80]}"
 
         elif task_type == "pdf":
@@ -686,9 +690,11 @@ class PulseVisualCortex(BasePulseOrgan):
                 self._log(LogLevel.INFO,
                          f"PDF提取完成: {len(result['text'])}字符, "
                          f"{result.get('pages', 0)}页, 置信度={result['confidence']}")
-            except ImportError:
+            except ImportError as _e176:
+                silent_exc(_e176, where="organs/senses/PulseVisualCortex.py::_on_visual_query.689", level="debug")
                 result["error"] = "pdf_engine插件未安装"
             except Exception as e:
+                silent_exc(e, where="organs/senses/PulseVisualCortex.py::_on_visual_query.691", level="debug")
                 result["error"] = f"PDF处理异常: {str(e)[:80]}"
 
         else:
@@ -1080,6 +1086,7 @@ class PulseVisualCortex(BasePulseOrgan):
                         ))
                     return result
             except Exception as e:
+                silent_exc(e, where="organs/senses/PulseVisualCortex.py::_simulate_from_file.1082", level="debug")
                 return {"error": f"OpenCV 读取失败: {e}"}
 
         file_size = os.path.getsize(file_path)

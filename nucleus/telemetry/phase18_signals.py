@@ -36,7 +36,8 @@ def _l3_group_enabled() -> bool:
         _groups = getattr(config, "PHASE18_SIGNAL_GROUPS", "")
         _names = {g.strip().lower() for g in str(_groups).split(",") if g.strip()}
         return bool({"l3", "backpressure", "l3_backpressure"} & _names)
-    except Exception:
+    except Exception as _e176:
+        silent_exc(_e176, where="nucleus/telemetry/phase18_signals.py::_l3_group_enabled.39", level="debug")
         return False
 
 
@@ -284,7 +285,8 @@ def get_phase18_signals() -> Phase18Signals:
         try:
             import config
             _phase18_signals.enable(getattr(config, "ENABLE_PHASE18_SIGNALS", False))
-        except Exception:
+        except Exception as _e176:
+            silent_exc(_e176, where="nucleus/telemetry/phase18_signals.py::get_phase18_signals.287", level="debug")
             _phase18_signals.enable(False)
     return _phase18_signals
 

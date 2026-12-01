@@ -441,7 +441,8 @@ def experience_pollution() -> dict[str, Any]:
                                  if _pol else 1.0),
                 "total": len(_r), "polluted": len(_pol),
                 "marked": len(_marked)}
-    except (OSError, ValueError):
+    except (OSError, ValueError) as _e176:
+        silent_exc(_e176, where="nucleus/self_awareness/quality_score_v2.py::experience_pollution.444", level="debug")
         return {"rate": None, "marked_ratio": None, "total": 0}
 
 
@@ -498,6 +499,7 @@ def evaluate_v2(dimensions: dict[str, dict] | None = None) -> dict[str, Any]:
             try:
                 _dims[_name] = _fn()
             except Exception as _e:
+                silent_exc(_e, where="nucleus/self_awareness/quality_score_v2.py::evaluate_v2.500", level="debug")
                 _dims[_name] = _dim(None, "(采集异常)", str(_e), {})
     _acc, _tw = 0.0, 0.0
     _used = []

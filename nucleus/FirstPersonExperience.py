@@ -12,6 +12,7 @@ FirstPersonExperience.py —— 第一人称体验
 """
 
 from typing import Any
+from nucleus._silent_except import silent_exc
 
 
 class FirstPersonExperience:
@@ -61,7 +62,8 @@ class FirstPersonExperience:
         _state = state or {}
         try:
             _index = float(_state.get("index", 50))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as _e176:
+            silent_exc(_e176, where="nucleus/FirstPersonExperience.py::map_experience.64", level="debug")
             _index = 50.0
         _level = _state.get("level", "medium")
         _mode_switched = bool(_state.get("mode_switched", False))

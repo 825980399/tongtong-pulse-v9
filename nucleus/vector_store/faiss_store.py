@@ -16,6 +16,7 @@ import logging
 import os
 import threading
 from typing import Any, Optional
+from nucleus._silent_except import silent_exc
 
 try:
     from nucleus.logger import get_module_logger as _get_module_logger
@@ -32,7 +33,8 @@ def _cfg(name: str, default: Any) -> Any:
     try:
         import config
         return getattr(config, name, default)
-    except Exception:
+    except Exception as _e176:
+        silent_exc(_e176, where="nucleus/vector_store/faiss_store.py::_cfg.35", level="debug")
         return default
 
 

@@ -68,6 +68,7 @@ def probe_cython_extensions(do_import: bool = True) -> dict[str, Any]:
                 importlib.import_module(_path)
                 _ok = True
             except ImportError as _e:
+                silent_exc(_e, where="nucleus/cython_status.py::probe_cython_extensions.70", level="debug")
                 # 区分「没编译」和「编译了但依赖缺失」——后者要提示具体原因
                 _msg = str(_e) or "ImportError"
                 if "No module named" in _msg and _name in _msg:
@@ -75,6 +76,7 @@ def probe_cython_extensions(do_import: bool = True) -> dict[str, Any]:
                 else:
                     _reason = f"依赖缺失: {_msg[:60]}"
             except Exception as _e:
+                silent_exc(_e, where="nucleus/cython_status.py::probe_cython_extensions.77", level="debug")
                 _reason = f"加载异常: {type(_e).__name__}: {str(_e)[:60]}"
 
         _items.append({

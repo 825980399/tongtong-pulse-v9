@@ -160,7 +160,8 @@ class CausalInferrer:
             if callable(_f):
                 try:
                     _src = _f(_src_id)
-                except Exception:
+                except Exception as _e176:
+                    silent_exc(_e176, where="nucleus/reasoning/CausalInferrer.py::verify_edge.163", level="debug")
                     _src = None
                 if _src is not None:
                     break
@@ -184,7 +185,8 @@ class CausalInferrer:
         if _src is not None and not _evidence:
             try:
                 _related = node_pool.get_related_nodes(_src_id, limit=8)
-            except Exception:
+            except Exception as _e176:
+                silent_exc(_e176, where="nucleus/reasoning/CausalInferrer.py::verify_edge.187", level="debug")
                 _related = []
             for _rn in (_related or []):
                 _rkws = [str(k) for k in (getattr(_rn, "keywords", None) or [])]

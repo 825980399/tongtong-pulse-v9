@@ -75,7 +75,8 @@ class PulseKidney(BasePulseOrgan):
             _rp = getattr(_cfg, 'RUNTIME_PARAMS', {})
             self._forget_score_threshold = _rp.get("kidney_forget_score_threshold", 0.6)
             self._forget_scan_interval = _rp.get("kidney_forget_scan_interval", 5)
-        except Exception:
+        except Exception as _e176:
+            silent_exc(_e176, where="organs/body/PulseKidney.py::__init__.78", level="debug")
             self._forget_score_threshold = 0.6
             self._forget_scan_interval = 5
         self._last_convergence_check = 0.0  # ★v25.1: 收敛评估时间戳
@@ -123,7 +124,8 @@ class PulseKidney(BasePulseOrgan):
             self._code_learning_zombie_hours = cfg.get("code_learning_zombie_hours", 24.0)
             self._search_content_zombie_hours = cfg.get("search_content_zombie_hours", 12.0)
             self._normal_l1_zombie_hours = cfg.get("normal_l1_zombie_hours", 2.0)
-        except Exception:
+        except Exception as _e176:
+            silent_exc(_e176, where="organs/body/PulseKidney.py::_load_kidney_config.126", level="debug")
             self._active_forget_enabled = True
             self._forget_score_threshold = 0.6
             self._forget_scan_interval = 5

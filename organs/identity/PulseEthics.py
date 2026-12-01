@@ -98,6 +98,7 @@ class PulseEthics(BasePulseOrgan):
                 "自由": 5,
             })
         except Exception as _e_eth:
+            silent_exc(_e_eth, where="organs/identity/PulseEthics.py::_load_ethics_config.100", level="debug")
             # ★493.129 P1-5：配置失败回落硬编码词表，不再静默
             from nucleus._silent_except import silent_exc as _se5
             _se5(_e_eth, where="PulseEthics::ethics_config 493129 P1", level="warning")
@@ -357,7 +358,8 @@ class PulseEthics(BasePulseOrgan):
             for _variant, _standard in self._HOMOPHONE_SHAPE_MAP.items():
                 _out = _out.replace(_variant, _standard)
             return _out
-        except Exception:
+        except Exception as _e176:
+            silent_exc(_e176, where="organs/identity/PulseEthics.py::_normalize_variants.360", level="debug")
             return text
 
     def _get_segmented_words(self, text: str) -> set:
@@ -374,6 +376,7 @@ class PulseEthics(BasePulseOrgan):
             import jieba
             _words = set(jieba.lcut(text))
         except Exception as _e_seg:
+            silent_exc(_e_seg, where="organs/identity/PulseEthics.py::_get_segmented_words.376", level="debug")
             # ★493.129 P1-6：分词不可用要可见（调用方已有子串回退）
             from nucleus._silent_except import silent_exc as _se6
             _se6(_e_seg, where="PulseEthics::segment 493129 P1", level="debug")

@@ -9,6 +9,7 @@ import os
 from typing import Any
 
 from config import EXTERNAL_CALL_TIMEOUTS
+from nucleus._silent_except import silent_exc
 
 
 def process(file_path: str, remote_api_config: dict | None = None) -> dict[str, Any]:
@@ -103,9 +104,11 @@ def process(file_path: str, remote_api_config: dict | None = None) -> dict[str, 
                 result["warning"] = "中文语言包(chi_sim)未安装，仅能识别英文。请下载chi_sim.traineddata放入tessdata目录"
             return result
 
-    except ImportError:
+    except ImportError as _e176:
+        silent_exc(_e176, where="organs/senses/visual_engines/ocr_engine.py::process.106", level="debug")
         result["error"] = "pytesseract未安装"
     except Exception as e:
+        silent_exc(e, where="organs/senses/visual_engines/ocr_engine.py::process.108", level="debug")
         result["error"] = f"本地OCR异常: {str(e)[:80]}"
 
     # 第二步：本地OCR失败时，尝试远程大模型增强识别
@@ -118,6 +121,7 @@ def process(file_path: str, remote_api_config: dict | None = None) -> dict[str, 
                 result["method"] = "remote_api"
                 return result
         except Exception as e:
+            silent_exc(e, where="organs/senses/visual_engines/ocr_engine.py::process.120", level="debug")
             result["error"] = f"远程OCR异常: {str(e)[:80]}"
 
     return result

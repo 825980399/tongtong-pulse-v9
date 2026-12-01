@@ -109,7 +109,8 @@ class ReasoningWorkerPool:
             from nucleus.parallel_scheduler import get_parallel_scheduler
             _global_p = get_parallel_scheduler().get_parallelism()
             _global_p = max(2, int(_global_p))
-        except Exception:
+        except Exception as _e176:
+            silent_exc(_e176, where="nucleus/reasoning/ReasoningWorkerPool.py::__init__.112", level="debug")
             _global_p = 0
         # ★v9.5硬件自适应（调回 0.75×）：worker 随并行度走，但保留缩减系数。
         # 过程池绕过 GIL、每过程独占核心，必须给主进程 + 信息场4层线程池留余量，
@@ -382,7 +383,8 @@ class ReasoningWorkerPool:
                 _query_pulse = args[0] if args else {}
                 _candidates = args[1] if len(args) > 1 else []
                 return _engine.resonate(_query_pulse, _candidates, top_k=20)
-            except Exception:
+            except Exception as _e176:
+                silent_exc(_e176, where="nucleus/reasoning/ReasoningWorkerPool.py::_execute_reasoning_task.385", level="debug")
                 return []
 
         # ★P1-5修复：深度思考任务返回明确的降级标记

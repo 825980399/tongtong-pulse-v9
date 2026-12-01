@@ -184,7 +184,8 @@ def _cfg_f(name: str, default: float) -> float:
     try:
         import config as _c
         return float(getattr(_c, name, default))
-    except Exception:
+    except Exception as _e176:
+        silent_exc(_e176, where="nucleus/reporting/consumers.py::_cfg_f.187", level="debug")
         return default
 
 
@@ -301,7 +302,8 @@ def register_builtin_consumers(bus) -> list[str]:
     try:
         import config as _c
         _ext = bool(getattr(_c, "ENABLE_REPORT_EXT_CONSUMERS", True))
-    except Exception:
+    except Exception as _e176:
+        silent_exc(_e176, where="nucleus/reporting/consumers.py::register_builtin_consumers.304", level="debug")
         _ext = True
     if _ext:
         bus.subscribe("self_cognition", self_cognition_consumer)

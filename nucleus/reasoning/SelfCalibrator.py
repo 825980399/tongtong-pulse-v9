@@ -526,9 +526,11 @@ def evidence_confidence(base: float, rtype: str = "generic",
         import config as _cfg
         if not getattr(_cfg, "ENABLE_CONFIDENCE_EVIDENCE", False):
             return base
-    except Exception:
+    except Exception as _e176:
+        silent_exc(_e176, where="nucleus/reasoning/SelfCalibrator.py::evidence_confidence.529", level="debug")
         return base
     try:
         return get_evidence_calibrator().compute(base, rtype, evidence)
-    except Exception:
+    except Exception as _e176:
+        silent_exc(_e176, where="nucleus/reasoning/SelfCalibrator.py::evidence_confidence.533", level="debug")
         return base  # 任何异常都不许影响主链路

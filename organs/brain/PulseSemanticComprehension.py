@@ -110,7 +110,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
             self._api_call_limit_per_hour = _rp.get('semantic_api_call_limit_per_hour',
                                                     self._api_call_limit_per_hour)
             self._lesson_feedback_interval = _rp.get('semantic_lesson_feedback_interval', 5)
-        except Exception:
+        except Exception as _e176:
+            silent_exc(_e176, where="organs/brain/PulseSemanticComprehension.py::__init__.113", level="debug")
             self._lesson_feedback_interval = 5
             self._sample_interval = 7
             self._api_call_limit_per_hour = 30
@@ -120,7 +121,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
         self._vl_hub = None
         try:
             self._vl_hub = self._get_verification_learning_hub()
-        except Exception:
+        except Exception as _e176:
+            silent_exc(_e176, where="organs/brain/PulseSemanticComprehension.py::__init__.123", level="debug")
             self._vl_hub = None
 
         # ★P0修复：初始化所有计数器属性（之前缺失导致AttributeError）

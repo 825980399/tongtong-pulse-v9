@@ -206,6 +206,7 @@ class VectorEncoder:
             self._load_thread = t
             t.start()
         except Exception as _e:
+            silent_exc(_e, where="nucleus/semantic/VectorEncoder.py::_ensure_loading.208", level="debug")
             with self._lock_self:
                 self._state = "disabled"
                 self._state_reason = f"加载线程启动失败: {_e}"
@@ -365,6 +366,7 @@ class VectorEncoder:
                 return False, "含 NaN/Inf"
             return True, "ok"
         except Exception as _e:
+            silent_exc(_e, where="nucleus/semantic/VectorEncoder.py::verify_vector.367", level="debug")
             return False, f"校验异常: {type(_e).__name__}: {_e}"
 
     # ---------------- 相似度（向量检索核心） ----------------

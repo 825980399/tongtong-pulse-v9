@@ -527,7 +527,8 @@ class PulseHormones(BasePulseOrgan):
                     emotion_key = str(emotion_type)
                     try:
                         trace_value = float(trace)
-                    except (ValueError, TypeError):
+                    except (ValueError, TypeError) as _e176:
+                        silent_exc(_e176, where="organs/endocrine/PulseHormones.py::set_social_memory.530", level="debug")
                         trace_value = self._social_memory_min
                     # 限制在合理范围内
                     trace_value = max(0.0, min(1.0, trace_value))
@@ -776,7 +777,8 @@ class PulseHormones(BasePulseOrgan):
             self._social_word_map = cfg.get("word_map", {})
             self._relational_boost = cfg.get("relational_boost", {})
             self._social_decay_config = cfg.get("decay", {})
-        except Exception:
+        except Exception as _e176:
+            silent_exc(_e176, where="organs/endocrine/PulseHormones.py::_load_social_config.779", level="debug")
             self._social_word_map = {}
             self._relational_boost = {}
             self._social_decay_config = {}
