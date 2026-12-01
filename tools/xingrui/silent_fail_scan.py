@@ -81,6 +81,9 @@ EXIT_ATTRS = {"exit", "fail", "abort"}
 ERR_KEY_TOKENS = ("error", "err", "fail", "exception", "reason", "problem", "issue", "msg", "message")
 CONTAINER_TOKENS = ("fail", "error", "err", "reject", "drop", "skip", "miss", "problem", "issue", "result", "results")
 DELEGATE_TOKENS = ("fail", "error", "exception", "reject", "handle_", "_handle", "report_", "_report", "note_", "_note")
+# ★493.182 补：日志系统自举诊断出口。调它 = 已留痕（stderr + logger_self_errors.log），
+#   不是 no_feedback。名称按 norm 后比对（`_log_self_diag` → `log_self_diag`）。
+DIAG_FUNCS = {"log_self_diag"}
 
 DEFAULT_EXEMPT = os.path.join(ROOT, "tools", "xingrui", "silent_permanent_exempt.json")
 
@@ -254,6 +257,8 @@ def delegated(body, _names) -> str:
             nm = norm(call_name(n))
             if not nm or nm in _names:
                 continue
+            if nm in DIAG_FUNCS:
+                return nm
             if any(t in nm for t in DELEGATE_TOKENS):
                 return nm
     return ""

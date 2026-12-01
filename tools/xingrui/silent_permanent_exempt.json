@@ -605,6 +605,42 @@
    "review_after": "20270301",
    "class": "T",
    "reason": "运维/验证脚本，非运行路径，179 批已裁定剔除不修"
+  },
+  {
+   "path": "nucleus/logger.py",
+   "func": "_log_self_diag",
+   "line": 78,
+   "except_type": "Exception",
+   "shape": "return_only",
+   "class": "B",
+   "reason": "自举兜底：诊断出口必须自身绝不抛异常（构造消息失败即放弃），否则「日志出错时写日志」会成为新的崩溃源。同函数同形状全部覆盖。",
+   "owner": "星轨",
+   "since": "20261201",
+   "review_after": "20270301"
+  },
+  {
+   "path": "nucleus/logger.py",
+   "func": "_log_self_diag",
+   "line": 83,
+   "except_type": "Exception",
+   "shape": "pass_only",
+   "class": "B",
+   "reason": "自举兜底：stderr / 独立文件两条通道各自 best-effort，任一不可用即静默放弃。同函数同形状（L83 与 L89）全部覆盖。",
+   "owner": "星轨",
+   "since": "20261201",
+   "review_after": "20270301"
+  },
+  {
+   "path": "nucleus/reasoning/evolution_worker.py",
+   "func": "_read_json",
+   "line": 153,
+   "except_type": "Exception",
+   "shape": "pass_only",
+   "class": "B",
+   "reason": "自举兜底：spawn 子进程里 stderr 本身可能已损坏，写留痕失败只能放弃，不得因此让 _read_json 抛异常。同函数同形状（L153 与 L165）全部覆盖。",
+   "owner": "星轨",
+   "since": "20261201",
+   "review_after": "20270301"
   }
  ]
 }
