@@ -228,7 +228,8 @@ def get_lock_wait_by_name(reset: bool = False) -> dict[str, float]:
             if reset:
                 _LOCK_WAIT_BY_NAME.clear()
         return _snapshot
-    except Exception:
+    except Exception as _e178:
+        silent_exc(_e178, where="nucleus/field/InfoField.py::get_lock_wait_by_name.231", level="debug")
         return {}
 
 
@@ -3302,7 +3303,8 @@ class InfoField(SilentLogMixin):
             if _pool is not None:
                 try:
                     _depth = _pool._work_queue.qsize()
-                except Exception:
+                except Exception as _e178:
+                    silent_exc(_e178, where="nucleus/field/InfoField.py::get_backpressure_stats.3305", level="debug")
                     _depth = -1
             _out[_layer] = {
                 "queue_depth": _depth,

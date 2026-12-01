@@ -1676,7 +1676,8 @@ class PulseLung(BasePulseOrgan):
                 from nucleus.llm.channel_speed_profiler import ChannelSpeedProfiler
                 self._channel_speed_profiler = ChannelSpeedProfiler()
             return self._channel_speed_profiler.profile(name)
-        except Exception:
+        except Exception as _e178:
+            silent_exc(_e178, where="organs/body/PulseLung.py::get_channel_speed_profile.1679", level="debug")
             return {} if name is None else {}
 
     def _request_dedup(self):
@@ -1926,7 +1927,8 @@ class PulseLung(BasePulseOrgan):
             return {}
         try:
             return _mgr.get_stats()
-        except Exception:
+        except Exception as _e178:
+            silent_exc(_e178, where="organs/body/PulseLung.py::get_channel_concurrency_stats.1929", level="debug")
             return {}
 
     def summary_channel_concurrency(self) -> str:

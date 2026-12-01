@@ -3542,7 +3542,8 @@ class PulseSnapshot:
         """★阶段A：按 evol_level 只读一个分区（冷层召回的关键接口，分区剪裁）。"""
         try:
             import pyarrow.parquet as pq
-        except Exception:
+        except Exception as _e178:
+            silent_exc(_e178, where="nucleus/mnemosyne/PulseSnapshot.py::load_parquet_by_level.3545", level="debug")
             return []
         _level_dir = os.path.join(self.parquet_dir, f"evol_level={level}")
         if not os.path.isdir(_level_dir):

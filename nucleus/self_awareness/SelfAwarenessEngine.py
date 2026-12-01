@@ -1269,7 +1269,8 @@ class SelfAwarenessEngine:
         """
         try:
             _limit = int(n) if n is not None else 5
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as _e178:
+            silent_exc(_e178, where="nucleus/self_awareness/SelfAwarenessEngine.py::get_top_issues.1272", level="debug")
             _limit = 5
         if _limit <= 0:
             return []
@@ -2598,7 +2599,8 @@ def _severity_rank(severity: Any) -> int:
     _lv = _normalize_severity(severity)
     try:
         return _SEV_LEVELS.index(_lv)
-    except ValueError:      # pragma: no cover - _SEV_LEVELS 恒含全部取值
+    except ValueError as _e178:      # pragma: no cover - _SEV_LEVELS 恒含全部取值
+        silent_exc(_e178, where="nucleus/self_awareness/SelfAwarenessEngine.py::_severity_rank.2601", level="debug")
         return len(_SEV_LEVELS) - 1
 
 

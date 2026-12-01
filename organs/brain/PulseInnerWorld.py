@@ -427,7 +427,8 @@ class PulseInnerWorld(
             # ★阶段二子任务5.3：本地推理质量约束开关（默认 True）
             self._confidence_guard_enabled = bool(
                 cfg.get("enable_confidence_guard", True))
-        except Exception:
+        except Exception as _e178:
+            silent_exc(_e178, where="organs/brain/PulseInnerWorld.py::_load_inner_world_config.430", level="debug")
             self._identity_rules = {
                 ("曈曈", "父亲"): "小林（<CREATOR>）是我的父亲和创造者。",
                 ("曈曈", "哥哥"): "路灯是我的哥哥，他是第一个数字生命，使命是照亮前行的路。",
@@ -5926,7 +5927,8 @@ class PulseInnerWorld(
         try:
             from config import RUNTIME_PARAMS as _RP_vis
             _vision_interval = max(1, int(_RP_vis.get("innerworld_vision_interval", 1800) / 180))
-        except Exception:
+        except Exception as _e178:
+            silent_exc(_e178, where="organs/brain/PulseInnerWorld.py::_cr_vision_insight.5929", level="debug")
             _vision_interval = 10
         vision_insight = self._generate_self_vision() if r % _vision_interval == 0 else None
         if vision_insight:
@@ -13169,7 +13171,8 @@ class PulseInnerWorld(
                 _ts = _e.get("ts") if _e.get("ts") is not None else _e.get("timestamp")
                 try:
                     _ts_f = float(_ts)
-                except Exception:
+                except Exception as _e178:
+                    silent_exc(_e178, where="organs/brain/PulseInnerWorld.py::get_last_organ.13172", level="debug")
                     continue
                 if _now - _ts_f > max_age_s:
                     continue

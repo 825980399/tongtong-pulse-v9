@@ -7213,7 +7213,8 @@ class SelfInspector(SilentLogMixin):
         try:
             with open(_config_path, encoding='utf-8', errors='ignore') as _fobj:
                 _content = _fobj.read()
-        except Exception:
+        except Exception as _e178:
+            silent_exc(_e178, where="nucleus/self_inspector.py::_detect_config_audit.7216", level="debug")
             return _issues
         import re as _re
         for _m in _re.finditer(r'["\'](\w+_enabled|\w+_active|\w+_on)["\']\s*[:=]\s*False', _content):
