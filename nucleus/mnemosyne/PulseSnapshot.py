@@ -453,6 +453,13 @@ class PulseSnapshot:
                 and not force_full):
             elapsed = time.time() - start_time
             self._pending_flush = True
+            # ★493.183C：节流 ≠ 不落盘 —— 变更节点追加进 WAL 并 fsync
+            try:
+                self._m183_append_wal(saved_nodes)
+            except Exception as _we:
+                self._log(LogLevel.WARNING,
+                          f"[493.183C] WAL 追加失败（不影响节流语义）: "
+                          f"{type(_we).__name__}: {_we}")
             self._log(LogLevel.DEBUG,
                       f"快照写盘节流：距上次写盘{time.time()-self._last_write_time:.1f}s"
                       f"<{self.INCREMENTAL_MIN_INTERVAL}s，延迟落盘（内存持有最新数据，pending_flush=True）")
@@ -1012,6 +1019,82 @@ class PulseSnapshot:
             silent_exc(e, where="nucleus.mnemosyne.PulseSnapshot::_m67_incremental_log_lines L949", level="debug")
             return 0
 
+    def _m183_append_wal(self, saved_nodes: list) -> int:
+        """★493.183C：把本轮变更节点追加进 WAL（JSONL）并 fsync。
+
+        文件复用 _m67_incremental_log_path()；格式自成一体，由 _m183_replay_wal 消费：
+        {"op":"upsert","ts":float,"node_id":str,"checksum":str,"node":{...}}
+        返回追加行数。
+        """
+        _changed, _current_ids = self._get_changed_nodes(saved_nodes)
+        if not _changed:
+            return 0
+        _path = self._m67_incremental_log_path()
+        _dir = os.path.dirname(_path) or "."
+        os.makedirs(_dir, exist_ok=True)
+        _now = time.time()
+        _n = 0
+        with open(_path, "a", encoding="utf-8") as _fh:
+            for _node in _changed:
+                try:
+                    _line = json.dumps({
+                        "op": "upsert",
+                        "ts": _now,
+                        "node_id": _node.node_id,
+                        "checksum": getattr(_node, "checksum", ""),
+                        "node": _node.to_dict(),
+                    }, ensure_ascii=False, default=str)
+                    _fh.write(_line + "\n")
+                    _n += 1
+                except Exception as _e:
+                    silent_exc(_e, where="PulseSnapshot._m183_append_wal", level="debug")
+            _fh.flush()
+            os.fsync(_fh.fileno())
+        self._log(LogLevel.INFO,
+                  f"[493.183C] WAL 已追加 {_n} 行(fsync) → {os.path.basename(_path)}")
+        return _n
+
+    def _m183_replay_wal(self, nodes: list) -> int:
+        """★493.183C：把 WAL 重放到 nodes（原地追加/覆盖，按 node_id 去重）。
+
+        只认 op=upsert；坏行/无 node_id 行跳过；返回合并节点数。
+        """
+        _path = self._m67_incremental_log_path()
+        if not os.path.exists(_path):
+            return 0
+        _by_id = {}
+        for _n in nodes:
+            _nid = getattr(_n, "node_id", "")
+            if _nid:
+                _by_id[_nid] = _n
+        _n = 0
+        with open(_path, encoding="utf-8", errors="replace") as _fh:
+            for _line in _fh:
+                _line = _line.strip()
+                if not _line:
+                    continue
+                try:
+                    _rec = json.loads(_line)
+                except Exception as _be:
+                    silent_exc(_be, where="PulseSnapshot._m183_replay_wal[bad_line]", level="debug")
+                    continue
+                if _rec.get("op") != "upsert":
+                    continue
+                _nd = _rec.get("node") or {}
+                _nid = _nd.get("node_id") or _rec.get("node_id")
+                if not _nid:
+                    continue
+                try:
+                    _node = PulseNode.from_dict(_nd)
+                except Exception as _e:
+                    silent_exc(_e, where="PulseSnapshot._m183_replay_wal", level="debug")
+                    continue
+                _by_id[_nid] = _node
+                _n += 1
+        nodes.clear()
+        nodes.extend(_by_id.values())
+        return _n
+
     def _m67_incremental_log_save(self, saved_nodes: list, current_checksum: str,
                                    start_time: float) -> bool:
         """★第81批 T3：修正删除集根因 + 删除比例熔断 + 行 checksum。
@@ -1491,7 +1574,50 @@ class PulseSnapshot:
         for _r in tbl.to_pylist():
             yield _r
 
-    def _m81_load_parquet_unified(self):
+    def _parquet_health(self, root: str) -> dict:
+        """★493.183B：parquet 目录健康体检。
+
+        检查项：目录存在 / 至少一个 .parquet / 每个文件尾部 4 字节为 PAR1 /
+        能被 pyarrow 读出元数据 / 行数累加 > 0。
+        返回 {"ok":bool,"files":int,"rows":int,"bad":[(相对路径,原因)],"reason":str}
+        """
+        _res = {"ok": False, "files": 0, "rows": 0, "bad": [], "reason": ""}
+        if not os.path.isdir(root):
+            _res["reason"] = "目录不存在"
+            return _res
+        _files = []
+        for _dp, _dn, _fn in os.walk(root):
+            for _f in _fn:
+                if _f.endswith(".parquet"):
+                    _files.append(os.path.join(_dp, _f))
+        if not _files:
+            _res["reason"] = "无 parquet 文件"
+            return _res
+        _res["files"] = len(_files)
+        try:
+            import pyarrow.parquet as pq
+        except Exception as _e:
+            silent_exc(_e, where="PulseSnapshot._parquet_health[pyarrow]", level="debug")
+            _res["reason"] = f"pyarrow 不可用: {_e}"
+            return _res
+        for _f in _files:
+            try:
+                with open(_f, "rb") as _fh:
+                    _fh.seek(-4, os.SEEK_END)
+                    if _fh.read(4) != b"PAR1":
+                        _res["bad"].append((os.path.relpath(_f, root), "尾部无 PAR1"))
+                        continue
+                _md = pq.read_metadata(_f)
+                _res["rows"] += int(_md.num_rows)
+            except Exception as _e:
+                silent_exc(_e, where="PulseSnapshot._parquet_health[bad_file]", level="debug")
+                _res["bad"].append((os.path.relpath(_f, root), type(_e).__name__))
+        _res["ok"] = (len(_res["bad"]) == 0 and _res["rows"] > 0)
+        if not _res["ok"]:
+            _res["reason"] = f"坏文件{len(_res['bad'])}个/行数{_res['rows']}"
+        return _res
+
+    def _m81_load_parquet_unified(self, root: str | None = None):
         """★第81批 T5：统一 Parquet 加载入口（路径甲/乙/by_level 共用）。
 
         显式带回分区列 evol_level → **schema 版本 / 列集合 / 分层三道校验** →
@@ -1503,7 +1629,7 @@ class PulseSnapshot:
         except Exception as e:
             silent_exc(e, where="nucleus.mnemosyne.PulseSnapshot::_m81_load_parquet_unified L1281", level="debug")
             return None
-        _base = self._m68_parquet_dir()
+        _base = root or self._m68_parquet_dir()
         if not os.path.isdir(_base):
             return None
         _req = set(self._m81_parquet_required_columns())
@@ -2505,28 +2631,53 @@ class PulseSnapshot:
         # ★v29/14.47：Parquet 优先加载——列式存储比 JSON 快 3x（实测 0.89s vs 2.84s）。
         #   仅加载节点，元数据(inference_cache/extra_state/checksum)留空，
         #   首次全量保存会重建。失败或节点数过少时回退 JSON（零冲突）。
-        if self._use_parquet and os.path.isdir(self.parquet_dir):
-            try:
-                # ★第81批 T5：走统一加载入口（显式带回分区列 + schema/列集合/分层三道校验
-                #   + FAIL-fast 回退 JSON），不再用无校验的 load_parquet 整目录读。
-                _pq_nodes = self._m81_load_parquet_unified()
-                if _pq_nodes and len(_pq_nodes) > 100:
-                    # 重新计算 checksum（元数据留空，首次 save 会全量写入）
-                    try:
-                        self._last_saved_checksum = self._compute_node_list_checksum(_pq_nodes)
-                    except Exception as _e:
-                        silent_exc(_e, where="PulseSnapshot._load_internal[424刀1]", level="debug")
-                        self._last_saved_checksum = ""
-                    self._last_save_nodes = len(_pq_nodes)
-                    elapsed = time.time() - start_time
-                    self._log(LogLevel.INFO,
-                             f"Parquet 优先加载完成: {len(_pq_nodes)}节点, 耗时 {elapsed:.2f}s")
-                    return _pq_nodes
-                else:
+        if self._use_parquet:
+            _parent = os.path.dirname(self.parquet_dir) or "."
+            _cands = [("parquet", self.parquet_dir),
+                      ("parquet_prev", os.path.join(_parent, "parquet_prev"))]
+            _stg = os.path.join(_parent, "parquet_staging")
+            if os.path.isdir(_stg):
+                _cands.append(("parquet_staging", _stg))
+            for _cname, _cdir in _cands:
+                _health = self._parquet_health(_cdir)
+                self._log(LogLevel.INFO,
+                          f"[493.183B] 候选 {_cname}: ok={_health['ok']} "
+                          f"files={_health['files']} rows={_health['rows']} "
+                          f"reason={_health['reason'] or '-'}")
+                if not _health["ok"]:
+                    continue
+                try:
+                    _pq_nodes = self._m81_load_parquet_unified(_cdir)
+                    if _pq_nodes and len(_pq_nodes) > 100:
+                        try:
+                            _replayed = self._m183_replay_wal(_pq_nodes)
+                            if _replayed:
+                                self._log(LogLevel.INFO,
+                                          f"[493.183C] WAL 回放: {_replayed} 个节点已合并")
+                        except Exception as _e:
+                            self._log(LogLevel.WARNING,
+                                      f"[493.183C] WAL 回放失败（跳过，不影响启动）: "
+                                      f"{type(_e).__name__}: {_e}")
+                        try:
+                            self._last_saved_checksum = self._compute_node_list_checksum(_pq_nodes)
+                        except Exception as _e:
+                            silent_exc(_e, where="PulseSnapshot._load_internal[493.183B]", level="debug")
+                            self._last_saved_checksum = ""
+                        self._last_save_nodes = len(_pq_nodes)
+                        elapsed = time.time() - start_time
+                        self._log(LogLevel.INFO,
+                                  f"[493.183B] 从候选 {_cname} 加载 {len(_pq_nodes)} 节点，"
+                                  f"耗时 {elapsed:.2f}s")
+                        return _pq_nodes
                     self._log(LogLevel.WARNING,
-                             f"Parquet 节点数过少({len(_pq_nodes) if _pq_nodes else 0})，回退 JSON")
-            except Exception as _e:
-                self._log(LogLevel.WARNING, f"Parquet 优先加载失败，回退 JSON: {_e}")
+                              f"[493.183B] 候选 {_cname} 节点数过少"
+                              f"({len(_pq_nodes) if _pq_nodes else 0})，试下一候选")
+                except Exception as _e:
+                    self._log(LogLevel.WARNING,
+                              f"[493.183B] 候选 {_cname} 加载失败: "
+                              f"{type(_e).__name__}: {_e}")
+            self._log(LogLevel.ERROR,
+                      "[493.183B] 全部 parquet 候选均不可用，回退 JSON")
 
         # 尝试加载主快照（JSON 回退路径）
         data = None
@@ -3458,28 +3609,55 @@ class PulseSnapshot:
             # 旧文件永不删除，导致 data/knowledge/parquet 无限膨胀（几个 G）。
             # 现改为：先写到临时目录 → 清理正式目录下旧分区文件 → 原子移动临时内容，
             # 保证正式目录始终只保留「当前最新一份」快照，不再累积历史文件。
-            _tmp_dir = tempfile.mkdtemp(prefix="parquet_tmp_", dir=os.path.dirname(self.parquet_dir) or ".")
+            # ★493.183A：staging 写入 → 逐文件 fsync → 双版本原子切换
+            _parent = os.path.dirname(self.parquet_dir) or "."
+            _staging = os.path.join(_parent, "parquet_staging")
+            _prev = os.path.join(_parent, "parquet_prev")
+            if os.path.isdir(_staging):
+                shutil.rmtree(_staging, ignore_errors=True)
+            os.makedirs(_staging, exist_ok=True)
             try:
                 pq.write_to_dataset(
                     _table,
-                    root_path=_tmp_dir,
+                    root_path=_staging,
                     partition_cols=["evol_level"] if PARQUET_SHARD_BY_EVOL_LEVEL else None,
                     compression=PARQUET_COMPRESSION if PARQUET_COMPRESSION else "snappy",
                 )
-                # 清理正式目录下的旧分区文件（evol_level=* 目录）
-                self._cleanup_parquet_files()
-                # 将临时目录中的分区目录移动到正式目录
-                for _entry in os.listdir(_tmp_dir):
-                    _src = os.path.join(_tmp_dir, _entry)
-                    _dst = os.path.join(self.parquet_dir, _entry)
-                    if os.path.isdir(_src):
-                        if os.path.exists(_dst):
-                            shutil.rmtree(_dst, ignore_errors=True)
-                        shutil.move(_src, _dst)
+                _fsynced = self._fsync_tree(_staging)
+                self._log(LogLevel.INFO,
+                          f"[493.183A] staging 已刷盘: {_fsynced} 个文件")
+                # 轮转：旧正式版本 → prev（先清旧 prev）
+                if os.path.isdir(_prev):
+                    shutil.rmtree(_prev, ignore_errors=True)
+                _old_ok = False
+                if os.path.isdir(self.parquet_dir):
+                    try:
+                        os.rename(self.parquet_dir, _prev)
+                        _old_ok = True
+                    except Exception as _re:
+                        self._log(LogLevel.WARNING,
+                                  f"[493.183A] 旧版本轮转为 prev 失败（继续覆盖）: "
+                                  f"{type(_re).__name__}: {_re}")
+                # 切换：staging → 正式
+                try:
+                    os.rename(_staging, self.parquet_dir)
+                except Exception as _se:
+                    if _old_ok and not os.path.isdir(self.parquet_dir):
+                        try:
+                            os.rename(_prev, self.parquet_dir)
+                            self._log(LogLevel.ERROR,
+                                      "[493.183A] staging 切换失败，已回滚到 prev")
+                        except Exception as _be:
+                            self._log(LogLevel.ERROR,
+                                      f"[493.183A] 回滚失败，parquet 目录可能缺失: "
+                                      f"{type(_be).__name__}: {_be}")
+                    raise
+                self._fsync_dir(_parent)
+                self._log(LogLevel.INFO,
+                          f"[493.183A] 双版本切换完成: {self.parquet_dir}（上一版 {_prev}）")
             finally:
-                # 清理临时目录残留
-                if os.path.isdir(_tmp_dir):
-                    shutil.rmtree(_tmp_dir, ignore_errors=True)
+                if os.path.isdir(_staging):
+                    shutil.rmtree(_staging, ignore_errors=True)
             self._log(LogLevel.INFO,
                       f"Parquet 快照已保存(覆盖写): {len(_rows)} 节点 → {self.parquet_dir}")
             return True
@@ -3488,8 +3666,41 @@ class PulseSnapshot:
             self._log(LogLevel.WARNING, f"Parquet 保存失败(JSON主快照不受影响): {_e}")
             return False
 
+    def _fsync_file(self, path: str) -> bool:
+        """★493.183A：单文件强制刷盘。失败只留痕不抛异常。"""
+        try:
+            with open(path, "rb+") as _fh:
+                os.fsync(_fh.fileno())
+            return True
+        except Exception as _e:
+            silent_exc(_e, where="PulseSnapshot._fsync_file", level="debug")
+            return False
+
+    def _fsync_tree(self, root: str) -> int:
+        """★493.183A：递归把目录下所有文件刷盘，返回成功刷盘的文件数。"""
+        _n = 0
+        for _dp, _dn, _fn in os.walk(root):
+            for _f in _fn:
+                if self._fsync_file(os.path.join(_dp, _f)):
+                    _n += 1
+        return _n
+
+    def _fsync_dir(self, path: str) -> None:
+        """★493.183A：目录项刷盘。POSIX 有效；Windows 可能不支持，失败忽略。"""
+        try:
+            _fd = os.open(path, os.O_RDONLY)
+            try:
+                os.fsync(_fd)
+            finally:
+                os.close(_fd)
+        except Exception as _e:
+            silent_exc(_e, where="PulseSnapshot._fsync_dir", level="debug")
+
     def _cleanup_parquet_files(self):
         """★v30.0新增：清理 parquet 目录下旧的 evol_level 分区文件。
+
+        ★493.183A：本方法已不在保存路径调用（改由 staging→prev 双版本轮转），
+        保留仅供运维手工清理时使用。
 
         只删除 evol_level=* 目录（数据分区），保留目录本身，避免误删其他文件。
         """

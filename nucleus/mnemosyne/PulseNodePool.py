@@ -1940,6 +1940,8 @@ class PulseNodePool(SilentLogMixin):
 
         return {
             "total_nodes": total,
+            "total_including_evicted": total + len(self._cold_evicted),
+            "evicted_count": len(self._cold_evicted),
             "hot_count": hot_count,
             "warm_count": warm_count,
             "cold_count": cold_count,

@@ -884,8 +884,10 @@ class ChatService:
         _lines = []
         _lines.append("\n📊 系统状态:")
         _lines.append(f"   器官: {_organs_online}/{_organs_total}个在线")
-        _lines.append(f"   知识: {stats_pool['total_nodes']} 个节点 "
-                     f"(L1={evol.get('L1',0)} L2={evol.get('L2',0)} "
+        _ev = stats_pool.get('evicted_count', 0)
+        _all = stats_pool.get('total_including_evicted', stats_pool['total_nodes'])
+        _lines.append(f"   知识: {_all} 个节点（内存{stats_pool['total_nodes']}+冷存{_ev}）"
+                     f" (L1={evol.get('L1',0)} L2={evol.get('L2',0)} "
                      f"L3={l3_count} L4={instinct_count})")
         _lines.append(f"   负载: {load_level}")
         # 新增行
@@ -987,11 +989,13 @@ class ChatService:
 
         # 同时发射脉冲供Web对话窗口获取（精简版）
         if self.pulse_core and self.info_field:
+            _ev = stats_pool.get('evicted_count', 0)
+            _all = stats_pool.get('total_including_evicted', stats_pool['total_nodes'])
             _web_lines = [
                 "📊 系统状态:",
                 f"   器官: {_organs_online}/{_organs_total}个在线",
-                (f"   知识: {stats_pool['total_nodes']} 个节点 "
-                f"(L1={evol.get('L1',0)} L2={evol.get('L2',0)} "
+                (f"   知识: {_all} 个节点（内存{stats_pool['total_nodes']}+冷存{_ev}）"
+                f" (L1={evol.get('L1',0)} L2={evol.get('L2',0)} "
                 f"L3={l3_count} L4={instinct_count})"),
                 f"   负载: {load_level}",
             ]
