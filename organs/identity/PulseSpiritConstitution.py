@@ -29,6 +29,7 @@ from nucleus.const import (
     LogLevel,
     SystemEvent,
 )
+from nucleus._silent_except import silent_exc
 
 
 def _m480_cfg_bool(name: str, default: bool = True) -> bool:
@@ -72,7 +73,8 @@ class PulseSpiritConstitution(BasePulseOrgan):
             _cfg = getattr(config, 'SPIRIT_CONSTITUTION_CONFIG', {})
             self._check_interval = _cfg.get("check_interval_beats", 100)
             self._maturity_update_interval = _cfg.get("maturity_update_interval", 3600)
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/identity/PulseSpiritConstitution.py::__init__.75", level="debug")
             self._check_interval = 100
             self._maturity_update_interval = 3600
         # 心跳计数

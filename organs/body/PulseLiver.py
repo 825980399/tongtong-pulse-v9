@@ -171,7 +171,8 @@ class PulseLiver(BasePulseOrgan):
             import config as _cfg
             _rp = getattr(_cfg, 'RUNTIME_PARAMS', {})
             self._noise_threshold = _rp.get("liver_noise_threshold", 5)
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/body/PulseLiver.py::__init__.174", level="debug")
             self._noise_threshold = 5
         self._noise_detected_count = 0
         self._contradiction_detected_count = 0
@@ -3917,7 +3918,8 @@ class PulseLiver(BasePulseOrgan):
         try:
             import config
             cfg = getattr(config, 'INSTINCT', {})
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/body/PulseLiver.py::_can_upgrade_to_instinct.3920", level="debug")
             cfg = {}
 
         # 条件1：创建时间 ≥ 30天冷却期
@@ -4070,7 +4072,8 @@ class PulseLiver(BasePulseOrgan):
         try:
             import config
             cfg = getattr(config, 'INSTINCT', {})
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/body/PulseLiver.py::_check_instinct_downgrade.4073", level="debug")
             cfg = {}
 
         idle_days = cfg.get("downgrade_idle_days", 90)

@@ -67,7 +67,8 @@ def _normalize_issue(raw: Any) -> ProbeIssue | None:
     _line_raw = raw.get("line", 0)
     try:
         _line = max(0, int(_line_raw))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as _e177:
+        silent_exc(_e177, where="nucleus/exploration_audit.py::_normalize_issue.70", level="debug")
         _line = 0
 
     # severity 归一

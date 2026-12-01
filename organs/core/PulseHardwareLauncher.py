@@ -21,6 +21,7 @@ from typing import Any
 
 from base.BasePulseOrgan import BasePulseOrgan
 from nucleus.const import EnergyEvent, HardwareEvent, SystemEvent, TouchEvent
+from nucleus._silent_except import silent_exc
 
 
 class PulseHardwareLauncher(BasePulseOrgan):
@@ -49,7 +50,8 @@ class PulseHardwareLauncher(BasePulseOrgan):
                 _snap = self.info_field.get_current(TouchEvent.HARDWARE_SNAPSHOT)
                 if _snap and isinstance(_snap, dict):
                     _hw = _snap.get("payload", _snap)  # 兼容两种包结构
-            except Exception:
+            except Exception as _e177:
+                silent_exc(_e177, where="organs/core/PulseHardwareLauncher.py::_on_assess.52", level="debug")
                 _hw = None
 
         if _hw and isinstance(_hw, dict):

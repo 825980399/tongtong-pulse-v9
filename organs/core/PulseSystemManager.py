@@ -602,7 +602,8 @@ class PulseSystemManager(BasePulseOrgan):
             status["memory_total_gb"] = round(mem.total / (1024**3), 1)
             status["memory_available_gb"] = round(mem.available / (1024**3), 1)
             status["memory_ok"] = mem.percent < 90
-        except ImportError:
+        except ImportError as _e177:
+            silent_exc(_e177, where="organs/core/PulseSystemManager.py::_check_hardware.605", level="debug")
             status["note"] = "psutil未安装，使用基础检测"
 
         return status

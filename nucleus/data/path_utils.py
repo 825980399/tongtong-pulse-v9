@@ -91,7 +91,8 @@ def safe_relpath(path: str, start: str | None = None) -> str:
         silent_exc(_e175, where="nucleus/data/path_utils.py::safe_relpath.89", level="debug")
         # ★Windows 跨盘 —— 降级为绝对路径（信息不丢失，只是更长）
         return _abs
-    except (TypeError, OSError):
+    except (TypeError, OSError) as _e177:
+        silent_exc(_e177, where="nucleus/data/path_utils.py::safe_relpath.94", level="debug")
         return _abs
 
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 from typing import Any
+from nucleus._silent_except import silent_exc
 
 
 def calc_trust_boost(current_trust: float, base_boost: float) -> float:
@@ -113,7 +114,8 @@ def get_inner_world_math() -> Any:
             "cosine_similarity": staticmethod(_cy_cosine),
             "_cython_available": True,
         })
-    except ImportError:
+    except ImportError as _e177:
+        silent_exc(_e177, where="nucleus/reasoning/_inner_world_math.py::get_inner_world_math.116", level="debug")
         return type("InnerWorldMath", (), {
             "calc_trust_boost": staticmethod(calc_trust_boost),
             "calc_branch_weight": staticmethod(calc_branch_weight),

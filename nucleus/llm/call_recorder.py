@@ -112,7 +112,8 @@ def _cfg(name: str, default: Any) -> Any:
     try:
         import config
         return getattr(config, name, default)
-    except Exception:
+    except Exception as _e177:
+        silent_exc(_e177, where="nucleus/llm/call_recorder.py::_cfg.115", level="debug")
         return default
 
 
@@ -682,7 +683,8 @@ class LLMCallRecorder:
         """``error`` 字段截断长度（``LLM_TRACE_ERROR_MAX_LEN``，默认 500）。"""
         try:
             return int(_cfg("LLM_TRACE_ERROR_MAX_LEN", DEFAULT_ERROR_MAX_LEN) or 0)
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="nucleus/llm/call_recorder.py::error_max_len.685", level="debug")
             return DEFAULT_ERROR_MAX_LEN
 
     def _resolve_prompt_version(self, prompt_version: Any) -> str:

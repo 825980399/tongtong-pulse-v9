@@ -134,7 +134,8 @@ class GPUCore(SilentLogMixin):
             }
             self._probe_time = _now
             return self._gpu_info
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="nucleus/GPUCore.py::probe_gpu.137", level="debug")
             self._torch_available = False
             self._gpu_info = {"available": False, "timestamp": _now}
             self._probe_time = _now

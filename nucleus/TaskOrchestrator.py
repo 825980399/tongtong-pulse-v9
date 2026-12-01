@@ -252,6 +252,7 @@ class TaskOrchestrator:
                 )
             subtask.status = TaskStatus.COMPLETED
         except Exception as e:
+            silent_exc(e, where="nucleus/TaskOrchestrator.py::_run_subtask.254", level="debug")
             subtask.status = TaskStatus.FAILED
             subtask.error = str(e)
         finally:

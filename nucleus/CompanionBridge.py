@@ -113,7 +113,8 @@ class CompanionBridge:
                 "compatibility_version": registry.get("compatibility_version", "v9.5"),
                 "timestamp": time.time(),
             }
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="nucleus/CompanionBridge.py::get_identity.116", level="debug")
             return {
                 "instance_id": "unknown",
                 "species": "新人类",

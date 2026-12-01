@@ -117,7 +117,8 @@ def _thr(name: str, default: float) -> float:
     try:
         import config as _c
         return float(getattr(_c, name, default))
-    except Exception:
+    except Exception as _e177:
+        silent_exc(_e177, where="nucleus/reporting/publishers.py::_thr.120", level="debug")
         return default
 
 

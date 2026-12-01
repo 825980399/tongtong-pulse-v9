@@ -447,7 +447,8 @@ def _read_last_queue_stats(output_dir: str) -> dict[str, Any] | None:
         for _p in _cands[:3]:
             try:
                 _text = io.open(_p, encoding="utf-8", errors="ignore").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
-            except OSError:
+            except OSError as _e177:
+                silent_exc(_e177, where="nucleus/self_awareness/daily_reader.py::_read_last_queue_stats.450", level="debug")
                 continue
             for _ln in _text.splitlines():
                 if "累计(含历史基线)" not in _ln:

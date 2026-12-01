@@ -17,6 +17,7 @@ ProtocolManager.py —— 协议管理器
 import time
 from enum import Enum
 from typing import Any
+from nucleus._silent_except import silent_exc
 
 
 class VersionStatus(Enum):
@@ -196,7 +197,8 @@ class ProtocolManager:
             minor = int(parts[1]) if len(parts) > 1 else 0
             patch = int(parts[2]) if len(parts) > 2 else 0
             return (major, minor, patch)
-        except (ValueError, IndexError):
+        except (ValueError, IndexError) as _e177:
+            silent_exc(_e177, where="nucleus/genesis/ProtocolManager.py::parse_version.199", level="debug")
             return (0, 0, 0)
 
     def check_compatibility(self,

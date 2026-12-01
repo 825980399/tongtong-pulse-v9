@@ -159,7 +159,8 @@ class EventTap:
         _prio_obj = getattr(event, "priority", None)
         try:
             _prio = int(_prio_obj)
-        except Exception:  # 非预期优先级退化为 NORMAL
+        except Exception as _e177:  # 非预期优先级退化为 NORMAL
+            silent_exc(_e177, where="nucleus/events/EventTap.py::_count.162", level="debug")
             _prio = int(EventPriority.NORMAL)
         _prio_name = getattr(_prio_obj, "name", None) or str(_prio)
         _ts = float(getattr(event, "timestamp", 0.0) or 0.0)

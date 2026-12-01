@@ -273,7 +273,8 @@ def _read_cfg(name: str, default):
     try:
         import config  # 延迟导入，避免循环依赖
         return getattr(config, name, default)
-    except Exception:
+    except Exception as _e177:
+        silent_exc(_e177, where="nucleus/reasoning/ContradictionResolver.py::_read_cfg.276", level="debug")
         return default
 
 

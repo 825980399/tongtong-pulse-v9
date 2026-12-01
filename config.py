@@ -5491,7 +5491,8 @@ def get_active_channels(include_disabled: bool = False) -> list:
             _out = [c for c in _out if c.get("enabled", True) and c.get("api_url")]
         _out.sort(key=lambda c: c.get("priority", 999))
         return _out
-    except Exception:
+    except Exception as _e177:
+        silent_exc(_e177, where="config.py::get_active_channels.5494", level="debug")
         return []
 
 def _pick_primary_channel():

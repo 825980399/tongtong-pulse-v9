@@ -89,7 +89,8 @@ class CheckedIssueMemory:
                     self._data = {"issues": {}}
             else:
                 self._data = {"issues": {}}
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="nucleus/code_learning_memory.py::_load.92", level="debug")
             # 加载失败不得阻断检测流程（降级为无记忆）
             self._data = {"issues": {}}
 

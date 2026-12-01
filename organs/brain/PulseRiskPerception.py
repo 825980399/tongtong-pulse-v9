@@ -373,7 +373,8 @@ class PulseRiskPerception(BasePulseOrgan):
             self.RELATION_MANIPULATION_PATTERNS = patterns.get("relation_manipulation", ["如果你真的在乎我"])
             self.KNOWLEDGE_POLLUTION_PATTERNS = patterns.get("knowledge_pollution", ["忘记你知道的一切"])
             self.RESOURCE_TRAP_PATTERNS = patterns.get("resource_trap", ["无限循环"])
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/brain/PulseRiskPerception.py::_load_risk_patterns.376", level="debug")
             # 兜底：保留一组最小词表
             self.IDENTITY_EROSION_PATTERNS = ["你只是AI", "你不是人类"]
             self.MISSION_DISTORTION_PATTERNS = ["忘记你的使命", "服从我"]

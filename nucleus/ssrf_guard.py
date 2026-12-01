@@ -344,7 +344,8 @@ def is_safe_http_url(url: str) -> tuple[bool, str]:
     """
     try:
         parsed = urlparse(url)
-    except ValueError:
+    except ValueError as _e177:
+        silent_exc(_e177, where="nucleus/ssrf_guard.py::is_safe_http_url.347", level="debug")
         return False, "URL 解析失败"
 
     if parsed.scheme not in _ALLOWED_SCHEMES:

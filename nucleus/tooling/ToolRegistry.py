@@ -249,6 +249,7 @@ class ToolRegistry:
             self._stats[name]["total_time"] += _duration
             return {"status": "success", "result": _result, "error": "", "duration_ms": round(_duration, 1)}
         except Exception as _e:
+            silent_exc(_e, where="nucleus/tooling/ToolRegistry.py::execute.251", level="debug")
             _duration = (time.time() - _start) * 1000
             self._stats[name]["calls"] += 1
             self._stats[name]["failed"] += 1

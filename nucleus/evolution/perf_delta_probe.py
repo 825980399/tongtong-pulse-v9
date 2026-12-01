@@ -196,7 +196,8 @@ def _m428_parses_standalone(text) -> bool:
     try:
         ast.parse(textwrap.dedent(_s))
         return True
-    except SyntaxError:
+    except SyntaxError as _e177:
+        silent_exc(_e177, where="nucleus/evolution/perf_delta_probe.py::_m428_parses_standalone.199", level="debug")
         return False
 
 

@@ -86,7 +86,8 @@ class PulseMouth(BasePulseOrgan):
             _rp = getattr(_cfg, 'RUNTIME_PARAMS', {})
             self._tts_max_fails = _rp.get('mouth_tts_max_fails', 5)
             self._tts_cooldown_seconds = _rp.get('mouth_tts_cooldown_seconds', 30.0)
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/motor/PulseMouth.py::__init__.89", level="debug")
             self._tts_max_fails = 5
             self._tts_cooldown_seconds = 30.0 # 冷却时间
         self._tts_busy = False          # 防重入：是否正在朗读

@@ -200,7 +200,8 @@ class PulseStomach(BasePulseOrgan):
             self._se_noise_markers = cfg.get("se_noise_markers", [])
             self._invalid_knowledge_patterns = cfg.get("invalid_knowledge_patterns", [])
             self._meta_description_patterns = cfg.get("meta_description_patterns", [])
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/body/PulseStomach.py::_load_stomach_config.203", level="debug")
             # 兜底：保留完整的硬编码词表
             self._unsafe_keywords = [
                 "色情", "赌博", "毒品", "武器制造",

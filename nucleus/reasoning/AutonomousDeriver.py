@@ -213,7 +213,8 @@ class AutonomousDeriver:
         """
         try:
             from nucleus.reasoning.CausalInferrer import get_causal_inferrer
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="nucleus/reasoning/AutonomousDeriver.py::_verify_deductions_with_graph.216", level="debug")
             return []
 
         _inferrer = get_causal_inferrer(log_fn=self._log)

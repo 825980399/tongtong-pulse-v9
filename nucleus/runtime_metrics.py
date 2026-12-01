@@ -1296,7 +1296,8 @@ def _adaptive_threshold(name: str, default: float) -> float:
     try:
         import config
         return float(getattr(config, name, default) or default)
-    except Exception:
+    except Exception as _e177:
+        silent_exc(_e177, where="nucleus/runtime_metrics.py::_adaptive_threshold.1299", level="debug")
         return default
 
 

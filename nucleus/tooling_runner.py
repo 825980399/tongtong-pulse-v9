@@ -469,7 +469,8 @@ class ToolingRunner(SilentLogMixin):
                 if len(_parts) >= 2 and _parts[1].endswith('.py') and _parts[1] not in _changed:
                     _changed.append(_parts[1])
             return _changed[:limit]
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="nucleus/tooling_runner.py::get_changed_py_files.472", level="debug")
             return []
 
     def run_all_checks(self, incremental: bool = True) -> dict[str, Any]:

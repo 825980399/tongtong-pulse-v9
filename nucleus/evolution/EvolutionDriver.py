@@ -51,7 +51,8 @@ class EvolutionDriver(SilentLogMixin):
         try:
             import config
             return dict(getattr(config, "EVOLUTION_CONFIG", {}))
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="nucleus/evolution/EvolutionDriver.py::_cfg.54", level="debug")
             return {}
 
     # ========== 健康度评估 ==========

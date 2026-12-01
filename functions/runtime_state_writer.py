@@ -57,6 +57,7 @@ class RuntimeStateWriter:
             try:
                 self._write_once()
             except Exception as e:
+                silent_exc(e, where="functions/runtime_state_writer.py::_run.59", level="debug")
                 self._last_error = str(e)
                 # 不打印错误，避免污染日志
             self._stop_event.wait(self.interval)

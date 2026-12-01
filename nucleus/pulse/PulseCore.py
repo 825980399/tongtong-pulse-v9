@@ -471,6 +471,7 @@ class PulseCore:
             pulse["status"] = "completed"
             return {"status": "completed", "pulse_id": pulse_id, "result": result, "elapsed_ms": elapsed_ns / 1_000_000}
         except Exception as e:
+            silent_exc(e, where="nucleus/pulse/PulseCore.py::dispatch.473", level="debug")
             elapsed_ns = time.time_ns() - start_ns
             with self._counter_lock:
                 self._total_timeout += 1

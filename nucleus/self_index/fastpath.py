@@ -912,7 +912,8 @@ def _is_effect_card_stale(card) -> bool:
         _d = int(card.get("stale_after_days", 90))
         _gd = _dt.strptime(str(_g), "%Y-%m-%d").date()
         return (_dt.today().date() - _gd).days > _d
-    except Exception:
+    except Exception as _e177:
+        silent_exc(_e177, where="nucleus/self_index/fastpath.py::_is_effect_card_stale.915", level="debug")
         return False
 
 

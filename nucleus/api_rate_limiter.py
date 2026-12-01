@@ -144,7 +144,8 @@ def _read_max_concurrent() -> int:
         _val = int(_val)
         # 下界 1（至少允许一路），上界 64（超过即视为误填，无实际意义）
         return max(1, min(64, _val))
-    except Exception:
+    except Exception as _e177:
+        silent_exc(_e177, where="nucleus/api_rate_limiter.py::_read_max_concurrent.147", level="debug")
         return _default
 
 

@@ -412,7 +412,8 @@ class StreamMiner:
         try:
             import config as _cfg
             return (getattr(_cfg, "STREAMMINER_CONSUMPTION_CONFIG", {}) or {}).get(key, default)
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="nucleus/genesis/StreamMiner.py::_consume_cfg.415", level="debug")
             return default
 
     # ---- ④ 模式持久化 ----

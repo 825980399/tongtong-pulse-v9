@@ -80,7 +80,8 @@ def _cfg(name: str, default: Any) -> Any:
     try:
         import config
         return getattr(config, name, default)
-    except Exception:
+    except Exception as _e177:
+        silent_exc(_e177, where="nucleus/mnemosyne/experience_retriever.py::_cfg.83", level="debug")
         return default
 
 

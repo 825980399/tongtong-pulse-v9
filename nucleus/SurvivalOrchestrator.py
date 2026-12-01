@@ -99,7 +99,8 @@ def _orchestrator_enabled() -> bool:
     try:
         import config as _cfg
         return bool(_cfg.FEATURE.get("survival_orchestrator_enabled", False))
-    except Exception:
+    except Exception as _e177:
+        silent_exc(_e177, where="nucleus/SurvivalOrchestrator.py::_orchestrator_enabled.102", level="debug")
         return SURVIVAL_ORCHESTRATOR_ENABLED
 
 LOG_TAG = "[SurvivalOrchestrator]"

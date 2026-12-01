@@ -156,7 +156,8 @@ def _detect_deep_hardware() -> dict[str, Any]:
             "free_gb": round(_du.free / (1024 ** 3), 1),
             "usage_pct": round(_du.percent, 1),
         }
-    except Exception:
+    except Exception as _e177:
+        silent_exc(_e177, where="nucleus/hardware_probe.py::_detect_deep_hardware.159", level="debug")
         _deep.setdefault("physical_cores", 1)
         _deep.setdefault("mem_available_gb", 0.0)
         _deep.setdefault("mem_usage_pct", 100.0)

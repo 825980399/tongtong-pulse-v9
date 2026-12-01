@@ -123,7 +123,8 @@ class HybridParallelScheduler(SilentLogMixin):
         try:
             import psutil
             return psutil.cpu_count(logical=False) or os.cpu_count() or 8
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="nucleus/HybridParallelScheduler.py::_detect_physical_cores.126", level="debug")
             return max(2, (os.cpu_count() or 8) // 2)
 
     @staticmethod

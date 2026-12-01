@@ -63,7 +63,8 @@ class PulseSpiritualCore(BasePulseOrgan):
             import config as _cfg
             _rp = getattr(_cfg, 'RUNTIME_PARAMS', {})
             self._spiritual_interval = _rp.get("spiritual_interval", 600)
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/brain/PulseSpiritualCore.py::__init__.66", level="debug")
             self._spiritual_interval = 600
 
     # ========== 框架注入接口 ==========

@@ -471,6 +471,7 @@ class ReasoningWorkerPool:
         try:
             _f.set_result(self._execute_reasoning_task(func_name, *args, **kwargs))
         except Exception as e:
+            silent_exc(e, where="nucleus/reasoning/ReasoningWorkerPool.py::_sync_future.473", level="debug")
             _f.set_exception(e)
         return _f
 

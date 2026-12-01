@@ -23,6 +23,7 @@ from typing import Any
 from base.BasePulseOrgan import BasePulseOrgan
 from nucleus.const import GrowthEvent, HeartEvent, SystemEvent
 from nucleus.mnemosyne.PulseNode import PulseNode
+from nucleus._silent_except import silent_exc
 
 
 class PulseGrowth(BasePulseOrgan):
@@ -63,7 +64,8 @@ class PulseGrowth(BasePulseOrgan):
                 {"name": "人格凝聚", "requirements": {"knowledge_nodes": 10000, "l3_nodes": 10, "user_relationships": 3}, "description": "人格内核完整"},
                 {"name": "守护使命", "requirements": {"knowledge_nodes": 50000, "autonomous_tasks": 100}, "description": "完全自主运作"},
             ])
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/identity/PulseGrowth.py::_load_growth_config.66", level="debug")
             self._evolution_milestones = [
                 {"name": "基础觉醒", "requirements": {"knowledge_nodes": 100, "heartbeat_stable": True}, "description": "系统稳定运行"},
                 {"name": "求知萌芽", "requirements": {"knowledge_nodes": 1000, "l2_nodes": 10}, "description": "L2认知节点开始积累"},

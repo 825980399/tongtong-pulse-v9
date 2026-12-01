@@ -159,7 +159,8 @@ class PulseEars(BasePulseOrgan):
             import config as _cfg
             _rp = getattr(_cfg, 'RUNTIME_PARAMS', {})
             self._max_context = _rp.get('ears_max_context', 5)
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/senses/PulseEars.py::__init__.162", level="debug")
             self._max_context = 5
 
         self._identity_keywords = [

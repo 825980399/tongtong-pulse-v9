@@ -132,7 +132,8 @@ class PulseInterestModel(BasePulseOrgan):
             self._insight_boost_amount = cfg.get("insight_boost_amount", 0.08)
             self._max_interest = cfg.get("max_interest", 1.0)
             self._min_interest = cfg.get("min_interest", 0.1)
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/brain/PulseInterestModel.py::_load_interest_config.135", level="debug")
             # 兜底
             self.INTEREST_DIMENSIONS = [
                 "技术架构", "编程开发", "人工智能", "计算机硬件",

@@ -128,7 +128,8 @@ class EnvironmentManager:
             mod = importlib.import_module(import_name)
             info.installed = True
             info.version = getattr(mod, "__version__", "unknown")
-        except ImportError:
+        except ImportError as _e177:
+            silent_exc(_e177, where="nucleus/review/EnvironmentManager.py::check_package.131", level="debug")
             info.installed = False
         except Exception as e:
             _logger.debug(f"检查包 {package_name} 异常: {e}")

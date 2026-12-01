@@ -51,7 +51,8 @@ class ChannelSpeedProfiler:
             if name is not None:
                 return self._profile_one(str(name))
             return {_n: self._profile_one(_n) for _n in self._stats.keys()}
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="nucleus/llm/channel_speed_profiler.py::profile.54", level="debug")
             return {} if name is None else {}
 
     def _profile_one(self, name: str) -> dict:

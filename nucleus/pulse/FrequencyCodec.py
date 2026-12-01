@@ -120,7 +120,8 @@ def _get_encode_batch_cy():
             encode_batch_cy,
         )
         _st["batch_import_count"] += 1
-    except ImportError:
+    except ImportError as _e177:
+        silent_exc(_e177, where="nucleus/pulse/FrequencyCodec.py::_get_encode_batch_cy.123", level="debug")
         _st["batch_resolved"] = True
         _st["batch_fn"] = None
         return None

@@ -29,6 +29,7 @@
 import json
 import re
 from typing import Any
+from nucleus._silent_except import silent_exc
 
 __all__ = [
     "extract_key_fields",
@@ -125,7 +126,8 @@ def repair_json_text(text: str) -> str:
 def _try_loads(text: str) -> tuple[bool, Any]:
     try:
         return True, json.loads(text)
-    except Exception:
+    except Exception as _e177:
+        silent_exc(_e177, where="nucleus/parsing/json_fault_tolerant.py::_try_loads.128", level="debug")
         return False, None
 
 

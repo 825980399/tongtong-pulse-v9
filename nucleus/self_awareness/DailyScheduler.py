@@ -53,7 +53,8 @@ def _m286_retain_dated(dir_path: str, prefix: str, keep: int = 7) -> int:
             except OSError as _e174:
                 silent_exc(_e174, where="nucleus/self_awareness/DailyScheduler.py::_m286_retain_dated.53", level="debug")
                 pass
-    except OSError:
+    except OSError as _e177:
+        silent_exc(_e177, where="nucleus/self_awareness/DailyScheduler.py::_m286_retain_dated.56", level="debug")
         pass
     return _removed
 

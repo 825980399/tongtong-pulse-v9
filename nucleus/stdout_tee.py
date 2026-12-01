@@ -184,6 +184,7 @@ class _TeeStream(io.TextIOBase):
             _STATS["lines"][self._name] = int(
                 _STATS["lines"].get(self._name, 0)) + 1
         except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="nucleus/stdout_tee.py::_tee.186", level="debug")
             # print 路径绝不能因 tee 报错；这里必须吞（且**不回调 silent_exc**防递归）
             _STATS["tee_dropped"] = int(_STATS["tee_dropped"]) + 1
             _ = _e

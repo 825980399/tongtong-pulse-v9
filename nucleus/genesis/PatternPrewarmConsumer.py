@@ -113,7 +113,8 @@ class PatternPrewarmConsumer:
                         _entry["candidate_node_ids"] = list(
                             self._vector_resolver(_et)
                         )
-                    except Exception:
+                    except Exception as _e177:
+                        silent_exc(_e177, where="nucleus/genesis/PatternPrewarmConsumer.py::on_prewarm.116", level="debug")
                         _entry["candidate_node_ids"] = []
                 self._preload_cache[_et] = _entry
                 self._total_preloaded += 1

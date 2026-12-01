@@ -68,7 +68,8 @@ class PulseEyes(BasePulseOrgan):
             _rp = getattr(_cfg, 'RUNTIME_PARAMS', {})
             self.top_k = _rp.get("eyes_top_k", 20)
             self.min_score = _rp.get("eyes_min_score", 0.1)
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/senses/PulseEyes.py::__init__.71", level="debug")
             self.top_k = 20
             self.min_score = 0.1
 

@@ -36,7 +36,8 @@ def _evidence_conf(base: float, rtype: str = "generic", evidence=None) -> float:
     try:
         from nucleus.reasoning.SelfCalibrator import evidence_confidence as _ec
         return _ec(base, rtype, evidence)
-    except Exception:
+    except Exception as _e177:
+        silent_exc(_e177, where="organs/identity/PulsePersonalityKernel.py::_evidence_conf.39", level="debug")
         return base
 
 

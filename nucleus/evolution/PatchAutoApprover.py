@@ -65,7 +65,8 @@ def _cfg(name: str, default):
     try:
         import config as _c
         return getattr(_c, name, default)
-    except Exception:
+    except Exception as _e177:
+        silent_exc(_e177, where="nucleus/evolution/PatchAutoApprover.py::_cfg.68", level="debug")
         return default
 
 

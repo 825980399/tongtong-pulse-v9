@@ -618,7 +618,8 @@ def execute_code_in_subprocess(
         with watchdog:
             try:
                 out, err = proc.communicate(timeout=timeout_seconds)
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as _e177:
+                silent_exc(_e177, where="nucleus/security/sandbox_limits.py::execute_code_in_subprocess.621", level="debug")
                 timed_out = True
                 proc.kill()
                 # kill 之后必须再 communicate 一次回收管道，否则子进程变僵尸

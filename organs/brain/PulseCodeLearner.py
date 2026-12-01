@@ -231,7 +231,8 @@ class PulseCodeLearner(BasePulseOrgan):
                 get_verification_learning_hub,
             )
             self._vl_hub = get_verification_learning_hub()
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/brain/PulseCodeLearner.py::__init__.234", level="debug")
             self._vl_hub = None
 
         # ★进化闭环升级(完美级): 健康度驱动的主动进化触发器
@@ -242,7 +243,8 @@ class PulseCodeLearner(BasePulseOrgan):
             from nucleus.evolution.EvolutionDriver import EvolutionDriver
             _project_root = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
             self._evolution_driver = EvolutionDriver(_project_root)
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/brain/PulseCodeLearner.py::__init__.245", level="debug")
             self._evolution_driver = None
 
         # ★进化闭环升级(阶段A): 定期测试调度器（tools/ 测试工具纳入检测体系）
@@ -254,7 +256,8 @@ class PulseCodeLearner(BasePulseOrgan):
             from nucleus.evolution.PeriodicTestScheduler import PeriodicTestScheduler
             _project_root2 = _os2.path.dirname(_os2.path.dirname(_os2.path.dirname(_os2.path.abspath(__file__))))
             self._periodic_test_scheduler = PeriodicTestScheduler(_project_root2)
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/brain/PulseCodeLearner.py::__init__.257", level="debug")
             self._periodic_test_scheduler = None
 
         # ★属性初始化完整性补全（自动审查添加）
@@ -3140,7 +3143,8 @@ class PulseCodeLearner(BasePulseOrgan):
                 _cls = _cls_of(_p.get("file", ""), _p)
                 if _cls and _method:
                     _keys.add((_cls, _method))
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/brain/PulseCodeLearner.py::_pending_patch_keys.3143", level="debug")
             return set()
         return _keys
 
@@ -3177,7 +3181,8 @@ class PulseCodeLearner(BasePulseOrgan):
                         _oldest = max(_oldest, _now - float(_v))
                         break
             return len(_all), _oldest
-        except Exception:
+        except Exception as _e177:
+            silent_exc(_e177, where="organs/brain/PulseCodeLearner.py::_pending_backlog_report.3180", level="debug")
             return 0, 0.0
 
     def _filter_issues_with_pending_patch(self, issues: list) -> tuple[list, int]:

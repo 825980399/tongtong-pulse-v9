@@ -232,7 +232,8 @@ class SelfModel(SilentLogMixin):
         for name, provider in self._custom_dimensions.items():
             try:
                 _result[name] = provider()
-            except Exception:
+            except Exception as _e177:
+                silent_exc(_e177, where="nucleus/identity/SelfModel.py::_get_custom_dimensions.235", level="debug")
                 _result[name] = {"error": "provider_failed"}
         return _result
 
