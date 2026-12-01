@@ -240,6 +240,8 @@ class PulseSnapshot:
     #   设 30s 最小间隔：间隔内变更延迟写盘（内存 node_pool 始终持有最新数据，不丢数据），
     #   既降峰值压力又保证最终持久化。
     INCREMENTAL_MIN_INTERVAL = 30
+    INCREMENTAL_WAL_MAX_BYTES = 10 * 1024 * 1024   # 10MB
+    INCREMENTAL_WAL_MAX_LINES = 10000
     # ★第159批 刀4 D-4：写盘节流命中返回值（区别于 True/False）。调用方据此区分「未写盘（延迟）」
     #   与「已保存」，杜绝把节流误报为「已保存」。配套 self._pending_flush 标志。
     SAVE_THROTTLED = "throttled"
@@ -454,8 +456,16 @@ class PulseSnapshot:
             elapsed = time.time() - start_time
             self._pending_flush = True
             # ★493.183C：节流 ≠ 不落盘 —— 变更节点追加进 WAL 并 fsync
+            # ★493.185B-2：追加成功后同步基线，杜绝同一批节点被反复追加
             try:
-                self._m183_append_wal(saved_nodes)
+                _n_wal, _written_map = self._m183_append_wal(saved_nodes)
+                if _written_map:
+                    if self._last_saved_nodes_map is None:
+                        self._last_saved_nodes_map = {}
+                    for _nid, _ck in _written_map.items():
+                        self._last_saved_nodes_map[_nid] = _ck
+                    self._log(LogLevel.DEBUG,
+                              f"[493.185B-2] WAL 追加 {_n_wal} 行，基线已更新 {len(_written_map)} 个")
             except Exception as _we:
                 self._log(LogLevel.WARNING,
                           f"[493.183C] WAL 追加失败（不影响节流语义）: "
@@ -1019,21 +1029,42 @@ class PulseSnapshot:
             silent_exc(e, where="nucleus.mnemosyne.PulseSnapshot::_m67_incremental_log_lines L949", level="debug")
             return 0
 
-    def _m183_append_wal(self, saved_nodes: list) -> int:
+    def _m183_wal_path(self) -> str:
+        """★493.185B-1：183 专用 WAL，不与 m67 的 snapshot_incremental.jsonl 混用。"""
+        _root = os.path.dirname(self._m67_incremental_log_path()) or "."
+        return os.path.join(_root, "snapshot_incremental_m183.jsonl")
+
+    def _m183_append_wal(self, saved_nodes: list):
         """★493.183C：把本轮变更节点追加进 WAL（JSONL）并 fsync。
 
-        文件复用 _m67_incremental_log_path()；格式自成一体，由 _m183_replay_wal 消费：
+        文件复用 _m183_wal_path()（★493.185B-1 起与 m67 分家）；格式自成一体，
+        由 _m183_replay_wal 消费：
         {"op":"upsert","ts":float,"node_id":str,"checksum":str,"node":{...}}
-        返回追加行数。
+        返回 (追加行数, {node_id: checksum})。
         """
         _changed, _current_ids = self._get_changed_nodes(saved_nodes)
         if not _changed:
-            return 0
-        _path = self._m67_incremental_log_path()
+            return 0, {}
+        _path = self._m183_wal_path()
         _dir = os.path.dirname(_path) or "."
         os.makedirs(_dir, exist_ok=True)
+        # ★493.185B-3：WAL 水位轮转（超 10MB 或 1 万行 → 改名 .1，只留一份）
+        try:
+            if os.path.exists(_path):
+                _sz = os.path.getsize(_path)
+                _lines = sum(1 for _ in open(_path, encoding="utf-8", errors="replace"))
+                if _sz > self.INCREMENTAL_WAL_MAX_BYTES or _lines > self.INCREMENTAL_WAL_MAX_LINES:
+                    _rot = _path + ".1"
+                    if os.path.exists(_rot):
+                        os.remove(_rot)
+                    os.rename(_path, _rot)
+                    self._log(LogLevel.WARNING,
+                              f"[493.185B-3] WAL 超限轮转: {_sz}B/{_lines}行 → .1")
+        except Exception as _rot_e:
+            silent_exc(_rot_e, where="PulseSnapshot._m183_append_wal[185B-3轮转]", level="debug")
         _now = time.time()
         _n = 0
+        _written = {}
         with open(_path, "a", encoding="utf-8") as _fh:
             for _node in _changed:
                 try:
@@ -1045,6 +1076,7 @@ class PulseSnapshot:
                         "node": _node.to_dict(),
                     }, ensure_ascii=False, default=str)
                     _fh.write(_line + "\n")
+                    _written[_node.node_id] = getattr(_node, "checksum", "")
                     _n += 1
                 except Exception as _e:
                     silent_exc(_e, where="PulseSnapshot._m183_append_wal", level="debug")
@@ -1052,14 +1084,14 @@ class PulseSnapshot:
             os.fsync(_fh.fileno())
         self._log(LogLevel.INFO,
                   f"[493.183C] WAL 已追加 {_n} 行(fsync) → {os.path.basename(_path)}")
-        return _n
+        return _n, _written
 
     def _m183_replay_wal(self, nodes: list) -> int:
         """★493.183C：把 WAL 重放到 nodes（原地追加/覆盖，按 node_id 去重）。
 
         只认 op=upsert；坏行/无 node_id 行跳过；返回合并节点数。
         """
-        _path = self._m67_incremental_log_path()
+        _path = self._m183_wal_path()
         if not os.path.exists(_path):
             return 0
         _by_id = {}
@@ -1068,6 +1100,7 @@ class PulseSnapshot:
             if _nid:
                 _by_id[_nid] = _n
         _n = 0
+        _consumed = 0   # ★493.185：已消费的有效 upsert 行数（含被 B-4 跳过的重复）
         with open(_path, encoding="utf-8", errors="replace") as _fh:
             for _line in _fh:
                 _line = _line.strip()
@@ -1089,10 +1122,32 @@ class PulseSnapshot:
                 except Exception as _e:
                     silent_exc(_e, where="PulseSnapshot._m183_replay_wal", level="debug")
                     continue
+                if _nid in _by_id:
+                    # ★493.185B-4：parquet 已有该 node_id → 不覆盖（WAL 只负责补缺）
+                    _consumed += 1
+                    continue
                 _by_id[_nid] = _node
+                _consumed += 1
                 _n += 1
         nodes.clear()
         nodes.extend(_by_id.values())
+        # ★493.185B-3：回放成功即归档并重置 WAL（只保留最近一份 .replayed.*）
+        # ★493.185：判据用「已消费行数」而非「合并行数」——全是重复行时也必须重置，
+        #   否则重复 WAL 永不清理，只能等 10MB 水位轮转（D2 未闭环）。
+        if _consumed > 0:
+            try:
+                _rp = _path + ".replayed"
+                for _old_name in os.listdir(os.path.dirname(_path) or "."):
+                    if _old_name.startswith(os.path.basename(_rp)):
+                        try:
+                            os.remove(os.path.join(os.path.dirname(_path) or ".", _old_name))
+                        except Exception as _rm_e:
+                            silent_exc(_rm_e, where="PulseSnapshot._m183_replay_wal[185B-3清理]", level="debug")
+                os.rename(_path, _rp + "." + time.strftime("%H%M%S"))
+                self._log(LogLevel.INFO,
+                          f"[493.185B-3] 回放完成，WAL 已归档并重置")
+            except Exception as _rp_e:
+                silent_exc(_rp_e, where="PulseSnapshot._m183_replay_wal[185B-3归档]", level="debug")
         return _n
 
     def _m67_incremental_log_save(self, saved_nodes: list, current_checksum: str,
@@ -3602,7 +3657,6 @@ class PulseSnapshot:
                 })
             except Exception as _md_e:
                 self._log(LogLevel.WARNING, f"[第81批 T1] Parquet schema 元数据写入失败(忽略): {_md_e}")
-            os.makedirs(self.parquet_dir, exist_ok=True)
             # ★v30.0修复：覆盖写（而非 append 写）。
             # 原实现直接 write_to_dataset 到正式目录，pyarrow 的 dataset 写入是
             # 「追加新文件」语义，每次全量保存都生成一批新的随机命名 parquet 文件，
@@ -3613,6 +3667,19 @@ class PulseSnapshot:
             _parent = os.path.dirname(self.parquet_dir) or "."
             _staging = os.path.join(_parent, "parquet_staging")
             _prev = os.path.join(_parent, "parquet_prev")
+            # ★493.185A-1：节点数骤降保护 —— 本次写入明显少于上一版时，不覆盖 prev
+            _prev_rows = -1
+            try:
+                _prev_health = self._parquet_health(_prev) if os.path.isdir(_prev) else None
+                if _prev_health and _prev_health.get("ok"):
+                    _prev_rows = int(_prev_health.get("rows", -1))
+            except Exception as _ph_e:
+                silent_exc(_ph_e, where="PulseSnapshot._save_parquet_locked[185A-1]", level="debug")
+            _shrink = (_prev_rows > 0 and len(_rows) < int(_prev_rows * 0.95))
+            if _shrink:
+                self._log(LogLevel.WARNING,
+                          f"[493.185A-1] 节点数骤降 {_prev_rows} → {len(_rows)}"
+                          f"（<95%），保留旧版不轮转")
             if os.path.isdir(_staging):
                 shutil.rmtree(_staging, ignore_errors=True)
             os.makedirs(_staging, exist_ok=True)
@@ -3626,31 +3693,58 @@ class PulseSnapshot:
                 _fsynced = self._fsync_tree(_staging)
                 self._log(LogLevel.INFO,
                           f"[493.183A] staging 已刷盘: {_fsynced} 个文件")
-                # 轮转：旧正式版本 → prev（先清旧 prev）
-                if os.path.isdir(_prev):
-                    shutil.rmtree(_prev, ignore_errors=True)
-                _old_ok = False
-                if os.path.isdir(self.parquet_dir):
+                # 轮转：旧正式版本 → prev（先清旧 prev）；骤降时改为另存 stale
+                if not _shrink:
+                    if os.path.isdir(_prev):
+                        shutil.rmtree(_prev, ignore_errors=True)
+                    if os.path.isdir(self.parquet_dir):
+                        try:
+                            os.rename(self.parquet_dir, _prev)
+                        except Exception as _re:
+                            self._log(LogLevel.WARNING,
+                                      f"[493.183A] 旧版本轮转为 prev 失败（继续覆盖）: "
+                                      f"{type(_re).__name__}: {_re}")
+                else:
+                    # 骤降：旧正式版另存 stale，prev 不动
+                    _stale = os.path.join(_parent, "parquet_stale_" + time.strftime("%Y%m%d_%H%M%S"))
                     try:
-                        os.rename(self.parquet_dir, _prev)
-                        _old_ok = True
-                    except Exception as _re:
-                        self._log(LogLevel.WARNING,
-                                  f"[493.183A] 旧版本轮转为 prev 失败（继续覆盖）: "
-                                  f"{type(_re).__name__}: {_re}")
+                        for _old_name in os.listdir(_parent):
+                            if _old_name.startswith("parquet_stale_"):
+                                _old_stale = os.path.join(_parent, _old_name)
+                                if os.path.isdir(_old_stale):
+                                    shutil.rmtree(_old_stale, ignore_errors=True)
+                    except Exception as _ls_e:
+                        silent_exc(_ls_e, where="PulseSnapshot._save_parquet_locked[185A-1清理]", level="debug")
+                    if os.path.isdir(self.parquet_dir):
+                        try:
+                            os.rename(self.parquet_dir, _stale)
+                            self._log(LogLevel.WARNING,
+                                      f"[493.185A-1] 旧正式版已移至 {os.path.basename(_stale)}")
+                        except Exception as _stale_e:
+                            self._log(LogLevel.ERROR,
+                                      f"[493.185A-1] 旧正式版另存失败: "
+                                      f"{type(_stale_e).__name__}: {_stale_e}")
                 # 切换：staging → 正式
                 try:
                     os.rename(_staging, self.parquet_dir)
                 except Exception as _se:
-                    if _old_ok and not os.path.isdir(self.parquet_dir):
+                    # ★493.185A-2：无条件回滚，不看 _old_ok / 不判目录是否存在
+                    _rolled = False
+                    if os.path.isdir(_prev):
                         try:
+                            if os.path.isdir(self.parquet_dir):
+                                shutil.rmtree(self.parquet_dir, ignore_errors=True)
                             os.rename(_prev, self.parquet_dir)
+                            _rolled = True
                             self._log(LogLevel.ERROR,
-                                      "[493.183A] staging 切换失败，已回滚到 prev")
+                                      "[493.185A-2] staging 切换失败，已无条件回滚到 prev")
                         except Exception as _be:
-                            self._log(LogLevel.ERROR,
-                                      f"[493.183A] 回滚失败，parquet 目录可能缺失: "
+                            self._log(LogLevel.CRITICAL,
+                                      f"[493.185A-2] 回滚失败，parquet 目录可能缺失: "
                                       f"{type(_be).__name__}: {_be}")
+                    if not _rolled:
+                        self._log(LogLevel.CRITICAL,
+                                  "[493.185A-2] 无 prev 可回滚（首次保存？），parquet 目录为空")
                     raise
                 self._fsync_dir(_parent)
                 self._log(LogLevel.INFO,

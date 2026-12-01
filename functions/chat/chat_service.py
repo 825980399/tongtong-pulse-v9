@@ -48,6 +48,26 @@ FUNCTION_META = {
 }
 
 
+def _m185_disk_cold_count() -> int:
+    """★493.185C-1：读 data/knowledge/cold.index.json 的真实条目数。失败返回 0。"""
+    try:
+        import json as _json185
+        import os as _os185
+        _p = _os185.path.join("data", "knowledge", "cold.index.json")
+        if not _os185.path.exists(_p):
+            return 0
+        with open(_p, encoding="utf-8") as _f185:
+            _d185 = _json185.load(_f185)
+        if isinstance(_d185, dict):
+            return len(_d185)
+        if isinstance(_d185, list):
+            return len(_d185)
+    except Exception as _e185:
+        silent_exc(_e185, where="chat_service._m185_disk_cold_count", level="debug")
+        return 0
+    return 0
+
+
 class ChatService:
     """对话交互功能模块（v9.5 异步双向版）"""
 
@@ -884,9 +904,10 @@ class ChatService:
         _lines = []
         _lines.append("\n📊 系统状态:")
         _lines.append(f"   器官: {_organs_online}/{_organs_total}个在线")
-        _ev = stats_pool.get('evicted_count', 0)
-        _all = stats_pool.get('total_including_evicted', stats_pool['total_nodes'])
-        _lines.append(f"   知识: {_all} 个节点（内存{stats_pool['total_nodes']}+冷存{_ev}）"
+        _ev_mem = stats_pool.get('evicted_count', 0)
+        _ev_disk = _m185_disk_cold_count()
+        _all = stats_pool.get('total_including_evicted', stats_pool['total_nodes']) - _ev_mem + _ev_disk
+        _lines.append(f"   知识: {_all} 个节点（内存{stats_pool['total_nodes']}+冷存{_ev_disk}）"
                      f" (L1={evol.get('L1',0)} L2={evol.get('L2',0)} "
                      f"L3={l3_count} L4={instinct_count})")
         _lines.append(f"   负载: {load_level}")
@@ -989,12 +1010,13 @@ class ChatService:
 
         # 同时发射脉冲供Web对话窗口获取（精简版）
         if self.pulse_core and self.info_field:
-            _ev = stats_pool.get('evicted_count', 0)
-            _all = stats_pool.get('total_including_evicted', stats_pool['total_nodes'])
+            _ev_mem = stats_pool.get('evicted_count', 0)
+            _ev_disk = _m185_disk_cold_count()
+            _all = stats_pool.get('total_including_evicted', stats_pool['total_nodes']) - _ev_mem + _ev_disk
             _web_lines = [
                 "📊 系统状态:",
                 f"   器官: {_organs_online}/{_organs_total}个在线",
-                (f"   知识: {_all} 个节点（内存{stats_pool['total_nodes']}+冷存{_ev}）"
+                (f"   知识: {_all} 个节点（内存{stats_pool['total_nodes']}+冷存{_ev_disk}）"
                 f" (L1={evol.get('L1',0)} L2={evol.get('L2',0)} "
                 f"L3={l3_count} L4={instinct_count})"),
                 f"   负载: {load_level}",
