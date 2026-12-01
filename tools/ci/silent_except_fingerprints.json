@@ -977,48 +977,6 @@
   "reason": "scan: 工具面遍历跳过不可解析/不可读文件（371A5 五元组切换机械豁免）"
  },
  {
-  "path": "tools/data_governance_m41.py",
-  "qualname": "scan_corrupted",
-  "nth": 0,
-  "sha16": "e256ee8e7aff6957",
-  "tname": "OSError",
-  "kind": "cont",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 92,
-  "match": "added(A5新形态)",
-  "scope": "scan",
-  "reason": "scan: 工具面遍历跳过不可解析/不可读文件（371A5 五元组切换机械豁免）"
- },
- {
-  "path": "tools/data_governance_m41.py",
-  "qualname": "govern_corrupted",
-  "nth": 0,
-  "sha16": "e256ee8e7aff6957",
-  "tname": "OSError",
-  "kind": "cont",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 109,
-  "match": "added(A5新形态)",
-  "scope": "scan",
-  "reason": "scan: 工具面遍历跳过不可解析/不可读文件（371A5 五元组切换机械豁免）"
- },
- {
-  "path": "tools/data_governance_m41.py",
-  "qualname": "scan_knowledge_backups",
-  "nth": 0,
-  "sha16": "e256ee8e7aff6957",
-  "tname": "OSError",
-  "kind": "cont",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 210,
-  "match": "added(A5新形态)",
-  "scope": "scan",
-  "reason": "scan: 工具面遍历跳过不可解析/不可读文件（371A5 五元组切换机械豁免）"
- },
- {
   "path": "tools/dead_code_scan.py",
   "qualname": "collect_config_refs",
   "nth": 1,
