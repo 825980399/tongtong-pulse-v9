@@ -158,7 +158,8 @@ class BasePulseOrgan(ABC):
             import config
             _cfg = getattr(config, section_name, {})
             return _cfg if isinstance(_cfg, dict) else {}
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="base/BasePulseOrgan.py::_get_config_section.161", level="debug")
             return {}
 
     def _call_provider(self, provider, *args, default=None):
@@ -183,7 +184,8 @@ class BasePulseOrgan(ABC):
             return default
         try:
             return provider(*args)
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="base/BasePulseOrgan.py::_call_provider.186", level="debug")
             return default
 
     def reset_logger(self, name: str | None = None) -> None:

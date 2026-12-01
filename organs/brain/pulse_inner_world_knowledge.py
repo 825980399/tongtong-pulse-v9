@@ -373,7 +373,8 @@ class PulseInnerWorldKnowledgeMixin:
                 [w for w in question.split() if len(w) >= 2] + [question[:10]]
             )
             _question_for_infer = " ".join(_expanded_q) if _expanded_q else question
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="organs/brain/pulse_inner_world_knowledge.py::_knowledge_retrieve.376", level="debug")
             _question_for_infer = question
         _path_prefixes = self._infer_path_prefixes(_question_for_infer)  # type: ignore[possibly-unbound]
         self._log(LogLevel.DEBUG, f"知识检索·路径前缀推断: question='{question[:40]}' → prefixes={_path_prefixes}")          # type: ignore[possibly-unbound]
@@ -1011,7 +1012,8 @@ class PulseInnerWorldKnowledgeMixin:
             _min_len = int(getattr(_cfg_q, "LOCAL_FUSION_MIN_LENGTH", 30))
             _min_cov = float(getattr(_cfg_q, "LOCAL_FUSION_MIN_COVERAGE", 0.5))
             _max_rep = float(getattr(_cfg_q, "LOCAL_FUSION_MAX_REPEAT", 0.4))
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="organs/brain/pulse_inner_world_knowledge.py::_evaluate_fusion_quality.1014", level="debug")
             _min_len, _min_cov, _max_rep = 30, 0.5, 0.4
 
         length = len(fused or "")
@@ -1086,7 +1088,8 @@ class PulseInnerWorldKnowledgeMixin:
         _local_ok = False
         try:
             import config as _cfg_fuse
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="organs/brain/pulse_inner_world_knowledge.py::_fuse_multiple_nodes.1089", level="debug")
             _cfg_fuse = None
         if _cfg_fuse is None or getattr(_cfg_fuse, "ENABLE_LOCAL_NODE_FUSION", True):
             try:
@@ -2550,7 +2553,8 @@ class PulseInnerWorldKnowledgeMixin:
                             _val = getattr(_n, "value", "")
                             if isinstance(_val, str) and len(_val) >= 12:
                                 _candidates.append(_val)
-                except Exception:
+                except Exception as _e175:
+                    silent_exc(_e175, where="organs/brain/pulse_inner_world_knowledge.py::_orchestrate_reason.2553", level="debug")
                     _candidates = []
                 _best_hyp = None
                 _best_conf = 0.0

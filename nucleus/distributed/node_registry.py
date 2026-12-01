@@ -33,7 +33,8 @@ def _cfg(name: str, default: Any) -> Any:
     try:
         import config
         return getattr(config, name, default)
-    except Exception:
+    except Exception as _e175:
+        silent_exc(_e175, where="nucleus/distributed/node_registry.py::_cfg.36", level="debug")
         return default
 
 

@@ -127,7 +127,8 @@ class WebTimeExtractor:
         self._hits_by_kind[_kind] = self._hits_by_kind.get(_kind, 0) + 1
         try:
             _hit["iso"] = datetime.fromtimestamp(_hit["timestamp"]).strftime("%Y-%m-%d %H:%M:%S")
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="nucleus/knowledge/WebTimeExtractor.py::extract.130", level="debug")
             _hit["iso"] = ""
         self._log("DEBUG", f"[网页时间] 提取成功 url={url[:60]} "
                            f"时间={_hit.get('iso','')} 置信度={_hit.get('confidence',0):.2f} "
@@ -307,7 +308,8 @@ def get_shared_extractor(log_fn=None, max_scan: int = WebTimeExtractor.MAX_SCAN)
             with _extractor_lock:
                 if _extractor is None:
                     _extractor = WebTimeExtractor(max_scan=max_scan, log_fn=log_fn)
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="nucleus/knowledge/WebTimeExtractor.py::get_shared_extractor.310", level="debug")
             _extractor = WebTimeExtractor(max_scan=max_scan, log_fn=log_fn)
     return _extractor
 

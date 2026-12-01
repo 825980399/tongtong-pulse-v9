@@ -246,7 +246,8 @@ class ParamTuningClosedLoop:
         try:
             import config as _cfg
             _multi = bool(getattr(_cfg, 'ENABLE_LOOP_MULTI_PARAM', False))
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="nucleus/evolution/QualityClosedLoop.py::_try_adjust.249", level="debug")
             _multi = False
 
         _candidates = self._pick_strategies(window_bad)
@@ -392,7 +393,8 @@ def _load_loop_cfg() -> dict[str, Any]:
     try:
         from config import QUALITY_CLOSED_LOOP_CONFIG
         return dict(QUALITY_CLOSED_LOOP_CONFIG or {})
-    except Exception:
+    except Exception as _e175:
+        silent_exc(_e175, where="nucleus/evolution/QualityClosedLoop.py::_load_loop_cfg.395", level="debug")
         return {}
 
 

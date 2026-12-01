@@ -106,7 +106,8 @@ class PulseTouch(BasePulseOrgan):
             self._snapshot_interval = _rp.get('touch_snapshot_interval', 30.0)
             self._alarm_cooldown = _rp.get('touch_alarm_cooldown', 60.0)
             self._gpu_probe_interval = _rp.get('touch_gpu_probe_interval', 15.0)
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="organs/senses/PulseTouch.py::__init__.109", level="debug")
             self._snapshot_interval = 30.0
             self._alarm_cooldown = 60.0
             self._gpu_probe_interval = 15.0
@@ -793,7 +794,8 @@ class PulseTouch(BasePulseOrgan):
             from utils.safe_hw_probe import safe_camera_devices
             cam_res = safe_camera_devices()
             new_state = bool(cam_res.get("ok", False)) if isinstance(cam_res, dict) else None
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="organs/senses/PulseTouch.py::_check_device_connections.796", level="debug")
             new_state = None
 
         if new_state is not None and self._cached_camera_available != new_state:
@@ -807,7 +809,8 @@ class PulseTouch(BasePulseOrgan):
             from utils.safe_hw_probe import safe_audio_devices
             mic_res = safe_audio_devices(True)
             new_mic_state = bool(mic_res.get("ok", False)) if isinstance(mic_res, dict) else None
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="organs/senses/PulseTouch.py::_check_device_connections.810", level="debug")
             new_mic_state = None
 
         if new_mic_state is not None and self._cached_microphone_available != new_mic_state:
@@ -821,7 +824,8 @@ class PulseTouch(BasePulseOrgan):
             from utils.safe_hw_probe import safe_audio_devices
             spk_res = safe_audio_devices(False)
             new_spk_state = bool(spk_res.get("ok", True)) if isinstance(spk_res, dict) else True
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="organs/senses/PulseTouch.py::_check_device_connections.824", level="debug")
             new_spk_state = True  # 大多数系统默认有扬声器
 
         if self._cached_speaker_available != new_spk_state:

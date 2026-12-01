@@ -80,13 +80,15 @@ def safe_relpath(path: str, start: str | None = None) -> str:
     """
     try:
         _abs = os.path.abspath(path)
-    except (TypeError, ValueError, OSError):
+    except (TypeError, ValueError, OSError) as _e175:
+        silent_exc(_e175, where="nucleus/data/path_utils.py::safe_relpath.83", level="debug")
         return str(path)
     try:
         if start is None:
             return os.path.relpath(_abs)
         return os.path.relpath(_abs, os.path.abspath(start))
-    except ValueError:
+    except ValueError as _e175:
+        silent_exc(_e175, where="nucleus/data/path_utils.py::safe_relpath.89", level="debug")
         # ★Windows 跨盘 —— 降级为绝对路径（信息不丢失，只是更长）
         return _abs
     except (TypeError, OSError):

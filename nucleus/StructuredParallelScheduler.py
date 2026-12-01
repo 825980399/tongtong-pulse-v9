@@ -352,7 +352,8 @@ class StructuredParallelScheduler:
             _pickle.dumps(task.func)
             _pickle.dumps(task.args)
             _pickle.dumps(task.kwargs)
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="nucleus/StructuredParallelScheduler.py::_submit_task.355", level="debug")
             # 函数或参数不可序列化（如闭包、绑定方法携带线程锁），回退线程池
             return self._executor.submit(self._run_subtask, task)
         # 可序列化：尝试混合调度器的进程池
@@ -369,7 +370,8 @@ class StructuredParallelScheduler:
                 task_name=task.name,
                 **task.kwargs,
             )
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="nucleus/StructuredParallelScheduler.py::_submit_task.372", level="debug")
             # 进程池不可用，回退本地线程池
             return self._executor.submit(self._run_subtask, task)
 

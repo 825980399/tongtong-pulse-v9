@@ -326,7 +326,8 @@ class LLMDependencyMetrics:
                 if _pf is None and _F_SV not in _p:  # _m95_lr_denominator_verifiable
                     try:
                         _pf = _split_v(_p).get("problem_fixed")
-                    except Exception:
+                    except Exception as _e175:
+                        silent_exc(_e175, where="nucleus/LLMDependencyMetrics.py::evolution_local_rule_rate.329", level="debug")
                         _pf = None
                 if _pf is True:
                     _ok += 1
@@ -576,7 +577,8 @@ class LLMDependencyMetrics:
             if _total <= 0:
                 return 0.0
             return round(_rem / _total, 4)
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="nucleus/LLMDependencyMetrics.py::remediation_rate.579", level="debug")
             return 0.0
 
     def remediation_distill_rate(self) -> float:

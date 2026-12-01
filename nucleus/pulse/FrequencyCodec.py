@@ -176,7 +176,8 @@ def _get_encode_cy():
     try:
         import multiprocessing
         _is_main = multiprocessing.current_process().name == "MainProcess"
-    except Exception:
+    except Exception as _e175:
+        silent_exc(_e175, where="nucleus/pulse/FrequencyCodec.py::_get_encode_cy.179", level="debug")
         _is_main = (_st["first_pid"] == _pid)
     _msg = (f"Cython加速模块已加载 (encode_cy) pid={_pid} "
             f"本进程第{_st['import_count']}次")
@@ -273,7 +274,8 @@ class FrequencyCodec:
         try:
             from config import FEATURE
             _cy_enabled = bool(FEATURE.get("use_cython_extensions", False))
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="nucleus/pulse/FrequencyCodec.py::encode.276", level="debug")
             _cy_enabled = False
 
         if _cy_enabled:
@@ -378,7 +380,8 @@ class FrequencyCodec:
         try:
             from config import FEATURE
             _cy_enabled = bool(FEATURE.get("use_cython_extensions", False))
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="nucleus/pulse/FrequencyCodec.py::encode_batch.381", level="debug")
             _cy_enabled = False
 
         # 优先使用Cython批量编码

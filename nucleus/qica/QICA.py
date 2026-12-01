@@ -956,7 +956,8 @@ class QICA(BasePulseOrgan):
         try:
             import jieba
             _words = set(jieba.lcut(text))
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="nucleus/qica/QICA.py::_get_segmented_words.959", level="debug")
             _words = set()
         # 缓存容量保护
         if len(self._seg_cache) > 500:
@@ -1121,7 +1122,8 @@ class QICA(BasePulseOrgan):
         try:
             import config as _c13
             _long_ctx_on = bool(getattr(_c13, "ENABLE_M49313_LONG_CONTEXT", False))
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="nucleus/qica/QICA.py::_context_assist.1124", level="debug")
             _long_ctx_on = False
         if _long_ctx_on:
             _ctx_org = anchor.get("context_organ")
@@ -1777,7 +1779,8 @@ class QICA(BasePulseOrgan):
                         continue
                     try:
                         _out.append(_json.loads(_line))
-                    except Exception:
+                    except Exception as _e175:
+                        silent_exc(_e175, where="nucleus/qica/QICA.py::_m49315_load_absorb_trace.1780", level="debug")
                         continue
             return _out
         except Exception as _e:

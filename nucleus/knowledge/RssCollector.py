@@ -69,7 +69,8 @@ class RssCollector:
         try:
             import config as _cfg
             _conf = dict(getattr(_cfg, 'RSS_COLLECTOR_CONFIG', {}) or {})
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="nucleus/knowledge/RssCollector.py::__init__.72", level="debug")
             _conf = {}
         if cfg:
             _conf.update(cfg)
@@ -234,7 +235,8 @@ class RssCollector:
             if _pp:
                 try:
                     _pub = time.strftime("%Y-%m-%d %H:%M", _pp)
-                except Exception:
+                except Exception as _e175:
+                    silent_exc(_e175, where="nucleus/knowledge/RssCollector.py::parse_feed.237", level="debug")
                     _pub = ""
             _arts.append(RssArticle(
                 title=_title[:200], summary=_summary[:1500], url=_url,

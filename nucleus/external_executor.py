@@ -177,7 +177,8 @@ class ExternalExecutor(SilentLogMixin):
             self._enable_dedup = cfg.get("enable_dedup", True)
             self._dedup_interval = cfg.get("dedup_interval", 1800)
             self._max_queue_size = cfg.get("max_queue_size", 1000)  # ★P2-2: 队列总上限，防止无界积压
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="nucleus/external_executor.py::_load_config.180", level="debug")
             self._max_concurrent = 2
             self._default_timeout = 60
             self._max_history = 100
@@ -195,7 +196,8 @@ class ExternalExecutor(SilentLogMixin):
             from nucleus.parallel_scheduler import get_parallel_scheduler
             _ps = get_parallel_scheduler().get_parallelism()
             return max(1, min(self._max_concurrent, _ps // 2))
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="nucleus/external_executor.py::_get_effective_max_concurrent.198", level="debug")
             return self._max_concurrent
 
     # ========== 任务提交 ==========

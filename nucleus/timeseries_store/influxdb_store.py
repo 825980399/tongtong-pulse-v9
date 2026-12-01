@@ -37,7 +37,8 @@ def _cfg(name: str, default: Any) -> Any:
     try:
         import config
         return getattr(config, name, default)
-    except Exception:
+    except Exception as _e175:
+        silent_exc(_e175, where="nucleus/timeseries_store/influxdb_store.py::_cfg.40", level="debug")
         return default
 
 
@@ -399,7 +400,8 @@ class InfluxDBStore:
             rows.sort(key=lambda _r: float(_r.get("value") or 0),
                       reverse=(order_by != "asc"))
             return rows[:int(k)]
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="nucleus/timeseries_store/influxdb_store.py::query_top_k.402", level="debug")
             return rows[:int(k)]
 
     # ---------- 降采样保留策略（设计） ----------

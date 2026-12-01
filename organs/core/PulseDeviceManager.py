@@ -24,6 +24,7 @@ from typing import Any
 
 from base.BasePulseOrgan import BasePulseOrgan
 from nucleus.const import DeviceEvent, LogLevel, SystemEvent, TouchEvent
+from nucleus._silent_except import silent_exc
 
 
 class PulseDeviceManager(BasePulseOrgan):
@@ -327,7 +328,8 @@ class PulseDeviceManager(BasePulseOrgan):
             from utils.safe_hw_probe import safe_camera_devices
             res = safe_camera_devices()
             ok = bool(res.get("ok", False)) if isinstance(res, dict) else False
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="organs/core/PulseDeviceManager.py::_detect_camera_available.330", level="debug")
             ok = False
         self._cached_camera_available = ok
         return ok
@@ -340,7 +342,8 @@ class PulseDeviceManager(BasePulseOrgan):
             from utils.safe_hw_probe import safe_audio_devices
             res = safe_audio_devices(True)
             ok = bool(res.get("ok", False)) if isinstance(res, dict) else False
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="organs/core/PulseDeviceManager.py::_detect_microphone_available.343", level="debug")
             ok = False
         self._cached_mic_available = ok
         return ok
@@ -354,7 +357,8 @@ class PulseDeviceManager(BasePulseOrgan):
             from utils.safe_hw_probe import safe_audio_devices
             res = safe_audio_devices(False)
             ok = bool(res.get("ok", True)) if isinstance(res, dict) else True
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="organs/core/PulseDeviceManager.py::_detect_speaker_available.357", level="debug")
             ok = True
         self._cached_speaker_available = ok
         return ok
@@ -408,7 +412,8 @@ class PulseDeviceManager(BasePulseOrgan):
                 from utils.safe_hw_probe import safe_audio_devices
                 res = safe_audio_devices(kind == "mic")
                 _ok = bool(res.get("ok", kind == "speaker")) if isinstance(res, dict) else None
-            except Exception:
+            except Exception as _e175:
+                silent_exc(_e175, where="organs/core/PulseDeviceManager.py::_background_probe_sensor.411", level="debug")
                 _ok = None
             if _ok is None:
                 return  # 探测失败（硬件波动/原生崩溃被隔离子进程），保持默认，不更新

@@ -125,11 +125,14 @@ class PulseSystemManager(BasePulseOrgan):
                 "stderr": result.stderr.strip(),
                 "error": "",
             }
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as _e175:
+            silent_exc(_e175, where="organs/core/PulseSystemManager.py::_run_command.128", level="debug")
             return {"success": False, "stdout": "", "stderr": "", "error": "命令超时"}
-        except FileNotFoundError:
+        except FileNotFoundError as _e175:
+            silent_exc(_e175, where="organs/core/PulseSystemManager.py::_run_command.130", level="debug")
             return {"success": False, "stdout": "", "stderr": "", "error": "命令未找到"}
         except Exception as e:
+            silent_exc(e, where="organs/core/PulseSystemManager.py::_run_command.132", level="debug")
             return {"success": False, "stdout": "", "stderr": "", "error": str(e)}
 
     # ========== 脉冲入口 ==========

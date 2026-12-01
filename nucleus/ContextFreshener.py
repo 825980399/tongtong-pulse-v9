@@ -19,6 +19,7 @@ import time
 from typing import Any
 
 from nucleus.data.DataAccessLayer import safe_read_json
+from nucleus._silent_except import silent_exc
 
 
 class ContextFreshener:
@@ -43,7 +44,8 @@ class ContextFreshener:
         ts = memory.get("timestamp", 0) or 0
         try:
             ts = float(ts)  # 兼容字符串时间戳（真实数据为 str）
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as _e175:
+            silent_exc(_e175, where="nucleus/ContextFreshener.py::_memory_age_days.46", level="debug")
             ts = 0.0
         if not ts:
             return 999.0
@@ -69,7 +71,8 @@ class ContextFreshener:
         ts = memory.get("timestamp", 0) or 0
         try:
             ts = float(ts)  # 兼容字符串时间戳（真实数据为 str）
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as _e175:
+            silent_exc(_e175, where="nucleus/ContextFreshener.py::_memory_health.72", level="debug")
             ts = 0.0
         if ts:
             age_days = (time.time() - ts) / 86400.0

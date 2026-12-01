@@ -13,6 +13,7 @@ AestheticJudge.py —— 审美评判器
 
 import re
 from typing import Any
+from nucleus._silent_except import silent_exc
 
 
 class AestheticJudge:
@@ -107,8 +108,10 @@ class AestheticJudge:
                 _ast.parse(_candidate)
                 return True, ""
             except SyntaxError as _e:
+                silent_exc(_e, where="nucleus/evolution/AestheticJudge.py::_check_syntax.109", level="debug")
                 _last_err = f"SyntaxError: {_e.msg}（行 {_e.lineno}）"
             except (ValueError, RecursionError, MemoryError) as _e:
+                silent_exc(_e, where="nucleus/evolution/AestheticJudge.py::_check_syntax.111", level="debug")
                 # 非语法类异常：源码含空字节/嵌套过深/内存不足，同样视为不可用
                 _last_err = f"{type(_e).__name__}: {_e}"
         return False, _last_err

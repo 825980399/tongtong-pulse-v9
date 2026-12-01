@@ -156,6 +156,7 @@ class SelfVerifier(SilentLogMixin):
             checks["organs_online"] = online >= max(50, total - 3)
             detail["organs_online"] = f"{online}/{total} 在线"
         except Exception as _e:
+            silent_exc(_e, where="nucleus/reasoning/SelfVerifier.py::run_verification_detailed.158", level="debug")
             checks["organs_online"] = False
             detail["organs_online"] = f"异常: {_e}"
 
@@ -165,6 +166,7 @@ class SelfVerifier(SilentLogMixin):
             checks["knowledge_loaded"] = total_nodes > 0
             detail["knowledge_loaded"] = f"{total_nodes} 个节点"
         except Exception as _e:
+            silent_exc(_e, where="nucleus/reasoning/SelfVerifier.py::run_verification_detailed.167", level="debug")
             checks["knowledge_loaded"] = False
             detail["knowledge_loaded"] = f"异常: {_e}"
 
@@ -176,6 +178,7 @@ class SelfVerifier(SilentLogMixin):
             checks["basic_reasoning"] = rule_answer is not None and len(str(rule_answer)) > 0
             detail["basic_reasoning"] = "有答案" if checks["basic_reasoning"] else "无答案"
         except Exception as _e:
+            silent_exc(_e, where="nucleus/reasoning/SelfVerifier.py::run_verification_detailed.178", level="debug")
             checks["basic_reasoning"] = False
             detail["basic_reasoning"] = f"异常: {_e}"
 

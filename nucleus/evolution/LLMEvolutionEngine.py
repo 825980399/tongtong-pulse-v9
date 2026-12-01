@@ -135,7 +135,8 @@ def _m428_self_contained_prefix(text, limit=_M428_PROMPT_ORIG_LIMIT):
         try:
             ast.parse(textwrap.dedent(_s))
             return _s, False
-        except SyntaxError:
+        except SyntaxError as _e175:
+            silent_exc(_e175, where="nucleus/evolution/LLMEvolutionEngine.py::_m428_self_contained_prefix.138", level="debug")
             pass  # 原文自身不完整 ⇒ 落到下面回退（不谎报"完整"）
     _ends = [i for i, _ch in enumerate(_s[:limit]) if _ch == "\n"]
     for _end in reversed(_ends[-_M428_BACKTRACK_LINES:]):
@@ -144,7 +145,8 @@ def _m428_self_contained_prefix(text, limit=_M428_PROMPT_ORIG_LIMIT):
             continue
         try:
             ast.parse(textwrap.dedent(_cand))
-        except SyntaxError:
+        except SyntaxError as _e175:
+            silent_exc(_e175, where="nucleus/evolution/LLMEvolutionEngine.py::_m428_self_contained_prefix.147", level="debug")
             continue
         return _cand, True
     _cut = _s.rfind("\n", 0, limit)

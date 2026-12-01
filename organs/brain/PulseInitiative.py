@@ -77,7 +77,8 @@ class PulseInitiative(BasePulseOrgan):
             self._silence_threshold_seconds = _rp.get('initiative_silence_threshold',
                                                       self._silence_threshold_seconds)
             self._min_interval_between_initiatives = _rp.get('initiative_min_interval', 300)
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="organs/brain/PulseInitiative.py::__init__.80", level="debug")
             self._min_interval_between_initiatives = 300
         self._last_initiative_time = 0.0
 
@@ -421,7 +422,8 @@ class PulseInitiative(BasePulseOrgan):
 
             templates = self._greeting_templates.get(scene, self._greeting_templates["afternoon"])
             return random.choice(templates)
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="organs/brain/PulseInitiative.py::_select_greeting.424", level="debug")
             return fallback
 
     def _maybe_attach_first_person(self, greeting: str) -> str:
@@ -455,7 +457,8 @@ class PulseInitiative(BasePulseOrgan):
                 return greeting
             self._last_fp_attach_time = _now
             return f"{greeting} 顺便说一句，{'。'.join(_parts)}。"
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="organs/brain/PulseInitiative.py::_maybe_attach_first_person.458", level="debug")
             return greeting
 
     def _generate_knowledge_greeting(self, user_name: str, intimacy: int) -> str | None:

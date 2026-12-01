@@ -107,7 +107,8 @@ def _get_ua() -> str:
         import config as _cfg
         _ua = str(getattr(_cfg, "WIKI_QUERIER_USER_AGENT", "") or "").strip()
         return _ua or _UA
-    except Exception:
+    except Exception as _e175:
+        silent_exc(_e175, where="nucleus/knowledge/WikiQuerier.py::_get_ua.110", level="debug")
         return _UA
 
 
@@ -210,7 +211,8 @@ class WikiQuerier:
         try:
             import config as _cfg
             _conf = dict(getattr(_cfg, 'ENCYCLOPEDIA_QUERY_CONFIG', {}) or {})
-        except Exception:
+        except Exception as _e175:
+            silent_exc(_e175, where="nucleus/knowledge/WikiQuerier.py::__init__.213", level="debug")
             _conf = {}
         if cfg:
             _conf.update(cfg)
