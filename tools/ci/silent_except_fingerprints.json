@@ -1,20 +1,5 @@
 [
  {
-  "path": "organs/brain/PulseInnerWorld.py",
-  "qualname": "_load_inner_world_config",
-  "nth": 0,
-  "sha16": "cb9d6bbf1ee95c38",
-  "tname": "Exception",
-  "kind": "assign",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 362,
-  "legacy_lineno": 358,
-  "match": "migrated(A5五元组)",
-  "scope": "prod",
-  "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）"
- },
- {
   "path": "tools/archive/cleanup_alias_placeholder_nodes.py",
   "qualname": "_framework_looks_running",
   "nth": 0,
@@ -57,21 +42,6 @@
   "legacy_lineno": 246,
   "match": "migrated(A5五元组)",
   "scope": "scan",
-  "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）"
- },
- {
-  "path": "organs/brain/PulseInnerWorld.py",
-  "qualname": "_cr_vision_insight",
-  "nth": 0,
-  "sha16": "86b989c50e54a4e8",
-  "tname": "Exception",
-  "kind": "assign",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 5182,
-  "legacy_lineno": 5064,
-  "match": "migrated(A5五元组)",
-  "scope": "prod",
   "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）"
  },
  {
@@ -1106,21 +1076,6 @@
   "scope": "tools",
   "reason": "493.6 验收脚本兜底 except（非静默，仅本地报告）",
   "legacy_lineno": 68
- },
- {
-  "path": "organs/brain/PulseInnerWorld.py",
-  "qualname": "get_last_organ",
-  "nth": 0,
-  "sha16": "e256ee8e7aff6957",
-  "tname": "Exception",
-  "kind": "cont",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 13061,
-  "legacy_lineno": 0,
-  "match": "493.20 变更（prod 兜底）",
-  "scope": "prod",
-  "reason": "493.20 get_last_organ 改按 ts 时间戳取最新；单条记忆时间戳解析失败则 continue 跳过该条（不阻断长程指代上下文获取）"
  },
  {
   "path": "nucleus/_silent_except.py",
