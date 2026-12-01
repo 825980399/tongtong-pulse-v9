@@ -77,7 +77,8 @@ def budget_guard(consumer: str = "search"):
                         _log(LogLevel.DEBUG,
                              f"资源预算闸门：高负载下[{consumer}]动作跳过（自我保护）")
                     return None
-            except Exception:
+            except Exception as _e173:
+                silent_exc(_e173, where="organs/motor/PulseLegs.py::_wrapper.80", level="debug")
                 _budget = None  # 预算模块不可用 → 透明放行
             try:
                 return func(*args, **kwargs)
@@ -145,7 +146,8 @@ class PulseLegs(BasePulseOrgan):
             _rp = getattr(_cfg, 'RUNTIME_PARAMS', {})
             self._max_failures = _rp.get('legs_max_failures', 3)
             self._cooldown_seconds = _rp.get('legs_cooldown_seconds', 1800)
-        except Exception:
+        except Exception as _e173:
+            silent_exc(_e173, where="organs/motor/PulseLegs.py::__init__.148", level="debug")
             self._max_failures = 3
             self._cooldown_seconds = 1800
         self._search_failures = 0
@@ -395,7 +397,8 @@ class PulseLegs(BasePulseOrgan):
         try:
             from nucleus.parallel_scheduler import get_parallel_scheduler
             _global_p = get_parallel_scheduler().get_parallelism()
-        except Exception:
+        except Exception as _e173:
+            silent_exc(_e173, where="organs/motor/PulseLegs.py::_on_capability_update.398", level="debug")
             _global_p = 4
         level_map = {
             "high": max(3, _global_p // 2),
@@ -510,7 +513,8 @@ class PulseLegs(BasePulseOrgan):
         try:
             import config as _c
             _min_len = int(getattr(_c, "LEARNING_MIN_TOPIC_CHARS", 4))
-        except Exception:
+        except Exception as _e173:
+            silent_exc(_e173, where="organs/motor/PulseLegs.py::_m49_is_dialog_pollution.513", level="debug")
             _min_len = 4
         # 1) 极短
         if len(d) < _min_len:
@@ -1307,7 +1311,8 @@ class PulseLegs(BasePulseOrgan):
                 w for w in jieba.lcut(_stripped)
                 if len(w) >= 2 and any('\u4e00' <= c <= '\u9fff' for c in w)
             ]
-        except Exception:
+        except Exception as _e173:
+            silent_exc(_e173, where="organs/motor/PulseLegs.py::_extract_search_query.1310", level="debug")
             _zh_words = re.findall(r'[\u4e00-\u9fff]{2,6}', _stripped)
         # 过滤虚词边界碎片（排除"的""和""这"等残词）
         _edge_stop = "的了是一种这那在和与就都各及而之于也乎以内中外间上下前后一两几"
@@ -1349,7 +1354,8 @@ class PulseLegs(BasePulseOrgan):
             self._log(LogLevel.DEBUG,
                       f"[R3-Intent] 搜索意图: {_intent_result['intent']} "
                       f"(置信度={_intent_result['confidence']:.2f}, 来源={_intent_result['source']})")
-        except Exception:
+        except Exception as _e173:
+            silent_exc(_e173, where="organs/motor/PulseLegs.py::_search_web.1352", level="debug")
             _intent_result = None  # 分类失败不影响搜索
 
         # ★修复：熔断检查——网络冷却期内直接放弃搜索，避免持续空转
@@ -1508,7 +1514,8 @@ class PulseLegs(BasePulseOrgan):
             from nucleus.ToolStrategyMemory import get_tool_strategy_memory
             _tsm = get_tool_strategy_memory()
             _best_strategy = _tsm.suggest(direction)
-        except Exception:
+        except Exception as _e173:
+            silent_exc(_e173, where="organs/motor/PulseLegs.py::_active_learn.1511", level="debug")
             _tsm = None
             _best_strategy = None
 

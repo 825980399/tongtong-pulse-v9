@@ -177,6 +177,7 @@ class TestGenerator:
             ast.parse(_modified)
             return {"passed": True, "detail": "AST 语法通过"}
         except SyntaxError as _e:
+            silent_exc(_e, where="nucleus/evolution/TestGenerator.py::_check_syntax.179", level="debug")
             return {"passed": False, "detail": f"语法错误: {_e}"}
 
     # ========== 2. 生成测试脚本 ==========
@@ -281,9 +282,11 @@ if __name__ == "__main__":
                 "detail": "通过" if _proc.returncode == 0 else "失败",
                 "output": _output[-2000:],
             }
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as _e173:
+            silent_exc(_e173, where="nucleus/evolution/TestGenerator.py::_run_test_script.284", level="debug")
             return {"passed": False, "detail": "超时", "output": "测试脚本运行超时(60s)"}
         except Exception as _e:
+            silent_exc(_e, where="nucleus/evolution/TestGenerator.py::_run_test_script.286", level="debug")
             return {"passed": False, "detail": f"异常: {_e}", "output": str(_e)}
 
     # ========== 3. RUFF 代码规范检查（★P0 新增） ==========
@@ -355,7 +358,8 @@ if __name__ == "__main__":
                 "detail": "往返一致性通过" if _proc.returncode == 0 else "往返一致性失败",
                 "output": _out[-1500:],
             }
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as _e173:
+            silent_exc(_e173, where="nucleus/evolution/TestGenerator.py::_run_roundtrip_test.358", level="debug")
             return {"passed": False, "detail": "往返测试超时(120s)"}
         except Exception as _e:
             silent_exc(_e, where="TestGenerator._run_roundtrip_test[424刀1]", level="debug")
@@ -402,7 +406,8 @@ if __name__ == "__main__":
                 "detail": "旧格式兼容通过" if _proc.returncode == 0 else "旧格式兼容失败",
                 "output": _out[-1500:],
             }
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as _e173:
+            silent_exc(_e173, where="nucleus/evolution/TestGenerator.py::_run_compat_test.405", level="debug")
             return {"passed": False, "detail": "兼容测试超时(120s)"}
         except Exception as _e:
             silent_exc(_e, where="TestGenerator._run_compat_test[424刀1]", level="debug")
@@ -437,7 +442,8 @@ if __name__ == "__main__":
             _test_scripts = list(getattr(
                 _cfg_mod, "EVOLUTION_CONFIG", {}).get(
                     "regression_scripts", _default_scripts) or _default_scripts)
-        except Exception:
+        except Exception as _e173:
+            silent_exc(_e173, where="nucleus/evolution/TestGenerator.py::_run_regression_tests.440", level="debug")
             _test_scripts = list(_default_scripts)
 
         _passed = 0

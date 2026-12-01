@@ -49,7 +49,8 @@ def _evidence_conf(base: float, rtype: str = "generic", evidence=None) -> float:
     try:
         from nucleus.reasoning.SelfCalibrator import evidence_confidence as _ec
         return _ec(base, rtype, evidence)
-    except Exception:
+    except Exception as _e173:
+        silent_exc(_e173, where="organs/identity/PulseSelfAwareness.py::_evidence_conf.52", level="debug")
         return base
 
 
@@ -219,7 +220,8 @@ class PulseSelfAwareness(BasePulseOrgan):
                     }
                 else:
                     self._relation_patterns[rel_type] = rel_def
-        except Exception:
+        except Exception as _e173:
+            silent_exc(_e173, where="organs/identity/PulseSelfAwareness.py::_load_self_awareness_config.222", level="debug")
             self._dimension_weights = {
                 "closeness": 0.25, "trust": 0.30, "understanding": 0.15,
                 "respect": 0.10, "shared_experience": 0.10, "emotional_bond": 0.10,
@@ -2037,7 +2039,8 @@ class PulseSelfAwareness(BasePulseOrgan):
             else:
                 attribution["summary"] = "正在积累成长数据，还不足以判断具体的成长动因。"
 
-        except Exception:
+        except Exception as _e173:
+            silent_exc(_e173, where="organs/identity/PulseSelfAwareness.py::_get_growth_attribution.2040", level="debug")
             attribution["summary"] = "成长归因数据暂时不可用。"
 
         return attribution
@@ -2312,7 +2315,8 @@ class PulseSelfAwareness(BasePulseOrgan):
                 try:
                     _fresh = self.get_existential_state()
                     _fpe_sig = (_fresh or {}).get("first_person")
-                except Exception:
+                except Exception as _e173:
+                    silent_exc(_e173, where="organs/identity/PulseSelfAwareness.py::_gather_first_person_experience.2315", level="debug")
                     _fpe_sig = None
             if _fpe_sig and _fpe_sig.get("level") in ("high", "low"):
                 _body_desc = _fpe_sig.get("body_feeling", {}).get("description", "")
@@ -2558,7 +2562,8 @@ class PulseSelfAwareness(BasePulseOrgan):
             else:
                 attribution["summary"] = "正在积累成长数据，还不足以判断具体的成长动因。"
 
-        except Exception:
+        except Exception as _e173:
+            silent_exc(_e173, where="organs/identity/PulseSelfAwareness.py::_get_growth_attribution.2561", level="debug")
             attribution["summary"] = "成长归因数据暂时不可用。"
 
         return attribution
@@ -2982,7 +2987,8 @@ class PulseSelfAwareness(BasePulseOrgan):
             import config
             cfg = getattr(config, 'LIFE_STATE', {})
             warmup_minutes = cfg.get("warmup_minutes", 5)
-        except Exception:
+        except Exception as _e173:
+            silent_exc(_e173, where="organs/identity/PulseSelfAwareness.py::get_warmup_time.2985", level="debug")
             warmup_minutes = 5
 
         now = time.time()  # noqa: F841

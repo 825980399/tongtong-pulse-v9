@@ -262,11 +262,12 @@ try:
     from nucleus.InsightBoard import (
         get_insight_board,  # 闭环间洞察共享黑板
     )
-except Exception:
+except Exception as _e173:
     # ★第81批 T7：导入兜底——确保模块级名字永远绑定。
     #   原裸导入在模块热重载等中间态下可能未绑定，导致
     #   UnboundLocalError: cannot access local variable 'get_insight_board'。
     #   兜底为始终返回 None 的 stub，配合 _safe_get_insight_board() 降级为空黑板。
+    silent_exc(_e173, where="main.py::<module>.265", level="debug")
     def get_insight_board():
         return None
 from nucleus.logger import (
@@ -790,14 +791,16 @@ class PulseFramework:
                     try:
                         _pool = get_experience_pool()
                         return _pool.query_experiences(limit=10)
-                    except Exception:
+                    except Exception as _e173:
+                        silent_exc(_e173, where="main.py::_intent_exp_provider.793", level="debug")
                         return []
 
                 def _intent_state_provider():
                     try:
                         _curiosity = float(getattr(self, "curiosity_level", 0.3) or 0.3)
                         return {"curiosity": _curiosity}
-                    except Exception:
+                    except Exception as _e173:
+                        silent_exc(_e173, where="main.py::_intent_state_provider.800", level="debug")
                         return {"curiosity": 0.3}
 
                 _intent_ig._value_provider = _intent_value_provider
@@ -1104,6 +1107,7 @@ class PulseFramework:
                     os.makedirs(dir_path, exist_ok=True)
                     self._log(LogLevel.INFO, f"[前置检查] 自动创建目录: {dir_path}")
                 except Exception as e:
+                    silent_exc(e, where="main.py::_pre_check.1106", level="debug")
                     issues.append(f"无法创建目录 {dir_path}: {e}")
 
         # 3. 核心模块实例非空校验
@@ -1142,6 +1146,7 @@ class PulseFramework:
                 if cls is None:
                     issues.append(f"关键器官 {name}({class_name}) 未导入")
             except Exception as e:
+                silent_exc(e, where="main.py::_pre_check.1144", level="debug")
                 issues.append(f"关键器官 {name} 类检查失败: {e}")
 
         # 汇总结果

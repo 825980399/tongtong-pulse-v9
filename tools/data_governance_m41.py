@@ -57,7 +57,8 @@ def _cfg(name: str, default: Any) -> Any:
     try:
         import config
         return getattr(config, name, default)
-    except Exception:
+    except Exception as _e173:
+        silent_exc(_e173, where="tools/data_governance_m41.py::_cfg.60", level="debug")
         return default
 
 
@@ -89,7 +90,8 @@ def scan_corrupted(root: str | None = None) -> list[tuple[str, str, int]]:
                 p = os.path.join(dp, f)
                 try:
                     _out.append((p, origin_name(f), os.path.getsize(p)))
-                except OSError:
+                except OSError as _e173:
+                    silent_exc(_e173, where="tools/data_governance_m41.py::scan_corrupted.92", level="debug")
                     continue
     return _out
 
@@ -106,7 +108,8 @@ def govern_corrupted(dry: bool = False) -> dict:
             if not dry:
                 try:
                     os.remove(_p)
-                except OSError:
+                except OSError as _e173:
+                    silent_exc(_e173, where="tools/data_governance_m41.py::govern_corrupted.109", level="debug")
                     continue
             _del += 1
             _sz_del += _sz
@@ -118,10 +121,12 @@ def govern_corrupted(dry: bool = False) -> dict:
                 try:
                     # ★优先 os.replace（同盘原子 rename；跨盘才回退 shutil.move）
                     os.replace(_p, _dst)
-                except OSError:
+                except OSError as _e173:
+                    silent_exc(_e173, where="tools/data_governance_m41.py::govern_corrupted.121", level="debug")
                     try:
                         shutil.move(_p, _dst)
-                    except OSError:
+                    except OSError as _e173:
+                        silent_exc(_e173, where="tools/data_governance_m41.py::govern_corrupted.124", level="debug")
                         continue
                 _moved.append({"file": os.path.basename(_p),
                                "origin": _origin,
@@ -134,7 +139,8 @@ def govern_corrupted(dry: bool = False) -> dict:
         if os.path.isfile(_MANIFEST):
             try:
                 _old = json.load(open(_MANIFEST, encoding="utf-8")) or []
-            except Exception:
+            except Exception as _e173:
+                silent_exc(_e173, where="tools/data_governance_m41.py::govern_corrupted.137", level="debug")
                 _old = []
         with open(_MANIFEST, "w", encoding="utf-8") as f:
             json.dump(_old + _moved, f, ensure_ascii=False, indent=1)
@@ -208,7 +214,8 @@ def scan_knowledge_backups(kdir: str | None = None) -> list[tuple[float, str, in
             continue
         try:
             _rows.append((os.path.getmtime(p), p, os.path.getsize(p)))
-        except OSError:
+        except OSError as _e173:
+            silent_exc(_e173, where="tools/data_governance_m41.py::scan_knowledge_backups.210", level="debug")
             continue
     _rows.sort(reverse=True)
     return _rows
