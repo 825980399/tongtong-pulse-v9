@@ -143,11 +143,27 @@ def _read_json(path: str, default: dict | None = None) -> dict:
     try:
         from nucleus.data.DataAccessLayer import safe_read_json
         return safe_read_json(path, default=_dflt)
-    except Exception:
+    except Exception as _e_dal:
+        # ★493.182：DAL 不可用是有意降级，但降级事实必须留痕（父进程会读 stderr_file）。
+        try:
+            sys.stderr.write(
+                "[evolution_worker] _read_json: DataAccessLayer 不可用(%s) %s: %s\n"
+                % (path, type(_e_dal).__name__, _e_dal))
+            sys.stderr.flush()
+        except Exception:
+            pass
         try:
             with open(path, encoding="utf-8") as f:
                 return json.load(f)
-        except Exception:
+        except Exception as _e_rd:
+            # ★493.182：读失败返回空字典时，调用方分不清"文件不存在"和"文件损坏"。
+            try:
+                sys.stderr.write(
+                    "[evolution_worker] _read_json: 读文件失败(%s) %s: %s，返回默认值\n"
+                    % (path, type(_e_rd).__name__, _e_rd))
+                sys.stderr.flush()
+            except Exception:
+                pass
             return _dflt
 
 

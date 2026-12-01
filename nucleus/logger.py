@@ -56,6 +56,40 @@ _LEVEL_MAP = {
 _log_dir = getattr(config, "LOG_DIR", "logs")
 os.makedirs(_log_dir, exist_ok=True)
 
+
+def _log_self_diag(where: str, exc: BaseException | None = None) -> None:
+    """★493.182：日志系统自身的诊断出口（自举安全）。
+
+    为什么不能用 silent_exc / logging：
+      silent_exc 内部要经 logging → RotatingFileHandler 落盘。logger 自身异常时
+      调它 = 递归写日志 / 抢同一把锁，可能导致进程卡死且日志全丢。
+      本函数只走两条 best-effort 通道，**绝不碰 logging**：
+        ① stderr —— 有控制台或子进程已重定向时立即可见
+        ② logs/logger_self_errors.log —— 独立追加文件，不参与轮转
+
+    本函数自身**不得抛任何异常**（三段全 try 包裹，失败即静默放弃）。
+    """
+    try:
+        _t = time.strftime("%Y-%m-%d %H:%M:%S")
+        _msg = "[%s] %s" % (_t, where)
+        if exc is not None:
+            _msg += " | %s: %s" % (type(exc).__name__, exc)
+        _msg += "\n"
+    except Exception:
+        return
+    try:
+        sys.stderr.write(_msg)
+        sys.stderr.flush()
+    except Exception:
+        pass
+    try:
+        with open(os.path.join(_log_dir, "logger_self_errors.log"),
+                  "a", encoding="utf-8") as _f:
+            _f.write(_msg)
+    except Exception:
+        pass
+
+
 # ★434刀2：日志队列化 —— 文件写盘从「各线程抢 SafeRotatingFileHandler 锁」降为
 #   「业务线程入队 + QueueListener 单线程落盘」。这些模块级引用供停机 flush 与
 #   树外 logger 桥复用（root.handlers 里挂的是 QueueHandler，不是文件 handler）。
@@ -400,7 +434,10 @@ def cleanup_old_logs(log_dir: str | None = None, days: int | None = None,
     _cut = _now - _days * 86400.0
     try:
         _protect = set(getattr(config, "LOG_RETENTION_PROTECT", None) or [])
-    except Exception:
+    except Exception as _e_protect:
+        # ★493.182：保护名单读失败不能静默 —— 否则 LOG_RETENTION_PROTECT 里的
+        #   pulse_crash.log 等会失去保护，可能被本轮清理误删。
+        _log_self_diag("logger.py:403 cleanup_old_logs: 读 LOG_RETENTION_PROTECT 失败", _e_protect)
         _protect = set()
     _protect.add(_LOG_STATE_FILE)
     _protect.add(_LOG_ROLLOVER_MARKER)
@@ -565,8 +602,11 @@ def check_log_integrity(log_dir: str | None = None, log_file: str | None = None,
     try:
         if not bool(getattr(config, "ENABLE_LOG_INTEGRITY_CHECK", True)):
             return {"status": "skipped", "reason": "disabled"}
-    except Exception:
-        return {"status": "skipped", "reason": "config_error"}
+    except Exception as _e_cfg:
+        # ★493.182：原来只给 reason="config_error"，读者看不出是哪类错/哪个键。
+        _log_self_diag("logger.py:568 check_log_integrity: 读 ENABLE_LOG_INTEGRITY_CHECK 失败", _e_cfg)
+        return {"status": "skipped", "reason": "config_error",
+                "detail": "%s: %s" % (type(_e_cfg).__name__, _e_cfg)}
 
     _cur = _fingerprint(_file)
     _prev = None
@@ -576,7 +616,10 @@ def check_log_integrity(log_dir: str | None = None, log_file: str | None = None,
                 _prev = json.loads(_f.read())
             if not isinstance(_prev, dict):
                 _prev = None
-    except (OSError, ValueError):
+    except (OSError, ValueError) as _e_state:
+        # ★493.182：状态文件读失败 → _prev=None → 被判 first_run，
+        #   integrity 检查从此静默失效（且看不出是"真首次"还是"文件坏了"）。
+        _log_self_diag("logger.py:579 check_log_integrity: 读状态文件失败", _e_state)
         _prev = None
 
     _res = {"status": "first_run", "current": _cur, "previous": _prev, "file": _file}
@@ -729,7 +772,10 @@ class SafeRotatingFileHandler(logging.handlers.RotatingFileHandler):
             _prev_fp = _fingerprint(_base)
             if isinstance(_prev_fp, dict):
                 _prev_size = _prev_fp.get("size")
-        except Exception:
+        except Exception as _e_fp:
+            # ★493.182：取不到轮转前指纹 ⇒ marker 里 size 缺失 ⇒ 后续
+            #   truncated 判定失准（真截断会被漏判）。
+            _log_self_diag("logger.py:732 doRollover: 取轮转前指纹失败", _e_fp)
             _prev_size = None
         _retry = 3
         _wait = 0.2
