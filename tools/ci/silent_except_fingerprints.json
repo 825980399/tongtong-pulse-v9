@@ -15,66 +15,6 @@
   "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）"
  },
  {
-  "path": "organs/brain/pulse_inner_world_knowledge.py",
-  "qualname": "_knowledge_retrieve",
-  "nth": 0,
-  "sha16": "ef8cbf5a4558d64f",
-  "tname": "Exception",
-  "kind": "assign",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 240,
-  "legacy_lineno": 216,
-  "match": "migrated(A5五元组)",
-  "scope": "prod",
-  "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）"
- },
- {
-  "path": "organs/brain/pulse_inner_world_knowledge.py",
-  "qualname": "_evaluate_fusion_quality",
-  "nth": 0,
-  "sha16": "6e073459398482b8",
-  "tname": "Exception",
-  "kind": "assign",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 834,
-  "legacy_lineno": 792,
-  "match": "migrated(A5五元组)",
-  "scope": "prod",
-  "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）"
- },
- {
-  "path": "organs/brain/pulse_inner_world_knowledge.py",
-  "qualname": "_fuse_multiple_nodes",
-  "nth": 0,
-  "sha16": "f21e8cf8fe7dbff4",
-  "tname": "Exception",
-  "kind": "assign",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 909,
-  "legacy_lineno": 863,
-  "match": "migrated(A5五元组)",
-  "scope": "prod",
-  "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）"
- },
- {
-  "path": "organs/brain/pulse_inner_world_knowledge.py",
-  "qualname": "_orchestrate_reason",
-  "nth": 0,
-  "sha16": "4ab0bbccac85bc8a",
-  "tname": "Exception",
-  "kind": "assign",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 2392,
-  "legacy_lineno": 2300,
-  "match": "migrated(A5五元组)",
-  "scope": "prod",
-  "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）"
- },
- {
   "path": "tools/archive/cleanup_alias_placeholder_nodes.py",
   "qualname": "_framework_looks_running",
   "nth": 0,
@@ -162,21 +102,6 @@
   "legacy_lineno": 534,
   "match": "migrated(A5五元组)",
   "scope": "scan",
-  "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）"
- },
- {
-  "path": "nucleus/LLMDependencyMetrics.py",
-  "qualname": "remediation_rate",
-  "nth": 0,
-  "sha16": "8725d058f45489d4",
-  "tname": "Exception",
-  "kind": "ret",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 579,
-  "legacy_lineno": 335,
-  "match": "migrated(A5五元组)",
-  "scope": "prod",
   "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）"
  },
  {
@@ -1213,34 +1138,6 @@
   "reason": "scan: 工具面遍历跳过不可解析/不可读文件（371A5 五元组切换机械豁免）"
  },
  {
-  "path": "nucleus/evolution/LLMEvolutionEngine.py",
-  "qualname": "_m428_self_contained_prefix",
-  "nth": 0,
-  "sha16": "d74ff0ee8da3b980",
-  "tname": "SyntaxError",
-  "kind": "pass",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 100,
-  "match": "added(A5新形态)",
-  "scope": "prod",
-  "reason": "prod: 428刀1：原文整段解析失败 ⇒ 落到逐行回退。SyntaxError 是探测答案，非故障；回退循环最多 80 次尝试，加日志即刷屏"
- },
- {
-  "path": "nucleus/evolution/LLMEvolutionEngine.py",
-  "qualname": "_m428_self_contained_prefix",
-  "nth": 1,
-  "sha16": "e256ee8e7aff6957",
-  "tname": "SyntaxError",
-  "kind": "cont",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 109,
-  "match": "added(A5新形态)",
-  "scope": "prod",
-  "reason": "prod: 428刀1：候选前缀不可解析 ⇒ 继续往前退一行。同属探测回退循环，非故障"
- },
- {
   "path": "nucleus/evolution/perf_delta_probe.py",
   "qualname": "_m428_parses_standalone",
   "nth": 0,
@@ -1300,21 +1197,6 @@
   "reason": "493.13 效果卡过期判定兜底（日期解析失败不阻断效果卡命中）"
  },
  {
-  "path": "nucleus/qica/QICA.py",
-  "qualname": "_context_assist",
-  "nth": 0,
-  "sha16": "4177d68fbe62c615",
-  "tname": "Exception",
-  "kind": "assign",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 0,
-  "legacy_lineno": 0,
-  "match": "493.13 新增（prod 兜底）",
-  "scope": "prod",
-  "reason": "493.13 长程指代显式 context_organ 消费；config 开关读取兜底（不阻断分类主链路）"
- },
- {
   "path": "organs/brain/PulseInnerWorld.py",
   "qualname": "get_last_organ",
   "nth": 0,
@@ -1328,21 +1210,6 @@
   "match": "493.20 变更（prod 兜底）",
   "scope": "prod",
   "reason": "493.20 get_last_organ 改按 ts 时间戳取最新；单条记忆时间戳解析失败则 continue 跳过该条（不阻断长程指代上下文获取）"
- },
- {
-  "path": "nucleus/qica/QICA.py",
-  "qualname": "_m49315_load_absorb_trace",
-  "nth": 0,
-  "sha16": "e256ee8e7aff6957",
-  "tname": "Exception",
-  "kind": "cont",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 1763,
-  "legacy_lineno": 0,
-  "match": "493.16 新增（absorb 证据账加载兜底）",
-  "scope": "prod",
-  "reason": "493.16 加载已落盘 absorb_trace.jsonl，文件缺失/损坏兜底返回空列表"
  },
  {
   "path": "nucleus/_silent_except.py",
