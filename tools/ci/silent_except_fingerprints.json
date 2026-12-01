@@ -120,38 +120,6 @@
   "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）"
  },
  {
-  "path": "nucleus/qica/IntentChannels.py",
-  "qualname": "load",
-  "nth": 2,
-  "sha16": "0f08837eca30d742",
-  "tname": "Exception",
-  "kind": "ret",
-  "has_log": true,
-  "has_reraise": false,
-  "lineno": 464,
-  "legacy_lineno": 0,
-  "match": "migrated(A5五元组)",
-  "scope": "prod",
-  "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）",
-  "note": "177批刀13 UP031 块体内字符串改写致指纹漂移，重锚（非新增静默except）"
- },
- {
-  "path": "nucleus/qica/IntentChannels.py",
-  "qualname": "load",
-  "nth": 0,
-  "sha16": "97a7dc1b9b57e8a7",
-  "tname": "Exception",
-  "kind": "ret",
-  "has_log": true,
-  "has_reraise": false,
-  "lineno": 245,
-  "legacy_lineno": 236,
-  "match": "migrated(A5五元组)",
-  "scope": "prod",
-  "reason": "371A5 前既有豁免（四元组→五元组机械迁移，铁律166 保留原判定）",
-  "note": "177批刀13 UP031 块体内字符串改写致指纹漂移，重锚（非新增静默except）"
- },
- {
   "path": "nucleus/reporting/report_bus.py",
   "qualname": "get_disk_stats",
   "nth": 0,
@@ -212,20 +180,6 @@
   "match": "added(A5新形态)",
   "scope": "prod",
   "reason": "prod: 标准队列轮询——空队列即正常控制流，非吞异常（364 人工复核第 7-9 条同型）"
- },
- {
-  "path": "nucleus/llm/data_quality_evaluator.py",
-  "qualname": "load_records",
-  "nth": 0,
-  "sha16": "e256ee8e7aff6957",
-  "tname": "ValueError",
-  "kind": "cont",
-  "has_log": false,
-  "has_reraise": false,
-  "lineno": 222,
-  "match": "added(A5新形态)",
-  "scope": "prod",
-  "reason": "prod: 遍历中跳过单条坏数据（非关键链路），364 人工复核判 C 档"
  },
  {
   "path": "nucleus/self_awareness/daily_reader.py",
