@@ -28,6 +28,17 @@ import json
 import os
 import re
 import sys
+import os as _os179
+import sys as _sys179
+_p = _os179.path.dirname(_os179.path.abspath(__file__))
+while _p and not _os179.path.isfile(_os179.path.join(_p, "nucleus", "_silent_except.py")):
+    _np = _os179.path.dirname(_p)
+    if _np == _p:
+        break
+    _p = _np
+if _p and _p not in _sys179.path:
+    _sys179.path.insert(0, _p)
+from nucleus._silent_except import silent_exc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_PATH = os.path.join(ROOT, "config.py")
@@ -67,7 +78,8 @@ def _iter_py_sources() -> list[tuple[str, str]]:
                     continue
                 try:
                     _src = io.open(_p, "r", encoding="utf-8", errors="replace").read()
-                except OSError:
+                except OSError as _e179:
+                    silent_exc(_e179, where="tools/check_config_unused_keys.py::_iter_py_sources.70", level="debug")
                     continue
                 out.append((os.path.relpath(_p, ROOT).replace("\\", "/"), _src))
     return out
@@ -78,7 +90,8 @@ def enumerate_config_keys(config_src: str) -> dict[str, int]:
     keys: dict[str, int] = {}
     try:
         tree = ast.parse(config_src, filename=CONFIG_PATH)
-    except SyntaxError:
+    except SyntaxError as _e179:
+        silent_exc(_e179, where="tools/check_config_unused_keys.py::enumerate_config_keys.81", level="debug")
         return keys
     for node in tree.body:
         if isinstance(node, ast.Assign):
@@ -125,7 +138,8 @@ def collect_references(src: str, targets: set[str]) -> set[str]:
             elif isinstance(node, ast.Attribute) and node.attr in targets:
                 if isinstance(node.value, ast.Name) and node.value.id == "config":
                     used.add(node.attr)
-    except SyntaxError:
+    except SyntaxError as _e179:
+        silent_exc(_e179, where="tools/check_config_unused_keys.py::collect_references.128", level="debug")
         for k in targets:
             if re.search(r"\b" + re.escape(k) + r"\b", src):
                 used.add(k)

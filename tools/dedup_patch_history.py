@@ -29,6 +29,7 @@ from nucleus.evolution.patch_dedup import (
     dedup_stats,
     fix_details_in_history,
 )
+from nucleus._silent_except import silent_exc
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HIST = os.path.join(_ROOT, "data", "patches", "patch_history.json")
@@ -87,7 +88,8 @@ def main(argv=None) -> int:
                 _prev = json.loads(_f.read())
             if not isinstance(_prev, list):
                 _prev = []
-        except (OSError, ValueError):
+        except (OSError, ValueError) as _e179:
+            silent_exc(_e179, where="tools/dedup_patch_history.py::main.90", level="debug")
             _prev = []
     with open(BAK_DUP, "w", encoding="utf-8") as _f:
         _f.write(json.dumps(_prev + _removed, ensure_ascii=False, indent=2))

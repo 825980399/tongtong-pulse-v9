@@ -271,7 +271,8 @@ def parse_since(value) -> float:
     for _fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
         try:
             return time.mktime(time.strptime(str(value), _fmt))
-        except ValueError:
+        except ValueError as _e179:
+            silent_exc(_e179, where="tools/serp_pollution_analyzer.py::parse_since.274", level="debug")
             continue
     return DEFAULT_HEMOSTASIS_SINCE
 

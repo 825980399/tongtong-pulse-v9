@@ -158,7 +158,8 @@ def collect_config_refs(root: str) -> set[str]:
         return out
     try:
         import json as _json
-    except Exception:
+    except Exception as _e179:
+        silent_exc(_e179, where="tools/dead_code_scan.py::collect_config_refs.161", level="debug")
         return out
     for _dp, _dns, _fns in os.walk(_data_dir):
         _dns[:] = [d for d in _dns
@@ -171,7 +172,8 @@ def collect_config_refs(root: str) -> set[str]:
                 with open(os.path.join(_dp, _fn), encoding="utf-8",
                              errors="ignore") as _fh:
                     _obj = _json.load(_fh)
-            except Exception:
+            except Exception as _e179:
+                silent_exc(_e179, where="tools/dead_code_scan.py::collect_config_refs.174", level="debug")
                 continue
             for _v in _iter_json_strings(_obj):
                 if isinstance(_v, str) and _IDENT_RE.match(_v):
@@ -208,7 +210,8 @@ def collect_definitions(files: list[str], root: str = _PROJ) -> dict[str, list[d
         try:
             _src = open(_f, encoding="utf-8", errors="ignore").read()  # noqa: SIM115
             _tree = ast.parse(_src, filename=_f)
-        except (SyntaxError, ValueError, UnicodeDecodeError):
+        except (SyntaxError, ValueError, UnicodeDecodeError) as _e179:
+            silent_exc(_e179, where="tools/dead_code_scan.py::collect_definitions.211", level="debug")
             continue
         _rel = normalize_relpath(_f, root)
         _all: set[str] = set()
@@ -272,7 +275,8 @@ def collect_refs(files: list[str]) -> tuple[dict[str, int], set[str]]:
         try:
             _src = open(_f, encoding="utf-8", errors="ignore").read()  # noqa: SIM115
             _tree = ast.parse(_src, filename=_f)
-        except (SyntaxError, ValueError, OSError, UnicodeDecodeError):
+        except (SyntaxError, ValueError, OSError, UnicodeDecodeError) as _e179:
+            silent_exc(_e179, where="tools/dead_code_scan.py::collect_refs.275", level="debug")
             continue
         for _n in ast.walk(_tree):
             if isinstance(_n, ast.Name):
@@ -514,7 +518,8 @@ def _collect_imported_modules(files: list[str]) -> set[str]:
         try:
             _tree = ast.parse(open(_f, encoding="utf-8", errors="ignore").read(),
                               filename=_f)
-        except Exception:
+        except Exception as _e179:
+            silent_exc(_e179, where="tools/dead_code_scan.py::_collect_imported_modules.517", level="debug")
             continue
         for _n in ast.walk(_tree):
             if isinstance(_n, ast.Import):
@@ -533,7 +538,8 @@ def _collect_methods(files: list[str]) -> dict[str, list[dict]]:
         try:
             _src = open(_f, encoding="utf-8", errors="ignore").read()
             _tree = ast.parse(_src, filename=_f)
-        except Exception:
+        except Exception as _e179:
+            silent_exc(_e179, where="tools/dead_code_scan.py::_collect_methods.536", level="debug")
             continue
         _rel = normalize_relpath(_f, _PROJ)
         for _node in ast.walk(_tree):
@@ -580,7 +586,8 @@ def scan_v3(root: str = _PROJ, extra_excludes: set[str] | None = None) -> dict:
             try:
                 _t = ast.parse(open(_f, encoding="utf-8", errors="ignore").read(),
                                filename=_f)
-            except Exception:
+            except Exception as _e179:
+                silent_exc(_e179, where="tools/dead_code_scan.py::_call_refs.583", level="debug")
                 continue
             for _n in ast.walk(_t):
                 if isinstance(_n, ast.Name):

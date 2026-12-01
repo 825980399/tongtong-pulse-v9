@@ -273,7 +273,8 @@ def derive_event_edges(organs: Any = None) -> dict[str, Any]:
         _stats["files_scanned"] += 1
         try:
             _src = open(_fp, encoding="utf-8", errors="replace").read()
-        except OSError:
+        except OSError as _e179:
+            silent_exc(_e179, where="tools/export_event_graph.py::derive_event_edges.276", level="debug")
             continue
         _et, _eu = _emit_types_of(_src)
         _st, _w, _su = _subscribe_types_of(_src)
@@ -350,7 +351,8 @@ def derive_import_edges() -> "list[dict[str, Any]]":
     import ast as _ast
     try:
         import io as _io
-    except Exception:  # pragma: no cover
+    except Exception as _e179:  # pragma: no cover
+        silent_exc(_e179, where="tools/export_event_graph.py::derive_import_edges.353", level="debug")
         _io = None
     _edges: "list[dict[str, Any]]" = []
     _seen: "set[tuple[str, str]]" = set()

@@ -20,6 +20,17 @@ from __future__ import annotations
 import argparse
 import ast
 import os
+import os as _os179
+import sys as _sys179
+_p = _os179.path.dirname(_os179.path.abspath(__file__))
+while _p and not _os179.path.isfile(_os179.path.join(_p, "nucleus", "_silent_except.py")):
+    _np = _os179.path.dirname(_p)
+    if _np == _p:
+        break
+    _p = _np
+if _p and _p not in _sys179.path:
+    _sys179.path.insert(0, _p)
+from nucleus._silent_except import silent_exc
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _PRODUCTION_ROOTS = ("organs", "nucleus")
@@ -83,7 +94,8 @@ def scan(root: str = _ROOT) -> list[dict]:
                 with open(full, "rb") as f:
                     src = f.read().decode("utf-8", "replace")
                 tree = ast.parse(src)
-            except Exception:
+            except Exception as _e179:
+                silent_exc(_e179, where="tools/scan_main_blocks.py::scan.86", level="debug")
                 continue
             for node in ast.walk(tree):
                 if not isinstance(node, ast.If):

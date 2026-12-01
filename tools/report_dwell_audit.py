@@ -105,7 +105,8 @@ def scan_dwell(dirs=None, limit_days: float | None = None,
             try:
                 _mt = os.path.getmtime(_p)
                 _sz = os.path.getsize(_p)
-            except OSError:
+            except OSError as _e179:
+                silent_exc(_e179, where="tools/report_dwell_audit.py::scan_dwell.108", level="debug")
                 continue
             _age = _now - _mt
             if _age > _lim_sec:

@@ -135,7 +135,8 @@ def plan_file(path: str, version: str = BACKFILL_PROMPT_VERSION) -> dict[str, An
                 continue
             try:
                 _rec = json.loads(_s)
-            except Exception:
+            except Exception as _e179:
+                silent_exc(_e179, where="tools/backfill_llm_trace_fields.py::plan_file.138", level="debug")
                 _bad_lines += 1
                 continue
             if not isinstance(_rec, dict):
@@ -226,7 +227,8 @@ def _default_dir() -> str:
     try:
         import config
         _rel = str(getattr(config, "LLM_TRACE_DIR", "data/llm_traces"))
-    except Exception:
+    except Exception as _e179:
+        silent_exc(_e179, where="tools/backfill_llm_trace_fields.py::_default_dir.229", level="debug")
         _rel = "data/llm_traces"
     if os.path.isabs(_rel):
         return _rel

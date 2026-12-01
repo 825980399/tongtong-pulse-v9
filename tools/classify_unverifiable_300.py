@@ -24,6 +24,17 @@ import os
 import sys
 from collections import Counter
 from typing import Any
+import os as _os179
+import sys as _sys179
+_p = _os179.path.dirname(_os179.path.abspath(__file__))
+while _p and not _os179.path.isfile(_os179.path.join(_p, "nucleus", "_silent_except.py")):
+    _np = _os179.path.dirname(_p)
+    if _np == _p:
+        break
+    _p = _np
+if _p and _p not in _sys179.path:
+    _sys179.path.insert(0, _p)
+from nucleus._silent_except import silent_exc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HISTORY_PATH = os.path.join(ROOT, "data", "patches", "patch_history.json")
@@ -34,7 +45,8 @@ def _num(v: Any) -> float:
         if isinstance(v, bool) or v is None:
             return 0.0
         return float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as _e179:
+        silent_exc(_e179, where="tools/classify_unverifiable_300.py::_num.37", level="debug")
         return 0.0
 
 

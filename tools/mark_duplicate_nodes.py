@@ -156,7 +156,8 @@ def iter_snapshot_nodes(path: str) -> Iterator[dict[str, Any]]:
     for _s, _e, _raw in iter_node_spans(path):
         try:
             yield json.loads(_raw.decode("utf-8"))
-        except Exception:
+        except Exception as _e179:
+            silent_exc(_e179, where="tools/mark_duplicate_nodes.py::iter_snapshot_nodes.159", level="debug")
             continue
 
 

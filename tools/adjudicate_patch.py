@@ -317,7 +317,8 @@ def _stale_reason(p):
     _ts = p.get("created_at") or p.get("applied_at") or 0
     try:
         _ts = float(_ts or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as _e179:
+        silent_exc(_e179, where="tools/adjudicate_patch.py::_stale_reason.320", level="debug")
         _ts = 0.0
     if _ts <= 0:
         return "created_at 缺失（第116批 T-116f 已补记新入队时间戳，历史票仍无）"

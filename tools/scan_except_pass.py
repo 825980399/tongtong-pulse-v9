@@ -14,6 +14,17 @@ import json
 import os
 import sys
 from collections import Counter
+import os as _os179
+import sys as _sys179
+_p = _os179.path.dirname(_os179.path.abspath(__file__))
+while _p and not _os179.path.isfile(_os179.path.join(_p, "nucleus", "_silent_except.py")):
+    _np = _os179.path.dirname(_p)
+    if _np == _p:
+        break
+    _p = _np
+if _p and _p not in _sys179.path:
+    _sys179.path.insert(0, _p)
+from nucleus._silent_except import silent_exc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXCLUDE_DIRS = {"tmp", ".git", "__pycache__", "node_modules", ".venv", "venv"}
@@ -82,7 +93,8 @@ def scan() -> dict:
             try:
                 src = open(fp, encoding="utf-8", errors="ignore").read()
                 tree = ast.parse(src, filename=fp)
-            except Exception:
+            except Exception as _e179:
+                silent_exc(_e179, where="tools/scan_except_pass.py::scan.85", level="debug")
                 continue
             for node in ast.walk(tree):
                 if not isinstance(node, ast.ExceptHandler):

@@ -50,6 +50,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from nucleus._silent_except import silent_exc  # noqa: E402  必须在 sys.path 铺垫之后
 #: 样本：每条都对应一类「可能分歧」或「必须一致拒绝」的场景
 SAMPLES: list[str] = [
     # ── ① 正常白名单内（四套应一致放行）──
@@ -132,7 +133,8 @@ def _wildcard_match(pattern: str, text: str) -> bool:
     _regex = _regex.replace("__DBL__", r".*")
     try:
         return re.search(_regex, _txt) is not None
-    except re.error:
+    except re.error as _e179:
+        silent_exc(_e179, where="tools/m493105_outbound_gate_reconcile.py::_wildcard_match.135", level="debug")
         return _pat in _txt
 
 
@@ -160,7 +162,8 @@ def gate_a_domain(url: str) -> tuple[bool, str]:
         return False, "空 URL"
     try:
         _p = urlparse(_raw)
-    except ValueError:
+    except ValueError as _e179:
+        silent_exc(_e179, where="tools/m493105_outbound_gate_reconcile.py::gate_a_domain.163", level="debug")
         return False, "URL 解析失败"
     if _p.username is not None or _p.password is not None:
         return False, "拒 userinfo"

@@ -25,6 +25,17 @@ import os
 import subprocess
 import sys
 import time
+import os as _os179
+import sys as _sys179
+_p = _os179.path.dirname(_os179.path.abspath(__file__))
+while _p and not _os179.path.isfile(_os179.path.join(_p, "nucleus", "_silent_except.py")):
+    _np = _os179.path.dirname(_p)
+    if _np == _p:
+        break
+    _p = _np
+if _p and _p not in _sys179.path:
+    _sys179.path.insert(0, _p)
+from nucleus._silent_except import silent_exc
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -125,7 +136,8 @@ def dir_size_bytes(path: str) -> int:
             fp = os.path.join(cur, f)
             try:
                 total += os.path.getsize(fp)
-            except OSError:
+            except OSError as _e179:
+                silent_exc(_e179, where="tools/measure_baseline.py::dir_size_bytes.128", level="debug")
                 continue
     return total
 

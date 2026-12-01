@@ -465,7 +465,8 @@ def iter_public_files(root: str) -> Iterator[str]:
             full = os.path.join(dp, f)
             try:
                 rel = os.path.relpath(full, root)
-            except ValueError:
+            except ValueError as _e179:
+                silent_exc(_e179, where="tools/export_public.py::iter_public_files.468", level="debug")
                 # 设备文件 / 挂载点异常，跳过
                 continue
             if not should_skip(rel):

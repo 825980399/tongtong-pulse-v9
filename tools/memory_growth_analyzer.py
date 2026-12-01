@@ -64,7 +64,8 @@ def build_report(limit: int = 20) -> dict:
     _gc_stats = []
     try:
         _gc_stats = [s.get("collections", 0) for s in gc.get_stats()]
-    except Exception:
+    except Exception as _e179:
+        silent_exc(_e179, where="tools/memory_growth_analyzer.py::build_report.67", level="debug")
         _gc_stats = []
     return {
         "generated_at": time.time(),

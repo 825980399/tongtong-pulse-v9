@@ -172,7 +172,8 @@ def _check_c3_aging_combo(pending, root):
         from nucleus.reasoning.PatchManager import PatchManager
         _max = PatchManager._m94_aging_max_count()
         _aging_on = PatchManager._m94_pending_aging_on()
-    except Exception:
+    except Exception as _e179:
+        silent_exc(_e179, where="tools/check_patch_consistency.py::_check_c3_aging_combo.175", level="debug")
         _max, _aging_on = 20, False
     _n = len([p for p in pending if isinstance(p, dict)])
     if _n > _max and not _aging_on:
@@ -201,7 +202,8 @@ def _check_c4_backflow(patches, root, ledger):
             continue
         try:
             _mtime = os.path.getmtime(_target)
-        except Exception:
+        except Exception as _e179:
+            silent_exc(_e179, where="tools/check_patch_consistency.py::_check_c4_backflow.204", level="debug")
             continue
         if _mtime < _pt - _MTIME_TOLERANCE_SEC:
             issues.append({

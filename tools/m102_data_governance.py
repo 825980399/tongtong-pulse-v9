@@ -167,7 +167,8 @@ def _norm_sem(r):
     if isinstance(sr, str):
         try:
             return (json.loads(sr) if sr else []), True
-        except Exception:
+        except Exception as _e179:
+            silent_exc(_e179, where="tools/m102_data_governance.py::_norm_sem.170", level="debug")
             return [], True
     if isinstance(sr, list):
         return sr, False

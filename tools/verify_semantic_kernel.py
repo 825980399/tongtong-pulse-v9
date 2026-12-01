@@ -207,7 +207,8 @@ class GoldenEvaluator:
             try:
                 from nucleus.semantic.VectorEncoder import VectorEncoder
                 self._gate_fn = VectorEncoder.apply_score_gate
-            except Exception:
+            except Exception as _e179:
+                silent_exc(_e179, where="tools/verify_semantic_kernel.py::__init__.210", level="debug")
                 self._gate_fn = None
 
     def build_index(self) -> None:

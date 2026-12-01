@@ -227,7 +227,8 @@ def _m325_latest_per_item(root: str) -> dict:
             _p = os.path.join(_dp, _f)
             try:
                 _m = os.path.getmtime(_p)
-            except OSError:
+            except OSError as _e179:
+                silent_exc(_e179, where="tools/stress/collect_stress_baseline.py::_m325_latest_per_item.230", level="debug")
                 continue
             if _m > _best_m:
                 _best, _best_m = _p, _m
@@ -509,7 +510,8 @@ def source_provenance() -> dict:
             try:
                 with open(_f, "rb") as _fh:
                     _s = _fh.read().decode("utf-8", "ignore")
-            except Exception:
+            except Exception as _e179:
+                silent_exc(_e179, where="tools/stress/collect_stress_baseline.py::source_provenance.512", level="debug")
                 continue
             for _m in _fp_live + _fp_verify:
                 _c = _s.count(_m)

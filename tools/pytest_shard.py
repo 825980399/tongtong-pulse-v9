@@ -27,6 +27,17 @@ from __future__ import annotations
 
 import re
 import subprocess
+import os as _os179
+import sys as _sys179
+_p = _os179.path.dirname(_os179.path.abspath(__file__))
+while _p and not _os179.path.isfile(_os179.path.join(_p, "nucleus", "_silent_except.py")):
+    _np = _os179.path.dirname(_p)
+    if _np == _p:
+        break
+    _p = _np
+if _p and _p not in _sys179.path:
+    _sys179.path.insert(0, _p)
+from nucleus._silent_except import silent_exc
 
 __all__ = [
     "classify_exit_code",
@@ -156,7 +167,8 @@ def run_shard(pytest_bin: str, files: list, timeout: int = 1800,
             encoding="utf-8", errors="replace", timeout=timeout)
         _out = (_p.stdout or "") + (_p.stderr or "")
         _code = _p.returncode
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as _e179:
+        silent_exc(_e179, where="tools/pytest_shard.py::run_shard.159", level="debug")
         return evaluate_shard("TIMEOUT", -1, len(files))
     return evaluate_shard(_out, _code, len(files))
 

@@ -309,7 +309,8 @@ def _default_corpus_dir() -> str:
     try:
         import config
         _rel = str(getattr(config, "LLM_TRACE_DIR", "data/llm_traces"))
-    except Exception:
+    except Exception as _e179:
+        silent_exc(_e179, where="tools/calibrate_semantic_threshold.py::_default_corpus_dir.312", level="debug")
         _rel = "data/llm_traces"
     if os.path.isabs(_rel):
         return _rel

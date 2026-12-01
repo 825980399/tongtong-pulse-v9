@@ -66,6 +66,17 @@ import json
 import sys
 from collections import Counter
 from pathlib import Path
+import os as _os179
+import sys as _sys179
+_p = _os179.path.dirname(_os179.path.abspath(__file__))
+while _p and not _os179.path.isfile(_os179.path.join(_p, "nucleus", "_silent_except.py")):
+    _np = _os179.path.dirname(_p)
+    if _np == _p:
+        break
+    _p = _np
+if _p and _p not in _sys179.path:
+    _sys179.path.insert(0, _p)
+from nucleus._silent_except import silent_exc
 
 
 def compute_frequency(path: str) -> dict:
@@ -98,7 +109,8 @@ def compute_frequency(path: str) -> dict:
                 continue
             try:
                 row = json.loads(line)
-            except json.JSONDecodeError:
+            except json.JSONDecodeError as _e179:
+                silent_exc(_e179, where="tools/count_match_frequency.py::compute_frequency.101", level="debug")
                 continue
             if row.get("type") == "emit":
                 emit_rows += 1
@@ -114,7 +126,8 @@ def compute_frequency(path: str) -> dict:
                 continue
             try:
                 row = json.loads(line)
-            except json.JSONDecodeError:
+            except json.JSONDecodeError as _e179:
+                silent_exc(_e179, where="tools/count_match_frequency.py::compute_frequency.117", level="debug")
                 continue
             if row.get("type") != "receive":
                 continue

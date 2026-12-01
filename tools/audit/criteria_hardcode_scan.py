@@ -33,6 +33,17 @@ import io
 import json
 import os
 import sys
+import os as _os179
+import sys as _sys179
+_p = _os179.path.dirname(_os179.path.abspath(__file__))
+while _p and not _os179.path.isfile(_os179.path.join(_p, "nucleus", "_silent_except.py")):
+    _np = _os179.path.dirname(_p)
+    if _np == _p:
+        break
+    _p = _np
+if _p and _p not in _sys179.path:
+    _sys179.path.insert(0, _p)
+from nucleus._silent_except import silent_exc
 
 _ROOTS = ("nucleus", "organs", "tools", "base")
 _SKIP_DIR_PARTS = (".bak_batch", "__pycache__", "docker_build_ctx", ".git", "tmp",
@@ -174,7 +185,8 @@ def scan(root: str | None = None) -> dict:
         try:
             _src = io.open(_p, encoding="utf-8", errors="ignore").read()
             _tree = ast.parse(_src)
-        except (OSError, SyntaxError):
+        except (OSError, SyntaxError) as _e179:
+            silent_exc(_e179, where="tools/audit/criteria_hardcode_scan.py::scan.177", level="debug")
             continue
         _scanned += 1
         _parents = {}
