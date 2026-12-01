@@ -76,7 +76,8 @@ def _iter_shadow_rows(shadow_path: str):
                     continue
                 try:
                     yield json.loads(_line)
-                except Exception:
+                except Exception as _e174:
+                    silent_exc(_e174, where="nucleus/self_index/alias_labeler.py::_iter_shadow_rows.79", level="debug")
                     continue
     except Exception as _e:
         silent_exc(_e, where="alias_labeler._iter_shadow_rows", level="debug")
@@ -115,7 +116,8 @@ def daily_stats(date: str = None, shadow_path: str = None) -> dict:
         try:
             import datetime as _dt
             _ds = _dt.datetime.fromtimestamp(float(_ts)).strftime("%Y-%m-%d")
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/self_index/alias_labeler.py::daily_stats.118", level="debug")
             _ds = _ts[:10]
         if _ds == date:
             _rows.append(_row)

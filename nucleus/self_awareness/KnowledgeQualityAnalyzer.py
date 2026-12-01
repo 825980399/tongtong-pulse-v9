@@ -210,7 +210,8 @@ class KnowledgeQualityAnalyzer:
         _out: list[dict] = []
         try:
             import pyarrow.parquet as _pq  # 局部导入：缺失时静默回退
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/self_awareness/KnowledgeQualityAnalyzer.py::_load_from_parquet.213", level="debug")
             return _out
         try:
             _files = sorted(glob.glob(os.path.join(self.parquet_dir, "evol_level=*", "*.parquet")))
@@ -225,7 +226,8 @@ class KnowledgeQualityAnalyzer:
                     if _lv:
                         _row.setdefault("evol_level", _lv)
                     _out.append(_row)
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/self_awareness/KnowledgeQualityAnalyzer.py::_load_from_parquet.228", level="debug")
             return []
         self._parquet_cache = _out
         return _out
@@ -242,7 +244,8 @@ class KnowledgeQualityAnalyzer:
             if isinstance(_nodes, dict):
                 return list(_nodes.values())
             return list(_nodes or [])
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/self_awareness/KnowledgeQualityAnalyzer.py::_load_from_l1_snapshot.245", level="debug")
             return []
 
     # ------------------------------------------------------------------

@@ -76,7 +76,8 @@ def _safe_params(fn, params):
             return _p
         _names = set(_sig.parameters.keys())
         return {k: v for k, v in _p.items() if k in _names}
-    except Exception:
+    except Exception as _e174:
+        silent_exc(_e174, where="nucleus/self_index/action_executor.py::_safe_params.79", level="debug")
         return {}
 
 
@@ -92,7 +93,8 @@ def _import_callable(target: str):
         _attr = ".".join(_parts[_i:])
         try:
             _m = importlib.import_module(_modname)
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/self_index/action_executor.py::_import_callable.95", level="debug")
             continue
         _obj = _m
         try:
@@ -100,7 +102,8 @@ def _import_callable(target: str):
                 _obj = getattr(_obj, _seg)
             if callable(_obj):
                 return _obj, None
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/self_index/action_executor.py::_import_callable.103", level="debug")
             continue
     return None, f"无法解析可调用对象: {target}"
 
@@ -551,7 +554,8 @@ def _verify(a, result):
             _val = result  # 方法直接返回数值（如 inflight）
         try:
             _val = float(_val)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as _e174:
+            silent_exc(_e174, where="nucleus/self_index/action_executor.py::_verify.554", level="debug")
             return {"ok": False, "reason": f"非数值结果: {_val}"}
         if _t == "int_gt" and not _val > _v.get("gt", 0):
             return {"ok": False, "reason": f"{_val} 不大于 {_v.get('gt')}"}

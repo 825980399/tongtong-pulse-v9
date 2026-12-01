@@ -123,7 +123,8 @@ def _tool_channel(self_inspector=None) -> list[dict[str, Any]]:
         if self_inspector is not None and hasattr(self_inspector, 'run_tool_checks'):
             return self_inspector.run_tool_checks()
         return []
-    except Exception:
+    except Exception as _e174:
+        silent_exc(_e174, where="nucleus/exploration_audit.py::_tool_channel.126", level="debug")
         return []
 
 
@@ -251,7 +252,8 @@ def _rule_channel(self_inspector=None) -> list[dict[str, Any]]:
         if self_inspector is not None and hasattr(self_inspector, 'detect_code_issues'):
             return self_inspector.detect_code_issues()
         return []
-    except Exception:
+    except Exception as _e174:
+        silent_exc(_e174, where="nucleus/exploration_audit.py::_rule_channel.254", level="debug")
         return []
 
 
@@ -274,7 +276,8 @@ def _llm_channel(self_inspector=None) -> dict[str, Any]:
                 return _stats
         # 子进程失败，回退到主进程直接调用
         return _executor.run_runtime_guided_review(self_inspector)
-    except Exception:
+    except Exception as _e174:
+        silent_exc(_e174, where="nucleus/exploration_audit.py::_llm_channel.277", level="debug")
         return {"status": "error", "reviewed": 0, "distilled": 0, "report": []}
 
 
@@ -653,7 +656,8 @@ def run_parallel_audit(self_inspector=None, strategy: dict | None = None,
             (lambda: _llm_channel(self_inspector)),
         ]
         _tool_issues, _rule_issues, _llm_report = get_parallel_scheduler().submit_parallel(_tasks)
-    except Exception:
+    except Exception as _e174:
+        silent_exc(_e174, where="nucleus/exploration_audit.py::run_parallel_audit.656", level="debug")
         # 降级：调度器不可用时退回本地线程池，保证审查能力不中断
         with ThreadPoolExecutor(max_workers=3, thread_name_prefix="audit") as _pool:
             _f_tool = _pool.submit(_tool_channel, self_inspector)

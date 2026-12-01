@@ -149,7 +149,8 @@ class ChannelQuotaMonitor:
         _c = self._cfg()
         try:
             _configured = {str(x) for x in (getattr(_c, "FORCE_ENABLE_CHANNELS", []) or [])}
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/llm/ChannelQuotaMonitor.py::_force_enabled.152", level="debug")
             _configured = set()
 
         # 无论配置是否为空，都清理不在配置中的渠道的时间戳
@@ -164,7 +165,8 @@ class ChannelQuotaMonitor:
         # 读取TTL配置（默认0=永久有效）
         try:
             _ttl_hours = float(getattr(_c, "FORCE_ENABLE_TTL_HOURS", 0) or 0)
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/llm/ChannelQuotaMonitor.py::_force_enabled.167", level="debug")
             _ttl_hours = 0.0
 
         if _ttl_hours <= 0:
@@ -507,7 +509,8 @@ class ChannelQuotaMonitor:
         try:
             _pool = [str(_x.get("name")) for _x in
                      ((_c.REMOTE_API_CHANNELS or {}).get("default_channels") or [])]
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/llm/ChannelQuotaMonitor.py::get_stats.510", level="debug")
             _pool = list(self._usage.keys())
         _out = {}
         for _n in _pool:
@@ -576,7 +579,8 @@ class ChannelQuotaMonitor:
             _channels = ((_c.REMOTE_API_CHANNELS or {}).get("default_channels") or [])
             return {str(_x.get("name")) for _x in _channels
                     if isinstance(_x, dict) and _x.get("name")}
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/llm/ChannelQuotaMonitor.py::_active_channel_names.579", level="debug")
             return set()
 
     def save(self, force: bool = False) -> bool:

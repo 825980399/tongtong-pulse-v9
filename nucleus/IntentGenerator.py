@@ -105,7 +105,8 @@ class IntentGenerator:
                 _top = _dominant[0]
                 _value_sig = {"value": _top.get("value", "探索"),
                               "strength": float(_top.get("strength", 0.5))}
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/IntentGenerator.py::generate.108", level="debug")
             _value_sig = None
 
         # --- 信号2：体验动机 ---
@@ -120,7 +121,8 @@ class IntentGenerator:
                 if _top_motiv:
                     _exp_sig = {"motivation": _top_motiv[0][0][:40],
                                 "count": _top_motiv[0][1]}
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/IntentGenerator.py::generate.123", level="debug")
             _exp_sig = None
 
         # --- 信号3：状态 ---
@@ -131,7 +133,8 @@ class IntentGenerator:
                 _v = _state.get(k)
                 if _v is not None:
                     _state_sig[k] = float(_v)
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/IntentGenerator.py::generate.134", level="debug")
             _state_sig = {}
 
         # --- 综合 ---

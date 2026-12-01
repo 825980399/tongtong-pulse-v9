@@ -302,7 +302,8 @@ class InsightBoard:
         """
         try:
             _conf = float(entry.get("confidence", 0.5) or 0.5)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as _e174:
+            silent_exc(_e174, where="nucleus/InsightBoard.py::_m290_score_entry.305", level="debug")
             _conf = 0.5
         _conf = max(0.0, min(1.0, _conf))
         _kw = entry.get("keywords") or []
@@ -314,7 +315,8 @@ class InsightBoard:
         #   避免把「短但新颖」的洞察打残。真正的新颖度由后续批接 VectorEncoder 覆盖。
         try:
             _len = len(str(entry.get("content", "") or ""))
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/InsightBoard.py::_m290_score_entry.317", level="debug")
             _len = 0
         if novelty is not None:
             # ★第301批 刀2：调用方传入的真实 novelty（VectorEncoder 余弦距离），优先采用
@@ -330,7 +332,8 @@ class InsightBoard:
         try:
             import config as _cfg
             return max(1, int(getattr(_cfg, "INSIGHT_TOP_N_DUMP", 5) or 5))
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/InsightBoard.py::_m290_top_n.333", level="debug")
             return 5
 
     def _m301_dispatch_hypotheses(self, kept: list[dict[str, Any]]) -> int:
@@ -344,7 +347,8 @@ class InsightBoard:
         try:
             import config as _cfg
             _min = float(getattr(_cfg, "INSIGHT_HYPOTHESIS_MIN_SCORE", 0.5) or 0.5)
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/InsightBoard.py::_m301_dispatch_hypotheses.347", level="debug")
             _min = 0.5
         _sent = 0
         try:

@@ -257,6 +257,7 @@ class EvolutionLoop(SilentLogMixin):
                 }
             }
         except Exception as e:
+            silent_exc(e, where="nucleus/evolution/EvolutionLoop.py::discover_code_issues.259", level="debug")
             return {"issues": [], "summary": {"total": 0, "error": str(e)}}
 
     # ★T3修复（N1/P1）：问题字段契约归一化。
@@ -922,6 +923,7 @@ class EvolutionLoop(SilentLogMixin):
                 if _test.get("passed") and _patch.get("status") == "approved":
                     _approved.append(_patch)
             except Exception as _e:
+                silent_exc(_e, where="nucleus/evolution/EvolutionLoop.py::run_full_loop.924", level="debug")
                 _detail["error"] = str(_e)
 
             _details.append(_detail)
@@ -1021,6 +1023,7 @@ class EvolutionLoop(SilentLogMixin):
                     _verification["status"] = "scheduled"
                     _verification["note"] = "框架重启后将自动进行健康度比较"
             except Exception as _je:
+                silent_exc(_je, where="nucleus/evolution/EvolutionLoop.py::_verify_runtime_effect.1023", level="debug")
                 _verification["status"] = "scheduled"
                 _verification["note"] = f"健康度比较将在框架重启后执行: {_je}"
 
@@ -1031,6 +1034,7 @@ class EvolutionLoop(SilentLogMixin):
                 _verification["rollback_reason"] = f"健康度下降{abs(_verification['health_delta'])}分，建议回滚"
 
         except Exception as e:
+            silent_exc(e, where="nucleus/evolution/EvolutionLoop.py::_verify_runtime_effect.1033", level="debug")
             _verification["status"] = "error"
             _verification["error"] = str(e)
 

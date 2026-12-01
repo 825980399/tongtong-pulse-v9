@@ -75,7 +75,8 @@ def _cfg_int(name: str, default: int) -> int:
         import config
         _v = int(getattr(config, name, default))
         return _v if _v > 0 else default
-    except Exception:
+    except Exception as _e174:
+        silent_exc(_e174, where="nucleus/llm/model_self_updater.py::_cfg_int.78", level="debug")
         return default
 
 
@@ -84,7 +85,8 @@ def _cfg_float(name: str, default: float) -> float:
         import config
         _v = float(getattr(config, name, default))
         return _v if _v > 0 else default
-    except Exception:
+    except Exception as _e174:
+        silent_exc(_e174, where="nucleus/llm/model_self_updater.py::_cfg_float.87", level="debug")
         return default
 
 
@@ -228,7 +230,8 @@ class ModelSelfUpdater:
         _parts = (_v.split(".") + ["0", "0", "0"])[:3]
         try:
             _a, _b, _c = (int(x) for x in _parts)
-        except ValueError:
+        except ValueError as _e174:
+            silent_exc(_e174, where="nucleus/llm/model_self_updater.py::_bump.231", level="debug")
             _a, _b, _c = 1, 0, 0
         if level == "major":
             _a, _b, _c = _a + 1, 0, 0
@@ -246,6 +249,7 @@ class ModelSelfUpdater:
             try:
                 _probe = self._data_probe() or {}
             except Exception as _e:
+                silent_exc(_e, where="nucleus/llm/model_self_updater.py::check_for_updates.248", level="debug")
                 _probe = {"error": "{}: {}".format(type(_e).__name__, _e)}
         _new_samples = int(_probe.get("new_samples") or 0)
         _new_feedback = int(_probe.get("new_feedback") or 0)

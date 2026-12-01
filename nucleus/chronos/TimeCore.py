@@ -116,7 +116,8 @@ class TimeCore:
         try:
             from nucleus.logger import get_organ_logger
             self._logger = get_organ_logger("时间中枢")
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/chronos/TimeCore.py::__init__.119", level="debug")
             self._logger = None
         # 若开启主动调度，初始化托管任务（last_run 错峰，对齐 PulseHeart._jitter）
         if self._active_schedule_enabled:
@@ -324,17 +325,20 @@ class TimeCore:
         self._tick_count += 1
         try:
             wall = self._clock.now_readable()
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/chronos/TimeCore.py::_build_payload.327", level="debug")
             wall = time.strftime("%Y-%m-%d %H:%M:%S")
         try:
             uptime = self._clock.get_uptime_seconds()
             uptime_display = self._clock.get_uptime_display()
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/chronos/TimeCore.py::_build_payload.332", level="debug")
             uptime = time.time() - getattr(self, "_start_monotonic", time.time())
             uptime_display = f"{uptime:.1f}s"
         try:
             epoch_ns = self._clock.get_epoch_ns()
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/chronos/TimeCore.py::_build_payload.337", level="debug")
             epoch_ns = time.time_ns()
         return {
             "tick_count": self._tick_count,

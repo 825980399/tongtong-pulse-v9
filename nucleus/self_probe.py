@@ -79,7 +79,8 @@ class AutonomousProbeOrchestrator(SilentLogMixin):
             self._time_budget = _cfg.get("time_budget_seconds", self._time_budget)
             self._diminishing_stop = _cfg.get("diminishing_stop", self._diminishing_stop)
             self._enabled = _cfg.get("enabled", True)
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/self_probe.py::_load_config.82", level="debug")
             self._enabled = True
 
     def _get_organs(self) -> dict[str, Any]:
@@ -88,7 +89,8 @@ class AutonomousProbeOrchestrator(SilentLogMixin):
             try:
                 from nucleus.self_inspector import get_self_inspector
                 self._organ_cache = get_self_inspector().scan_all_organs()
-            except Exception:
+            except Exception as _e174:
+                silent_exc(_e174, where="nucleus/self_probe.py::_get_organs.91", level="debug")
                 self._organ_cache = {}
         return self._organ_cache or {}
 
@@ -156,7 +158,8 @@ class AutonomousProbeOrchestrator(SilentLogMixin):
                         _mod = self._extract_module(_line)
                         if _mod:
                             _warn_count[_mod] += 1
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/self_probe.py::_signal_from_logs.159", level="debug")
             return _result
         for _mod, _n in _err_count.most_common(8):
             # ERROR 权重 3.0，WARNING 权重 1.0

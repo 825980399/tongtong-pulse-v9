@@ -94,7 +94,8 @@ class PulseNarrativeSelf(BasePulseOrgan):
             cfg = getattr(config, 'NARRATIVE_CONFIG', {})
             self._report_interval = cfg.get("report_interval_beats", 20)
             self._max_reports = cfg.get("max_reports", 10)
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="organs/identity/PulseNarrativeSelf.py::_load_narrative_config.97", level="debug")
             self._report_interval = 20
             self._max_reports = 10
     # ========== 框架注入接口 ==========
@@ -1297,11 +1298,13 @@ class PulseNarrativeSelf(BasePulseOrgan):
             _themes = []
             try:
                 _themes = list(self._extract_recent_themes())[:3]
-            except Exception:
+            except Exception as _e174:
+                silent_exc(_e174, where="organs/identity/PulseNarrativeSelf.py::get_life_lessons.1300", level="debug")
                 _themes = []
             _lesson = self._distill_life_lesson(_events, _values_changed, _themes)
             return [str(_lesson)] if _lesson else []
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="organs/identity/PulseNarrativeSelf.py::get_life_lessons.1304", level="debug")
             return []
 
     def get_behavior_guidance(self, event_type: str = "general") -> dict[str, Any] | None:
@@ -1324,13 +1327,15 @@ class PulseNarrativeSelf(BasePulseOrgan):
             _themes = []
             try:
                 _themes = list(self._extract_recent_themes())[:3]
-            except Exception:
+            except Exception as _e174:
+                silent_exc(_e174, where="organs/identity/PulseNarrativeSelf.py::get_narrative_clues.1327", level="debug")
                 _themes = []
             _lesson = (self.get_life_lessons(limit=1) or [None])[0]
             _clue = self._weave_narrative_thread(_events, _values_changed,
                                                  _themes, _lesson)
             return [str(_clue)] if _clue else []
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="organs/identity/PulseNarrativeSelf.py::get_narrative_clues.1333", level="debug")
             return []
 
 

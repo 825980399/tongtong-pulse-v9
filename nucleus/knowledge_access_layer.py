@@ -60,7 +60,8 @@ def _cfg_int(name: str, default: int) -> int:
     try:
         import config
         return int(getattr(config, name, default) or default)
-    except Exception:
+    except Exception as _e174:
+        silent_exc(_e174, where="nucleus/knowledge_access_layer.py::_cfg_int.63", level="debug")
         return default
 
 
@@ -68,7 +69,8 @@ def _cfg_str(name: str, default: str) -> str:
     try:
         import config
         return str(getattr(config, name, default) or default)
-    except Exception:
+    except Exception as _e174:
+        silent_exc(_e174, where="nucleus/knowledge_access_layer.py::_cfg_str.71", level="debug")
         return default
 
 
@@ -519,7 +521,8 @@ class KnowledgeAccessLayer:
             try:
                 if self.neo4j_read_enabled():
                     _store = _pool._m71_neo4j_store()
-            except Exception:
+            except Exception as _e174:
+                silent_exc(_e174, where="nucleus/knowledge_access_layer.py::query_multi_hop.522", level="debug")
                 _store = None
         if _store is not None and _store.is_available() and hasattr(_store, "query_multi_hop"):
             try:
@@ -530,7 +533,8 @@ class KnowledgeAccessLayer:
             return [str(x[0].node_id) if hasattr(x[0], "node_id") else str(x[0])
                     for x in self.get_linked_nodes(node_id, max_depth=int(max_depth or 2))
                     if x]
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/knowledge_access_layer.py::query_multi_hop.533", level="debug")
             return []
 
     def query_common_neighbors(self, node_id_1: str, node_id_2: str) -> list[str]:
@@ -543,7 +547,8 @@ class KnowledgeAccessLayer:
             try:
                 if self.neo4j_read_enabled():
                     _store = _pool._m71_neo4j_store()
-            except Exception:
+            except Exception as _e174:
+                silent_exc(_e174, where="nucleus/knowledge_access_layer.py::query_common_neighbors.546", level="debug")
                 _store = None
         if _store is not None and _store.is_available() and hasattr(_store, "query_common_neighbors"):
             try:

@@ -50,7 +50,8 @@ def _m286_retain_dated(dir_path: str, prefix: str, keep: int = 7) -> int:
             try:
                 os.remove(os.path.join(dir_path, _old))
                 _removed += 1
-            except OSError:
+            except OSError as _e174:
+                silent_exc(_e174, where="nucleus/self_awareness/DailyScheduler.py::_m286_retain_dated.53", level="debug")
                 pass
     except OSError:
         pass
@@ -149,7 +150,8 @@ def schedule_hour() -> int:
     """每日触发时刻（时，0-23）。越界自动收敛到合法区间。"""
     try:
         _v = int(_cfg("SELF_AWARENESS_SCHEDULE_HOUR", 3))
-    except Exception:
+    except Exception as _e174:
+        silent_exc(_e174, where="nucleus/self_awareness/DailyScheduler.py::schedule_hour.152", level="debug")
         _v = 3
     return min(max(_v, 0), 23)
 
@@ -158,7 +160,8 @@ def schedule_minute() -> int:
     """每日触发时刻（分，0-59）。越界自动收敛到合法区间。"""
     try:
         _v = int(_cfg("SELF_AWARENESS_SCHEDULE_MINUTE", 0))
-    except Exception:
+    except Exception as _e174:
+        silent_exc(_e174, where="nucleus/self_awareness/DailyScheduler.py::schedule_minute.161", level="debug")
         _v = 0
     return min(max(_v, 0), 59)
 
@@ -225,7 +228,8 @@ class SelfAwarenessDailyScheduler:
         try:
             _v = float(_cfg("SELF_AWARENESS_SCHEDULE_CHECK_INTERVAL_SEC",
                             DEFAULT_CHECK_INTERVAL_SEC))
-        except Exception:
+        except Exception as _e174:
+            silent_exc(_e174, where="nucleus/self_awareness/DailyScheduler.py::check_interval.228", level="debug")
             _v = DEFAULT_CHECK_INTERVAL_SEC
         return _v if _v > 0 else DEFAULT_CHECK_INTERVAL_SEC
 

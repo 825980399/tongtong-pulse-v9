@@ -233,6 +233,7 @@ def get_capability(force: bool = False) -> dict[str, Any]:
             cap["has_gpu"] = bool(
                 hasattr(torch, "cuda") and torch.cuda.is_available())
         except Exception as _e:
+            silent_exc(_e, where="nucleus/device_router.py::get_capability.235", level="debug")
             cap["probe_error"] = f"torch 不可用: {type(_e).__name__}"
 
         if cap["has_gpu"]:
@@ -328,6 +329,7 @@ def should_use_gpu(op: str, n: int, dim: int,
         try:
             _g, _c = estimate(op, int(n), int(dim), resident=resident)
         except Exception as _e:
+            silent_exc(_e, where="nucleus/device_router.py::should_use_gpu.330", level="debug")
             _STATE["cpu_chosen"] += 1
             _STATE["last_error"] = f"估算失败: {_e}"
             return False, "成本估算失败，保守走 CPU", 0.0, 0.0
@@ -416,6 +418,7 @@ def describe_breakeven(op: str = "vector_search",
             "cpu_gflops": round(_cap.get("cpu_flops", 0) / 1e9, 1),
         }
     except Exception as _e:
+        silent_exc(_e, where="nucleus/device_router.py::describe_breakeven.418", level="debug")
         return {"has_gpu": False, "error": str(_e)}
 
 
