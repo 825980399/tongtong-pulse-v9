@@ -1644,19 +1644,32 @@ class PulseNodePool(SilentLogMixin):
         return nodes
 
     def _m187_cold_index_ids(self) -> list:
-        """★493.187D：读 data/knowledge/cold.index.json 的 node_id 列表（失败返回 []）。"""
+        """★493.187D：读 data/knowledge/cold.index.json 的 node_id 列表（失败返回 []）。
+
+        ★493.190A：与**内存索引**（`_cold_index`）取并集 —— 文件持久化有 2s 节流，
+        驱逐风暴期间文件可能落后一截；只用文件会把「刚驱逐、尚未落文件」的 id 漏掉。
+        """
+        _ids = []
         try:
             import json as _json187
             _p = os.path.join(os.path.dirname((self._cold_dir or "").rstrip("/\\")) or ".",
                               "cold.index.json")
-            if not os.path.isfile(_p):
-                return []
-            with open(_p, encoding="utf-8") as _f187:
-                _d187 = _json187.load(_f187)
-            return list(_d187) if isinstance(_d187, dict) else []
+            if os.path.isfile(_p):
+                with open(_p, encoding="utf-8") as _f187:
+                    _d187 = _json187.load(_f187)
+                if isinstance(_d187, dict):
+                    _ids = list(_d187)
         except Exception as _e187:
             silent_exc(_e187, where="PulseNodePool._m187_cold_index_ids", level="debug")
-            return []
+        try:
+            if self._cold_index:
+                _mem_idx = list(self._cold_index)
+                if _mem_idx:
+                    _seen = set(_ids)
+                    _ids.extend([i for i in _mem_idx if i not in _seen])
+        except Exception as _e188:
+            silent_exc(_e188, where="PulseNodePool._m187_cold_index_ids[mem]", level="debug")
+        return _ids
 
     def get_all_including_evicted(self) -> list[PulseNode]:
         """★阶段B'：返回逻辑全量节点（内存节点 + 磁盘冷存兜底）。
@@ -1668,6 +1681,11 @@ class PulseNodePool(SilentLogMixin):
         ★493.187D：`_cold_evicted` 会被 get_node(consume=True) 消耗空 ⇒ 改用
         cold.index.json 与内存集合的差集兜底，避免保存只看到内存节点。
         """
+        # ★493.190B：一次保存内的复用视图（save_l1 / sidecar / 计数对账 不再重复冷召回）
+        _sv190 = getattr(self, "_m190_save_view", None)
+        if _sv190 is not None and (time.time() - float(
+                getattr(self, "_m190_save_view_ts", 0.0) or 0.0)) < 10.0:
+            return _sv190
         _mem = self._m70_batch_materialize(self.get_all())  # ★第81批补 T3：批量回填 blanked 节点
         if not self._cold_storage_enabled:
             return _mem
@@ -1676,8 +1694,17 @@ class PulseNodePool(SilentLogMixin):
         #   否则空壳占住 id、冷存实体永远进不来（首存少 742 条 L1 的根因）。
         _index_ids = self._m187_cold_index_ids()
         if _index_ids:
+            # ★493.190A：先把冷写缓冲落盘，确保「已驱逐但还在 buffer」的行可召回
+            try:
+                self.flush_cold_buffer()
+            except Exception as _fl189:
+                silent_exc(_fl189, where="PulseNodePool.get_all_including_evicted[190A flush]", level="debug")
+            _mem_n0 = len(_mem)
+            _blank_n = sum(1 for n in _mem if getattr(n, "_m70_blanked", False))
+            # ★493.190A-1：blanked **或 value 为空** 的空壳一律把 id 让给冷存召回
             _mem_ids = {getattr(n, "node_id", "") for n in _mem
-                        if not getattr(n, "_m70_blanked", False)}
+                        if not getattr(n, "_m70_blanked", False)
+                        and str(getattr(n, "value", "") or "").strip()}
             _extra = [i for i in _index_ids if i not in _mem_ids]
             if _extra:
                 _extra_nodes = self.recall_cold_nodes_batch(_extra, consume=False)
@@ -1698,6 +1725,13 @@ class PulseNodePool(SilentLogMixin):
                     _mem = [n for n in _mem
                             if not (getattr(n, "_m70_blanked", False)
                                     and getattr(n, "node_id", "") in _got)]
+                # ★493.190A：差集诊断（一次性，停框首验 grep）
+                _module_logger.warning(
+                    "[493.190A] 差集诊断 mem=%d blanked=%d index=%d extra=%d "
+                    "recalled=%d missed=%d evicted=%d buf=%d",
+                    _mem_n0, _blank_n, len(_index_ids), len(_extra),
+                    len(_extra_nodes), len(_missed),
+                    len(self._cold_evicted), len(getattr(self, "_cold_write_buffer", []) or []))
                 return _mem + _extra_nodes
             return _mem
         if not self._cold_evicted:

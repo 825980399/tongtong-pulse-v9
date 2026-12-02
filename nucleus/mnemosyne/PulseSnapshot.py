@@ -418,6 +418,11 @@ class PulseSnapshot:
         """★P1修复：save() 的实际逻辑（已持有 self._lock，避免重入死锁的扁平化实现）。"""
         start_time = time.time()
 
+        # ★493.190B：每次保存重新取视图（清掉上一轮的复用缓存）
+        try:
+            self.node_pool._m190_save_view = None
+        except Exception as _c190:
+            silent_exc(_c190, where="PulseSnapshot._save_locked[190B]", level="debug")
         all_nodes = self.node_pool.get_all_including_evicted()
         # 跳过临时节点
         saved_nodes = [n for n in all_nodes if not getattr(n, 'ephemeral', False)]
@@ -428,6 +433,20 @@ class PulseSnapshot:
                       f"保存快照时有效节点数为 0（总节点 {len(all_nodes)} 个，"
                       f"可能全部为 ephemeral 或节点池为空）—— 不阻断保存，请留意")
 
+        # ★493.190B：把本次保存视图挂在池上，save_l1/sidecar/对账 复用（TTL 10s）
+        try:
+            self.node_pool._m190_save_view = saved_nodes
+            self.node_pool._m190_save_view_ts = time.time()
+        except Exception as _v190:
+            silent_exc(_v190, where="PulseSnapshot._save_locked[190B view]", level="debug")
+        # ★493.190A：保存视图诊断（停框首验 grep：与首存缺口对照）
+        try:
+            _l1_n190 = sum(1 for _n in saved_nodes
+                           if str(getattr(_n, "evol_level", "")) == "L1")
+            self._log(LogLevel.WARNING,
+                      f"[493.190A] 保存视图 L1={_l1_n190} 总={len(saved_nodes)}")
+        except Exception as _e190:
+            silent_exc(_e190, where="PulseSnapshot._save_locked[190A]", level="debug")
         # ★493.189C：把「获取节点（含冷召回/物化）」计入保存耗时
         self._m189_get_sec = time.time() - start_time
         # 计算当前节点列表的校验和
@@ -1291,7 +1310,7 @@ class PulseSnapshot:
         if _parquet_enabled:
             _t_pq0 = time.time()
             try:
-                _parquet_ok = bool(self.save_parquet())
+                _parquet_ok = bool(self.save_parquet(nodes=saved_nodes))
             except Exception as _e:
                 _parquet_ok = False
                 self._log(LogLevel.WARNING,
@@ -3608,17 +3627,19 @@ class PulseSnapshot:
                 return []
         return list(value or [])
 
-    def save_parquet(self) -> bool:
+    def save_parquet(self, nodes: list | None = None) -> bool:
         """★阶段A：用 pyarrow 写 Parquet 列式快照（按 evol_level 分区）。
 
         与 save() 并存；不修改内存三层池，只替换落盘格式。
         失败时返回 False（调用方决定是否回退 JSON）。
+        ★493.190B：可选 `nodes` —— 调用方已取到的节点快照，避免保存路径二次冷召回；
+        `nodes=None` 时行为与旧版完全一致。
         """
         # ★P1修复：并发写竞态加锁（RLock 可重入，save() 内部调用时不会死锁）
         with self._lock:
-            return self._save_parquet_locked()
+            return self._save_parquet_locked(nodes=nodes)
 
-    def _save_parquet_locked(self) -> bool:
+    def _save_parquet_locked(self, nodes: list | None = None) -> bool:
         """save_parquet() 的实际逻辑（已持有 self._lock）。"""
         _t_pq1890 = time.time()
         if self.node_pool is None:
@@ -3631,31 +3652,48 @@ class PulseSnapshot:
             return False
 
         try:
-            _all = self.node_pool.get_all_including_evicted()
+            if nodes is not None:
+                # ★493.190B：复用 save() 已取到的节点，跳过二次冷召回
+                _all = list(nodes)
+            else:
+                _all = self.node_pool.get_all_including_evicted()
             _saved = [n for n in _all if not getattr(n, 'ephemeral', False)]
-            _rows = self._nodes_to_parquet_columns(_saved)
+            # ★493.190C：按 4000 行分批构建 table，避免一次性 16k×38 列对象堆积
+            _CHUNK190 = 4000
+            _rows = []
+            _tabs190 = []
+            _schema_warned = False
+            for _i190 in range(0, len(_saved), _CHUNK190):
+                _chunk190 = self._nodes_to_parquet_columns(_saved[_i190:_i190 + _CHUNK190])
+                if not _chunk190:
+                    continue
+                _rows.extend(_chunk190)
+                try:
+                    _tabs190.append(table_from_rows(_chunk190))
+                except Exception as _schema_e:
+                    # ★3.1：struct/非struct 混合兜底（逐批同样处理）
+                    if not _schema_warned:
+                        self._log(LogLevel.WARNING,
+                                  f"Parquet schema 推断失败，复杂列退化为JSON字符串列重试: {_schema_e}")
+                        _schema_warned = True
+                    _bad_cols = ("semantic_relations", "verification_history")
+                    for _r in _chunk190:
+                        for _c in _bad_cols:
+                            _v = _r.get(_c)
+                            if not isinstance(_v, str):
+                                _r[_c] = json.dumps(_v if isinstance(_v, list) else [_v],
+                                                    ensure_ascii=False, default=str)
+                    _tabs190.append(table_from_rows(_chunk190))
+                del _chunk190
             if not _rows:
                 self._log(LogLevel.INFO, "无节点，跳过 Parquet 保存")
                 return True
-            try:
-                _table = table_from_rows(_rows)
-            except Exception as _schema_e:
-                # ★3.1（2026-09-08 第八批）：struct/非struct 混合兜底。
-                #   semantic_relations / verification_history 为 list<struct> 原生列，
-                #   个别节点字段是 dict 或元素类型混杂时 pyarrow 推断 schema 失败
-                #   （"cannot mix struct and non-struct"）。此时把这两个复杂列
-                #   json.dumps 成字符串列重试（加载端 _parquet_row_to_dict 旧格式兼容，
-                #   读回时 json.loads 还原）——数据零丢失，只是这两列退回字符串编码。
-                self._log(LogLevel.WARNING,
-                          f"Parquet schema 推断失败，复杂列退化为JSON字符串列重试: {_schema_e}")
-                _bad_cols = ("semantic_relations", "verification_history")
-                for _r in _rows:
-                    for _c in _bad_cols:
-                        _v = _r.get(_c)
-                        if not isinstance(_v, str):
-                            _r[_c] = json.dumps(_v if isinstance(_v, list) else [_v],
-                                                ensure_ascii=False, default=str)
-                _table = table_from_rows(_rows)
+            if len(_tabs190) == 1:
+                _table = _tabs190[0]
+            else:
+                import pyarrow as _pa190
+                _table = _pa190.concat_tables(_tabs190)
+            del _tabs190
             # ★第81批 T1-⑤：写 schema 版本/分层计数/checksum 元数据（回退 JSON 的判据来源）
             _lv_counts = {"L1": 0, "L2": 0, "L3": 0}
             for _r in _rows:
