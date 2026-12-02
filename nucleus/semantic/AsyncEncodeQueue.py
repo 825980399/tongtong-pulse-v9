@@ -146,9 +146,14 @@ class AsyncEncodeQueue:
                 self._q.put_nowait((nid, text))
             except queue.Full:
                 self._stats["rejected_full"] += 1
-                _logger.warning(
-                    f"[编码队列] 队列已满（{self._q.maxsize}），丢弃任务 {nid[:16]}；"
-                    f"该节点将保持关键词通道")
+                # ★493.194A：队列持续满时不再逐条刷 WARNING，按 20 条聚合一次
+                _cnt194 = int(getattr(self, "_m194_drop_cnt", 0) or 0) + 1
+                self._m194_drop_cnt = _cnt194
+                if _cnt194 % 20 == 1:
+                    _logger.warning(
+                        f"[编码队列] 队列已满（{self._q.maxsize}），累计丢弃={_cnt194} "
+                        f"最近任务={nid[:16]}；该节点将保持关键词通道"
+                        f"（此后每 20 条汇总一次）")
                 return False
             self._queued_ids.add(nid)
             self._stats["submitted"] += 1
@@ -327,6 +332,7 @@ class AsyncEncodeQueue:
             "pending": self.pending_count(),
             "inflight": len(self._queued_ids),
             "running": bool(self._thread and self._thread.is_alive()),
+            "dropped_total": int(getattr(self, "_m194_drop_cnt", 0) or 0),
         }
 
 

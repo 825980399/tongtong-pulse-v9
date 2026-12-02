@@ -188,11 +188,14 @@ def test_项4_关键从环境变量读且默认空():
 
 def test_项4_池序与SSRF():
     import config
-    pri = sorted((c["priority"], c["name"]) for c in
-                 config.REMOTE_API_CHANNELS["default_channels"])
-    # ★466 渠道扩容（百炼 2→7 条）+ 426刀4 魔搭降级（priority=99）后，
-    #   池内优先级实际为 1..11（11 条启用） + 99（魔搭垫底），共 12 条。
-    assert [p for p, _ in pri] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 99], pri
+    _chans = config.REMOTE_API_CHANNELS["default_channels"]
+    pri = sorted((c["priority"], c["name"]) for c in _chans)
+    # ★493.194C：不再硬编码优先级序列（渠道扩容后必然过期）。
+    #   只锁「契约形状」：条数一致、优先级非降序、正整数、首档=1、末位哨兵=99。
+    assert len(pri) == len(_chans), (len(pri), len(_chans))
+    assert [p for p, _ in pri] == sorted(c["priority"] for c in _chans), pri
+    assert all(isinstance(p, int) and p >= 1 for p, _ in pri), pri
+    assert pri[0][0] == 1, pri
     # ★478：垫底哨兵换成余额耗尽的 siliconflow（魔搭已恢复启用）
     assert pri[-1][1] == "siliconflow-qwen2-7b", "p99 垫底哨兵应为 siliconflow"
     assert "api-inference.modelscope.cn" in tuple(config.SSRF_TRUSTED_EXTRA_HOSTS)

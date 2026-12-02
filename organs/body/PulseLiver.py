@@ -2370,8 +2370,13 @@ class PulseLiver(BasePulseOrgan):
         _l3 = _evol.get("L3", 0)
         if _total > 0:
             _density = round((_l2 + _l3) / _total * 100, 1)
+            # ★493.194B：`total_nodes` 只算内存（hot/warm/cold），不含冷存 L1。
+            #   补 `冷存=` 与「含冷存共 N」两处字段，与 parquet 行数口径对齐；
+            #   `总` 本身保持内存口径（改成 count() 会让 evol_distribution 失真）。
+            _cold_n = len(getattr(getattr(self, "node_pool", None), "_cold_evicted", set()) or ())
             self._log(LogLevel.INFO,
-                     f"知识健康度: 总{_total}节点 L1={_l1} L2={_l2} L3={_l3} "
+                     f"知识健康度: 总{_total}节点(内存口径，含冷存共 {_total + _cold_n}) "
+                     f"L1={_l1} L2={_l2} L3={_l3} 冷存={_cold_n} "
                      f"密度={_density}% (L2+L3占比)")
         # ===== 知识健康度汇总结束 =====
 
