@@ -3659,41 +3659,40 @@ class PulseSnapshot:
                 _all = self.node_pool.get_all_including_evicted()
             _saved = [n for n in _all if not getattr(n, 'ephemeral', False)]
             # ★493.190C：按 4000 行分批构建 table，避免一次性 16k×38 列对象堆积
+            # ★493.191：schema 兜底改为「整表统一」—— 任一批 table_from_rows 失败，
+            #   全部批统一降级 JSON 后重建；否则 concat_tables 会因混批 schema 抛
+            #   "Schema at index 1 was different"（190 实机两次 parquet 写盘失败根因）
             _CHUNK190 = 4000
-            _rows = []
-            _tabs190 = []
-            _schema_warned = False
+            _chunks190 = []
             for _i190 in range(0, len(_saved), _CHUNK190):
                 _chunk190 = self._nodes_to_parquet_columns(_saved[_i190:_i190 + _CHUNK190])
-                if not _chunk190:
-                    continue
-                _rows.extend(_chunk190)
-                try:
-                    _tabs190.append(table_from_rows(_chunk190))
-                except Exception as _schema_e:
-                    # ★3.1：struct/非struct 混合兜底（逐批同样处理）
-                    if not _schema_warned:
-                        self._log(LogLevel.WARNING,
-                                  f"Parquet schema 推断失败，复杂列退化为JSON字符串列重试: {_schema_e}")
-                        _schema_warned = True
-                    _bad_cols = ("semantic_relations", "verification_history")
-                    for _r in _chunk190:
-                        for _c in _bad_cols:
-                            _v = _r.get(_c)
-                            if not isinstance(_v, str):
-                                _r[_c] = json.dumps(_v if isinstance(_v, list) else [_v],
-                                                    ensure_ascii=False, default=str)
-                    _tabs190.append(table_from_rows(_chunk190))
+                if _chunk190:
+                    _chunks190.append(_chunk190)
                 del _chunk190
+            _rows = [row for _c190 in _chunks190 for row in _c190]
             if not _rows:
                 self._log(LogLevel.INFO, "无节点，跳过 Parquet 保存")
                 return True
+            try:
+                _tabs190 = [table_from_rows(_c190) for _c190 in _chunks190]
+            except Exception as _schema_e:
+                # ★3.1：struct/非struct 混合兜底（整表统一降级，保证各批 schema 一致）
+                self._log(LogLevel.WARNING,
+                          f"Parquet schema 推断失败，复杂列退化为JSON字符串列重试: {_schema_e}")
+                _bad_cols = ("semantic_relations", "verification_history")
+                for _r in _rows:
+                    for _c in _bad_cols:
+                        _v = _r.get(_c)
+                        if not isinstance(_v, str):
+                            _r[_c] = json.dumps(_v if isinstance(_v, list) else [_v],
+                                                ensure_ascii=False, default=str)
+                _tabs190 = [table_from_rows(_c190) for _c190 in _chunks190]
             if len(_tabs190) == 1:
                 _table = _tabs190[0]
             else:
                 import pyarrow as _pa190
                 _table = _pa190.concat_tables(_tabs190)
-            del _tabs190
+            del _tabs190, _chunks190
             # ★第81批 T1-⑤：写 schema 版本/分层计数/checksum 元数据（回退 JSON 的判据来源）
             _lv_counts = {"L1": 0, "L2": 0, "L3": 0}
             for _r in _rows:
