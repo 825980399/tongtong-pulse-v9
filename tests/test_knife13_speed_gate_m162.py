@@ -17,13 +17,22 @@
   ⇒ 归档只能记「取数丢失（U）」。**任何批量跑本文件的分片器，单项超时须 ≥120s**。
 """
 import os
+import shutil
 import subprocess
 
 import pytest
 
-ROOT = subprocess.check_output(
-    ["git", "rev-parse", "--show-toplevel"], text=True
-).strip()
+# ★493.188验收补：collect 期不依赖 PATH 里有 git。
+#   根因实测 12-02：pre-commit hook 由 sh（MSYS）执行，其 PATH 不含 Windows Git cmd，
+#   本文件模块级 `subprocess.check_output(["git", ...])` 会在 pytest collect 期抛
+#   FileNotFoundError[WinError 2]，导致全量 collect 门禁 FAIL（与业务改动无关）。
+_GIT = shutil.which("git")
+if _GIT:
+    ROOT = subprocess.check_output(
+        [_GIT, "rev-parse", "--show-toplevel"], text=True
+    ).strip()
+else:
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOOK = os.path.join(ROOT, ".git", "hooks", "pre-commit")
 
 DOCS_PROBE = os.path.join(ROOT, "docs", "_probe_docs_m162.md")

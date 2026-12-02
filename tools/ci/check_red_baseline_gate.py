@@ -25,6 +25,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -33,6 +34,25 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(SCRIPT_DIR))  # tools/ci -> tools
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 from nucleus._silent_except import silent_exc  # 静默异常走 CI 门禁认可通道
+
+def _git_exe() -> str:
+    """★493.188验收补：git 可执行路径兜底。
+
+    根因实测 12-02：pre-commit 由 sh（MSYS）执行，其 PATH（`/usr/bin:…`）不含 Windows
+    Git cmd，Python 的 `shutil.which("git")` 找不到 ⇒ compute_affected_test_files 的
+    `subprocess.check_output(["git", …])` 抛 FileNotFoundError ⇒ 增量门 fail-safe 升级
+    全量 ⇒ 撞陈旧 collect 基线（7,853 vs 13,813）⇒ 提交被误阻断（与业务改动无关）。
+    """
+    _g = shutil.which("git")
+    if _g:
+        return _g
+    for _p in (r"C:\Program Files\Git\cmd\git.exe",
+               r"C:\Program Files (x86)\Git\cmd\git.exe",
+               r"C:\Program Files\Git\bin\git.exe"):
+        if os.path.exists(_p):
+            return _p
+    return "git"
+
 
 BASELINE_PATH = os.path.join(SCRIPT_DIR, "baselines", "red_baseline_156.json")
 COLLECT_TOLERANCE = 5
@@ -242,7 +262,7 @@ def compute_affected_test_files(changed_files=None):
     try:
         if changed_files is None:
             out = subprocess.check_output(
-                ["git", "diff", "--cached", "--name-only"], cwd=PROJECT_ROOT
+                [_git_exe(), "diff", "--cached", "--name-only"], cwd=PROJECT_ROOT
             ).decode("utf-8", "replace")
             changed_files = [l.strip() for l in out.splitlines() if l.strip()]
         changed_modules = set()
@@ -407,10 +427,10 @@ def slice_full(baseline, input_path=None):
 def verify_env(baseline):
     env = baseline.get("env_fingerprint", {}) or {}
     base_head = env.get("head")
-    cur_head = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=PROJECT_ROOT).decode().strip()
-    status = subprocess.check_output(["git", "status", "--short"], cwd=PROJECT_ROOT).decode("utf-8", "replace")
+    cur_head = subprocess.check_output([_git_exe(), "rev-parse", "--short", "HEAD"], cwd=PROJECT_ROOT).decode().strip()
+    status = subprocess.check_output([_git_exe(), "status", "--short"], cwd=PROJECT_ROOT).decode("utf-8", "replace")
     dirty = len([l for l in status.splitlines() if l.strip()])
-    staged = len(subprocess.check_output(["git", "diff", "--cached", "--name-only"], cwd=PROJECT_ROOT).decode().splitlines())
+    staged = len(subprocess.check_output([_git_exe(), "diff", "--cached", "--name-only"], cwd=PROJECT_ROOT).decode().splitlines())
     pyenc = os.environ.get("PYTHONIOENCODING", "<未设置>")
     print(f"[verify-env] 基线HEAD={base_head} 当前HEAD={cur_head} 工作树脏={dirty} staged={staged} PYTHONIOENCODING={pyenc}")
     rc = 0

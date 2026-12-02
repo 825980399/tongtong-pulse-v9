@@ -5006,7 +5006,7 @@ def _apply_pending_patches_and_restart(framework, defer_spawn: bool = False) -> 
             for _detail in _patch_result["details"]:
                 _icon = "✅" if _detail['status'] == 'applied' else "❌"
                 _reason = _detail.get('reason', '')
-                print(f"  {_icon} {os.path.basename(_detail['file'])}{(' - ' + _reason) if _reason else ''}")
+                _m49366_safe_print(f"  {_icon} {os.path.basename(_detail['file'])}{(' - ' + _reason) if _reason else ''}")
             # 自动重启验证（N-3①②：验证不可判定时抑制整机自重启）
             if _patch_result.get("applied", 0) > 0 and not _patch_result.get("restart_allowed", True):
                 _logger.info("[N-3①②] 已应用补丁但验证不可判定，抑制整机自重启（待人工/活体核验）")
@@ -5266,7 +5266,7 @@ def main():
     try:
         framework = PulseFramework()
     except RuntimeError as e:
-        print(f"[框架] 前置检查失败: {e}")
+        _m49366_safe_print(f"[框架] 前置检查失败: {e}")
         # ★v23.0新增：启动失败时尝试自动回退
         try:
             from nucleus.reasoning.SelfVerifier import SelfVerifier
@@ -5355,7 +5355,7 @@ def main():
                 _cmd = _buf.strip().lower()
                 _buf = ""
                 if _cmd in ("exit", "quit", "q", "退出"):
-                    print("\n[框架] 收到退出命令 ⇒ 正在优雅停机（等同 Ctrl+C）…")
+                    _m49366_safe_print("\n[框架] 收到退出命令 ⇒ 正在优雅停机（等同 Ctrl+C）…")
                     try:
                         _logger.info("[控制台] 退出命令 %r ⇒ exit_requested=True", _cmd)
                     except Exception as _e3:
@@ -5384,7 +5384,7 @@ def main():
             try:
                 threading.Thread(target=_m473_console_exit_worker,
                                  name="m473-console-exit", daemon=True).start()
-                print("[框架] 控制台输入 exit 或 quit 可优雅退出（等同 Ctrl+C）")
+                _m49366_safe_print("[框架] 控制台输入 exit 或 quit 可优雅退出（等同 Ctrl+C）")
             except Exception as _e6:
                 silent_exc(_e6, "main.py:_m473 console 启动", level="debug")
 
@@ -5992,7 +5992,7 @@ def main():
                             _no_root = os.path.dirname(os.path.abspath(__file__))
                             if _no_mod.orchestration_exit_blocked_by_patches(_no_root, True):
                                 _approved_n = _no_mod.count_approved_patches(_no_root)
-                                print(f"[夜间编排] 退出被 {_approved_n} 条 approved 补丁拦截，"
+                                _m49366_safe_print(f"[夜间编排] 退出被 {_approved_n} 条 approved 补丁拦截，"
                                       f"留痕 EXIT_BLOCKED_BY_PATCH，本轮不退出")
                                 _no_mod.write_exit_blocked_report(_approved_n, _no_root)
                                 # ★367刀1③：`continue` 跳过本拍后续段（含 night digest
@@ -6006,7 +6006,7 @@ def main():
                                 continue
                         except Exception as _pg_e:
                             silent_exc(_pg_e, "main.py:3965[刀8-patch-gate]", level="debug")
-                    print(f"[夜间编排] 检测到 shutdown_request.json（reason={_req.get('reason')}），进入优雅退出流程...")
+                    _m49366_safe_print(f"[夜间编排] 检测到 shutdown_request.json（reason={_req.get('reason')}），进入优雅退出流程...")
                     exit_requested = True
                     break
             except Exception as _sd_e:
@@ -6139,7 +6139,7 @@ def main():
                     _evo_driver = EvolutionDriver(os.path.dirname(os.path.abspath(__file__)))
                     if _evo_driver.has_apply_request():
                         _evo_driver.consume_apply_request()
-                        print("[进化] 检测到「立即应用补丁」请求，准备应用并重启验证...")
+                        _m49366_safe_print("[进化] 检测到「立即应用补丁」请求，准备应用并重启验证...")
                         # ★472刀1：与「周期 apply」同一条纪律 —— **先 apply，成功才停机**。
                         #   旧顺序先 stop 再 apply，apply 未落地就把系统留在半死态。
                         if _apply_pending_patches_and_restart(framework, defer_spawn=True):
@@ -6175,7 +6175,7 @@ def main():
         silent_exc(_se, "main.py:3646", level="debug")
     except Exception as _main_loop_e:
         # ★P3-4修复：全局异常兜底
-        print(f"[框架] [CRITICAL] 运行时异常，触发紧急保存: {_main_loop_e}")
+        _m49366_safe_print(f"[框架] [CRITICAL] 运行时异常，触发紧急保存: {_main_loop_e}")
         try:
             if framework and hasattr(framework, 'snapshot'):
                 framework._log(LogLevel.CRITICAL, f"紧急保存: 运行时异常 {_main_loop_e}")
@@ -6213,7 +6213,7 @@ def main():
             # ★P1: 停止参数补丁管理器后台线程
             if hasattr(framework, 'param_patch_manager') and framework.param_patch_manager:
                 framework.param_patch_manager.stop_auto_apply()
-                print("[框架] 参数补丁自动应用线程已停止")
+                _m49366_safe_print("[框架] 参数补丁自动应用线程已停止")
             config.stop_config_watcher()
         except Exception as _se:
             silent_exc(_se, "main.py:3686", level="debug")
@@ -6258,7 +6258,7 @@ def main():
             alive = [t for t in threading.enumerate()
                      if t != threading.main_thread() and not t.daemon]
             if alive:
-                print(f"[框架] [WARNING] 强制退出，残留 {len(alive)} 个非守护线程: "
+                _m49366_safe_print(f"[框架] [WARNING] 强制退出，残留 {len(alive)} 个非守护线程: "
                       f"{[t.name for t in alive[:5]]}")
 
         # ★FIX(进程残留): 主动清理残留子进程——sys.exit 不会自动 terminate 子进程
@@ -6331,7 +6331,7 @@ def main():
             flush_queue_logs()
         except Exception as _se:
             silent_exc(_se, "main.py:3795 flush_queue_logs", level="debug")
-        print("[框架] [INFO] 进程退出")
+        _m49366_safe_print("[框架] [INFO] 进程退出")
         # ★493.111 刀3d：正常退出取证（`os._exit` 前最后一行；atexit 不执行，见上）
         try:
             from nucleus.observability import crash_forensics as _cf111d2

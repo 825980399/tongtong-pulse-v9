@@ -14,9 +14,15 @@ from nucleus.mnemosyne.verification_learning_hub import VerificationLearningHub
 
 
 # ── 刀1：效果卡质量 veto ──────────────────────────────────────────────
+def _effect_cards():
+    """只取「效果卡」条目（同文件还混有 organ 知识条目，无 from/to 字段）。"""
+    _d = json.load(open("data/self_index/effects_cards.json", encoding="utf-8"))
+    return [c for c in _d["cards"] if isinstance(c, dict) and "from" in c and "to" in c]
+
+
 def test_q5_card_no_breathing_rhythm_misclaim():
     # Q5 错卡（PulseCortex→PulseLung）不得再把 select_model 解释成呼吸节律/通气档位
-    cards = json.load(open("data/self_index/effects_cards.json", encoding="utf-8"))
+    cards = _effect_cards()
     hit = [c for c in cards
            if c["from"] == "organs.brain.PulseCortex"
            and c["to"] == "organs.body.PulseLung"]
@@ -31,7 +37,7 @@ def test_q5_card_no_breathing_rhythm_misclaim():
 
 def test_effect_section_has_clear_divider():
     # Q1 分层：效果段与结构段用明确分隔头分开
-    cards = json.load(open("data/self_index/effects_cards.json", encoding="utf-8"))
+    cards = _effect_cards()
     c = next(c for c in cards if c["confidence"] and c["confidence"] < 0.7)
     found = [{"from": c["from"], "to": c["to"],
               "event": c.get("event") or c.get("via")}]
@@ -42,7 +48,7 @@ def test_effect_section_has_clear_divider():
 
 def test_low_confidence_card_tagged():
     # confidence<0.7 的卡输出时标注「低置信」
-    cards = json.load(open("data/self_index/effects_cards.json", encoding="utf-8"))
+    cards = _effect_cards()
     c = next(c for c in cards if c["confidence"] and c["confidence"] < 0.7)
     assert c["confidence"] < 0.7
     found = [{"from": c["from"], "to": c["to"],
@@ -52,7 +58,7 @@ def test_low_confidence_card_tagged():
 
 
 def test_high_confidence_card_not_tagged():
-    cards = json.load(open("data/self_index/effects_cards.json", encoding="utf-8"))
+    cards = _effect_cards()
     c = next(c for c in cards if c["confidence"] and c["confidence"] >= 0.7)
     found = [{"from": c["from"], "to": c["to"],
               "event": c.get("event") or c.get("via")}]
@@ -125,11 +131,13 @@ def test_offline_layered_answer_session_written_to_disk(tmp_path, monkeypatch):
     tmp = tmp_path / "shadow.jsonl"
     captured = []
 
-    def _fake_record(_q, _ex, source_path=None, session_id=None, error_reason=None):
+    def _fake_record(_q, _ex, source_path=None, session_id=None, error_reason=None,
+                     **kwargs):
         captured.append(session_id)
         with open(tmp, "a", encoding="utf-8") as f:
             f.write(json.dumps({"query": _q, "session_id": session_id,
-                                "source_path": source_path}) + "\n")
+                                "source_path": source_path,
+                                "is_synthetic": kwargs.get("is_synthetic")}) + "\n")
 
     monkeypatch.setattr(fp, "record_self_query_shadow", _fake_record)
     monkeypatch.setattr(fp, "self_query_fastpath_explain", lambda q: {"answer": None})

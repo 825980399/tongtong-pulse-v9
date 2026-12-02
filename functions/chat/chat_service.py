@@ -48,6 +48,28 @@ FUNCTION_META = {
 }
 
 
+def _m188_safe_print(msg: str) -> None:
+    """★493.188T2：启动横幅安全输出 —— 无控制台（pythonw / sys.stdout=None）下绝不抛。
+
+    优先 stdout（保持原交互可见性），失败退 stderr；两层都 try 住，自身永不抛。
+    """
+    try:
+        _o = sys.stdout
+        if _o is not None:
+            _o.write(str(msg) + "\n")
+            _o.flush()
+            return
+    except BaseException as _e188a:
+        silent_exc(_e188a, where="chat_service._m188_safe_print[stdout]", level="debug")
+    try:
+        _e = sys.stderr
+        if _e is not None:
+            _e.write(str(msg) + "\n")
+            _e.flush()
+    except BaseException as _e188b:
+        silent_exc(_e188b, where="chat_service._m188_safe_print[stderr]", level="debug")
+
+
 def _m185_disk_cold_count() -> int:
     """★493.185C-1：读 data/knowledge/cold.index.json 的真实条目数。失败返回 0。"""
     try:
@@ -141,12 +163,12 @@ class ChatService:
         self._register_global_listener()  # 启动时就注册一个持久的回复监听器
         self._log(LogLevel.INFO, "对话服务已启动（异步双向模式）")
 
-        print("\n" + "=" * 50)
-        print("  💫 曈曈已就绪，可以开始对话")
-        print("  输入 'quit' 或 'exit' 退出")
-        print("  输入 'status' 查看系统状态")
-        print("  输入 'help', 查看帮助")
-        print("=" * 50 + "\n")
+        _m188_safe_print("\n" + "=" * 50)
+        _m188_safe_print("  💫 曈曈已就绪，可以开始对话")
+        _m188_safe_print("  输入 'quit' 或 'exit' 退出")
+        _m188_safe_print("  输入 'status' 查看系统状态")
+        _m188_safe_print("  输入 'help', 查看帮助")
+        _m188_safe_print("=" * 50 + "\n")
         self._reset_silence_timer() # 启动初始计时
         # ★373刀1：重复 start() 不叠线程（旧线程可能正卡在 input() 里，
         #   再起一条会出现两条线程抢同一个 stdin，输入被随机吞掉）。

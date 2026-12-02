@@ -86,22 +86,30 @@ WECOM_BOT_ID = _os.environ.get("WECOM_BOT_ID", _wecom_override["bot_id"])
 WECOM_SECRET = _os.environ.get("WECOM_SECRET", _wecom_override["secret"])
 WECOM_ADMIN_USERID = _os.environ.get("WECOM_ADMIN_USERID", _wecom_override["admin_userid"])
 
+def _m188_boot_msg(msg: str) -> None:
+    """★493.188T2：模块级自举告警的安全输出（无控制台也不抛，只用 os.write）。"""
+    try:
+        _os.write(2, (str(msg) + "\n").encode("utf-8", "replace"))
+    except BaseException as _e188:
+        silent_exc(_e188, where="config._m188_boot_msg", level="debug")
+
+
 # ★S3：凭证取自明文配置文件时的安全告警。
 #   环境变量优先级已高于配置文件（上方三行），此处仅提示迁移，不改变取值逻辑。
 #   注：热重载机制（_COVERABLE_CONFIGS）不含WECOM_*字段，不会在运行时覆盖凭证。
 if _wecom_override.get("secret") and not _os.environ.get("WECOM_SECRET"):
-    print("[Config][安全告警] 企业微信凭证来自明文文件 data/config_override.json。"
-          "该凭证应视为已泄露，请按顺序处理："
-          "1) 在企业微信后台轮转 SECRET；"
-          "2) 删除该文件中的 WECOM_BOT_ID / WECOM_SECRET / WECOM_ADMIN_USERID 字段；"
-          "3) 改用环境变量 WECOM_BOT_ID / WECOM_SECRET 启动。")
+    _m188_boot_msg("[Config][安全告警] 企业微信凭证来自明文文件 data/config_override.json。"
+                   "该凭证应视为已泄露，请按顺序处理："
+                   "1) 在企业微信后台轮转 SECRET；"
+                   "2) 删除该文件中的 WECOM_BOT_ID / WECOM_SECRET / WECOM_ADMIN_USERID 字段；"
+                   "3) 改用环境变量 WECOM_BOT_ID / WECOM_SECRET 启动。")
 
 # 启动时校验：凭证缺失时打印警告
 if not WECOM_BOT_ID or not WECOM_SECRET:
-    print("[Config] 警告: 企业微信凭证未配置。"
-          "请在环境变量中设置 WECOM_BOT_ID/WECOM_SECRET，"
-          "或在 data/config_override.json 中添加对应字段。"
-          "企业微信桥接功能将不可用。")
+    _m188_boot_msg("[Config] 警告: 企业微信凭证未配置。"
+                   "请在环境变量中设置 WECOM_BOT_ID/WECOM_SECRET，"
+                   "或在 data/config_override.json 中添加对应字段。"
+                   "企业微信桥接功能将不可用。")
 
 # ========== 补丁安全门（★安全修复：基线校验异常时默认拒绝，显式开启才放行） ==========
 PATCH_BASELINE_FAIL_OPEN = False
@@ -5264,7 +5272,8 @@ def _watch_config_file():
                 f"[373刀2] 配置热重载线程异常退出（已不可用）: "
                 f"{type(e).__name__}: {e}")
         except Exception as _le:
-            print(f"[Config] 配置热重载线程异常退出: {type(e).__name__}: {e} ({_le})")
+            silent_exc(_le, where="config._watch_config_watcher[188T2]", level="debug")
+            _m188_boot_msg(f"[Config] 配置热重载线程异常退出: {type(e).__name__}: {e} ({_le})")
 
 
 def _watch_config_loop():

@@ -818,13 +818,32 @@ def judge_round(seg2_intake, converge_voided, executed,
 
 def note_unjudged(item: str, reason: str = "", now: float | None = None,
                   **fields) -> int:
-    """登记一条"不可判"（同窗剪枝后返回条数，供调用方即时判断是否越线）。"""
+    """登记一条"不可判"（★493.188T4：同 item 在窗口内合并，返回**去重后**条数）。
+
+    同一 item 重复登记只更新 `last_ts` / `reason` / `fields` 并累加 `count`，
+    不再 append —— 阈值 3 的语义是「3 个不同判据」，不是「同一判据报 3 次」。
+    """
     _now = float(now if now is not None else time.time())
-    _UNJUDGED.append({"ts": _now, "item": str(item or ""),
-                      "reason": str(reason or ""), "fields": fields})
+    _key = str(item or "")
     _cut = _now - UNJUDGED_KEEP_SEC
-    _UNJUDGED[:] = [x for x in _UNJUDGED if float(x.get("ts") or 0.0) >= _cut]
-    return len(_UNJUDGED)
+    _UNJUDGED[:] = [x for x in _UNJUDGED
+                    if float(x.get("last_ts") or x.get("ts") or 0.0) >= _cut]
+    _hit = None
+    for _x in _UNJUDGED:
+        if _x.get("item") == _key:
+            _hit = _x
+            break
+    if _hit is not None:
+        _hit["last_ts"] = _now
+        _hit["reason"] = str(reason or _hit.get("reason") or "")
+        if fields:
+            _hit["fields"] = fields
+        _hit["count"] = int(_hit.get("count") or 1) + 1
+    else:
+        _UNJUDGED.append({"ts": _now, "last_ts": _now, "item": _key,
+                          "reason": str(reason or ""), "fields": fields,
+                          "count": 1})
+    return len({x.get("item") for x in _UNJUDGED})
 
 
 def check_unjudged_alarm(threshold: int | None = None,
@@ -836,15 +855,18 @@ def check_unjudged_alarm(threshold: int | None = None,
     是 `UNAVAILABLE`（**不能读成 CLEAR**：没判过 ≠ 判过且没问题）。
     """
     _th = int(threshold if threshold is not None else UNJUDGED_ALARM_THRESHOLD)
-    _n = len(_UNJUDGED)
     _items = [dict(x) for x in _UNJUDGED]
+    # ★493.188T4：阈值统计「不同 item 数」；event_count 仅作只读的事件次数
+    _n = len({x.get("item") for x in _UNJUDGED})
+    _event = sum(int(x.get("count") or 1) for x in _UNJUDGED)
     if _n == 0:
         _v = "UNAVAILABLE"
         _alarm = False
     else:
         _alarm = _n >= _th
         _v = "RED_ALARM" if _alarm else "CLEAR"
-    _out = {"count": _n, "threshold": _th, "alarm": _alarm,
+    _out = {"count": _n, "unique_count": _n, "event_count": _event,
+            "threshold": _th, "alarm": _alarm,
             "verdict": _v, "items": _items}
     if reset:
         _UNJUDGED.clear()

@@ -8678,6 +8678,20 @@ def _m335_gate_table(k1: dict | None = None) -> dict:
                 reason="本窗有入池（连续缺席 %s 窗 < 3）" % (_miss,))
 
 
+def _m188_k1_pending(k1: dict) -> bool:
+    """★493.188T4-4：K1 runs 未攒够（runs<min_runs）⇒ pending（纯时间问题）。
+
+    只有「三列不自洽 / proc_gen 缺失」才是真不可判；pending 不登记 unjudged、不 RED。
+    """
+    try:
+        _r = (k1 or {}).get("runs")
+        _m = (k1 or {}).get("min_runs") or 20
+        return isinstance(_r, int) and _r < int(_m)
+    except Exception as _e188:
+        silent_exc(_e188, where="self_inspector._m188_k1_pending", level="debug")
+        return False
+
+
 def o3_open_gate_report(min_graph_mtime: float | None = None, k: int = 20,
                          project_root: str | None = None,
                          hard_total_baseline: int | None = None,
@@ -8953,6 +8967,10 @@ def o3_open_gate_report(min_graph_mtime: float | None = None, k: int = 20,
         _v7 = "不可判"
     _why7 = "K1=%s（%s）；对表=%s（%s）" % (
         _k1v, _k1_why, _gtv, _gt.get("reason") or "")
+    # ★493.188T4-4：K1 pending（runs<min_runs）是「本代次拍数还没攒够」的纯时间问题，
+    #   单独标 pending —— 不登记不可判、不触发 RED；只有真不自洽/缺代次才留"不可判"。
+    if _v7 == "不可判" and _m188_k1_pending(_k1):
+        _v7 = "pending"
     _rep["k1"] = dict(_k1)
     _rep["k1_proc_gen"] = (_k1pg or None)
     _rep["gate_table"] = _gt

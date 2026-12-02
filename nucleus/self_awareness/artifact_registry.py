@@ -110,9 +110,10 @@ ARTIFACT_SPECS: list[dict[str, Any]] = [
     {
         "id": "task_ledger",
         "glob": "data/evolution/task_ledger.json",
-        "producer_hint": "（无生产者：task_ledger 三写 API 当前 0 生产调用，观测面待接线）",
+        "producer_hint": "（无生产者/无任务合法：register_task/heartbeat_task/finish_task 生产调用 0；"
+                         "task_ledger.json 为迁移骨架，tasks={} 是「无任务」合法态，不是读路径清空）",
         "expect_consumer": True,
-        "note": "任务态账本（O-A1）",
+        "note": "任务态账本（O-A1；接任务态前须先接 register→heartbeat→finish 三条生产调用）",
     },
     {
         "id": "cooldown",
