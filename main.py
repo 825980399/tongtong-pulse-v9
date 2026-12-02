@@ -4036,14 +4036,19 @@ class PulseFramework:
     # 内部方法
     # ========================================================================
     def _cleanup_legacy_noise_nodes(self):
-        """
-        ★v25.0新增：启动时清理旧快照中的噪音碎片节点。
-        只处理L1节点，L2/L3不碰。
+        """★v25.0新增：启动时清理旧快照中的噪音碎片节点（只处理 L1）。
+
+        ★493.197：真删优先（`PulseNodePool.remove` 完整清池/索引/共振/向量/Neo4j）；
+        仅池无 `remove` 或 remove 返回 False 时，标记 `ephemeral+dormant` 兜底。
+        噪音节点不持久化（保存层过滤 ephemeral）——**首存比加载少 N 是设计行为，不是丢失**。
         """
         try:
             from nucleus.knowledge_noise_filter import is_path_fragment_word
-            _cleaned = 0
-            _l1_nodes = self.node_pool.query(evol_level="L1", limit=2000)
+            _removed = 0
+            _marked = 0
+            # ★493.197A2：limit 2000→10000。旧值只扫前 2000 个 L1（当前 L1 5,242），
+            #   排在后面的噪音永远轮不到 ⇒ 历史各轮 759/727/747/773/748 长期不收敛。
+            _l1_nodes = self.node_pool.query(evol_level="L1", limit=10000)
             for _node in _l1_nodes:
                 _path = getattr(_node, 'space_path', '')
                 _value = str(_node.value) if _node.value else ""
@@ -4056,17 +4061,27 @@ class PulseFramework:
                 _is_search_noise = any(kw in _value for kw in ["拼音", "读音", "笔顺", "部首", "百度百科"])
 
                 if _has_fragment or _has_duplicate or _is_search_noise:
-                    # 从节点池移除
-                    if hasattr(self.node_pool, 'remove_by_id'):
-                        self.node_pool.remove_by_id(_node.node_id)
+                    # ★493.197A1：按真实接口 remove() 真删；单个节点异常隔离
+                    _ok = False
+                    if hasattr(self.node_pool, 'remove'):
+                        try:
+                            _ok = bool(self.node_pool.remove(_node.node_id))
+                        except Exception as _re:
+                            self._log(LogLevel.WARNING,
+                                      f"旧噪音节点清理: 真删失败 node={_node.node_id}: {_re}")
+                            _ok = False
+                    if _ok:
+                        _removed += 1
                     else:
                         _node.ephemeral = True
                         _node.state = "dormant"
                         _node.trust_score = max(5.0, getattr(_node, 'trust_score', 30.0) - 30.0)
-                    _cleaned += 1
+                        _marked += 1
 
-            if _cleaned > 0:
-                self._log(LogLevel.INFO, f"旧噪音节点清理: 标记{_cleaned}个L1节点为临时/休眠")
+            # ★493.197A3：真删/标记分开报；0 个不打日志
+            if _removed or _marked:
+                self._log(LogLevel.INFO,
+                          f"旧噪音节点清理: 真删{_removed}个L1节点（标记{_marked}个）")
         except Exception as _e:
             self._log(LogLevel.WARNING, f"旧噪音节点清理异常: {_e}")
 
