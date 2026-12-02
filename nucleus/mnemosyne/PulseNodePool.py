@@ -1643,6 +1643,21 @@ class PulseNodePool(SilentLogMixin):
                         silent_exc(e, where="nucleus.mnemosyne.PulseNodePool::_m70_batch_materialize L1372", level="debug")
         return nodes
 
+    def _m187_cold_index_ids(self) -> list:
+        """★493.187D：读 data/knowledge/cold.index.json 的 node_id 列表（失败返回 []）。"""
+        try:
+            import json as _json187
+            _p = os.path.join(os.path.dirname((self._cold_dir or "").rstrip("/\\")) or ".",
+                              "cold.index.json")
+            if not os.path.isfile(_p):
+                return []
+            with open(_p, encoding="utf-8") as _f187:
+                _d187 = _json187.load(_f187)
+            return list(_d187) if isinstance(_d187, dict) else []
+        except Exception as _e187:
+            silent_exc(_e187, where="PulseNodePool._m187_cold_index_ids", level="debug")
+            return []
+
     def get_all_including_evicted(self) -> list[PulseNode]:
         """★阶段B'：返回逻辑全量节点（内存节点 + 磁盘冷存兜底）。
 
@@ -1650,9 +1665,22 @@ class PulseNodePool(SilentLogMixin):
         注意：此方法会触发磁盘 IO（召回被驱逐节点），仅限全量遍历场景调用，勿在热路径使用。
         ★第81批 T4：改走 recall_cold_nodes_batch 一次整读（O(N×全扫)→一次整读），
         由 COLD_BATCH_RECALL_ENABLED 灰度（关闭则回退逐节点循环）。
+        ★493.187D：`_cold_evicted` 会被 get_node(consume=True) 消耗空 ⇒ 改用
+        cold.index.json 与内存集合的差集兜底，避免保存只看到内存节点。
         """
         _mem = self._m70_batch_materialize(self.get_all())  # ★第81批补 T3：批量回填 blanked 节点
-        if not self._cold_storage_enabled or not self._cold_evicted:
+        if not self._cold_storage_enabled:
+            return _mem
+        # ★493.187D：优先用磁盘索引差集（含 _cold_evicted 已空的情况）
+        _index_ids = self._m187_cold_index_ids()
+        if _index_ids:
+            _mem_ids = {getattr(n, "node_id", "") for n in _mem}
+            _extra = [i for i in _index_ids if i not in _mem_ids]
+            if _extra:
+                _extra_nodes = self.recall_cold_nodes_batch(_extra, consume=False)
+                return _mem + _extra_nodes
+            return _mem
+        if not self._cold_evicted:
             return _mem
         if self._m81_cold_cfg("COLD_BATCH_RECALL_ENABLED", True):
             _evicted_nodes = self.recall_cold_nodes_batch(list(self._cold_evicted), consume=False)

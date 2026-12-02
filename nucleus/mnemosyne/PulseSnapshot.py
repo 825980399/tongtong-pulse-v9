@@ -3705,25 +3705,33 @@ class PulseSnapshot:
                                       f"[493.183A] 旧版本轮转为 prev 失败（继续覆盖）: "
                                       f"{type(_re).__name__}: {_re}")
                 else:
-                    # 骤降：旧正式版另存 stale，prev 不动
+                    # ★493.187C：骤降时不切换正式目录 —— 只复制一份 stale 留证，staging 丢弃
                     _stale = os.path.join(_parent, "parquet_stale_" + time.strftime("%Y%m%d_%H%M%S"))
+                    _live_rows = -1
                     try:
-                        for _old_name in os.listdir(_parent):
-                            if _old_name.startswith("parquet_stale_"):
-                                _old_stale = os.path.join(_parent, _old_name)
-                                if os.path.isdir(_old_stale):
-                                    shutil.rmtree(_old_stale, ignore_errors=True)
-                    except Exception as _ls_e:
-                        silent_exc(_ls_e, where="PulseSnapshot._save_parquet_locked[185A-1清理]", level="debug")
-                    if os.path.isdir(self.parquet_dir):
-                        try:
-                            os.rename(self.parquet_dir, _stale)
-                            self._log(LogLevel.WARNING,
-                                      f"[493.185A-1] 旧正式版已移至 {os.path.basename(_stale)}")
-                        except Exception as _stale_e:
-                            self._log(LogLevel.ERROR,
-                                      f"[493.185A-1] 旧正式版另存失败: "
-                                      f"{type(_stale_e).__name__}: {_stale_e}")
+                        _lh = self._parquet_health(self.parquet_dir) if os.path.isdir(self.parquet_dir) else None
+                        if _lh:
+                            _live_rows = int(_lh.get("rows", -1))
+                        if os.path.isdir(self.parquet_dir):
+                            shutil.copytree(self.parquet_dir, _stale)
+                        # ★493.187E：stale 只保留最近 3 份（按 mtime，删最旧）
+                        _stale_dirs = sorted(
+                            [d for d in os.listdir(_parent) if d.startswith("parquet_stale_")],
+                            key=lambda d: os.path.getmtime(os.path.join(_parent, d)),
+                            reverse=True)
+                        _removed = 0
+                        for _d in _stale_dirs[3:]:
+                            shutil.rmtree(os.path.join(_parent, _d), ignore_errors=True)
+                            _removed += 1
+                        if _removed:
+                            self._log(LogLevel.INFO,
+                                      f"[493.187A-1] stale 保留 3 份，已清理 {_removed} 份")
+                    except Exception as _stale_e:
+                        silent_exc(_stale_e, where="PulseSnapshot._save_parquet_locked[187A-1]", level="debug")
+                    self._log(LogLevel.WARNING,
+                              f"[493.187A-1] 骤降 {_prev_rows} → {len(_rows)}：staging 已丢弃，"
+                              f"正式目录 {_live_rows} 行保持不变")
+                    return True
                 # 切换：staging → 正式
                 try:
                     os.rename(_staging, self.parquet_dir)
