@@ -1106,7 +1106,8 @@ def alive_watch_ids(pending_rows=None) -> tuple:
 
 
 def self_heal_watch(pending_rows=None, history_rows=None,
-                    capacity: int | None = None) -> dict:
+                    capacity: int | None = None,
+                    raw_pending_rows=None) -> dict:
     """★385刀1：观察位自愈 —— 静态位**全失效**时，从 pending 挑 1 个 O3 候选补上。
 
     为什么需要：384刀2 依规清零 pending，把唯一观察位删掉后，`watch_candidate`
@@ -1124,6 +1125,10 @@ def self_heal_watch(pending_rows=None, history_rows=None,
                        且此时「可派单观察位 = 0」必须如实报 0，不能报 5
       · `no_candidate` 全失效、pending 有货但**没有 O3 候选** ⇒ 调用方须 WARNING
       · `no_pending`   全失效且 pending 读不到/为空 ⇒ 调用方须 WARNING
+      · `all_cancelled`    ★493.195B：raw pending 非空但**全部 pending_cleared**
+                       （350 撤单后调用方过滤光）⇒ 需补新 O3 供给，不是重排旧 ID
+      · `no_active_candidate` ★493.195B：raw pending 非空、却没有任何 active 行
+                       （既非全撤单，也不是 O3）⇒ 调用方须 WARNING
 
     ★407刀3：健康判据从「在 pending 里找得到」改成「在 pending 里找得到**且状态未死**」。
       原因：expired 行仍在文件里 ⇒ 旧判据恒判健康 ⇒ 从不补位 ⇒ 观察位数量虚高
@@ -1131,6 +1136,8 @@ def self_heal_watch(pending_rows=None, history_rows=None,
     """
     _pend = pending_rows if isinstance(pending_rows, list) else []
     _hist = history_rows if isinstance(history_rows, list) else []
+    # ★493.195B：raw = 350 撤单**过滤前**的原始 pending 行；缺省回退旧行为
+    _raw = raw_pending_rows if isinstance(raw_pending_rows, list) else None
     _cap = int(WATCH_CAPACITY if capacity is None else capacity)
     _active = list(active_watch_ids())
     _alive_on = _m407_alive_check_on()
@@ -1144,7 +1151,8 @@ def self_heal_watch(pending_rows=None, history_rows=None,
             #   "5 条观察位"就等于"5 条能派单"，406 就是栽在这个误读上。
             "n_active": len(_active), "n_eligible": len(_alive),
             "eligible": _alive, "skipped": _skipped, "dead_active": _dead_active,
-            "alive_check": _alive_on, "why_detail": ""}
+            "alive_check": _alive_on, "why_detail": "",
+            "raw_pending_rows": (len(_raw) if _raw is not None else len(_pend))}
 
     # ① 只要还有一个位**在 pending**，就算健康（不折腾）。
     #   ★只看 pending、不看 history：破零观察的是「会不会被选中进沙箱」，
@@ -1170,6 +1178,17 @@ def self_heal_watch(pending_rows=None, history_rows=None,
 
     # ② 全失效：从 pending 里找 O3 候选（真实挑，不编）
     if not _pend:
+        # ★493.195B：raw 有货但 active 全被过滤 ⇒ 区分「全撤单」与「无 active 行」
+        if _raw:
+            _dicts = [r for r in _raw if isinstance(r, dict)]
+            _all_cleared = bool(_dicts) and all(
+                bool(r.get("pending_cleared")) for r in _dicts)
+            _out["state"] = "all_cancelled" if _all_cleared else "no_active_candidate"
+            _out["why"] = ("raw_pending_all_cleared(pending_cleared)" if _all_cleared
+                           else "raw_pending_has_no_active_row")
+            _out["changed"] = (_LAST_HEAL_STATE[0] != _out["state"])
+            _LAST_HEAL_STATE[0] = _out["state"]
+            return _out
         _out["state"] = "no_pending"
         _out["why"] = "pending_empty_or_unreadable"
         _out["changed"] = (_LAST_HEAL_STATE[0] != "no_pending")

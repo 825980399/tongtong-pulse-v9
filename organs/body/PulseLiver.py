@@ -2370,13 +2370,26 @@ class PulseLiver(BasePulseOrgan):
         _l3 = _evol.get("L3", 0)
         if _total > 0:
             _density = round((_l2 + _l3) / _total * 100, 1)
-            # ★493.194B：`total_nodes` 只算内存（hot/warm/cold），不含冷存 L1。
-            #   补 `冷存=` 与「含冷存共 N」两处字段，与 parquet 行数口径对齐；
-            #   `总` 本身保持内存口径（改成 count() 会让 evol_distribution 失真）。
-            _cold_n = len(getattr(getattr(self, "node_pool", None), "_cold_evicted", set()) or ())
+            # ★493.195A：冷存口径改读 cold.index.json 键数。
+            #   194B 用 `_cold_evicted` 是错的——该集合启动时为空（"0 冷节点落磁盘"），
+            #   会打出 `冷存=0` 的假读数。肝自检每 5-6 分钟一次，读一次文件开销可忽略；
+            #   读失败回退 0 并留 DEBUG，绝不中断自检。
+            _cold_n = 0
+            try:
+                import json as _json195
+                _cold_idx = os.path.join(
+                    getattr(config, "_PROJECT_ROOT", os.getcwd()),
+                    "data", "knowledge", "cold.index.json")
+                with open(_cold_idx, encoding="utf-8") as _cf195:
+                    _cold_n = len(_json195.load(_cf195))
+            except Exception as _ce195:
+                _cold_n = 0
+                self._log(LogLevel.DEBUG,
+                          f"[493.195A] 读 cold.index.json 失败（冷存口径回退 0）: {_ce195}")
+            # ★493.195A：不再输出内存+冷存的相加总数——两者可能重叠，相加是假总数
             self._log(LogLevel.INFO,
-                     f"知识健康度: 总{_total}节点(内存口径，含冷存共 {_total + _cold_n}) "
-                     f"L1={_l1} L2={_l2} L3={_l3} 冷存={_cold_n} "
+                     f"知识健康度: 总{_total}节点(内存口径) 冷存={_cold_n}(cold.index) "
+                     f"L1={_l1} L2={_l2} L3={_l3} "
                      f"密度={_density}% (L2+L3占比)")
         # ===== 知识健康度汇总结束 =====
 

@@ -4019,7 +4019,8 @@ def verify_patches_concurrent(sandbox: Any, patches: list,
 
 
 def _m351_watch_zero_break(pending_rows: list, results: list | None,
-                            project_root: str | None = None) -> list:
+                            project_root: str | None = None,
+                            raw_pending_rows: list | None = None) -> list:
     """★351刀3：破零观察位**具名**监控——只观测，不改派单行为。
 
     为什么挂在派单出口而不是单起一个定时器：破零这件事只在「有一拍真的派了」
@@ -4034,7 +4035,8 @@ def _m351_watch_zero_break(pending_rows: list, results: list | None,
         #   恒返 `not_in_pool` 且那是**正常返回值**（不报警）⇒ 静默失明。
         #   挂在这里而不是启动钩子：破零只在「有一拍真的派了/没得派」时才有意义，
         #   与 351 批挂派单出口的理由一致；而且没有可靠的"启动完成"钩子可挂。
-        _heal = _zb351.self_heal_watch(pending_rows, _hrows)
+        _heal = _zb351.self_heal_watch(pending_rows, _hrows,
+                                       raw_pending_rows=raw_pending_rows)
         # ★385刀1：只在**状态变化**时告警 —— 本函数每拍派单都调，无条件打会刷屏。
         if _heal.get("changed"):
             if _heal.get("state") == "healed":
@@ -4059,6 +4061,20 @@ def _m351_watch_zero_break(pending_rows: list, results: list | None,
                     list(_heal.get("skipped") or []),
                     list(_heal.get("dead_active") or []),
                     int(_heal.get("n_active") or 0), int(_heal.get("n_eligible") or 0))
+            elif _heal.get("state") == "all_cancelled":
+                # ★493.195B：raw 全被 350 撤单 —— 该补新 O3 供给，不是重排旧 ID
+                _module_logger.warning(
+                    "[385刀1] 破零观察位无可派单：raw pending 已全部撤单"
+                    "（pending_cleared），需补新 O3 供给（不是重新排发旧 ID）:"
+                    " active=%d raw=%d",
+                    int(_heal.get("n_active") or 0),
+                    int(_heal.get("raw_pending_rows") or 0))
+            elif _heal.get("state") == "no_active_candidate":
+                _module_logger.warning(
+                    "[385刀1] 破零观察位无可派单：raw pending 有效但均非 O3 候选:"
+                    " active=%d raw=%d",
+                    int(_heal.get("n_active") or 0),
+                    int(_heal.get("raw_pending_rows") or 0))
             elif _heal.get("state") in ("no_candidate", "no_pending"):
                 _module_logger.warning(
                     "[385刀1] 破零观察位在 pending 里全失效且**无法自愈**:"
@@ -4154,10 +4170,12 @@ def dispatch_o3_approved(limit: int = 1, framework: Any = None,
     # ★350刀4：每批先对账一次（pending × patch_history），撤单的当场摘出。
     #   默认 persist=False：本次只在内存里标记、不写生产数据（隔离约束）；
     #   待重启窗由运维开关打开落盘。
+    _rows_raw = _rows   # ★493.195B：350 撤单过滤前的原始行（供 raw/active 分离判据）
     try:
         _hist_rows = _m350_read_history_rows(project_root)
         _cl = _m350_clear_cancelled_pending(_rows, _hist_rows, pending_path=_path)
         if _cl.get("cleared"):
+            _rows_raw = list(_rows)   # 标记已打在原 dict 上，浅拷贝即可保留 pending_cleared
             _rows = [r for r in _rows if not (isinstance(r, dict)
                                              and r.get("pending_cleared") is True)]
             _rej["pending_cleared"] = int(_cl["cleared"])
@@ -4224,7 +4242,8 @@ def dispatch_o3_approved(limit: int = 1, framework: Any = None,
             "[339审批][O3派单] 无待派条目（待修池 %d 条；拒收 %s） proc_gen=%s",
             len(_rows), _rej, _m335_pg())
         # ★351刀3：没得派也是观测事实（selected=0），照打具名行
-        _m351_watch_zero_break(_rows, None, project_root)
+        _m351_watch_zero_break(_rows, None, project_root,
+                              raw_pending_rows=_rows_raw)
         return {"status": "no_candidate", "dispatched": 0,
                 "pool": len(_rows), "rejected": dict(_rej)}
     _sb = sandbox
@@ -4348,7 +4367,8 @@ def dispatch_o3_approved(limit: int = 1, framework: Any = None,
         silent_exc(_tre, where="patch_execution_dispatch.dispatch_o3_approved trace",
                    level="warning")
     # ★351刀3：本拍真派了 ⇒ 四条件结果当场具名落日志（可 grep [351破零]）
-    _m351_watch_zero_break(_rows, _results, project_root)
+    _m351_watch_zero_break(_rows, _results, project_root,
+                          raw_pending_rows=_rows_raw)
     return {"status": "ok", "dispatched": len(_results), "results": _results,
             "pool": len(_rows), "rejected": dict(_rej),
             "candidates": len(_cands)}
