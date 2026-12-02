@@ -28,6 +28,30 @@ from nucleus.data.DataAccessLayer import safe_read_json, safe_write_json
 from nucleus.logger import get_module_logger
 from nucleus.mnemosyne import snapshot_index
 from nucleus.mnemosyne.pa_compat import table_from_rows
+
+
+#: ★493.196A：m67 增量日志 skip_reason 的上次状态（状态变化才打日志）
+_M196_LAST_M67_SKIP_STATE: list = [""]
+
+
+def _m67_incremental_supported(snapshot_path: str) -> tuple[bool, str]:
+    """m67 增量日志是否可用；返回 (bool, reason)。
+
+    ★493.196A：真因不是"共用文件"（m67 与 183 WAL 早已分文件），而是
+    `SNAPSHOT_SAVE_JSON_BACKUP=False` 后主 JSON 不存在 ⇒ 第四门恒 False。
+    本函数把这条门显式化，便于日志给出 skip_reason（已退役，不复活 JSON backup）。
+    """
+    try:
+        import config as _cfg196
+        _json_on = bool(getattr(_cfg196, "SNAPSHOT_SAVE_JSON_BACKUP", False))
+    except Exception as _e196cfg:
+        silent_exc(_e196cfg, where="PulseSnapshot._m67_incremental_supported[cfg]", level="debug")
+        _json_on = False
+    if not _json_on:
+        return False, "json_backup_off"
+    if not os.path.exists(snapshot_path):
+        return False, "json_path_absent"
+    return True, "ok"
 from nucleus.mnemosyne.PulseNode import PulseNode
 
 try:
@@ -255,6 +279,8 @@ class PulseSnapshot:
 
     def __init__(self, snapshot_path: str = "data/knowledge/pulse_knowledge_snapshot.json"):
         self.snapshot_path = snapshot_path
+        # ★493.196B-3：启动阶段（loading→ready），[493.198] 观测行读它
+        self._m196_startup_phase = "loading"
         self.node_pool = None
         self.resonance_engine = None
         self.hebbian_learner = None
@@ -443,8 +469,19 @@ class PulseSnapshot:
         try:
             _l1_n190 = sum(1 for _n in saved_nodes
                            if str(getattr(_n, "evol_level", "")) == "L1")
-            self._log(LogLevel.WARNING,
+            self._log(LogLevel.DEBUG,
                       f"[493.190A] 保存视图 L1={_l1_n190} 总={len(saved_nodes)}")
+            # ★493.196B-3：过滤前后六字段（与 190A 八字段并存，承接可见性）
+            try:
+                _eph196 = sum(1 for _n in all_nodes if getattr(_n, "ephemeral", False))
+                _l1_all196 = sum(1 for _n in all_nodes
+                                 if str(getattr(_n, "evol_level", "")).upper() == "L1")
+                self._log(LogLevel.INFO,
+                          f"[493.198] all={len(all_nodes)} saved={len(saved_nodes)} "
+                          f"eph={_eph196} l1_all={_l1_all196} l1_saved={_l1_n190} "
+                          f"startup={getattr(self, '_m196_startup_phase', 'ready')}")
+            except Exception as _e198:
+                silent_exc(_e198, where="PulseSnapshot._save_locked[198B-3]", level="debug")
         except Exception as _e190:
             silent_exc(_e190, where="PulseSnapshot._save_locked[190A]", level="debug")
         # ★493.189C：把「获取节点（含冷召回/物化）」计入保存耗时
@@ -531,10 +568,22 @@ class PulseSnapshot:
         if force_full:
             _use_incremental = False
         else:
+            _m67_ok196, _m67_reason196 = _m67_incremental_supported(self.snapshot_path)
+            if not _m67_ok196:
+                try:
+                    if _M196_LAST_M67_SKIP_STATE[0] != _m67_reason196:
+                        _M196_LAST_M67_SKIP_STATE[0] = _m67_reason196
+                        self._log(
+                            LogLevel.INFO,
+                            f"[493.196A] m67 增量日志不可用: "
+                            f"skip_reason={_m67_reason196}"
+                            "（已退役，不复活 JSON backup）")
+                except Exception as _e196s:
+                    silent_exc(_e196s, where="PulseSnapshot._save_locked[196A]", level="debug")
             _use_incremental = (
                 _seconds_since_full < self._m67_full_save_interval()
                 and _changed_count <= self._m67_incremental_max_nodes()
-                and os.path.exists(self.snapshot_path)
+                and _m67_ok196
             )
 
         if _use_incremental:
@@ -1179,6 +1228,8 @@ class PulseSnapshot:
                                    start_time: float) -> bool:
         """★第81批 T3：修正删除集根因 + 删除比例熔断 + 行 checksum。
 
+        ★493.196A：JSON backup 关闭时不可达（dead code，保留供 JSON-on 隔离测试）。
+
         - 删除集 = 上次保存有、本次无（不再误把 _get_changed_nodes 第二返回值当删除集）；
         - 单轮删除占比超阈值 → 拒写 delete + ERROR（含期望/实际计数）+ 本轮降级全量保存；
         - 每条 upsert 行附带节点 checksum，重放端校验不符即跳过。
@@ -1368,6 +1419,8 @@ class PulseSnapshot:
 
     def _m67_apply_incremental_log(self, nodes: list) -> list:
         """★第81批 T3：重放定序 + 幂等 + 类型统一 + 行 checksum 校验。
+
+        ★493.196A：JSON backup 关闭时不可达（dead code，保留供 JSON-on 隔离测试）。
 
         - 先按 node_id 分组收集，再按 ts 折叠（同 id 的 upsert/delete 乱序不影响结果）；
         - 每条 upsert 行校验 checksum，不符则跳过并告警（不影响其余）；
@@ -1766,7 +1819,10 @@ class PulseSnapshot:
                 try:
                     # ③ 显式带回分区列（目录名即权威层级，不依赖 pyarrow 自动注入）
                     _row["evol_level"] = _lv
-                    _out.append(PulseNode.from_dict(self._parquet_row_to_dict(_row, level=_lv)))
+                    _n196 = PulseNode.from_dict(self._parquet_row_to_dict(_row, level=_lv))
+                    # ★493.196B：从 Parquet 加载的是持久化真实节点，ephemeral 必须为 False
+                    _n196.ephemeral = False
+                    _out.append(_n196)
                     _lv_real[_lv] += 1
                 except Exception as _m369_e:
                     silent_exc(_m369_e, where="nucleus/mnemosyne/PulseSnapshot.py:_m81_load_parquet_unified", level="debug")
@@ -2098,6 +2154,8 @@ class PulseSnapshot:
             for node_dict in nodes_data:
                 try:
                     node = PulseNode.from_dict(node_dict)
+                    # ★493.196B：L1 快照里的节点是持久化遗留，不得被首存 ephemeral 过滤器吃掉
+                    node.ephemeral = False
                     restored.append(node)
                 except Exception as e:
                     self._log(LogLevel.WARNING, f"L1节点恢复失败，已跳过: {e}")
@@ -2288,6 +2346,8 @@ class PulseSnapshot:
         # ★480 刀13：Parquet 主存储不携带元状态 ⇒ 这里**只补空**。
         #   若上面任何一条路径已经读到了 extra_state，绝不覆盖。
         self._m480_restore_meta_state_if_empty()
+        # ★493.196B-3：加载完成 ⇒ 启动阶段置 ready
+        self._m196_startup_phase = "ready"
         return _nodes
 
     # ============ ★480 刀13：元状态独立落盘 / 兜底恢复 ============

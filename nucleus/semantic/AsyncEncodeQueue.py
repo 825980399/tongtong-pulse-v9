@@ -16,6 +16,7 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from collections import deque
 from typing import Any
 
 from nucleus._silent_except import silent_exc
@@ -24,6 +25,9 @@ from nucleus.semantic.VectorEncoder import get_vector_encoder
 from nucleus.semantic.VectorStore import get_vector_store
 
 _logger = get_module_logger("AsyncEncodeQueue")
+
+#: ★493.196D：主队列满后的溢出区容量（deque 满时挤掉最旧，被挤掉的才算真丢）
+ASYNC_ENCODE_OVERFLOW_SIZE = 5000
 
 
 _M360_COMPONENT = "AsyncEncodeQueue"
@@ -69,6 +73,9 @@ class AsyncEncodeQueue:
         self._encoder = None
         self._node_pool = None                   # 对账用（可空）
 
+        # ★493.196D：溢出回灌区（主队列满时先存这里，worker 消费后回灌）
+        self._overflow: deque = deque(maxlen=ASYNC_ENCODE_OVERFLOW_SIZE)
+        self._m196_refill_total = 0
         self._stats = {
             "submitted": 0, "deduplicated": 0, "rejected_full": 0,
             "encoded": 0, "failed": 0, "batches": 0,
@@ -146,15 +153,19 @@ class AsyncEncodeQueue:
                 self._q.put_nowait((nid, text))
             except queue.Full:
                 self._stats["rejected_full"] += 1
-                # ★493.194A：队列持续满时不再逐条刷 WARNING，按 20 条聚合一次
-                _cnt194 = int(getattr(self, "_m194_drop_cnt", 0) or 0) + 1
-                self._m194_drop_cnt = _cnt194
-                if _cnt194 % 20 == 1:
-                    _logger.warning(
-                        f"[编码队列] 队列已满（{self._q.maxsize}），累计丢弃={_cnt194} "
-                        f"最近任务={nid[:16]}；该节点将保持关键词通道"
-                        f"（此后每 20 条汇总一次）")
-                return False
+                # ★493.196D：满队列不再直接丢 —— 先进溢出区（deque 自动挤掉最旧，
+                #   被挤掉的才算真丢失，计入 dropped_total）；submit 仍不阻塞。
+                if len(self._overflow) >= (self._overflow.maxlen or 0):
+                    _cnt194 = int(getattr(self, "_m194_drop_cnt", 0) or 0) + 1
+                    self._m194_drop_cnt = _cnt194
+                    if _cnt194 % 20 == 1:
+                        _logger.warning(
+                            f"[编码队列] 主队列与溢出区均已满（{self._q.maxsize}/"
+                            f"{self._overflow.maxlen}），累计丢弃={_cnt194} "
+                            f"最近任务={nid[:16]}（此后每 20 条汇总一次）")
+                self._overflow.append((nid, text))
+                self._queued_ids.add(nid)
+                return True
             self._queued_ids.add(nid)
             self._stats["submitted"] += 1
 
@@ -208,6 +219,37 @@ class AsyncEncodeQueue:
                 with self._lock:
                     for nid, _t in batch:
                         self._queued_ids.discard(nid)
+                # ★493.196D：每消费一批就尝试把溢出区回灌进主队列
+                self._m196_refill_overflow()
+
+    def _m196_refill_overflow(self) -> int:
+        """★493.196D：主队列有空位时把溢出区任务回灌（不阻塞、不丢）。"""
+        if not self._overflow:
+            return 0
+        _n = 0
+        while self._overflow:
+            if self._q.qsize() >= self._q.maxsize - 1:
+                break
+            try:
+                _nid, _txt = self._overflow.popleft()
+                self._q.put_nowait((_nid, _txt))
+                self._queued_ids.add(_nid)
+                _n += 1
+            except queue.Full as _qf196:
+                silent_exc(_qf196, where="AsyncEncodeQueue._m196_refill_overflow", level="debug")
+                self._overflow.appendleft((_nid, _txt))
+                break
+            except Exception as _e:
+                silent_exc(_e, where="AsyncEncodeQueue._m196_refill_overflow", level="debug")
+                break
+        if _n:
+            _prev = self._m196_refill_total
+            self._m196_refill_total = _prev + _n
+            if (self._m196_refill_total // 100) != (_prev // 100):
+                _logger.info(
+                    f"[493.196D] 溢出回灌累计 {self._m196_refill_total} 条，"
+                    f"当前 overflow={len(self._overflow)}")
+        return _n
 
     def _process_batch(self, batch: list[tuple[str, str]]) -> None:
         store, enc = self._ensure_deps()
@@ -333,6 +375,7 @@ class AsyncEncodeQueue:
             "inflight": len(self._queued_ids),
             "running": bool(self._thread and self._thread.is_alive()),
             "dropped_total": int(getattr(self, "_m194_drop_cnt", 0) or 0),
+            "overflow_pending": len(getattr(self, "_overflow", ()) or ()),
         }
 
 

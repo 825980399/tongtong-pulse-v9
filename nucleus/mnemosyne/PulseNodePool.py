@@ -1726,7 +1726,7 @@ class PulseNodePool(SilentLogMixin):
                             if not (getattr(n, "_m70_blanked", False)
                                     and getattr(n, "node_id", "") in _got)]
                 # ★493.190A：差集诊断（一次性，停框首验 grep）
-                _module_logger.warning(
+                _module_logger.debug(
                     "[493.190A] 差集诊断 mem=%d blanked=%d index=%d extra=%d "
                     "recalled=%d missed=%d evicted=%d buf=%d",
                     _mem_n0, _blank_n, len(_index_ids), len(_extra),
