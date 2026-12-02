@@ -76,3 +76,12 @@ def test_5_ttl_unchanged_and_new_type():
     b = InsightBoard()
     assert b._ttl_config["knowledge_contradiction"] == 21600
     assert b._ttl_config["knowledge_data_correction"] == 1209600
+
+
+def test_6_pairs_fifo_cap_200():
+    s = _iw()
+    for i in range(201):
+        s._m198_emit_data_correction(_node("node:a%d" % i), _node("node:b%d" % i),
+                                     "1", "2")
+    assert len(s._m198_correction_pairs) == 200
+    assert PulseInnerWorld._m198_pair_key("node:a0", "node:b0") not in s._m198_correction_pairs

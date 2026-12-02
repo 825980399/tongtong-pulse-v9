@@ -3687,6 +3687,42 @@ class PulseSnapshot:
                 return []
         return list(value or [])
 
+    def mark_legal_shrink(self, expected_rows: int, window_sec: float = 180.0,
+                          tolerance: float = 0.02) -> None:
+        """★493.199：合法缩容标记（启动清理真删后由 main 设置）。
+
+        仅当本次保存行数 ≥ expected*(1-tolerance) 时，放行 185A-1/187A-1 骤降保护；
+        预期 ±2% 窗口防止「真丢数据」被顺带放行。一次性消费（保存成功后清除）。
+        """
+        self._m199_legal_shrink = {
+            "expected": int(expected_rows),
+            "until": time.time() + float(window_sec),
+            "tolerance": float(tolerance),
+        }
+
+    def _m199_effective_shrink(self, prev_rows: int, rows_len: int):
+        """返回 (是否按骤降拦截, 是否合法放行, 预期行数)。
+
+        ★493.199：只在「窗口内 + 行数 ≥ 预期×(1-tol)」时放行；无标记/过期/
+        低于预期时 `_shrink` 原样成立，异常骤降保护语义一字不变。
+        """
+        _legal = getattr(self, "_m199_legal_shrink", None)
+        _expect = 0
+        _legal_ok = False
+        if _legal:
+            try:
+                _until = float(_legal.get("until", 0) or 0)
+                _expect = int(_legal.get("expected", 0) or 0)
+                _tol = float(_legal.get("tolerance", 0.02) or 0.02)
+                if time.time() > _until:
+                    self._m199_legal_shrink = None       # 过期标记顺手清除
+                elif _expect > 0 and rows_len >= int(_expect * (1.0 - _tol)):
+                    _legal_ok = True
+            except Exception as _e199m:
+                silent_exc(_e199m, where="PulseSnapshot._m199_effective_shrink", level="debug")
+        _shrink = (prev_rows > 0 and rows_len < int(prev_rows * 0.95)) and not _legal_ok
+        return _shrink, _legal_ok, _expect
+
     def save_parquet(self, nodes: list | None = None) -> bool:
         """★阶段A：用 pyarrow 写 Parquet 列式快照（按 evol_level 分区）。
 
@@ -3797,11 +3833,17 @@ class PulseSnapshot:
                     _prev_rows = int(_prev_health.get("rows", -1))
             except Exception as _ph_e:
                 silent_exc(_ph_e, where="PulseSnapshot._save_parquet_locked[185A-1]", level="debug")
-            _shrink = (_prev_rows > 0 and len(_rows) < int(_prev_rows * 0.95))
+            # ★493.199：合法缩容标记消费（仅窗口内且行数≥预期×0.98 时放行）
+            _shrink, _legal_ok, _expect199 = self._m199_effective_shrink(
+                _prev_rows, len(_rows))
             if _shrink:
                 self._log(LogLevel.WARNING,
                           f"[493.185A-1] 节点数骤降 {_prev_rows} → {len(_rows)}"
                           f"（<95%），保留旧版不轮转")
+            elif _legal_ok:
+                self._log(LogLevel.INFO,
+                          f"[493.199] 合法缩容放行: {_prev_rows} → {len(_rows)}"
+                          f"（清理真删，预期 {_expect199}）")
             if os.path.isdir(_staging):
                 shutil.rmtree(_staging, ignore_errors=True)
             os.makedirs(_staging, exist_ok=True)
@@ -3879,6 +3921,8 @@ class PulseSnapshot:
                 self._fsync_dir(_parent)
                 self._log(LogLevel.INFO,
                           f"[493.183A] 双版本切换完成: {self.parquet_dir}（上一版 {_prev}）")
+                # ★493.199A3：保存成功 ⇒ 一次性标记消费完毕（失败回滚时保留，等重试/超时）
+                self._m199_legal_shrink = None
             finally:
                 if os.path.isdir(_staging):
                     shutil.rmtree(_staging, ignore_errors=True)

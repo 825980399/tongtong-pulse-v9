@@ -12854,6 +12854,10 @@ class PulseInnerWorld(
             "mapping_unavailable": True,
         }
         _seen[_key] = {"resolved": False, "review_count": 1, "conflict_type": _ct}
+        # ★493.199B：FIFO 上限 200（长期运行不累积；淘汰最旧，不改去重/resolved 语义）
+        if len(_seen) > 200:
+            for _k199 in list(_seen)[: len(_seen) - 200]:
+                _seen.pop(_k199, None)
         if self._insight_board:
             try:
                 self._insight_board.post(

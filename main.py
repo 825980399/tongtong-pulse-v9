@@ -4084,6 +4084,18 @@ class PulseFramework:
                     self.node_pool.flush_cold_index(force=True)
                 except Exception as _fe:
                     self._log(LogLevel.WARNING, f"旧噪音节点清理: 冷索引落盘失败: {_fe}")
+            # ★493.199A4：合法缩容标记（与保存视图同源同过滤，供保存层放行骤降保护）
+            if _removed or _marked:
+                try:
+                    self.node_pool._m190_save_view = None
+                    self.node_pool._m190_save_view_ts = 0
+                    _all199 = self.node_pool.get_all_including_evicted()
+                    _expect199 = sum(1 for _n in _all199
+                                     if not getattr(_n, "ephemeral", False))
+                    self.snapshot.mark_legal_shrink(_expect199, window_sec=180.0)
+                except Exception as _e199:
+                    self._log(LogLevel.WARNING,
+                              f"旧噪音节点清理: 合法缩容标记设置失败: {_e199}")
             # ★493.197A3：真删/标记分开报；0 个不打日志
             if _removed or _marked:
                 self._log(LogLevel.INFO,
