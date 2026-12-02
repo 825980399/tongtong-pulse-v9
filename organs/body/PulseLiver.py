@@ -1576,9 +1576,14 @@ class PulseLiver(BasePulseOrgan):
                     if overlap_ratio >= 1.0:
                         # ★相关任务：完全重复跳过仅表示无需新建 L2，不代表已有 L2 真正覆盖源节点内容。
                         #   因此【不建重复L2、也不删源L1】，直接返回 False 让主路径接管完整压缩。
-                        self._log(LogLevel.WARNING,
-                                f"知识去重: '{path_name}' 新L2节点与已有节点完全重复，"
-                                f"跳过创建(不删除源节点)")
+                        # ★493.193：日志聚合 —— 原每条命中打 1 条 WARNING（实测 ~100 条/小时刷屏），
+                        #   改为累计计数，每 50 次打 1 条 INFO 汇总（其余静默，不落日志）。
+                        _dedup_cnt193 = getattr(self, "_m193_dedup_cnt", 0) + 1
+                        self._m193_dedup_cnt = _dedup_cnt193
+                        if _dedup_cnt193 % 50 == 1:
+                            self._log(LogLevel.INFO,
+                                    f"知识去重: 完全重复跳过累计 {_dedup_cnt193} 次"
+                                    f"（每 50 次汇总 1 条，不删除源节点），最近路径='{path_name}'")
                         return False
                     elif overlap_ratio >= 0.7:
                         # 追加新关键词（去重，最多3个，避免污染）
