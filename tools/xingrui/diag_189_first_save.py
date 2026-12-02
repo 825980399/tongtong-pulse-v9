@@ -33,12 +33,21 @@ K = os.path.join(ROOT, "data", "knowledge")
 
 def _python_running() -> list:
     try:
-        _o = subprocess.run(["tasklist"], capture_output=True, text=True,
+        _o = subprocess.run(["tasklist", "/FO", "CSV"], capture_output=True, text=True,
                             encoding="gbk", errors="replace", timeout=30).stdout or ""
     except Exception as _e189:
         silent_exc(_e189, where="diag_189_first_save._python_running", level="debug")
         return []
-    return [_l for _l in _o.splitlines() if "python.exe" in _l.lower()]
+    _self_pid = str(os.getpid())
+    _out = []
+    for _l in _o.splitlines():
+        if "python.exe" not in _l.lower():
+            continue
+        _parts = [p.strip('"') for p in _l.replace('","', '\u0001').split('\u0001')]
+        if len(_parts) >= 2 and _parts[1] == _self_pid:
+            continue
+        _out.append(_l)
+    return _out
 
 
 def main() -> int:
