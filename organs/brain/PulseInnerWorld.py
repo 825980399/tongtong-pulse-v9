@@ -12787,7 +12787,89 @@ class PulseInnerWorld(
                 confidence=0.75,
                 keywords=list(kw_a & kw_b)[:5]
             )
+        # ★493.198B：并行产出非代码 issue（去重 / 14 天 TTL / 不生成 pending patch）
+        try:
+            self._m198_emit_data_correction(node_a, node_b, val_a, val_b)
+        except Exception as _e198b:
+            silent_exc(_e198b, where="PulseInnerWorld._contradiction_check[493.198B]", level="debug")
         return contradiction_count
+
+    # ==================== ★493.198B：knowledge_data_correction 通道 ====================
+    @staticmethod
+    def _m198_pair_key(a, b) -> tuple:
+        """同 pair 去重键：node_id 排序后成对（与顺序无关）。"""
+        return tuple(sorted([str(a or ""), str(b or "")]))
+
+    @staticmethod
+    def _m198_conflict_type(val_a, val_b, space_a: str = "", space_b: str = "") -> str:
+        """numeric / path / semantic 三分类（规则通道，不做语义模型判断）。"""
+        def _is_num(x) -> bool:
+            try:
+                float(str(x).strip())
+                return True
+            except (TypeError, ValueError) as _e198n:
+                silent_exc(_e198n, where="PulseInnerWorld._m198_conflict_type[_is_num]", level="debug")
+                return False
+        if _is_num(val_a) and _is_num(val_b):
+            return "numeric"
+        if space_a and space_b and str(space_a) != str(space_b):
+            return "path"
+        return "semantic"
+
+    @staticmethod
+    def _m198_action_for(conflict_type: str) -> str:
+        """动作映射：**永不含 code_patch**（非代码 issue 通道的红线）。"""
+        return {"numeric": "merge", "path": "downgrade_trust"}.get(conflict_type, "review")
+
+    def _m198_emit_data_correction(self, node_a, node_b, val_a, val_b) -> dict:
+        """产出 knowledge_data_correction（不生成 pending patch、不进 discover）。
+
+        ★烛微 199 B-cond：无 provenance（producer_file/method）时只走本通道，
+        字段标 `mapping_unavailable=True`；本批不实现 L3→file/method 映射。
+        未来升级条件（写在此处备查）：producer_file/method 存在 + AST 校验 +
+        置信度≥0.9 + 24h 内复现≥2 次。
+        """
+        _key = self._m198_pair_key(getattr(node_a, "node_id", ""),
+                                   getattr(node_b, "node_id", ""))
+        _seen = getattr(self, "_m198_correction_pairs", None)
+        if _seen is None:
+            _seen = {}
+            self._m198_correction_pairs = _seen
+        if _key in _seen:
+            return {"skipped": True, "pair": _key, "reason": "duplicate_or_resolved"}
+        _ct = self._m198_conflict_type(
+            val_a, val_b,
+            str(getattr(node_a, "space_path", "") or ""),
+            str(getattr(node_b, "space_path", "") or ""))
+        _act = self._m198_action_for(_ct)
+        _payload = {
+            "issue_type": "knowledge_data_correction",
+            "insight_type": "knowledge_data_correction",
+            "node_a_id": getattr(node_a, "node_id", ""),
+            "node_b_id": getattr(node_b, "node_id", ""),
+            "conflict_type": _ct,
+            "source_organ": str(getattr(node_a, "source_organ", "") or "unknown"),
+            "confidence": 0.75,
+            "action": _act,
+            "mapping_unavailable": True,
+        }
+        _seen[_key] = {"resolved": False, "review_count": 1, "conflict_type": _ct}
+        if self._insight_board:
+            try:
+                self._insight_board.post(
+                    insight_type="knowledge_data_correction",
+                    content=f"数据矛盾[{_ct}]: {str(val_a)[:40]} vs {str(val_b)[:40]}",
+                    source_loop="知识验证闭环",
+                    related_dimension="通用",
+                    confidence=0.75,
+                    keywords=[],
+                )
+            except Exception as _p198:
+                silent_exc(_p198, where="PulseInnerWorld._m198_emit_data_correction[post]", level="debug")
+        self._log(LogLevel.INFO,
+                  f"[493.198B] knowledge_data_correction pair={_key[0][:20]}/{_key[1][:20]} "
+                  f"type={_ct} action={_act} mapping_unavailable=True（无 provenance，不升级代码 issue）")
+        return _payload
 
     def _vk_freshness_decay(self, l2_nodes, now, decay_count):
         # ===== 维度2：新鲜度衰减 =====

@@ -973,14 +973,47 @@ class PulseNodePool(SilentLogMixin):
                         self._log(LogLevel.DEBUG,
                                   f"[第102批 T-102b] 向量级联移除失败(已忽略): "
                                   f"{type(_e102).__name__}: {_e102}")
+                    # ★493.198A：冷索引同步删键（否则保存召回复活）
+                    self._m198_purge_cold_index(node_id)
                     self._total_removed += 1
                     return True
             # ★阶段B'：节点可能已被驱逐（不在内存池，但在 _cold_evicted）
             if self._cold_storage_enabled and node_id in self._cold_evicted:
                 self._cold_evicted.discard(node_id)
+                self._m198_purge_cold_index(node_id)
+                self._total_removed += 1
+                return True
+            # ★493.198A：节点不在任何内存池、也不在 _cold_evicted，但冷索引仍有键
+            #   （历史已摘除的孤儿）⇒ 删键并视为删除成功，供启动清理计数。
+            if self._m198_purge_cold_index(node_id):
                 self._total_removed += 1
                 return True
         return False
+
+    def _m198_purge_cold_index(self, node_id: str) -> bool:
+        """★493.198A：删除冷索引键，防保存召回复活。
+
+        197 实机：1,975 个 L1 噪音 100% 在 cold.index.json，`remove()` 只清内存池/
+        `_cold_evicted`，下一拍保存按索引差集从 cold parquet 召回 ⇒ 永不收敛。
+
+        锁顺序：调用方持 `self._lock` → 本方法取 `_cold_buf_lock`（单向，无反向嵌套；
+        `_m343_record_eviction` 只在 `_cold_buf_lock` 内、不取 `_lock`，已核对）。
+        返回是否删到键；任何异常只留 DEBUG，不影响 `remove` 返回值。
+        """
+        try:
+            self._ensure_cold_index()
+            if self._cold_index is not None and node_id in self._cold_index:
+                with self._cold_buf_lock():
+                    self._cold_index.pop(node_id, None)
+                self._m343_persist_cold_index()   # 节流合并（2s），不逐条 force
+                return True
+        except Exception as _e198:
+            silent_exc(_e198, where="PulseNodePool.remove[493.198 cold_index]", level="debug")
+        return False
+
+    def flush_cold_index(self, force: bool = False):
+        """★493.198A：冷索引落盘公开入口（force=True 忽略 2s 节流）。"""
+        return self._m343_persist_cold_index(force=force)
 
     # ========== 主线第71批 T1：Neo4j 双写（只写不读，灰度关闭） ==========
     def _m71_neo4j_store(self):

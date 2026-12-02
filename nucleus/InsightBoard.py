@@ -68,6 +68,8 @@ class InsightBoard:
             "conversation_highlight": 86400,# 对话高光记忆：24小时
             "organized_memories": 21600,    # 记忆组织摘要：6小时
             "knowledge_contradiction": 21600, # 知识矛盾：6小时
+            # ★493.198B：非代码 issue 通道（烛微 199 B-cond）——14 天，供人工复核闭环
+            "knowledge_data_correction": 1209600, # 知识数据纠正：14天
             "eureka_moment": 7200,          # 顿悟时刻：2小时
             "evolution_plan": 21600,        # 进化方案：6小时
             "code_patch": 21600,            # 安全补丁：6小时

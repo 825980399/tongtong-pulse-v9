@@ -4078,6 +4078,12 @@ class PulseFramework:
                         _node.trust_score = max(5.0, getattr(_node, 'trust_score', 30.0) - 30.0)
                         _marked += 1
 
+            # ★493.198A2：清理后强制落一次冷索引（否则 2s 节流窗口内保存仍读到旧键→召回）
+            if _removed or _marked:
+                try:
+                    self.node_pool.flush_cold_index(force=True)
+                except Exception as _fe:
+                    self._log(LogLevel.WARNING, f"旧噪音节点清理: 冷索引落盘失败: {_fe}")
             # ★493.197A3：真删/标记分开报；0 个不打日志
             if _removed or _marked:
                 self._log(LogLevel.INFO,
