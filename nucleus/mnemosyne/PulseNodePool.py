@@ -1672,12 +1672,32 @@ class PulseNodePool(SilentLogMixin):
         if not self._cold_storage_enabled:
             return _mem
         # ★493.187D：优先用磁盘索引差集（含 _cold_evicted 已空的情况）
+        # ★493.189A：`_mem_ids` 只算「可落盘的实体」——blanked 空壳必须把 id 让给冷存召回，
+        #   否则空壳占住 id、冷存实体永远进不来（首存少 742 条 L1 的根因）。
         _index_ids = self._m187_cold_index_ids()
         if _index_ids:
-            _mem_ids = {getattr(n, "node_id", "") for n in _mem}
+            _mem_ids = {getattr(n, "node_id", "") for n in _mem
+                        if not getattr(n, "_m70_blanked", False)}
             _extra = [i for i in _index_ids if i not in _mem_ids]
             if _extra:
                 _extra_nodes = self.recall_cold_nodes_batch(_extra, consume=False)
+                _got = {getattr(n, "node_id", "") for n in _extra_nodes}
+                _missed = [i for i in _extra if i not in _got]
+                if _missed:
+                    # ★493.189A-2：miss 必须可见；并按任务书回退 _cold_evicted 直召
+                    _module_logger.warning(
+                        "[493.189A] 冷召回未命中 %d/%d（例：%s）⇒ 回退 _cold_evicted 直召",
+                        len(_missed), len(_extra), _missed[:3])
+                    _fb_ids = [i for i in _missed if i in self._cold_evicted]
+                    if _fb_ids:
+                        _fb_nodes = self.recall_cold_nodes_batch(_fb_ids, consume=False)
+                        _extra_nodes = _extra_nodes + _fb_nodes
+                        _got = {getattr(n, "node_id", "") for n in _extra_nodes}
+                # 空壳让位：被成功召回的 blanked 节点从 _mem 中剔除，避免同 id 双行
+                if _got:
+                    _mem = [n for n in _mem
+                            if not (getattr(n, "_m70_blanked", False)
+                                    and getattr(n, "node_id", "") in _got)]
                 return _mem + _extra_nodes
             return _mem
         if not self._cold_evicted:
@@ -3563,9 +3583,11 @@ class PulseNodePool(SilentLogMixin):
         _targets = node_ids if node_ids is not None else list(_by_id.keys())
         # ★349刀3：`node_ids=None`（全库读）不是"回载请求"，不进配对计数
         _req_n = (len(node_ids) if node_ids is not None else None)
+        _miss = 0
         for _nid in _targets:
             _row = _by_id.get(_nid)
             if _row is None:
+                _miss += 1
                 if consume:
                     self._cold_stats["recall_misses"] += 1
                 continue
@@ -3588,6 +3610,11 @@ class PulseNodePool(SilentLogMixin):
             _module_logger.info(
                 "[338冷化] 召回 类=batch 请求=%d 命中=%d 命中率=%.4f 回载=可用",
                 _req, _hit, (_hit / _req))
+        # ★493.189A-2：miss 不能只计数不告警（保存路径 consume=False 过去连计数都没有）
+        if _miss:
+            _module_logger.warning(
+                "[493.189A] 召回 miss=%d/%d 类=batch consume=%s",
+                _miss, _req, consume)
         return _result
 
     def _recall_cold_node(self, node_id: str, consume: bool = True) -> PulseNode | None:

@@ -13,6 +13,7 @@ PulseSnapshot.py —— 脉冲快照
 定位: 记忆存储层
 """
 
+import gc
 import json
 import os
 import shutil
@@ -427,6 +428,8 @@ class PulseSnapshot:
                       f"保存快照时有效节点数为 0（总节点 {len(all_nodes)} 个，"
                       f"可能全部为 ephemeral 或节点池为空）—— 不阻断保存，请留意")
 
+        # ★493.189C：把「获取节点（含冷召回/物化）」计入保存耗时
+        self._m189_get_sec = time.time() - start_time
         # 计算当前节点列表的校验和
         current_checksum = self._compute_node_list_checksum(saved_nodes)
 
@@ -700,7 +703,8 @@ class PulseSnapshot:
                   f"耗时 {elapsed:.2f}s")
         return True
 
-    def _full_save(self, saved_nodes: list, current_checksum: str, start_time: float) -> bool:
+    def _full_save(self, saved_nodes: list, current_checksum: str, start_time: float,
+                   emit_log: bool = True) -> bool:
         """
         ★P0-4重构：全量保存逻辑从原save()方法提取。
         """
@@ -772,11 +776,13 @@ class PulseSnapshot:
         self._last_save_nodes = len(saved_nodes)
         self._total_saves += 1
 
-        self._log(LogLevel.INFO,
-                  f"全量保存完成: {len(saved_nodes)}个节点 "
-                  f"(L1={len(l1_nodes)}, L2/L3={len(l2_l3_nodes)}) "
-                  f"耗时 {elapsed:.2f}s (其中 JSON 写 "
-                  f"{getattr(self, '_m425_last_json_write_sec', 0.0):.2f}s)")
+        if emit_log:
+            self._log(LogLevel.INFO,
+                      f"全量保存完成: {len(saved_nodes)}个节点 "
+                      f"(L1={len(l1_nodes)}, L2/L3={len(l2_l3_nodes)}) "
+                      f"耗时 {elapsed:.2f}s (其中 JSON 写 "
+                      f"{getattr(self, '_m425_last_json_write_sec', 0.0):.2f}s / "
+                      f"获取={getattr(self, '_m189_get_sec', 0.0):.2f}s)")
         # ★PHASE13-P1-3（2026-09-07）：快照保存超时告警。
         #   15小时运行实测：正常 12~416s，但 03:14:41 出现过一次 **921.17s**
         #   （约 15.4 分钟），是正常值的 2~6 倍，事后自行恢复、未再复现。
@@ -1269,7 +1275,8 @@ class PulseSnapshot:
           捕获 Parquet 异常不崩溃，返回值如实反映全量 JSON 是否成功。
         """
         try:
-            _json_ok = bool(self._full_save(saved_nodes, current_checksum, start_time))
+            _json_ok = bool(self._full_save(saved_nodes, current_checksum, start_time,
+                                           emit_log=False))
         except Exception as _e:
             self._log(LogLevel.ERROR,
                       f"[第81批补2 T1] 全量保存异常（检查点未达成）: "
@@ -1312,6 +1319,20 @@ class PulseSnapshot:
                     self._log(LogLevel.INFO,
                               f"[425刀1] 新写 Parquet 校验通过: {_new_rows} 行 "
                               f"(校验 {_pq_verify_sec:.3f}s)")
+        # ★493.189C：统一耗时口径（获取 + JSON 写 + parquet 写 + 校验），主字段名不变
+        try:
+            _l1_189 = sum(1 for _n in saved_nodes
+                          if str(getattr(_n, "evol_level", "")) == "L1")
+            _l23_189 = len(saved_nodes) - _l1_189
+            self._log(LogLevel.INFO,
+                      f"全量保存完成: {len(saved_nodes)}个节点 "
+                      f"(L1={_l1_189}, L2/L3={_l23_189}) "
+                      f"耗时 {time.time() - start_time:.2f}s "
+                      f"(获取={getattr(self, '_m189_get_sec', 0.0):.2f}s / "
+                      f"parquet写={_pq_write_sec:.2f}s / 校验={_pq_verify_sec:.3f}s / "
+                      f"JSON 写 {getattr(self, '_m425_last_json_write_sec', 0.0):.2f}s)")
+        except Exception as _e189c:
+            silent_exc(_e189c, where="PulseSnapshot._m67_full_checkpoint[189C]", level="debug")
         if not _parquet_ok:
             self._log(LogLevel.WARNING,
                       "[第81批补2 T1] 全量检查点未达成：Parquet 物化失败，增量日志保留"
@@ -3599,6 +3620,7 @@ class PulseSnapshot:
 
     def _save_parquet_locked(self) -> bool:
         """save_parquet() 的实际逻辑（已持有 self._lock）。"""
+        _t_pq1890 = time.time()
         if self.node_pool is None:
             self._log(LogLevel.WARNING, "node_pool 未注入，跳过 Parquet 保存")
             return False
@@ -3762,6 +3784,16 @@ class PulseSnapshot:
                     shutil.rmtree(_staging, ignore_errors=True)
             self._log(LogLevel.INFO,
                       f"Parquet 快照已保存(覆盖写): {len(_rows)} 节点 → {self.parquet_dir}")
+            self._m189_parquet_write_sec = time.time() - _t_pq1890
+            # ★493.189B-1：保存路径用后立即释放大对象（仅此路径，不全仓 gc）
+            try:
+                del _all, _rows, _table
+            except Exception as _de189:
+                silent_exc(_de189, where="PulseSnapshot._save_parquet_locked[189B-1]", level="debug")
+            try:
+                gc.collect()
+            except Exception as _gce189:
+                silent_exc(_gce189, where="PulseSnapshot._save_parquet_locked[189B-1gc]", level="debug")
             return True
         except Exception as _e:
             # ★3.1：JSON 主快照正常时 Parquet 失败不影响运行，降为 WARNING（星轨第八批3.3）
