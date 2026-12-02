@@ -3691,7 +3691,10 @@ class PulseSnapshot:
                 _table = _tabs190[0]
             else:
                 import pyarrow as _pa190
-                _table = _pa190.concat_tables(_tabs190)
+                # ★493.192：permissive 提升 —— 分批独立推断会把「全空列表」推成
+                #   list<null>、其他批推成 list<struct> ⇒ 默认 none 报
+                #   "Schema at index 1 was different"（190/191 两次实机写盘失败根因）。
+                _table = _pa190.concat_tables(_tabs190, promote_options="permissive")
             del _tabs190, _chunks190
             # ★第81批 T1-⑤：写 schema 版本/分层计数/checksum 元数据（回退 JSON 的判据来源）
             _lv_counts = {"L1": 0, "L2": 0, "L3": 0}
