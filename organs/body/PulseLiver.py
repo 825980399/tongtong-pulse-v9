@@ -1167,6 +1167,8 @@ class PulseLiver(BasePulseOrgan):
         # ★主线第17批 T3/P2-63：旁路事件耗时计数起点（仅计时，不参与逻辑）
         _tap_t0 = time.perf_counter()
         l1_nodes = self._kal.query_nodes(evol_level=PulseNode.EVOL_L1, limit=10000)
+        # ★493.209B：先统计上轮压缩删除的 id 有多少仍回到 L1（量化复活）
+        self._m209_report_resurrection()
         if not l1_nodes:
             return
         # 且距离上次成功压缩不到3个冷却周期，跳过本次检查
@@ -1643,6 +1645,7 @@ class PulseLiver(BasePulseOrgan):
                 if self.node_pool and hasattr(self.node_pool, 'remove'):
                     try:
                         self._kal.remove_node(node.node_id)
+                        self._m209_note_deleted(node.node_id)
                         _removed_count += 1
                     except Exception as _e:
                         # ★PHASE14-P2-1：原 `except Exception: pass`。
@@ -1908,6 +1911,7 @@ class PulseLiver(BasePulseOrgan):
                 continue
             try:
                 self._kal.remove_node(_n.node_id)
+                self._m209_note_deleted(_n.node_id)
                 _removed_count += 1
             except Exception as _e2:
                 # 失败意味着源 L1 未被回收、内存未释放，应留痕（DEBUG 级）
@@ -1917,6 +1921,44 @@ class PulseLiver(BasePulseOrgan):
         if _removed_count > 0 and not quiet:
             self._log(LogLevel.DEBUG, f"清理被压缩L1: {_removed_count}条 ({tag})")
         return _removed_count
+
+    def _m209_note_deleted(self, node_id: str) -> None:
+        """★493.209B：登记本轮压缩删除的 L1 id（仅内存，按轮累积）。"""
+        _cur = getattr(self, "_m209_cur_round_ids", None)
+        if _cur is None:
+            _cur = set()
+            self._m209_cur_round_ids = _cur
+        _cur.add(str(node_id))
+
+    def _m209_report_resurrection(self) -> None:
+        """★493.209B：下一轮压缩开头，统计上轮删除 id 有多少仍出现在 L1。"""
+        try:
+            _cur = getattr(self, "_m209_cur_round_ids", None)
+            _last = getattr(self, "_m209_last_deleted", None)
+            if _last is None:
+                _last = []
+                self._m209_last_deleted = _last
+            if _cur:
+                _last.append(_cur)
+                del _last[:-3]            # 只保留最近 3 轮
+                self._m209_cur_round_ids = None
+            if not _last:
+                return
+            _prev = _last[-1]
+            if len(_prev) < 8:
+                return
+            _now_l1 = {str(getattr(n, "node_id", "")) for n in
+                       self._kal.query_nodes(evol_level=PulseNode.EVOL_L1, limit=10000)}
+            _back = len(_prev & _now_l1)
+            if _back:
+                self._log(LogLevel.INFO,
+                          f"[493.209B] 压缩复活: 上轮删 {len(_prev)} 条，仍见 L1 {_back} 条 "
+                          f"({_back / len(_prev):.1%})")
+            else:
+                self._log(LogLevel.INFO,
+                          f"[493.209B] 压缩复活: 上轮删 {len(_prev)} 条，L1 未见回流")
+        except Exception as _e209b:
+            silent_exc(_e209b, where="PulseLiver._m209_report_resurrection", level="debug")
 
     def _emit_compressed_event(self, prefix: str, nodes: list[PulseNode],
                                l2_node: PulseNode) -> None:

@@ -23,6 +23,9 @@ import time
 from typing import Any
 
 from nucleus._silent_except import silent_exc
+
+#: ★493.209A：rebuild 白名单日志去重状态
+_LAST_209A_STATE: list = [None]
 from nucleus.data.DataAccessLayer import safe_write_json  # ★T-125a：原子写复用（原子写）
 from nucleus.logger import get_module_logger
 from nucleus.logging.SilentLogMixin import SilentLogMixin  # ★P0-1: 幽灵_log兜底
@@ -3560,9 +3563,18 @@ class PulseNodePool(SilentLogMixin):
             _prev = dict(getattr(self, "_cold_index", {}) or {})
             _idx = {}
             _tomb = self._m208_load_tombstone()          # ★493.208C
+            # ★493.209A：白名单——只重建旧索引已有的 id；孤儿行永不回灌
+            #   （_prev 为空时退回全量重建：冷启动/索引缺失保命）
+            _prev_ids_209 = set(_prev) if _prev else set()
+            _skip_orphan_209 = 0
+            _skip_tomb_209 = 0
             for _row, _fpath, _rg, _i in _rows:
                 _nid = str(_row.get("node_id", ""))
                 if _nid and _nid in _tomb:               # ★493.208C：墓碑行不进索引
+                    _skip_tomb_209 += 1
+                    continue
+                if _nid and _prev_ids_209 and _nid not in _prev_ids_209:
+                    _skip_orphan_209 += 1                # ★493.209A：孤儿行跳过
                     continue
                 if _nid and _nid not in _idx:
                     _idx[_nid] = {"file": _fpath, "rg": _rg, "offset": _i,
@@ -3573,6 +3585,18 @@ class PulseNodePool(SilentLogMixin):
                                    "evict_ts", "evict_path"):
                             if _k in _p:
                                 _idx[_nid][_k] = _p[_k]
+            # ★493.209A：重建口径日志（状态变化才打，防刷屏）
+            try:
+                _mode209 = "old_only" if _prev_ids_209 else "full"
+                _st209 = (_mode209, len(_idx), _skip_orphan_209, _skip_tomb_209, len(_rows))
+                if _LAST_209A_STATE[0] != _st209:
+                    _LAST_209A_STATE[0] = _st209
+                    _module_logger.info(
+                        "[493.209A] 冷索引重建: parquet=%d 白名单=%s %d"
+                        "（跳过孤儿 %d，其中墓碑 %d）",
+                        len(_rows), _mode209, len(_idx), _skip_orphan_209, _skip_tomb_209)
+            except Exception as _e209a:
+                silent_exc(_e209a, where="PulseNodePool._rebuild_cold_index[209A]", level="debug")
             with self._cold_buf_lock():
                 self._cold_index = _idx
                 self._cold_index_loaded = True
