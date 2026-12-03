@@ -1018,6 +1018,11 @@ class PulseNodePool(SilentLogMixin):
             self._m208_add_tombstone(node_id, "m198_purge")
         except Exception as _e208b:
             silent_exc(_e208b, where="PulseNodePool._m198_purge_cold_index[tomb]", level="debug")
+        # ★493.211B：墓碑运行期落盘（force=False 走 2s 节流，绝不逐条 IO）
+        try:
+            self._m208_flush_tombstone(force=False)
+        except Exception as _e208c:
+            silent_exc(_e208c, where="PulseNodePool._m198_purge_cold_index[flush]", level="debug")
         return _hit
 
     def flush_cold_index(self, force: bool = False):

@@ -305,7 +305,8 @@ class PulseKidney(BasePulseOrgan):
                     nodes_to_downgrade.append(node)
 
         for node in nodes_to_remove:
-            self._kal.remove_node(node.node_id)
+            # ★493.211A：主淘汰穿死——真删必须同时删冷索引键并登记墓碑，否则冷副本下轮复活
+            self._kal.remove_node(node.node_id, purge_cold_index=True)
             if self.knowledge_tree:
                 self.knowledge_tree.unregister_path(node.space_path)
             purged_count += 1

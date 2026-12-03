@@ -100,7 +100,8 @@ def test_4_low_trust_still_deleted():
     k = _kidney([_node("node:d1", path="/自我理解/消化知识", trust=44.0, act=0, age_days=100)])
     _run(k)
     assert k._kal.removed and k._kal.removed[0][0] == "node:d1"
-    assert k._kal.removed[0][1] == {}
+    # ★493.211A：主淘汰改为穿死（purge_cold_index=True）
+    assert k._kal.removed[0][1].get("purge_cold_index") is True
 
 
 def test_5_fusion_debris_purged_with_flag(tmp_path, monkeypatch):

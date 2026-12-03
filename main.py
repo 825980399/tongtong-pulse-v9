@@ -3833,6 +3833,8 @@ class PulseFramework:
                     # 增量保存8700节点需170s(读全文件+解析+写回)，全量仅9s，
                     # 退出时距上次全量保存近会触发增量导致90s超时。
                     _ok = self.snapshot.save(force_full=True)
+                    # ★493.211C：退出落盘——索引/墓碑与内存对齐，供 212 compaction 使用
+                    self._m211_exit_flush_cold()
                     _l1 = self.snapshot.save_l1()
                     _inst = True
                     if hasattr(self, 'instinct_snapshot') and self.instinct_snapshot:
@@ -4035,6 +4037,19 @@ class PulseFramework:
     # ========================================================================
     # 内部方法
     # ========================================================================
+    def _m211_exit_flush_cold(self) -> None:
+        """★493.211C：退出落盘——索引/墓碑与内存对齐（供 212 compaction 使用）。
+
+        异常不阻断退出；`_ensure_cold_index()` 必须在前，防未加载时空索引覆盖磁盘好索引。
+        """
+        try:
+            if getattr(self, "node_pool", None):
+                self.node_pool._ensure_cold_index()
+                self.node_pool.flush_cold_index(force=True)
+                self.node_pool._m208_flush_tombstone(force=True)
+        except Exception as _e211c:
+            self._log(LogLevel.WARNING, f"[493.211C] 退出落盘失败: {_e211c}")
+
     def _cleanup_legacy_noise_nodes(self):
         """★v25.0新增：启动时清理旧快照中的噪音碎片节点（只处理 L1）。
 

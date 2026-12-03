@@ -1227,14 +1227,16 @@ class PulseLiver(BasePulseOrgan):
                     self._log(LogLevel.DEBUG,
                              f"总量压缩跳过: {len(_code_learning_l1)}条代码自学习L1节点保留独立路径")
             # 【v16.0修复】合并重复跳过日志为摘要，防止刷屏
-            _skipped_count = len(l1_nodes) - len(_clean_l1) - len(_code_learning_l1)
+            # ★493.211D：扣掉核心文档剔除数，路径残词口径只统计真残词
+            _skipped_count, _skipped_path_noise = self._m211_skip_counts(
+                l1_nodes, _clean_l1, _code_learning_l1, _core_doc_l1)
             if _skipped_count > 0:
                 _prev_skip = getattr(self, '_last_path_noise_skip_count', -1)
                 if _skipped_count != _prev_skip:
                     self._log(LogLevel.INFO,
                              f"总量压缩前过滤: 跳过{_skipped_count}条路径残词L1节点")
                     self._last_path_noise_skip_count = _skipped_count
-            _skipped_path_noise = len(l1_nodes) - len(_clean_l1)
+
             if _skipped_path_noise > 0:
                 # ★v17.0修复：每10次心跳最多输出一次，避免日志刷屏
                 if not hasattr(self, '_path_noise_log_counter'):
@@ -1942,6 +1944,11 @@ class PulseLiver(BasePulseOrgan):
         if _removed_count > 0 and not quiet:
             self._log(LogLevel.DEBUG, f"清理被压缩L1: {_removed_count}条 ({tag})")
         return _removed_count
+
+    def _m211_skip_counts(self, l1_nodes, clean_l1, code_l1, core_l1) -> tuple:
+        """★493.211D：路径残词口径（扣掉代码自学习与核心文档，两者不算残词）。"""
+        return (len(l1_nodes) - len(clean_l1) - len(code_l1) - len(core_l1),
+                len(l1_nodes) - len(clean_l1) - len(core_l1))
 
     def _m210_is_core_doc(self, node) -> bool:
         """★493.210A：核心设计文档判定（路径含任一关键词）。"""
