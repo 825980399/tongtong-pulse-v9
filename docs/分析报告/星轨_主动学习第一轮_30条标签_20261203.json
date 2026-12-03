@@ -1,0 +1,223 @@
+{
+ "generated_at": "2026-12-03",
+ "round": 1,
+ "seed": 493215,
+ "total": 30,
+ "items": [
+  {
+   "node_id": "node:fb1164849d2752dd",
+   "src": "L1",
+   "path": "/自我理解/代码",
+   "label": "KEEP",
+   "category": "organ_spec"
+  },
+  {
+   "node_id": "node:9cd6702940e190f1",
+   "src": "L1",
+   "path": "/自我理解/代码/编程助手/[灵感涌现]/清·",
+   "label": "RESIDUE",
+   "category": "search_noise"
+  },
+  {
+   "node_id": "node:2b28aa5c6a5047bb",
+   "src": "L1",
+   "path": "/自我/架构/设计文档/LESSONS_LEARNED/v25.0-v25.1 窗口核心经验教训/要点6",
+   "label": "KEEP",
+   "category": "doc"
+  },
+  {
+   "node_id": "node:dfe02886cd280230",
+   "src": "L1",
+   "path": "/自我理解/代码",
+   "label": "KEEP",
+   "category": "organ_spec"
+  },
+  {
+   "node_id": "node:e86645586b7beef5",
+   "src": "L1",
+   "path": "/自我理解/代码/PulseBloodVessel/验证/历史/概念/[器官]",
+   "label": "RESIDUE",
+   "category": "search_noise"
+  },
+  {
+   "node_id": "node:2f826a786e30f334",
+   "src": "L1",
+   "path": "/自我理解/代码",
+   "label": "KEEP",
+   "category": "organ_spec"
+  },
+  {
+   "node_id": "node:32b3bb31c117ab84",
+   "src": "L1",
+   "path": "/自我理解/代码",
+   "label": "KEEP",
+   "category": "code_analysis"
+  },
+  {
+   "node_id": "node:a85a00b3a28bc590",
+   "src": "L1",
+   "path": "/自我理解/消化知识",
+   "label": "RESIDUE",
+   "category": "template_placeholder"
+  },
+  {
+   "node_id": "node:d21489f1f2436c68",
+   "src": "L1",
+   "path": "/自我/架构/设计文档/框架调用关系全景图",
+   "label": "KEEP",
+   "category": "doc"
+  },
+  {
+   "node_id": "node:98548ead2c065060",
+   "src": "L1",
+   "path": "/自我/架构/设计文档/BLUEPRINT_CONSTITUTION/2.7 架构加固成果",
+   "label": "KEEP",
+   "category": "doc"
+  },
+  {
+   "node_id": "node:cd93df7acf00004e",
+   "src": "COLD",
+   "path": "/自我/架构/器官/PulseSpinalCord",
+   "label": "KEEP",
+   "category": "organ_spec"
+  },
+  {
+   "node_id": "node:d28d6cdc0eb30c6b",
+   "src": "COLD",
+   "path": "/自我理解/器官别名/OrganProtocol",
+   "label": "KEEP",
+   "category": "organ_spec"
+  },
+  {
+   "node_id": "node:447b28373275d0a9",
+   "src": "COLD",
+   "path": "/自我/架构/设计文档/框架调用关系全景图",
+   "label": "KEEP",
+   "category": "doc"
+  },
+  {
+   "node_id": "node:b28b570ca70f18e4",
+   "src": "COLD",
+   "path": "/综合/综合",
+   "label": "RESIDUE",
+   "category": "html_fragment"
+  },
+  {
+   "node_id": "node:1bb42593b45a8b60",
+   "src": "COLD",
+   "path": "/自我理解",
+   "label": "KEEP",
+   "category": "code_analysis"
+  },
+  {
+   "node_id": "node:62421e739c986697",
+   "src": "COLD",
+   "path": "/自我理解/代码/PulseCodeLearner",
+   "label": "KEEP",
+   "category": "code_analysis"
+  },
+  {
+   "node_id": "node:321832548a538f4e",
+   "src": "COLD",
+   "path": "/综合/综合",
+   "label": "RESIDUE",
+   "category": "dream_stitch"
+  },
+  {
+   "node_id": "node:99f18996da22c114",
+   "src": "COLD",
+   "path": "/自我理解",
+   "label": "KEEP",
+   "category": "code_analysis"
+  },
+  {
+   "node_id": "node:42400c9daac1a843",
+   "src": "COLD",
+   "path": "/自我/架构/器官/ReasoningExperienceIndexer",
+   "label": "KEEP",
+   "category": "organ_spec"
+  },
+  {
+   "node_id": "node:cb182cf3d879c476",
+   "src": "COLD",
+   "path": "/综合/综合",
+   "label": "WEAK",
+   "category": "dream_stitch"
+  },
+  {
+   "node_id": "node:df4372cf0d8536c4",
+   "src": "FROZEN",
+   "path": "/自我理解",
+   "label": "RESIDUE",
+   "category": "template_placeholder"
+  },
+  {
+   "node_id": "node:f28a1ba81c2b3fb9",
+   "src": "FROZEN",
+   "path": "/自我理解/身份",
+   "label": "RESIDUE",
+   "category": "contradiction_stitch"
+  },
+  {
+   "node_id": "node:56db45cfa3f12a56",
+   "src": "FROZEN",
+   "path": "/自我理解",
+   "label": "KEEP",
+   "category": "code_analysis"
+  },
+  {
+   "node_id": "node:621999fb3402fe42",
+   "src": "FROZEN",
+   "path": "/自我理解",
+   "label": "KEEP",
+   "category": "code_analysis"
+  },
+  {
+   "node_id": "node:015346859c684b50",
+   "src": "FROZEN",
+   "path": "/自我理解",
+   "label": "WEAK",
+   "category": "template_placeholder"
+  },
+  {
+   "node_id": "node:f0dab627e5e3f40b",
+   "src": "FROZEN",
+   "path": "/自我理解",
+   "label": "KEEP",
+   "category": "code_chain"
+  },
+  {
+   "node_id": "node:0d7a5c200bbd81d4",
+   "src": "FROZEN",
+   "path": "/技术",
+   "label": "WEAK",
+   "category": "self_rule"
+  },
+  {
+   "node_id": "node:4fb0ec39719c7725",
+   "src": "FROZEN",
+   "path": "/自我/架构/器官",
+   "label": "KEEP",
+   "category": "organ_spec"
+  },
+  {
+   "node_id": "node:514d65a5507a0acb",
+   "src": "FROZEN",
+   "path": "/自我理解",
+   "label": "KEEP",
+   "category": "code_analysis"
+  },
+  {
+   "node_id": "node:739e22896d7b6a89",
+   "src": "FROZEN",
+   "path": "/自我理解",
+   "label": "WEAK",
+   "category": "code_analysis"
+  }
+ ],
+ "counts": {
+  "KEEP": 19,
+  "RESIDUE": 7,
+  "WEAK": 4
+ }
+}
