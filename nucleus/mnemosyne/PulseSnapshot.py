@@ -1394,13 +1394,26 @@ class PulseSnapshot:
             _l1_189 = sum(1 for _n in saved_nodes
                           if str(getattr(_n, "evol_level", "")) == "L1")
             _l23_189 = len(saved_nodes) - _l1_189
-            self._log(LogLevel.INFO,
-                      f"全量保存完成: {len(saved_nodes)}个节点 "
-                      f"(L1={_l1_189}, L2/L3={_l23_189}) "
-                      f"耗时 {time.time() - start_time:.2f}s "
-                      f"(获取={getattr(self, '_m189_get_sec', 0.0):.2f}s / "
-                      f"parquet写={_pq_write_sec:.2f}s / 校验={_pq_verify_sec:.3f}s / "
-                      f"JSON 写 {getattr(self, '_m425_last_json_write_sec', 0.0):.2f}s)")
+            if _parquet_enabled and not _parquet_ok:
+                # ★493.201B：丢弃/未落盘时**不得**打「全量保存完成」（200 实机误导来源）
+                _live_n201 = -1
+                try:
+                    _lh201b = self._parquet_health(self.parquet_dir)
+                    _rn201b = _lh201b.get("rows", -1)
+                    _live_n201 = -1 if _rn201b is None else int(_rn201b)
+                except Exception as _e201b:
+                    silent_exc(_e201b, where="PulseSnapshot._m67_full_checkpoint[201B]", level="debug")
+                self._log(LogLevel.WARNING,
+                          f"[493.201B] 保存未落盘（staging 已丢弃，正式 {_live_n201} 行）: "
+                          f"本次 {len(saved_nodes)} 个节点未写入")
+            else:
+                self._log(LogLevel.INFO,
+                          f"全量保存完成: {len(saved_nodes)}个节点 "
+                          f"(L1={_l1_189}, L2/L3={_l23_189}) "
+                          f"耗时 {time.time() - start_time:.2f}s "
+                          f"(获取={getattr(self, '_m189_get_sec', 0.0):.2f}s / "
+                          f"parquet写={_pq_write_sec:.2f}s / 校验={_pq_verify_sec:.3f}s / "
+                          f"JSON 写 {getattr(self, '_m425_last_json_write_sec', 0.0):.2f}s)")
         except Exception as _e189c:
             silent_exc(_e189c, where="PulseSnapshot._m67_full_checkpoint[189C]", level="debug")
         if not _parquet_ok:
@@ -3825,14 +3838,24 @@ class PulseSnapshot:
             _parent = os.path.dirname(self.parquet_dir) or "."
             _staging = os.path.join(_parent, "parquet_staging")
             _prev = os.path.join(_parent, "parquet_prev")
-            # ★493.185A-1：节点数骤降保护 —— 本次写入明显少于上一版时，不覆盖 prev
+            # ★493.201A：基准 = **正式目录**（上一成功保存版本），不是 prev（上上版）。
+            #   200 实机：首存把 16,746 轮转进 prev 后，正式已是 14,865，但基准仍取 prev
+            #   ⇒ 每次 14,8xx < 16,746×0.95 被误判骤降、保存瘫痪。读不到正式再回退 prev。
             _prev_rows = -1
             try:
-                _prev_health = self._parquet_health(_prev) if os.path.isdir(_prev) else None
-                if _prev_health and _prev_health.get("ok"):
-                    _prev_rows = int(_prev_health.get("rows", -1))
-            except Exception as _ph_e:
-                silent_exc(_ph_e, where="PulseSnapshot._save_parquet_locked[185A-1]", level="debug")
+                _live201 = (self._parquet_health(self.parquet_dir)
+                            if os.path.isdir(self.parquet_dir) else None)
+                if _live201 and _live201.get("ok"):
+                    _prev_rows = int(_live201.get("rows", -1))
+            except Exception as _lh201:
+                silent_exc(_lh201, where="PulseSnapshot._save_parquet_locked[201A live]", level="debug")
+            if _prev_rows < 0:
+                try:
+                    _prev_health = self._parquet_health(_prev) if os.path.isdir(_prev) else None
+                    if _prev_health and _prev_health.get("ok"):
+                        _prev_rows = int(_prev_health.get("rows", -1))
+                except Exception as _ph201:
+                    silent_exc(_ph201, where="PulseSnapshot._save_parquet_locked[201A prev]", level="debug")
             # ★493.199：合法缩容标记消费（仅窗口内且行数≥预期×0.98 时放行）
             _shrink, _legal_ok, _expect199 = self._m199_effective_shrink(
                 _prev_rows, len(_rows))
@@ -3896,7 +3919,8 @@ class PulseSnapshot:
                     self._log(LogLevel.WARNING,
                               f"[493.187A-1] 骤降 {_prev_rows} → {len(_rows)}：staging 已丢弃，"
                               f"正式目录 {_live_rows} 行保持不变")
-                    return True
+                    # ★493.201B：丢弃 = 未落盘，返回 False（调用方不得再打「全量保存完成」）
+                    return False
                 # 切换：staging → 正式
                 try:
                     os.rename(_staging, self.parquet_dir)
