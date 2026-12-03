@@ -60,9 +60,10 @@ class _KAL:
         return list(self.nodes)
 
 
-def _liver(nodes):
+def _liver(nodes, idx_ids=None):
     pl = PulseLiver.__new__(PulseLiver)
     pl._kal = _KAL(nodes)
+    pl.node_pool = type("P", (), {"_m187_cold_index_ids": lambda self: list(idx_ids or [])})()
     pl.LOGS = []
     pl._log = lambda lv, msg: pl.LOGS.append(str(msg))
     return pl
@@ -70,12 +71,12 @@ def _liver(nodes):
 
 def test_3_note_then_report_intersection():
     pl = _liver([type("N", (), {"node_id": "node:a"})(),
-                 type("N", (), {"node_id": "node:b"})()])
+                 type("N", (), {"node_id": "node:b"})()], idx_ids=["node:a", "node:z"])
     for i in range(8):
         pl._m209_note_deleted("node:d%d" % i)
     pl._m209_note_deleted("node:a")
     pl._m209_report_resurrection()
-    assert any("[493.209B] 压缩复活" in m and "上轮删 9 条" in m and "仍见 L1 1 条" in m
+    assert any("[493.209B] 冷索引残留" in m and "上轮删 9 条" in m and "仍可召回 1 条" in m
                for m in pl.LOGS), pl.LOGS
 
 

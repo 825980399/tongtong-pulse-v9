@@ -96,6 +96,10 @@ class PulseLiver(BasePulseOrgan):
     肝 —— 知识自我优化器官（共享记忆版 · v9.5 分层脉冲版）
     """
 
+    # ★493.210A：核心设计文档路径关键词（压缩时排除，原文保留）
+    _L1_CORE_DOC_210 = ("BLUEPRINT_CONSTITUTION", "LESSONS_LEARNED",
+                        "框架调用关系全景图", "CODE_STYLE")
+
     def refresh_runtime_params(self):
         """★P1: 刷新运行时参数（热加载后调用）。"""
         try:
@@ -1203,6 +1207,14 @@ class PulseLiver(BasePulseOrgan):
             _clean_l1 = [n for n in l1_nodes
                          if not self._is_path_noise(getattr(n, 'space_path', ''))
                          and not getattr(n, 'space_path', '').startswith('/自我理解/代码')]
+            # ★493.210A：核心设计文档不进压缩（原文完整保留，避免 40:1 摘要丢条款）
+            _clean_l1, _core_doc_l1 = self._m210_split_core_docs(_clean_l1)
+            if _core_doc_l1:
+                _prev_core_skip = getattr(self, "_last_core_doc_skip", -1)
+                if len(_core_doc_l1) != _prev_core_skip:
+                    self._last_core_doc_skip = len(_core_doc_l1)
+                    self._log(LogLevel.INFO,
+                              f"[493.210A] 核心文档不压缩: {len(_core_doc_l1)}条")
             _code_learning_l1 = [n for n in l1_nodes
                                 if getattr(n, 'space_path', '').startswith('/自我理解/代码')]
             if _code_learning_l1:
@@ -1644,7 +1656,8 @@ class PulseLiver(BasePulseOrgan):
                 # 将被压缩的L1从节点池中移除，释放内存
                 if self.node_pool and hasattr(self.node_pool, 'remove'):
                     try:
-                        self._kal.remove_node(node.node_id)
+                        # ★493.210B：合并分支已保证 existing.ephemeral=False，直接穿透
+                        self._kal.remove_node(node.node_id, purge_cold_index=True)
                         self._m209_note_deleted(node.node_id)
                         _removed_count += 1
                     except Exception as _e:
@@ -1844,7 +1857,8 @@ class PulseLiver(BasePulseOrgan):
         self._maybe_save_snapshot()
         # ★相关任务：早退分支建了 L2 后必须同步清理源 L1，
         #   否则源 L1 残留到下一心跳，被去重误判为"自产自删"。
-        self._cleanup_source_l1(nodes, tag="批量编码")
+        self._cleanup_source_l1(nodes, tag="批量编码",
+                                purge=not getattr(l2_node, "ephemeral", False))
         return True
 
     def _apply_compress_overlap_penalty(self, l2_node: PulseNode, nodes: list[PulseNode],
@@ -1883,7 +1897,8 @@ class PulseLiver(BasePulseOrgan):
             self._log(LogLevel.INFO,
                       f"写入预检跳过: 新L2与已有节点矛盾且旧陈述胜出 "
                       f"({_decision.get('reason')})")
-            self._cleanup_source_l1(nodes, tag="矛盾预检", quiet=True)
+            # ★493.210B：旧 L2 胜出且已存在（质量已知）⇒ 穿透
+            self._cleanup_source_l1(nodes, tag="矛盾预检", quiet=True, purge=True)
             return True
         except Exception as e:
             self._log_ignored_exception(e)
@@ -1895,10 +1910,12 @@ class PulseLiver(BasePulseOrgan):
         if not self.node_pool:
             return
         self._kal.add_node(l2_node)
-        self._cleanup_source_l1(nodes, tag="新建L2")
+        # ★493.210B：低质量摘要（ephemeral）不删冷，源 L1 保留等下轮
+        self._cleanup_source_l1(nodes, tag="新建L2",
+                                purge=not getattr(l2_node, "ephemeral", False))
 
     def _cleanup_source_l1(self, nodes: list[PulseNode], tag: str,
-                          quiet: bool = False) -> int:
+                          quiet: bool = False, purge: bool = False) -> int:
         """移除已被压缩的源 L1 节点，返回成功移除数量。
 
     quiet=True 用于矛盾预检分支：失败仅记 DEBUG，保持既有日志口径。
@@ -1910,7 +1927,11 @@ class PulseLiver(BasePulseOrgan):
             if not hasattr(self.node_pool, 'remove'):
                 continue
             try:
-                self._kal.remove_node(_n.node_id)
+                # ★493.210B：purge=True 才删冷索引键；默认 False 保持旧语义
+                if purge:
+                    self._kal.remove_node(_n.node_id, purge_cold_index=True)
+                else:
+                    self._kal.remove_node(_n.node_id)
                 self._m209_note_deleted(_n.node_id)
                 _removed_count += 1
             except Exception as _e2:
@@ -1921,6 +1942,18 @@ class PulseLiver(BasePulseOrgan):
         if _removed_count > 0 and not quiet:
             self._log(LogLevel.DEBUG, f"清理被压缩L1: {_removed_count}条 ({tag})")
         return _removed_count
+
+    def _m210_is_core_doc(self, node) -> bool:
+        """★493.210A：核心设计文档判定（路径含任一关键词）。"""
+        _p = str(getattr(node, "space_path", "") or "")
+        return any(_k in _p for _k in self._L1_CORE_DOC_210)
+
+    def _m210_split_core_docs(self, nodes: list) -> tuple:
+        """★493.210A：把核心文档从待压缩集合中拆出；返回 (待压缩, 被排除)。"""
+        _core = [n for n in nodes if self._m210_is_core_doc(n)]
+        if not _core:
+            return list(nodes), []
+        return [n for n in nodes if not self._m210_is_core_doc(n)], _core
 
     def _m209_note_deleted(self, node_id: str) -> None:
         """★493.209B：登记本轮压缩删除的 L1 id（仅内存，按轮累积）。"""
@@ -1947,16 +1980,19 @@ class PulseLiver(BasePulseOrgan):
             _prev = _last[-1]
             if len(_prev) < 8:
                 return
-            _now_l1 = {str(getattr(n, "node_id", "")) for n in
-                       self._kal.query_nodes(evol_level=PulseNode.EVOL_L1, limit=10000)}
-            _back = len(_prev & _now_l1)
+            # ★493.210C：改查「冷索引残留」——热池查询看不到保存视图的召回，是假阴性源
+            _np = getattr(self, "node_pool", None)
+            if _np is None or not hasattr(_np, "_m187_cold_index_ids"):
+                return
+            _idx_ids = set(_np._m187_cold_index_ids() or [])
+            _back = len(_prev & _idx_ids)
             if _back:
                 self._log(LogLevel.INFO,
-                          f"[493.209B] 压缩复活: 上轮删 {len(_prev)} 条，仍见 L1 {_back} 条 "
+                          f"[493.209B] 冷索引残留: 上轮删 {len(_prev)} 条，仍可召回 {_back} 条 "
                           f"({_back / len(_prev):.1%})")
             else:
                 self._log(LogLevel.INFO,
-                          f"[493.209B] 压缩复活: 上轮删 {len(_prev)} 条，L1 未见回流")
+                          f"[493.209B] 冷索引残留: 上轮删 {len(_prev)} 条，无残留")
         except Exception as _e209b:
             silent_exc(_e209b, where="PulseLiver._m209_report_resurrection", level="debug")
 

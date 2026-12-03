@@ -4100,6 +4100,12 @@ class PulseFramework:
                     self.node_pool._m208_flush_tombstone(force=True)   # ★493.208D
                 except Exception as _fe:
                     self._log(LogLevel.WARNING, f"旧噪音节点清理: 冷索引落盘失败: {_fe}")
+            # ★493.210D：启动索引自检——按白名单重建冷索引（剔除 parquet 孤儿行）
+            #   必须无条件执行（209A 只在 flush/驱逐时触发，正常运行永不触发）
+            try:
+                self.node_pool._rebuild_cold_index()
+            except Exception as _e210d:
+                self._log(LogLevel.WARNING, f"[493.210D] 启动索引自检失败: {_e210d}")
             # ★493.199A4：合法缩容标记（与保存视图同源同过滤，供保存层放行骤降保护）
             if _removed or _marked:
                 try:

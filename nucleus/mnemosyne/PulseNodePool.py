@@ -3560,6 +3560,9 @@ class PulseNodePool(SilentLogMixin):
             _rows = self._read_cold_all_rows()
             # ★343刀6：重建**不得抹掉驱逐标记**。旧实现整表覆盖 ⇒ 驱逐记账刚写进去
             #   就被 flush 尾部的 rebuild 冲掉（"有索引但看不出是驱逐来的"）。
+            # ★493.210D 验收补强：先确保索引已加载——否则 _prev 为空会退回全量、
+            #   把 parquet 孤儿行全部回灌（启动清理 0 候选时就是这条路径）
+            self._ensure_cold_index()
             _prev = dict(getattr(self, "_cold_index", {}) or {})
             _idx = {}
             _tomb = self._m208_load_tombstone()          # ★493.208C
