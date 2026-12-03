@@ -20,6 +20,7 @@ ROOT = r"d:\xinrenlei\tongtong-pulse-v9"
 sys.path.insert(0, ROOT)
 
 import config  # noqa: E402
+from nucleus._silent_except import silent_exc  # noqa: E402
 from nucleus.knowledge.KnowledgeQualityScorer import get_quality_scorer  # noqa: E402
 from nucleus.knowledge_noise_filter import is_path_fragment_word  # noqa: E402
 
@@ -131,7 +132,8 @@ def main() -> int:
                             mark(7)
                             if len(dims_low) < 100000:
                                 dims_low.append(_q.get("dimensions") or {})
-                    except Exception:
+                    except Exception as _e:
+                        silent_exc(_e, where="audit_rules.r7_score", level="debug")
                         scores[i] = -1.0
                 if age_days > eff_age and act < 2:
                     mark(8)

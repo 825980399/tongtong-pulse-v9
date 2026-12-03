@@ -20,6 +20,7 @@ import pyarrow.parquet as pq
 ROOT = r"d:\xinrenlei\tongtong-pulse-v9"
 sys.path.insert(0, ROOT)
 
+from nucleus._silent_except import silent_exc  # noqa: E402
 from nucleus.knowledge_noise_filter import is_path_fragment_word  # noqa: E402
 from nucleus.knowledge.KnowledgeQualityScorer import KnowledgeQualityScorer  # noqa: E402
 
@@ -61,7 +62,8 @@ def _repeat_segments(path: str) -> int:
 def _noise_words() -> set:
     try:
         return set(KnowledgeQualityScorer()._noise_words)
-    except Exception:
+    except Exception as _e:
+        silent_exc(_e, where="build_dataset._noise_words", level="debug")
         return set()
 
 
@@ -137,7 +139,8 @@ def main() -> int:
         try:
             import math
             feat["activation_count"].append(math.log1p(max(0, int(r.get("activation_count") or 0))))
-        except Exception:
+        except Exception as _e:
+            silent_exc(_e, where="build_dataset.activation_count", level="debug")
             feat["activation_count"].append(0.0)
         feat["abstraction"].append(float(r.get("abstraction") or 0.0))
         feat["freq_sig_len"].append(float(len(str(r.get("frequency_signature") or ""))))
@@ -169,7 +172,8 @@ def main() -> int:
             _rs = _scorer.score(_v, _kw, str(r.get("source_organ") or ""),
                                 _path, float(r.get("trust_score") or 50.0))
             feat["_rule_score"].append(float(_rs.get("total_score", -1)))
-        except Exception:
+        except Exception as _e:
+            silent_exc(_e, where="build_dataset.rule_score", level="debug")
             feat["_rule_score"].append(-1.0)
         feat["_label"].append(lab)
         feat["_label_aux"].append(aux)

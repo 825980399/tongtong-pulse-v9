@@ -11,6 +11,7 @@ PulseKidney —— 脉冲驱动肾 · 知识淘汰器官
 定位: 记忆维的容量守门人，与肝互补——肝负责提质，肾负责减量，共同维持知识池的规模与信噪比。
 """
 
+import json
 import os
 import sys
 
@@ -32,6 +33,13 @@ from nucleus.const import (
 
 class PulseKidney(BasePulseOrgan):
     """脉冲驱动肾（v9.5 分层脉冲版）"""
+
+    # ★493.207A：L1 化石护栏（206 定性 + 13:00 复算）
+    _L1_CORE_DOC_207 = ("BLUEPRINT_CONSTITUTION", "LESSONS_LEARNED", "框架调用关系全景图")
+    _L1_GUARD_TRUST_207 = 50.0        # 护栏1 信任线（且 activation≥3）
+    _L1_GUARD_ACT_207 = 3
+    _L1_CORE_DOC_TRUST_207 = 45.0     # 护栏2 核心文档信任线
+    _L1_FREEZE_TRUST_207 = 45.0       # 护栏3 冻结线
 
     def refresh_runtime_params(self):
         """★P1: 刷新运行时参数（热加载后调用）。"""
@@ -155,10 +163,15 @@ class PulseKidney(BasePulseOrgan):
     def _on_purge_check(self, payload: dict) -> dict[str, Any]:
         if self.node_pool is None:
             return {"status": "skipped", "reason": "节点池未注入"}
+        # ★493.207B：肝脏融合残渣真删（先于被动淘汰执行，减少本轮遍历对象）
+        _debris_deleted_207 = self._m207_purge_fusion_debris()
         # 主动选择性遗忘扫描（在被动淘汰之前执行）
         total_nodes = self._kal.count()
         purged_count = 0
         downgraded_count = 0
+        # ★493.207A：护栏计数
+        _guard_exempt_207 = 0
+        _frozen_207: list = []
 
         is_under_pressure = total_nodes > self.pressure_threshold
         if is_under_pressure:
@@ -259,31 +272,25 @@ class PulseKidney(BasePulseOrgan):
                         nodes_to_remove.append(node)
                         continue
                 if age_days > effective_max_age and node.importance in ("C",):
+                    # ★493.207A：R6 三层护栏（13:00 实测 2,613 命中：豁免 457 / 冻结 1,577 / 余 579）
+                    _t207 = float(getattr(node, 'trust_score', 50.0) or 50.0)
+                    _a207 = int(getattr(node, 'activation_count', 0) or 0)
+                    if _t207 >= self._L1_GUARD_TRUST_207 and _a207 >= self._L1_GUARD_ACT_207:
+                        _guard_exempt_207 += 1
+                        continue
+                    if _t207 >= self._L1_CORE_DOC_TRUST_207 and self._m207_is_core_doc(node):
+                        _guard_exempt_207 += 1
+                        continue
+                    if _t207 >= self._L1_FREEZE_TRUST_207:
+                        _frozen_207.append(node)
+                        continue
                     nodes_to_remove.append(node)
                     continue
 
-                # ★v25.1 P2智能化: 统一质量评分——低质量L1节点优先淘汰
-                if node.evol_level == "L1" and effective_max_age > 0:
-                    try:
-                        from nucleus.knowledge.KnowledgeQualityScorer import (
-                            get_quality_scorer,
-                        )
-                        _node_content = str(getattr(node, 'value', ''))
-                        _node_kws = getattr(node, 'keywords', []) or []
-                        _node_path = getattr(node, 'space_path', '')
-                        _q = get_quality_scorer().score(
-                            content=_node_content, keywords=_node_kws,
-                            source="淘汰检查", space_path=_node_path,
-                            source_trust=getattr(node, 'trust_score', 50),
-                        )
-                        if _q["total_score"] < 25 and age_days > 1:
-                            nodes_to_remove.append(node)
-                            continue
-                    except Exception as e:
-                        silent_exc(e, where="organs.body.PulseKidney::_on_purge_check L280", level="debug")
-                if age_days > effective_max_age and node.activation_count < 2:
-                    nodes_to_remove.append(node)
-                    continue
+                # ★493.207A：R7（质量分<25）下线——205 直方图 0-49 档全 0、最低 50-59 有 159 条，
+                #   <25 永不可达；每轮 3,411 次评分为纯浪费（206 附议：调 55/60 新增删除 0）。
+                # ★493.207A：R8（超龄+激活<2）下线——与 R6 重叠 99.9%（4,511/4,517）；
+                #   非重叠 164 条中 150 条为 /自我理解/代码 器官职责说明书（trust 37-95），属核心知识。
                 # P2-2: 偏见分支中的节点加速淘汰（年龄阈值减半）
                 if node.space_path in self._biased_branches:
                     if age_days > effective_max_age / 2:
@@ -314,6 +321,27 @@ class PulseKidney(BasePulseOrgan):
             # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
             self._total_downgraded += 1
 
+        # ★493.207C：冻结清单导出（每轮覆盖写，批 2 处置脚本消费）
+        try:
+            if _frozen_207:
+                _fdir = os.path.join('data', 'reports', 'l1_fossil')
+                os.makedirs(_fdir, exist_ok=True)
+                with open(os.path.join(_fdir, 'frozen_latest.json'), 'w', encoding='utf-8') as _f:
+                    json.dump({
+                        'generated_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+                        'count': len(_frozen_207),
+                        'nodes': [{
+                            'node_id': _n.node_id,
+                            'space_path': str(getattr(_n, 'space_path', '')),
+                            'trust_score': float(getattr(_n, 'trust_score', 50.0) or 50.0),
+                            'activation_count': int(getattr(_n, 'activation_count', 0) or 0),
+                            'age_days': round((time.time() - float(getattr(_n, 'created_at', time.time()) or time.time())) / 86400.0, 1),
+                            'value_head': str(getattr(_n, 'value', ''))[:120],
+                        } for _n in _frozen_207],
+                    }, _f, ensure_ascii=False)
+        except Exception as _e:
+            silent_exc(_e, where='organs.body.PulseKidney._m207_frozen_dump', level='debug')
+
         # v9.5: 知识淘汰结果标记为L3后台自主层
         self._emit(PurgeEvent.PURGE_RESULT, {
             "purged_count": purged_count,
@@ -321,6 +349,9 @@ class PulseKidney(BasePulseOrgan):
             "total_nodes_before": total_nodes,
             "total_nodes_after": self._kal.count(),
             "under_pressure": is_under_pressure,
+            "l1_guard_exempt": _guard_exempt_207,
+            "l1_frozen": len(_frozen_207),
+            "l1_debris_deleted": _debris_deleted_207,
         }, priority=3, layer="L3")
         # ===== 新增: 上下文数据联动遗忘 =====
         try:
@@ -385,6 +416,72 @@ class PulseKidney(BasePulseOrgan):
             "downgraded": downgraded_count,
             "remaining": self._kal.count(),
         }
+
+    # ===== ★493.207B：肝脏融合残渣真删 =====
+
+    def _m207_is_core_doc(self, node) -> bool:
+        _p = str(getattr(node, 'space_path', '') or '')
+        return any(_k in _p for _k in self._L1_CORE_DOC_207)
+
+    def _m207_is_fusion_debris(self, node) -> bool:
+        """融合残渣判定（13:00 实测：hot 551 / cold 710，零漏杀、零误伤）。"""
+        try:
+            _p = str(getattr(node, 'space_path', '') or '')
+            if not _p.startswith('/综合'):
+                return False
+            if str(getattr(node, 'source_organ', '') or '') != '肝':
+                return False
+            _v = str(getattr(node, 'value', '') or '')
+            if len(_v) > 150 or '认知融合而成' not in _v:
+                return False
+            if float(getattr(node, 'trust_score', 50.0) or 50.0) >= 45.0:
+                return False
+            _age = (time.time() - float(getattr(node, 'created_at', time.time()) or time.time())) / 86400.0
+            return _age > float(self.l1_max_age_days)
+        except Exception as _e:
+            silent_exc(_e, where='organs.body.PulseKidney._m207_is_fusion_debris', level='debug')
+            return False
+
+    def _m207_purge_fusion_debris(self) -> int:
+        """备份 → 真删（purge_cold_index=True）。备份失败整批中止。"""
+        try:
+            _cands = [n for n in self._kal.get_all_including_evicted()
+                      if self._m207_is_fusion_debris(n)]
+        except Exception as _e:
+            silent_exc(_e, where='organs.body.PulseKidney._m207_purge_fusion_debris[scan]')
+            return 0
+        if not _cands:
+            return 0
+        _bdir = os.path.join('data', 'reports', 'l1_fossil')
+        _bpath = os.path.join(_bdir, 'fusion_debris_deleted_%s.jsonl' % time.strftime('%Y%m%d_%H%M%S'))
+        try:
+            os.makedirs(_bdir, exist_ok=True)
+            with open(_bpath, 'w', encoding='utf-8') as _f:
+                for _n in _cands:
+                    _f.write(json.dumps({
+                        'node_id': _n.node_id,
+                        'space_path': str(getattr(_n, 'space_path', '')),
+                        'value': str(getattr(_n, 'value', '')),
+                        'trust_score': float(getattr(_n, 'trust_score', 50.0) or 50.0),
+                        'activation_count': int(getattr(_n, 'activation_count', 0) or 0),
+                        'created_at': float(getattr(_n, 'created_at', 0) or 0),
+                        'source_organ': str(getattr(_n, 'source_organ', '')),
+                        'quality_flag': str(getattr(_n, 'quality_flag', '')),
+                    }, ensure_ascii=False) + '\n')
+        except Exception as _e:
+            self._log(LogLevel.WARNING, f'[493.207B] 备份失败，本轮真删中止: {type(_e).__name__}: {_e}')
+            return 0
+        _n_del = 0
+        for _n in _cands:
+            try:
+                if self._kal.remove_node(_n.node_id, purge_cold_index=True):
+                    if self.knowledge_tree:
+                        self.knowledge_tree.unregister_path(getattr(_n, 'space_path', ''))
+                    _n_del += 1
+            except Exception as _e:
+                silent_exc(_e, where='organs.body.PulseKidney._m207_purge_fusion_debris[del]')
+        self._log(LogLevel.INFO, f'[493.207B] 融合残渣真删: {_n_del}/{len(_cands)}（备份={_bpath}）')
+        return _n_del
 
     def _on_status_request(self) -> dict[str, Any]:
         return self.get_stats()
