@@ -147,7 +147,7 @@ class PulseNodePool(SilentLogMixin):
         #   _cold_evicted: 被驱逐的 node_id 集合（内存登记，用于快速判断是否已驱逐）
         #   _cold_stats: 召回命中率统计
         self._cold_storage_enabled = False
-        self._max_cold_cache = 5000
+        self._max_cold_cache = 8000   # ★493.200C：5000→8000，避免运行期 L1 批量驱逐
         self._cold_dir = "data/knowledge/cold"
         self._cold_evicted: set[str] = set()
         self._last_cold_shrink_ts = 0.0  # ★第170批 C10：分位驱逐批间间隔戳（风暴防护）
@@ -934,7 +934,7 @@ class PulseNodePool(SilentLogMixin):
                           f"{type(_e).__name__}: {_e}")
         return node
 
-    def remove(self, node_id: str) -> bool:
+    def remove(self, node_id: str, purge_cold_index: bool = False) -> bool:
         """
         移除节点。
         
@@ -973,19 +973,22 @@ class PulseNodePool(SilentLogMixin):
                         self._log(LogLevel.DEBUG,
                                   f"[第102批 T-102b] 向量级联移除失败(已忽略): "
                                   f"{type(_e102).__name__}: {_e102}")
-                    # ★493.198A：冷索引同步删键（否则保存召回复活）
-                    self._m198_purge_cold_index(node_id)
+                    # ★493.200A：仅「确认永久删除」的调用方（启动噪音清理）才删冷索引键；
+                    #   运行期淘汰（肾脏/肝/冲突）默认 False，保留冷存副本（199 实机教训）
+                    if purge_cold_index:
+                        self._m198_purge_cold_index(node_id)
                     self._total_removed += 1
                     return True
             # ★阶段B'：节点可能已被驱逐（不在内存池，但在 _cold_evicted）
             if self._cold_storage_enabled and node_id in self._cold_evicted:
                 self._cold_evicted.discard(node_id)
-                self._m198_purge_cold_index(node_id)
+                if purge_cold_index:
+                    self._m198_purge_cold_index(node_id)
                 self._total_removed += 1
                 return True
-            # ★493.198A：节点不在任何内存池、也不在 _cold_evicted，但冷索引仍有键
-            #   （历史已摘除的孤儿）⇒ 删键并视为删除成功，供启动清理计数。
-            if self._m198_purge_cold_index(node_id):
+            # ★493.200A：孤儿分支只在 purge_cold_index=True 时才删键/返回 True；
+            #   默认 False 维持原语义（不在池 = False，不碰冷键）
+            if purge_cold_index and self._m198_purge_cold_index(node_id):
                 self._total_removed += 1
                 return True
         return False

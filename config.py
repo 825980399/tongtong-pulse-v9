@@ -4483,7 +4483,7 @@ RUNTIME_PARAMS = {
     #   2.6 倍 ⇒ 温池永不溢出 ⇒ 冷化链零事件。本键与 PulseNodePool.__init__
     #   的默认值**必须同值**：refresh_runtime_params() 会拿这里覆盖默认值。
     "nodepool_max_warm": 15000,                # 温池最大节点数
-    "nodepool_max_cold_cache": 5000,           # 冷池内存缓存上限
+    "nodepool_max_cold_cache": 8000,           # ★493.200C 冷池内存缓存上限（5000→8000，防 L1 批量驱逐）
     # 心脏（心跳）参数
     "heart_base_interval": 10.0,               # 基础心跳间隔（秒）
     "heart_min_interval": 3.0,                 # 最小心跳间隔（高负载加速）

@@ -48,7 +48,7 @@ def _node(nid, path="/x"):
 
 def test_1_remove_purges_index_and_file(tmp_path):
     p = _mk(tmp_path, cold_ids=("node:c1",))
-    assert p.remove("node:c1") is True
+    assert p.remove("node:c1", purge_cold_index=True) is True
     assert "node:c1" not in (p._cold_index or {})
     p.flush_cold_index(force=True)
     idx = tmp_path / "cold.index.json"
@@ -66,7 +66,7 @@ def test_2_no_recall_after_purge(tmp_path):
         called["n"] += 1
         return [_node(i) for i in ids]
     p.recall_cold_nodes_batch = _recall
-    p.remove("node:c1")
+    p.remove("node:c1", purge_cold_index=True)
     p.flush_cold_index(force=True)
     out = p.get_all_including_evicted()
     assert out == []
@@ -76,7 +76,7 @@ def test_2_no_recall_after_purge(tmp_path):
 def test_3_index_none_no_crash(tmp_path):
     p = _mk(tmp_path, cold_ids=("node:c1",))
     p._cold_index = None
-    assert p.remove("node:c1") is True
+    assert p.remove("node:c1", purge_cold_index=True) is True
 
 
 def test_4_hot_node_unchanged(tmp_path):
@@ -91,6 +91,12 @@ def test_5_zero_noise_no_force(tmp_path):
     calls = {"flush": 0}
 
     class _P:
+        def get_all_including_evicted(self):
+            return []
+
+        def _m187_cold_index_ids(self):
+            return []
+
         def query(self, **kw):
             return []
 

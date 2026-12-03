@@ -3840,7 +3840,8 @@ class PulseSnapshot:
                 self._log(LogLevel.WARNING,
                           f"[493.185A-1] 节点数骤降 {_prev_rows} → {len(_rows)}"
                           f"（<95%），保留旧版不轮转")
-            elif _legal_ok:
+            elif _legal_ok and _prev_rows > len(_rows):
+                # ★493.200D：只有真缩容方向才打「放行」；增长/持平不打（功能不变）
                 self._log(LogLevel.INFO,
                           f"[493.199] 合法缩容放行: {_prev_rows} → {len(_rows)}"
                           f"（清理真删，预期 {_expect199}）")

@@ -4046,9 +4046,23 @@ class PulseFramework:
             from nucleus.knowledge_noise_filter import is_path_fragment_word
             _removed = 0
             _marked = 0
-            # ★493.197A2：limit 2000→10000。旧值只扫前 2000 个 L1（当前 L1 5,242），
-            #   排在后面的噪音永远轮不到 ⇒ 历史各轮 759/727/747/773/748 长期不收敛。
-            _l1_nodes = self.node_pool.query(evol_level="L1", limit=10000)
+            # ★493.200B：启动清理改全量视图（内存 + 冷召回）——199 实机证明
+            #   只扫热池会漏掉冷存里的 1,977 条噪音；异常回退旧 query 路径。
+            _missed199 = 0
+            try:
+                _all200 = self.node_pool.get_all_including_evicted()
+                _l1_nodes = [n for n in _all200
+                             if str(getattr(n, "evol_level", "")) == "L1"]
+                try:
+                    _idx_ids200 = set(self.node_pool._m187_cold_index_ids())
+                    _got_ids200 = {getattr(n, "node_id", "") for n in _all200}
+                    _missed199 = len(_idx_ids200 - _got_ids200)
+                except Exception as _mi200:
+                    silent_exc(_mi200, where="main._cleanup_legacy_noise_nodes[200B missed]", level="debug")
+            except Exception as _ga200:
+                self._log(LogLevel.WARNING,
+                          f"旧噪音节点清理: 全量视图失败，回退 query 路径: {_ga200}")
+                _l1_nodes = self.node_pool.query(evol_level="L1", limit=10000)
             for _node in _l1_nodes:
                 _path = getattr(_node, 'space_path', '')
                 _value = str(_node.value) if _node.value else ""
@@ -4065,7 +4079,8 @@ class PulseFramework:
                     _ok = False
                     if hasattr(self.node_pool, 'remove'):
                         try:
-                            _ok = bool(self.node_pool.remove(_node.node_id))
+                            _ok = bool(self.node_pool.remove(_node.node_id,
+                                                             purge_cold_index=True))
                         except Exception as _re:
                             self._log(LogLevel.WARNING,
                                       f"旧噪音节点清理: 真删失败 node={_node.node_id}: {_re}")
@@ -4098,8 +4113,10 @@ class PulseFramework:
                               f"旧噪音节点清理: 合法缩容标记设置失败: {_e199}")
             # ★493.197A3：真删/标记分开报；0 个不打日志
             if _removed or _marked:
+                _suffix200 = (f"（冷召回缺失={_missed199}）" if _missed199 else "")
                 self._log(LogLevel.INFO,
-                          f"旧噪音节点清理: 真删{_removed}个L1节点（标记{_marked}个）")
+                          f"旧噪音节点清理: 真删{_removed}个L1节点（标记{_marked}个）"
+                          f"{_suffix200}")
         except Exception as _e:
             self._log(LogLevel.WARNING, f"旧噪音节点清理异常: {_e}")
 
