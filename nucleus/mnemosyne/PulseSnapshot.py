@@ -1270,6 +1270,9 @@ class PulseSnapshot:
                       f"[第81批 T3/D154] 增量日志删除熔断: {_fuse_reason}，"
                       f"删除 {len(_deleted_ids)}/存活 {_surviving}，拒写 delete，降级全量保存")
             # ★第81批补2 T3：改走统一全量检查点（刷新 Parquet + 仅物化成功才清空 jsonl）。
+            # ★493.216B：熔断是「已确认大量删除」的降级路径，标合法缩容
+            #   （否则 187A-1 会把这次全量刷新一并拦掉，删除永远落不了盘）
+            self.mark_legal_shrink(len(saved_nodes), window_sec=180.0)
             return self._m67_full_checkpoint(saved_nodes, current_checksum, time.time())
         # 正常：upsert 行（含 checksum）+ 仅真删除的 delete 行
         # ★493.32 刀3：流式写，不再把全部节点 json.dumps 结果攒进 _buf。
@@ -1420,7 +1423,11 @@ class PulseSnapshot:
             self._log(LogLevel.WARNING,
                       "[第81批补2 T1] 全量检查点未达成：Parquet 物化失败，增量日志保留"
                       "（下次启动将 Parquet+jsonl 重放兜底，零丢失）")
-            return _json_ok
+            # ★493.216B：Parquet 启用且物化失败 = 全量未达成，不得宣布成功
+            self._log(LogLevel.ERROR,
+                      "[493.216C] 全量检查点未达成：save() 返回 False 如实上报"
+                      f"（Parquet 失败，JSON={'成功' if _json_ok else '失败'}）")
+            return False
         if self._m67_incremental_log_enabled():
             self._m67_clear_incremental_log()
             self._log(LogLevel.INFO,

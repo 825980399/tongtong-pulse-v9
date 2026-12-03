@@ -20,6 +20,12 @@ import threading
 import time
 from typing import Any
 
+from nucleus._silent_except import silent_exc
+from nucleus.knowledge_noise_filter import is_path_fragment_word
+from nucleus.logger import get_module_logger
+
+_logger = get_module_logger("knowledge_tree")
+
 """
 KnowledgeTree —— 知识树空间坐标系
 版本: v9.0 PulseNet
@@ -119,6 +125,34 @@ class KnowledgeTree:
         return [p for p in paths_snapshot if p.startswith(prefix)]
 
     # ========== 路径注册与更新 ==========
+    def _is_acceptable_path(self, space_path: str) -> tuple:
+        """★493.216A：注册前过滤（碎片段/超深/重复段）。返回 (accept, reason)。
+
+        只影响注册统计，不改节点自身 space_path。
+        """
+        try:
+            if not isinstance(space_path, str):
+                return False, "fragment_segment"
+            _p = space_path.strip()
+            if not _p:
+                return False, "fragment_segment"
+            if not _p.startswith("/"):
+                _p = "/" + _p
+            parts = [x for x in _p.strip("/").split("/") if x]
+            if not parts:
+                return False, "fragment_segment"
+            if len(parts) > 10:
+                return False, "path_too_deep"
+            for seg in parts:
+                if is_path_fragment_word(seg):
+                    return False, "fragment_segment"
+            if len(parts) != len(set(parts)):
+                return False, "duplicate_segment"
+            return True, ""
+        except Exception as _e216:
+            silent_exc(_e216, where="KnowledgeTree._is_acceptable_path", level="debug")
+            return False, "fragment_segment"
+
     def register_path(self, space_path: str):
         """
         注册或更新一个空间路径。
@@ -131,6 +165,12 @@ class KnowledgeTree:
 
         if not space_path.startswith("/"):
             space_path = "/" + space_path
+        # ★493.216A：注册前过滤（碎片/超深/重复段），只影响统计不改节点坐标
+        _ok216, _why216 = self._is_acceptable_path(space_path)
+        if not _ok216:
+            _logger.debug("[493.216A] 路径注册拒绝: reason=%s path=%s",
+                          _why216, str(space_path)[:80])
+            return
 
         with self._lock:
             # 更新当前路径
@@ -171,11 +211,30 @@ class KnowledgeTree:
         """
         if not paths:
             return 0
+        # ★493.216A：锁外先过滤（碎片/超深/重复段），减少锁持有
+        _accept = []
+        _r_frag = _r_deep = _r_dup = 0
+        for _p in paths:
+            if not _p:
+                continue
+            _ok216, _why216 = self._is_acceptable_path(_p)
+            if _ok216:
+                _accept.append(_p)
+            elif _why216 == "path_too_deep":
+                _r_deep += 1
+            elif _why216 == "duplicate_segment":
+                _r_dup += 1
+            else:
+                _r_frag += 1
+        _rejected = _r_frag + _r_deep + _r_dup
+        if _rejected:
+            _logger.info(
+                "[493.216B] 批量路径注册过滤: 接收=%d 拒绝=%d"
+                "（fragment=%d / deep=%d / dup=%d）",
+                len(_accept), _rejected, _r_frag, _r_deep, _r_dup)
         _count = 0
         with self._lock:
-            for space_path in paths:
-                if not space_path:
-                    continue
+            for space_path in _accept:
                 if not space_path.startswith("/"):
                     space_path = "/" + space_path
                 # 更新当前路径

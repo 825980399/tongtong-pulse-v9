@@ -224,7 +224,8 @@ class TestIncrementalCheckpointM81b2(unittest.TestCase):
             s._last_write_time = 0.0
             s._last_saved_checksum = ""
             with mock.patch.object(PulseSnapshot, "save_parquet", return_value=False):
-                self.assertTrue(s.save(force_full=True), "JSON 成功时检查点返回应如实为 True")
+                # ★493.216B：Parquet 失败 → 检查点返回 False（全量未达成不得宣布成功）
+                self.assertFalse(s.save(force_full=True), "Parquet 失败 → 检查点返回 False")
             self.assertTrue(os.path.exists(_jl), "★Parquet 物化失败 → jsonl 必须保留（不丢数据）")
 
             # 新实例 load()：旧 Parquet + jsonl 重放 → 仍最新
