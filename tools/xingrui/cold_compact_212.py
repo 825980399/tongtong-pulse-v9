@@ -131,7 +131,9 @@ def main(argv=None) -> int:
         print("[213] --hot-judge 不允许 --apply（诊断口径）⇒ 退出")
         return 2
     ts = time.strftime("%Y%m%d_%H%M%S")
-    bak = os.path.join(kdir, "cold", f"_backup_{ts}")
+    # ★493.213C（星轨实机补强）：备份必须放 cold/ 之外——rebuild 会递归扫 cold/ 子目录，
+    #   放内部的 _backup_* 会被当冷存行读入（22:34 实测 parquet=9000 假行，白名单兜住才没坏索引）
+    bak = os.path.join(kdir, "cold_backup", f"_backup_{ts}")
     print(f"[213] 二次确认：保留 {keep_n} 行 / 删除 {drop_n} 行 / 备份={bak}")
     os.makedirs(bak, exist_ok=True)
     for f in files:

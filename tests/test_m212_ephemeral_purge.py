@@ -76,7 +76,7 @@ def test_4_apply_keeps_index_minus_tombstone(tmp_path):
     assert files == ["part-0.parquet"]
     t = pq.read_table(str(kdir / "cold" / "part-0.parquet"))
     assert sorted(t.column("node_id").to_pylist()) == ["a", "b"]
-    assert any(d.startswith("_backup_") for d in os.listdir(str(kdir / "cold")))
+    assert any(d.startswith("_backup_") for d in os.listdir(str(kdir / "cold_backup")))
     assert (kdir / "cold.index.json").read_text(encoding="utf-8") == _idx_before
     assert (kdir / "cold.tombstone.json").exists()
 
