@@ -480,6 +480,14 @@ class PulseKidney(BasePulseOrgan):
                     _n_del += 1
             except Exception as _e:
                 silent_exc(_e, where='organs.body.PulseKidney._m207_purge_fusion_debris[del]')
+        # ★493.208A：批量删除后强制落盘（逐条 persist 被 2s 节流吃掉，207 实测只落 37/550）
+        try:
+            if _n_del and self.node_pool is not None:
+                self.node_pool.flush_cold_index(force=True)
+                self.node_pool._m208_flush_tombstone(force=True)
+        except Exception as _e208:
+            self._log(LogLevel.WARNING,
+                      f'[493.208A] 冷索引/墓碑落盘失败: {type(_e208).__name__}: {_e208}')
         self._log(LogLevel.INFO, f'[493.207B] 融合残渣真删: {_n_del}/{len(_cands)}（备份={_bpath}）')
         return _n_del
 

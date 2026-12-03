@@ -995,28 +995,96 @@ class PulseNodePool(SilentLogMixin):
 
     def _m198_purge_cold_index(self, node_id: str) -> bool:
         """★493.198A：删除冷索引键，防保存召回复活。
+        ★493.208B：① 批量场景不再逐条 persist（调用方收尾 flush_cold_index(force=True)）；
+                   ② 一律登记墓碑——孤儿同样要登，否则 _rebuild_cold_index 会把它从
+                      parquet 行重新加回索引（孤儿不需要索引才有罪，是行本身会被读回）。
 
-        197 实机：1,975 个 L1 噪音 100% 在 cold.index.json，`remove()` 只清内存池/
-        `_cold_evicted`，下一拍保存按索引差集从 cold parquet 召回 ⇒ 永不收敛。
-
-        锁顺序：调用方持 `self._lock` → 本方法取 `_cold_buf_lock`（单向，无反向嵌套；
-        `_m343_record_eviction` 只在 `_cold_buf_lock` 内、不取 `_lock`，已核对）。
-        返回是否删到键；任何异常只留 DEBUG，不影响 `remove` 返回值。
+        锁顺序：调用方持 `self._lock` → 本方法取 `_cold_buf_lock`（单向，无反向嵌套）。
+        返回是否删到内存索引键（remove() 孤儿分支依赖此语义）。
         """
+        _hit = False
         try:
             self._ensure_cold_index()
             if self._cold_index is not None and node_id in self._cold_index:
                 with self._cold_buf_lock():
                     self._cold_index.pop(node_id, None)
-                self._m343_persist_cold_index()   # 节流合并（2s），不逐条 force
-                return True
+                _hit = True
         except Exception as _e198:
             silent_exc(_e198, where="PulseNodePool.remove[493.198 cold_index]", level="debug")
-        return False
+        try:
+            self._m208_add_tombstone(node_id, "m198_purge")
+        except Exception as _e208b:
+            silent_exc(_e208b, where="PulseNodePool._m198_purge_cold_index[tomb]", level="debug")
+        return _hit
 
     def flush_cold_index(self, force: bool = False):
         """★493.198A：冷索引落盘公开入口（force=True 忽略 2s 节流）。"""
         return self._m343_persist_cold_index(force=force)
+
+    # ===== ★493.208B：冷墓碑（已确认永久删除的 node_id 黑名单） =====
+
+    def _m208_tombstone_path(self) -> str:
+        """与 cold.index.json 同目录：data/knowledge/cold.tombstone.json"""
+        _d = os.path.dirname(self._m343_cold_index_path()) or "."
+        return os.path.join(_d, "cold.tombstone.json")
+
+    def _m208_load_tombstone(self) -> dict:
+        """懒加载墓碑（dict: node_id -> {ts, reason}）；读失败返回空 dict，不阻断。"""
+        if getattr(self, "_m208_tomb_loaded", False):
+            # ★注意：不能用 `or {}` —— 空 dict 会被换成新对象，后续写入落不到 self._m208_tomb
+            _cur = getattr(self, "_m208_tomb", None)
+            if _cur is None:
+                _cur = {}
+                self._m208_tomb = _cur
+            return _cur
+        _t = {}
+        try:
+            _p = self._m208_tombstone_path()
+            if os.path.isfile(_p):
+                with open(_p, "r", encoding="utf-8") as _f:
+                    _d = json.load(_f)
+                if isinstance(_d, dict):
+                    _t = _d
+        except Exception as _e:
+            silent_exc(_e, where="PulseNodePool._m208_load_tombstone", level="debug")
+        self._m208_tomb = _t
+        self._m208_tomb_loaded = True
+        return _t
+
+    def _m208_add_tombstone(self, node_id: str, reason: str = "purge") -> None:
+        """登记墓碑（内存）；写盘由 _m208_flush_tombstone 批量完成，绝不逐条 IO。"""
+        if not node_id:
+            return
+        try:
+            _t = self._m208_load_tombstone()
+            _t[node_id] = {"ts": time.time(), "reason": str(reason or "purge")}
+            self._m208_tomb = _t
+            if len(_t) == 20001:
+                _module_logger.warning(
+                    "[493.208B] 墓碑条目超过 20000，待批4 compaction 按 ts 清理")
+        except Exception as _e:
+            silent_exc(_e, where="PulseNodePool._m208_add_tombstone", level="debug")
+
+    def _m208_flush_tombstone(self, force: bool = False) -> None:
+        """原子写墓碑（tmp + os.replace，同 _m343_persist_cold_index 口径）；2s 节流。"""
+        try:
+            if not getattr(self, "_m208_tomb_loaded", False):
+                return
+            _now = time.time()
+            _last = float(getattr(self, "_m208_tomb_persist_ts", 0.0) or 0.0)
+            if not force and _last and (_now - _last) < 2.0:
+                return
+            _p = self._m208_tombstone_path()
+            os.makedirs(os.path.dirname(_p) or ".", exist_ok=True)
+            _tmp = _p + ".tmp208"
+            with self._cold_buf_lock():
+                _snap = dict(self._m208_tomb or {})
+            with open(_tmp, "w", encoding="utf-8") as _f:
+                json.dump(_snap, _f)
+            os.replace(_tmp, _p)
+            self._m208_tomb_persist_ts = _now
+        except Exception as _e:
+            silent_exc(_e, where="PulseNodePool._m208_flush_tombstone", level="debug")
 
     # ========== 主线第71批 T1：Neo4j 双写（只写不读，灰度关闭） ==========
     def _m71_neo4j_store(self):
@@ -1705,6 +1773,13 @@ class PulseNodePool(SilentLogMixin):
                     _ids.extend([i for i in _mem_idx if i not in _seen])
         except Exception as _e188:
             silent_exc(_e188, where="PulseNodePool._m187_cold_index_ids[mem]", level="debug")
+        # ★493.208C：墓碑 id 不得进入召回候选（磁盘 JSON 可能滞后于墓碑，这是硬闸）
+        try:
+            _tomb = self._m208_load_tombstone()
+            if _tomb:
+                _ids = [i for i in _ids if i not in _tomb]
+        except Exception as _e208c:
+            silent_exc(_e208c, where="PulseNodePool._m187_cold_index_ids[tomb]", level="debug")
         return _ids
 
     def get_all_including_evicted(self) -> list[PulseNode]:
@@ -2948,6 +3023,12 @@ class PulseNodePool(SilentLogMixin):
         _nid = str(getattr(node, "node_id", "") or "")
         if not _nid:
             return
+        # ★493.208C：墓碑 id 不重新登记（否则索引回涨、保存又召回）
+        try:
+            if _nid in self._m208_load_tombstone():
+                return
+        except Exception as _e208e:
+            silent_exc(_e208e, where="PulseNodePool._m343_record_eviction[tomb]", level="debug")
         _now = time.time()
         _rec = {"ts": _now, "node_id": _nid,
                 "file": str(getattr(node, "file_path", "") or ""),
@@ -3478,8 +3559,11 @@ class PulseNodePool(SilentLogMixin):
             #   就被 flush 尾部的 rebuild 冲掉（"有索引但看不出是驱逐来的"）。
             _prev = dict(getattr(self, "_cold_index", {}) or {})
             _idx = {}
+            _tomb = self._m208_load_tombstone()          # ★493.208C
             for _row, _fpath, _rg, _i in _rows:
                 _nid = str(_row.get("node_id", ""))
+                if _nid and _nid in _tomb:               # ★493.208C：墓碑行不进索引
+                    continue
                 if _nid and _nid not in _idx:
                     _idx[_nid] = {"file": _fpath, "rg": _rg, "offset": _i,
                                   "level": _row.get("evol_level", "L1")}

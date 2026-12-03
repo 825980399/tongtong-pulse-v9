@@ -4097,6 +4097,7 @@ class PulseFramework:
             if _removed or _marked:
                 try:
                     self.node_pool.flush_cold_index(force=True)
+                    self.node_pool._m208_flush_tombstone(force=True)   # ★493.208D
                 except Exception as _fe:
                     self._log(LogLevel.WARNING, f"旧噪音节点清理: 冷索引落盘失败: {_fe}")
             # ★493.199A4：合法缩容标记（与保存视图同源同过滤，供保存层放行骤降保护）
