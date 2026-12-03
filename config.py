@@ -10198,8 +10198,8 @@ ENABLE_M49397_LUNG_TOTAL_BUDGET = True
 #   main.py 在 framework.start() 之前早启动 tracemalloc.start(framenum)，
 #   并由 PulseMetricsCollector 复用 health_snapshot 节奏按小时落盘 top-N 分配站点。
 #   回滚：设回 False（零开销，与现状完全一致）。
-ENABLE_M493102_TRACEMALLOC_RESIDENT = False   # 常驻开关（★20261124止损：framenum=30 全量追踪致 Python heap 560MB→9.77GB 暴涨 9.2GB 且 rows 空采；已关，勿再开 True，见活账M2）
-M493_TRACEMALLOC_FRAMENUM = 30                 # 追踪帧数（25~50 折中，够定位业务调用点）
+ENABLE_M493102_TRACEMALLOC_RESIDENT = False   # 常驻开关（★20261124止损：framenum=30 全量追踪致 heap 560MB→9.77GB 且 rows 空采，已关。★493.214：framenum≥20 启动前硬拒（main.py _m214_framenum_verdict）；低帧≤5 仅低峰窗口 + 烛微199A2 止损参数下允许）
+M493_TRACEMALLOC_FRAMENUM = 30                 # 追踪帧数（★493.214：≥20 禁止（硬拒不启动）；6–19 未评估档 WARNING；≤5 低帧档，须配 199A2 止损）
 M493_TRACEMALLOC_TOP_N = 50                    # 每次落盘 top-N 分配站点（截断控内存开销）
 M493_TRACEMALLOC_RESIDENT_INTERVAL_SEC = 3600.0  # 采样间隔（小时级，防 300~1800s 单次快照拖垮主循环）
 # [M493102-CFG]

@@ -174,6 +174,29 @@ def _m482_safe_startup_blank_line() -> None:
         silent_exc(_e482, where="main.py::_m482_safe_startup_blank_line", level="debug")
 
 
+def _m214_framenum_verdict(framenum) -> tuple:
+    """★493.214A：tracemalloc 帧数分档（纯函数，不碰全局状态）。
+
+    返回 (allow_start, level, reason)：
+      ≥20      → 禁止启动（历史 framenum=30 致 heap +9.2GB；20–25 无安全边界）
+      6–19     → 允许但 WARNING（未评估档）
+      1–5      → 允许，INFO（低帧档）
+      ≤0       → 归一化为 1，INFO
+    """
+    try:
+        _fn = int(framenum)
+    except Exception as _e214:
+        silent_exc(_e214, where="main._m214_framenum_verdict", level="debug")
+        _fn = 0
+    if _fn >= 20:
+        return False, "error", "framenum_ge_20_forbidden"
+    if _fn >= 6:
+        return True, "warning", "framenum_unevaluated_6_19"
+    if _fn >= 1:
+        return True, "info", "framenum_low_frame_le_5"
+    return True, "info", "framenum_normalized_to_1"
+
+
 def _m49366_safe_print(*args, **kwargs) -> None:
     """★493.66 刀3：启动期裸 print 的 safe 包装（**打印不得决定进程生死**）。
 
@@ -5543,7 +5566,24 @@ def main():
         _m493102_on = bool(getattr(_cfg_m493102, "ENABLE_M493102_TRACEMALLOC_RESIDENT", False))
         if _m493102_on and not _tm_m493102.is_tracing():
             _m493102_framenum = int(getattr(_cfg_m493102, "M493_TRACEMALLOC_FRAMENUM", 30) or 30)
-            _tm_m493102.start(_m493102_framenum)
+            # ★493.214A：framenum 防呆（≥20 硬拒不启动；6–19 警告；≤5 信息）
+            _allow214, _lvl214, _why214 = _m214_framenum_verdict(_m493102_framenum)
+            _lg214 = logging.getLogger("pulse")
+            if not _allow214:
+                _lg214.error(
+                    "[493.214A] tracemalloc framenum=%d ≥20 禁止启动"
+                    "（历史 framenum=30 致 heap +9.2GB；烛微 199A：20–25 无安全边界）"
+                    "→ 本次不启动 tracemalloc", _m493102_framenum)
+            elif _lvl214 == "warning":
+                _lg214.warning(
+                    "[493.214A] tracemalloc framenum=%d 属未评估档 6–19"
+                    "（烛微 199A 仅验证 ≤5），按原值启动", _m493102_framenum)
+                _tm_m493102.start(_m493102_framenum)
+            else:
+                _lg214.info(
+                    "[493.214A] tracemalloc framenum=%d 低帧档（≤5），按原值启动",
+                    max(1, _m493102_framenum))
+                _tm_m493102.start(max(1, _m493102_framenum))
     except Exception as _m493102_se:  # noqa: BLE001
         silent_exc(_m493102_se, "main.py:493.102 刀3 tracemalloc 早启动", level="debug")
 
