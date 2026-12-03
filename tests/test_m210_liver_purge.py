@@ -86,14 +86,15 @@ def test_4_cleanup_purge_param():
     assert all(kw.get("purge_cold_index") is True for _i, kw in kal.calls)
 
 
-def test_5_persist_keeps_cold_when_ephemeral():
+def test_5_persist_purges_even_when_ephemeral():
     pl = _liver()
     got = {}
     pl._cleanup_source_l1 = lambda nodes, tag, quiet=False, purge=False: got.update(purge=purge)
     l2 = PulseNode(value="低质摘要", keywords=["k"], evol_level="L2")
     l2.ephemeral = True
     pl._persist_l2_and_cleanup("/p", [_l1("node:x", "/p")], l2)
-    assert got["purge"] is False
+    # ★493.212A：低质摘要也穿死（否则每轮召回-压缩空转）
+    assert got["purge"] is True
 
 
 def test_6_persist_purges_when_quality_ok():

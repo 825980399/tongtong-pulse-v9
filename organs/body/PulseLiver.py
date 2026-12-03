@@ -1859,8 +1859,9 @@ class PulseLiver(BasePulseOrgan):
         self._maybe_save_snapshot()
         # ★相关任务：早退分支建了 L2 后必须同步清理源 L1，
         #   否则源 L1 残留到下一心跳，被去重误判为"自产自删"。
-        self._cleanup_source_l1(nodes, tag="批量编码",
-                                purge=not getattr(l2_node, "ephemeral", False))
+        # ★493.212A：低质摘要（ephemeral）同样穿死——210 的"保留源 L1 等下轮"
+        #   实测实现成"删热池、留索引键"，导致每轮召回-压缩-删空转；统一 purge=True
+        self._cleanup_source_l1(nodes, tag="批量编码", purge=True)
         return True
 
     def _apply_compress_overlap_penalty(self, l2_node: PulseNode, nodes: list[PulseNode],
@@ -1912,9 +1913,8 @@ class PulseLiver(BasePulseOrgan):
         if not self.node_pool:
             return
         self._kal.add_node(l2_node)
-        # ★493.210B：低质量摘要（ephemeral）不删冷，源 L1 保留等下轮
-        self._cleanup_source_l1(nodes, tag="新建L2",
-                                purge=not getattr(l2_node, "ephemeral", False))
+        # ★493.212A：同上——源 L1 真删（L2 摘要替代），索引键+墓碑保证 rebuild 不回灌
+        self._cleanup_source_l1(nodes, tag="新建L2", purge=True)
 
     def _cleanup_source_l1(self, nodes: list[PulseNode], tag: str,
                           quiet: bool = False, purge: bool = False) -> int:
