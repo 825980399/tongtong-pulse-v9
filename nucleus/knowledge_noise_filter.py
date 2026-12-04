@@ -11,6 +11,7 @@ knowledge_noise_filter.py —— 知识噪声过滤器
 定位: 知识治理层
 """
 
+import re
 import time  # noqa: F401
 from typing import Any
 
@@ -468,3 +469,34 @@ def filter_keywords_enhanced(keywords: list) -> list:
 
 
 
+
+
+# ==================== ★493.228：合并时剥离旧正文模板 ====================
+_M228_TPL_RE_FULL = re.compile(r"（由\s*\d+\s*条[^）]*）")
+_M228_TPL_RE_HALF = re.compile(r"\(由\s*\d+\s*条[^)]*\)")
+_M228_TPL_HINT = "条相关知识归纳"
+
+
+def strip_template_v228(value):
+    """★493.228A：剥掉「（由N条…）」模板；返回 (新值, 是否发生剥离)。"""
+    try:
+        _v = str(value or "")
+        _n = _M228_TPL_RE_FULL.sub("", _v)
+        _n = _M228_TPL_RE_HALF.sub("", _n).strip()
+        return _n, (_n != _v)
+    except Exception as _e:
+        from nucleus._silent_except import silent_exc
+        silent_exc(_e, where="knowledge_noise_filter.strip_template_v228", level="debug")
+        return value, False
+
+
+def has_template_v228(value) -> bool:
+    """★493.228A：仍含模板（数字型 或 含「条相关知识归纳」字样）→ True。"""
+    try:
+        _v = str(value or "")
+        return bool(_M228_TPL_RE_FULL.search(_v) or _M228_TPL_RE_HALF.search(_v)
+                    or _M228_TPL_HINT in _v)
+    except Exception as _e:
+        from nucleus._silent_except import silent_exc
+        silent_exc(_e, where="knowledge_noise_filter.has_template_v228", level="debug")
+        return False

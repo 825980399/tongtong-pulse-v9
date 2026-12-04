@@ -41,7 +41,9 @@ from nucleus.events.EventTap import tap_publish  # ★第17批 T3：旁路事件
 from nucleus.knowledge_noise_filter import (
     DOMAIN_SUFFIXES,
     get_top_valuable_keywords,
+    has_template_v228,
     is_path_fragment_word,
+    strip_template_v228,
 )
 from nucleus.mnemosyne.PulseNode import PulseNode
 
@@ -1644,9 +1646,22 @@ class PulseLiver(BasePulseOrgan):
                                     self._m227b_logged = _n227 + 1
                                     self._log(LogLevel.DEBUG,
                                               f"[493.227B] L2合并继承 source_count: {_sc_old227}→{_sc_new227}")
-                            _tv_new227 = "v2"
-                            if _tv_new227 and not str(getattr(existing, "template_version", "") or ""):
-                                existing.template_version = _tv_new227
+                            # ★493.228C：先剥离旧正文模板、再条件式打 v2
+                            _oldv228 = str(getattr(existing, "value", "") or "")
+                            _newv228, _did228 = strip_template_v228(_oldv228)
+                            if _did228:
+                                existing.value = _newv228
+                                if hasattr(existing, "_update_checksum"):
+                                    existing._update_checksum()
+                                _n228 = int(getattr(self, "_m228b_logged", 0) or 0)
+                                if _n228 < 3:
+                                    self._m228b_logged = _n228 + 1
+                                    self._log(LogLevel.DEBUG,
+                                              f"[493.228B] 旧L2正文去模板: {len(_oldv228)}→{len(_newv228)} "
+                                              f"路径={prefix}")
+                            if (not str(getattr(existing, "template_version", "") or "")
+                                    and not has_template_v228(getattr(existing, "value", ""))):
+                                existing.template_version = "v2"
                         except Exception as _e227b:
                             silent_exc(_e227b, where="PulseLiver._try_merge_duplicate_l2[227B]", level="debug")
 
