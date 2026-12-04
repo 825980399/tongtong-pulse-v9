@@ -688,6 +688,22 @@ class PulseNodePool(SilentLogMixin):
                         _new_trust = getattr(node, 'trust_score', 50.0)
                         _existing.trust_score = min(95.0, max(_old_trust, _new_trust) + 2.0)
                         _existing.activate()
+                        # ★493.227A：合并继承记账列（只增不减，不改 value/keywords/trust 既有逻辑）
+                        try:
+                            _sc_new227 = int(getattr(node, "source_count", 0) or 0)
+                            _sc_old227 = int(getattr(_existing, "source_count", 0) or 0)
+                            if _sc_new227 > _sc_old227:
+                                _existing.source_count = _sc_new227
+                                _n227 = int(getattr(self, "_m227a_logged", 0) or 0)
+                                if _n227 < 5:
+                                    self._m227a_logged = _n227 + 1
+                                    _module_logger.debug(
+                                        f"[493.227A] 合并继承 source_count: {_sc_old227}→{_sc_new227}")
+                            _tv_new227 = str(getattr(node, "template_version", "") or "")
+                            if _tv_new227 and not str(getattr(_existing, "template_version", "") or ""):
+                                _existing.template_version = _tv_new227
+                        except Exception as _e227a:
+                            silent_exc(_e227a, where="PulseNodePool._try_merge_duplicate[227A]", level="debug")
                         # ★第83批 T-a1：内容去重是高频事件（实测 19:33 一分钟 1286 条 INFO）。
                         #   A·信任顶格（_old_trust >= 95）无实质变化 → 降 DEBUG（消灭 39.3% 噪音）；
                         #   C·信任有提升的合并按 space_path 做 1 分钟节流，同路径只留首条 INFO；

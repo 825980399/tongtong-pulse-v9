@@ -1632,6 +1632,23 @@ class PulseLiver(BasePulseOrgan):
                         existing.abstraction = min(1.0, existing.abstraction + 0.03)
                         existing.trust_score = min(100.0, getattr(existing, 'trust_score', 50.0) + 3.0)
                         existing.ephemeral = False
+                        # ★493.227B：L2 专属合并同样继承记账列（只增不减）
+                        #   注：本方法无"新节点"对象，新记账值取本组源数 len(nodes)
+                        try:
+                            _sc_new227 = int(len(nodes))
+                            _sc_old227 = int(getattr(existing, "source_count", 0) or 0)
+                            if _sc_new227 > _sc_old227:
+                                existing.source_count = _sc_new227
+                                _n227 = int(getattr(self, "_m227b_logged", 0) or 0)
+                                if _n227 < 5:
+                                    self._m227b_logged = _n227 + 1
+                                    self._log(LogLevel.DEBUG,
+                                              f"[493.227B] L2合并继承 source_count: {_sc_old227}→{_sc_new227}")
+                            _tv_new227 = "v2"
+                            if _tv_new227 and not str(getattr(existing, "template_version", "") or ""):
+                                existing.template_version = _tv_new227
+                        except Exception as _e227b:
+                            silent_exc(_e227b, where="PulseLiver._try_merge_duplicate_l2[227B]", level="debug")
 
                         self._log(LogLevel.INFO,
                                  f"知识合并(关联): '{path_name}' 新L2节点合并到已有节点 "
