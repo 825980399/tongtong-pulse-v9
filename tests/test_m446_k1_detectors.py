@@ -57,10 +57,10 @@ def test_periodic_guard_exempts():
     assert detect_periodic_task_no_reentry(_TIMER_WITH_GUARD) == []
 
 
-def test_periodic_schedule_call_hits():
-    """调用 `self._schedule_x()` 也算周期信号（与诊断侧 `_schedule_` 子串同义）。"""
-    _h = detect_periodic_task_no_reentry(_SCHEDULE_CALL)
-    assert len(_h) == 1 and "_schedule_next_beat" in _h[0]["why"], _h
+def test_periodic_schedule_call_not_signal():
+    """★493.225C：493.82 刀1 已把「调用 `_schedule_*`」从周期信号移除
+    （旧判据把只触发一次的包装方法误判为周期任务）。本测试对齐现行口径。"""
+    assert detect_periodic_task_no_reentry(_SCHEDULE_CALL) == []
 
 
 def test_periodic_docstring_is_not_a_signal():

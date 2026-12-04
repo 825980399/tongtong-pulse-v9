@@ -16,6 +16,8 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 _PROD_AUDIT = os.path.join(_ROOT, "data", "monitor", "controller_audit.log")
+# ★493.225A：增量判定基线（模块导入时快照；文件不存在记 0）
+_TEST_START_SIZE = os.path.getsize(_PROD_AUDIT) if os.path.isfile(_PROD_AUDIT) else 0
 
 
 def _ctl(tmp_path, name="controller_audit.log"):
@@ -197,7 +199,33 @@ def test_m49394_knife1_no_production_pollution():
     （若生产文件本来就存在（活体写过），则只断言它没被本测试追加 ——
     用 mtime 与行数都不可靠，这里用「pytest 进程 pid 不出现在文件里」判定。）
     """
-    if not os.path.isfile(_PROD_AUDIT):
-        return
-    _txt = io.open(_PROD_AUDIT, encoding="utf-8", errors="replace").read()
-    assert str(os.getpid()) not in _txt, "测试把数据写进了生产审计文件"
+    assert not _audit_pid_since(_PROD_AUDIT, _TEST_START_SIZE, os.getpid()), \
+        "测试把数据写进了生产审计文件"
+
+
+def _audit_pid_since(path, start_size, pid):
+    """★493.225A：只检查 start_size 之后的增量；文件被截断则退化为全文。"""
+    if not os.path.isfile(path):
+        return False
+    _size = os.path.getsize(path)
+    with io.open(path, encoding="utf-8", errors="replace") as f:
+        if _size >= start_size:
+            f.seek(start_size)
+        _txt = f.read()
+    return str(pid) in _txt
+
+
+def test_m49394_guard_incremental_detects_append(tmp_path):
+    """★493.225A 自测：追加含当前 pid 的行 ⇒ 增量判定必须判红（守卫仍有效）。"""
+    _p = str(tmp_path / "audit.log")
+    with open(_p, "w", encoding="utf-8") as f:
+        f.write('{"old":"clean"}\n')
+    _start = os.path.getsize(_p)
+    with open(_p, "a", encoding="utf-8") as f:
+        f.write('{"pid":"%d"}\n' % os.getpid())
+    assert _audit_pid_since(_p, _start, os.getpid()) is True
+    # 未追加时应为 False
+    _p2 = str(tmp_path / "audit2.log")
+    with open(_p2, "w", encoding="utf-8") as f:
+        f.write('{"old":"clean"}\n')
+    assert _audit_pid_since(_p2, os.path.getsize(_p2), os.getpid()) is False

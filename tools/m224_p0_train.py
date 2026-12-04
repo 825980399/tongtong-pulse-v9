@@ -64,6 +64,61 @@ def _autonomy_counts():
     return out
 
 
+def _sig_tokens(path, top_k=200):
+    """★493.225D：从自主信号抽取高频 token（只读）。"""
+    from collections import Counter
+    _c = Counter()
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            for _line in f:
+                try:
+                    _d = json.loads(_line)
+                except Exception as _e:
+                    silent_exc(_e, where="m224_p0_train._sig_tokens[json]", level="debug")
+                    continue
+                _vals = []
+                for _k in ("domain", "task_type", "capability_id", "organ",
+                           "issue_type", "method", "file", "kind"):
+                    _v = _d.get(_k)
+                    if isinstance(_v, str):
+                        _vals.extend(_v.replace("/", " ").replace("_", " ").split())
+                for _v in _vals:
+                    _v = _v.strip().lower()
+                    if len(_v) >= 2 and not _v.isdigit():
+                        _c[_v] += 1
+    except Exception as _e:
+        silent_exc(_e, where="m224_p0_train._sig_tokens", level="debug")
+    return [t for t, _ in _c.most_common(top_k)]
+
+
+def _sig_report(nodes, y):
+    """★493.225D：信号覆盖率 / 粗略 lift / 建议权重（只读，不落模型）。"""
+    _base = float(y.sum()) / max(len(y), 1)
+    _out = {"generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "nodes": len(nodes), "pos": int(y.sum()), "base_rate": round(_base, 4),
+            "signals": {}}
+    _paths = {"experience": "data/autonomy/experience.jsonl",
+              "all_collab": "data/autonomy/all_collab.jsonl",
+              "patch_draft": "data/autonomy/patch_draft_shadow.jsonl"}
+    for _name, _rel in _paths.items():
+        _toks = _sig_tokens(os.path.join(ROOT, _rel))
+        _cov = []
+        for i, n in enumerate(nodes):
+            _txt = (str(n.get("space_path", "") or "") + " " +
+                    " ".join(str(k) for k in (n.get("keywords") or []))).lower()
+            if any(t in _txt for t in _toks):
+                _cov.append(i)
+        _pos = sum(1 for i in _cov if y[i] == 1)
+        _rate = len(_cov) / max(len(nodes), 1)
+        _lift = ((_pos / len(_cov)) / _base) if _cov and _base > 0 else 0.0
+        _out["signals"][_name] = {
+            "tokens": _toks[:20], "coverage_nodes": len(_cov),
+            "coverage_rate": round(_rate, 4), "covered_pos": int(_pos),
+            "lift": round(_lift, 3),
+            "suggested_weight": round(min(1.0, max(0.1, _lift / 3.0)), 2)}
+    return _out
+
+
 def main(argv=None) -> int:
     argv = argv if argv is not None else sys.argv[1:]
     apply = "--apply" in argv
@@ -79,6 +134,15 @@ def main(argv=None) -> int:
     if npos < 10 or nneg < 10:
         print("[493.224A] 正负样本不足（<10），停止")
         return 2
+
+    if "--sig-report" in argv:
+        _rep = _sig_report(nodes, y)
+        _p = os.path.join(ROOT, "data", "reports", "m224_signal_report.json")
+        os.makedirs(os.path.dirname(_p), exist_ok=True)
+        with open(_p, "w", encoding="utf-8") as f:
+            json.dump(_rep, f, ensure_ascii=False, indent=1)
+        print(f"[493.224D] signal_report: {json.dumps(_rep['signals'], ensure_ascii=False)[:600]}")
+        return 0
 
     from sklearn.metrics import roc_auc_score
     from sklearn.model_selection import StratifiedKFold

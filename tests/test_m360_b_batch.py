@@ -191,6 +191,7 @@ class TestM360SemanticFailure(unittest.TestCase):
         _store = _vs.VectorStore.__new__(_vs.VectorStore)
         _store._m360_last_search_failed = False
         _store._matrix = np.zeros((2, 512), dtype="float32")
+        _store._n = len(_store._matrix)   # ★493.225：补 493.131 刀1 的 _n 字段（生产侧不改）
         _store._ids = ["a", "b"]
         _store._lock = threading.RLock()
         _store._cfg = {}
