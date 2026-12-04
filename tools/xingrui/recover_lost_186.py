@@ -34,7 +34,10 @@ from nucleus._silent_except import silent_exc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_LOST = os.path.join(ROOT, "data", "knowledge", "restore_report.json")
-DEFAULT_SOURCE = r"D:\xinrenlei\只是节点备份\knowledge\evidence_chain_freeze_20260923\pulse_knowledge_snapshot.json.20260923_093831.bak"
+DEFAULT_SOURCE = os.environ.get(
+    "M186_SOURCE",
+    os.path.join(ROOT, "data", "knowledge", "restore_backups",
+                 "pulse_knowledge_snapshot.json.20260923_093831.bak"))
 DEFAULT_OUT = os.path.join(ROOT, "data", "knowledge", "recovery_staging_186")
 DEFAULT_SCHEMA_FROM = os.path.join(ROOT, "data", "knowledge", "parquet")
 
