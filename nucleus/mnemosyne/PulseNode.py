@@ -110,6 +110,8 @@ class PulseNode:
                  space_path: str = "/",
                  source_url: str = "",
                  untrusted: bool = False,
+                 source_count: int = 0,
+                 template_version: str = "",
                  _restore: bool = False):
         """
         创建一个脉冲知识节点。
@@ -200,6 +202,9 @@ class PulseNode:
         self.instinct_last_use = 0.0         # 最后使用时间
 
         self.view_mode = "OUTER_VIEW"    # 视角标记：INNER_VIEW / OUTER_VIEW
+        # ★493.226C：压缩记账列（有则写、缺则默认；不进 parquet 必需列）
+        self.source_count = int(source_count or 0)
+        self.template_version = str(template_version or "")
         self.is_metadata = False                # ★第160批 上A 刀3（票1④）：自检/元数据节点标记；True=不进通用检索池
         self.trust_score = 50.0           # 初始可信度评分 0-100
         self.verification_history: list[dict[str, Any]] = []  # 验证历史记录
@@ -390,6 +395,8 @@ class PulseNode:
             "instinct_last_use": self.instinct_last_use,
             "ephemeral": getattr(self, 'ephemeral', False),
             "view_mode": getattr(self, 'view_mode', 'OUTER_VIEW'),
+            "source_count": int(getattr(self, 'source_count', 0) or 0),
+            "template_version": str(getattr(self, 'template_version', '') or ''),
             "is_metadata": getattr(self, 'is_metadata', False),   # ★第160批 上A 刀3：元数据标记持久化
             "trust_score": getattr(self, 'trust_score', 50.0),
             "verification_history": getattr(self, 'verification_history', []),
@@ -485,6 +492,8 @@ class PulseNode:
         node.instinct_last_use = data.get("instinct_last_use", 0.0)
         node.ephemeral = data.get("ephemeral", False)
         node.view_mode = data.get("view_mode", "OUTER_VIEW")
+        node.source_count = int(data.get("source_count", 0) or 0)
+        node.template_version = str(data.get("template_version", "") or "")
         node.is_metadata = bool(data.get("is_metadata", False))   # ★第160批 上A 刀3：元数据标记恢复
         node.trust_score = max(0.0, min(100.0, float(data.get("trust_score", 50.0))))  # ★知识污染治理：钳制信任分
         node.verification_history = data.get("verification_history", [])

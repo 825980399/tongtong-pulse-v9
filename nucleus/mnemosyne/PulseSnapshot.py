@@ -3465,6 +3465,8 @@ class PulseSnapshot:
                 "instinct_last_use": float(_d.get("instinct_last_use", 0.0) or 0.0),
                 "ephemeral": bool(_d.get("ephemeral", False)),
                 "view_mode": str(_d.get("view_mode", "OUTER_VIEW")),
+                "source_count": int(_d.get("source_count", 0) or 0),
+                "template_version": str(_d.get("template_version", "") or ""),
                 "trust_score": float(_d.get("trust_score", 50.0) or 0.0),
                 "verification_history": self._normalize_struct_list(
                     _d.get("verification_history"), "verification_history",
@@ -3672,6 +3674,8 @@ class PulseSnapshot:
             "instinct_last_use": float(_row.get("instinct_last_use", 0.0) or 0.0),
             "ephemeral": bool(_row.get("ephemeral", False)),
             "view_mode": _row.get("view_mode", "OUTER_VIEW"),
+            "source_count": int(_row.get("source_count", 0) or 0),
+            "template_version": str(_row.get("template_version", "") or ""),
             "trust_score": float(_row.get("trust_score", 50.0) or 0.0),
             # ★主线第10批 T4.3：同 semantic_relations，损坏降级不炸整行
             "verification_history": self._safe_json_col(

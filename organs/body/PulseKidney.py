@@ -436,6 +436,13 @@ class PulseKidney(BasePulseOrgan):
             return
         _path224 = str(getattr(_c224, "P0_DISCRIMINATOR_MODEL_PATH", "") or "") or \
             os.path.join("data", "models", "p0_quality_discriminator.pkl")
+        # ★493.226D：首轮声明日志（每进程一次）
+        if not getattr(self, "_m224_banner_logged", False):
+            self._m224_banner_logged = True
+            self._log(LogLevel.INFO,
+                      f"[493.224E] 判别器启用 mode={_mode224} "
+                      f"模型={'缺失' if not os.path.isfile(_path224) else _path224}"
+                      "（仅记账/建议，不执行动作）")
         if _mode224 == "offline_eval":
             _n224 = getattr(self, "_m224_sample_count", 0) + len(all_nodes)
             self._m224_sample_count = _n224
@@ -466,11 +473,17 @@ class PulseKidney(BasePulseOrgan):
             if not bool(getattr(_c224, "ENABLE_P0_QUALITY_DISCRIMINATOR", False)):
                 return
             _now224 = time.time()
+            # ★493.226E：首个 purge 只记首轮时间，不触发重训
+            if float(getattr(self, "_m224_last_full_ts", 0.0) or 0.0) <= 0:
+                self._m224_last_full_ts = _now224
+                return
             _pending224 = getattr(self, "_m224_new_samples", 0) + 1
             self._m224_new_samples = _pending224
             _last224 = float(getattr(self, "_m224_last_retrain_ts", 0.0) or 0.0)
             _lastfull224 = float(getattr(self, "_m224_last_full_ts", 0.0) or 0.0)
-            if _pending224 < 500 and (_now224 - _last224) < 3600:
+            _by_samples = _pending224 >= 500
+            _by_hour = (_now224 - _last224) >= 3600
+            if not _by_samples and not _by_hour:
                 return
             _full224 = (_now224 - _lastfull224) >= 86400
             self._m224_new_samples = 0
@@ -490,8 +503,10 @@ class PulseKidney(BasePulseOrgan):
                 except Exception as _e224r:
                     silent_exc(_e224r, where="PulseKidney._m224_maybe_retrain[run]", level="debug")
             _th224.Thread(target=_run224, daemon=True).start()
+            _why224 = "样本增量≥500" if _by_samples else "距上次≥1h"
             self._log(LogLevel.INFO,
-                      f"[493.224A] 触发{'全量' if _full224 else '增量'}重训（样本增量≥500/每小时）")
+                      f"[493.224A] 触发{'全量' if _full224 else '增量'}重训"
+                      f"（原因={_why224}{'；距上次≥24h' if _full224 else ''}）")
         except Exception as _e224:
             silent_exc(_e224, where="PulseKidney._m224_maybe_retrain", level="debug")
 

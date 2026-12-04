@@ -1168,7 +1168,10 @@ class PulseLiver(BasePulseOrgan):
             silent_exc(e, where="organs.body.PulseLiver::_get_total_threshold L975", level="debug")
             return 50
     def _compress_l1_to_l2(self):
-        # ★主线第17批 T3/P2-63：旁路事件耗时计数起点（仅计时，不参与逻辑）
+        # ★493.226A：每轮折叠日志预算重置（最多 3 条）
+        self._m226_fold_logged = 0
+        self._m226_l2_count = 0
+        # ★主线第17批 T3/P2-63：旁路事件计数起点（仅计时，不参与逻辑）
         _tap_t0 = time.perf_counter()
         l1_nodes = self._kal.query_nodes(evol_level=PulseNode.EVOL_L1, limit=10000)
         # ★493.209B：先统计上轮压缩删除的 id 有多少仍回到 L1（量化复活）
@@ -1265,7 +1268,8 @@ class PulseLiver(BasePulseOrgan):
                     # ★相关任务：平路径（深度<4）从节点 value 前缀提取类名分组，失败回落路径末段；
                     #   深路径维持后两段，使上千节点拆成多组，单组不超阈值。
                     if len(_parts) >= 4:
-                        _group_key = '/自我理解/代码/' + '/'.join(_parts[-2:])
+                        _group_key = self._m226_fold_segments(
+                            '/自我理解/代码/' + '/'.join(_parts[-2:]))
                     else:
                         _val = getattr(_node, 'value', '') or ''
                         _cls = ''
@@ -1276,7 +1280,8 @@ class PulseLiver(BasePulseOrgan):
                             _m2 = re.search(r'\[器官职责说明书[·•.]自动生成\]\s*([^\s，。]{1,40})', _val)
                             if _m2:
                                 _cls = 'DOC:' + _m2.group(1).strip()
-                        _group_key = '/自我理解/代码/' + (_cls or _parts[-1])
+                        _group_key = self._m226_fold_segments(
+                            '/自我理解/代码/' + (_cls or _parts[-1]))
                     _code_groups.setdefault(_group_key, []).append(_node)
 
                 _code_compressed = 0
@@ -1519,14 +1524,14 @@ class PulseLiver(BasePulseOrgan):
                     _bs = cv[:150]
                     break
             if _bs:
-                return f"{_bs}（由{len(nodes)}条相关知识归纳）"
+                return _bs   # ★493.226B：去掉「由N条」模板
             _fb = ""
             for v in all_values[:5]:
                 _f = str(v)[:120] if v else ""
                 if len(_f) > len(_fb):
                     _fb = _f
-            return (f"{_fb}...（由{len(nodes)}条相关知识归纳）" if _fb
-                    else f"[{path_name}] 知识归纳（关键词: {kw_text}，共{len(nodes)}条记录）")
+            return (f"{_fb}..." if _fb
+                    else f"[{path_name}] 知识归纳（关键词: {kw_text}）")
 
         if not getattr(config, "ENABLE_LIVER_SEMANTIC_SUMMARY", True):
             return _truncate_fallback()
@@ -1759,6 +1764,20 @@ class PulseLiver(BasePulseOrgan):
             abstraction=min(avg_abstraction + 0.2, 0.7),
             space_path=prefix,
         )
+        # ★493.226B：L2 也带 source_count/template_version（正文不再写模板）
+        try:
+            l2_node.source_count = len(nodes)
+            l2_node.template_version = "v2"
+            _n226c = int(getattr(self, "_m226_l2_count", 0) or 0) + 1
+            self._m226_l2_count = _n226c
+            if _n226c == 1:
+                self._log(LogLevel.INFO,
+                          f"[493.226B] 新L2 已去模板 source_count={len(nodes)}（本轮逐组统计见调试）")
+            else:
+                self._log(LogLevel.DEBUG,
+                          f"[493.226B] 新L2 source_count={len(nodes)} 路径={prefix}")
+        except Exception as _e226b:
+            silent_exc(_e226b, where="PulseLiver._build_compress_context[226B]", level="debug")
         return {
             "all_keywords": all_keywords,
             "all_values": all_values,
@@ -1951,6 +1970,21 @@ class PulseLiver(BasePulseOrgan):
         """★493.211D：路径残词口径（扣掉代码自学习与核心文档，两者不算残词）。"""
         return (len(l1_nodes) - len(clean_l1) - len(code_l1) - len(core_l1),
                 len(l1_nodes) - len(clean_l1) - len(core_l1))
+
+    def _m226_fold_segments(self, path: str) -> str:
+        """★493.226A：相邻同名段折叠（/a/a/b → /a/b），用于组键防叠加。"""
+        _segs = [s for s in str(path or "").split("/") if s]
+        _out = []
+        for _s in _segs:
+            if not _out or _out[-1] != _s:
+                _out.append(_s)
+        _new = "/" + "/".join(_out)
+        if _new != str(path or ""):
+            _n226 = int(getattr(self, "_m226_fold_logged", 0) or 0)
+            if _n226 < 3:
+                self._m226_fold_logged = _n226 + 1
+                self._log(LogLevel.DEBUG, f"[493.226A] 组键折叠: {path} → {_new}")
+        return _new
 
     def _m223_compress_path(self, dominant_root: str) -> str:
         """★493.223A：根为"综合"时折叠为 /综合，避免 /综合/综合。"""
