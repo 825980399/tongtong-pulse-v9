@@ -10405,3 +10405,9 @@ M493126_P95_MS = 2000.0              # handler p95 软上界
 M493126_LOCK_P95_MS = 1000.0         # 锁等待 p95 软上界
 M493126_LOCK_MAX_MS = 10000.0        # 锁等待 max 软上界
 M493126_CHANNEL_SUCCESS_MIN = 0.95   # 渠道成功率下界
+
+
+# ==================== ★493.224 P0 知识质量判别器（自主监督闭环） ====================
+ENABLE_P0_QUALITY_DISCRIMINATOR = False   # 总开关（默认关；模型只建议，不执行删除/合并）
+P0_DISCRIMINATOR_MODE = "offline_eval"    # offline_eval / shadow_only / active_weighted
+P0_DISCRIMINATOR_MODEL_PATH = ""          # 空=默认 data/models/p0_quality_discriminator.pkl

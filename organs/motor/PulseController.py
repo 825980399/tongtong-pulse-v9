@@ -3255,8 +3255,8 @@ class PulseController(BasePulseOrgan):
                 self._last_deep_search_time = now
 
         if _should_fallback:
-            # 锁外调用 _on_open_url，避免重入 _load_level_lock 死锁
-            return self._on_open_url({**payload, "deep_search": False})
+            # ★493.223D：搜索链冷却降级也走纯 HTTP（不再开有头窗口）
+            return self._fallback_single_search(url, reason, payload)
         if _load_critical:
             return {"status": "skipped", "reason": "系统负载临界"}
 
@@ -4115,12 +4115,16 @@ class PulseController(BasePulseOrgan):
         self._emit(DigestEvent.KNOWLEDGE, _payload, priority=3, layer="L2")
 
     def _fallback_single_search(self, url: str, reason: str, payload: dict) -> dict[str, Any]:
-        """深度搜索失败时的降级兜底"""
-        self._log(LogLevel.INFO, "深度搜索降级为普通搜索")
-        result = self._on_open_url({**payload, "deep_search": False})
-        # 降级搜索完成后，强制清理所有浏览器窗口
-        self._cleanup_browser_windows()
-        return result
+        """★493.223D：深度搜索失败时的降级兜底——纯 HTTP 抓取，不开有头窗口。"""
+        self._log(LogLevel.INFO, "[493.223D] 降级搜索纯HTTP抓取（不开有头窗口）")
+        content = self._fetch_url_text(url)
+        if content:
+            clean = self._extract_main_content(content)
+            self._emit_digest(f"[降级搜索] {clean[:2000]}",
+                              f"fallback_search:{reason or str(url)[:60]}")
+        return {"status": "fallback_search_completed",
+                "articles_digested": 1 if content else 0,
+                "total_chars": len(content or ""), "search_topic": reason or ""}
 
     def _finish_deep_search(self, stages: int, contents: list, topic: str) -> dict[str, Any]:
         """构建深度搜索完成响应"""

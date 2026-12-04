@@ -411,12 +411,89 @@ class PulseKidney(BasePulseOrgan):
         except Exception as _conv_e:
             self._log(LogLevel.DEBUG, f"收敛评估异常: {_conv_e}")
 
+        # ★493.224D：P0 判别器旁路（默认开关关=零开销；只记录建议，不执行动作）
+        try:
+            self._m224_shadow_pass(nodes_to_remove, all_nodes)
+        except Exception as _e224d:
+            silent_exc(_e224d, where="PulseKidney._on_purge_check[493.224D]", level="debug")
+
         return {
             "status": "completed",
             "purged": purged_count,
             "downgraded": downgraded_count,
             "remaining": self._kal.count(),
         }
+
+    # ===== ★493.224：P0 知识质量判别器（shadow_only 旁路） =====
+
+    def _m224_shadow_pass(self, nodes_to_remove, all_nodes) -> None:
+        """★493.224D：判别器旁路。开关关 → 零开销；只记录，不执行任何动作。"""
+        import config as _c224
+        if not bool(getattr(_c224, "ENABLE_P0_QUALITY_DISCRIMINATOR", False)):
+            return
+        _mode224 = str(getattr(_c224, "P0_DISCRIMINATOR_MODE", "offline_eval") or "offline_eval")
+        if _mode224 == "off":
+            return
+        _path224 = str(getattr(_c224, "P0_DISCRIMINATOR_MODEL_PATH", "") or "") or \
+            os.path.join("data", "models", "p0_quality_discriminator.pkl")
+        if _mode224 == "offline_eval":
+            _n224 = getattr(self, "_m224_sample_count", 0) + len(all_nodes)
+            self._m224_sample_count = _n224
+            self._log(LogLevel.INFO,
+                      f"[493.224B] mode=offline_eval 样本累计={_n224}（不改流程）")
+            self._m224_maybe_retrain()
+            return
+        from nucleus.knowledge.quality_discriminator import load_model, score_nodes
+        _model224 = load_model(_path224)
+        if _model224 is None:
+            self._log(LogLevel.WARNING,
+                      f"[493.224D] 模型缺失/加载失败，回退规则（不阻断 purge）: {_path224}")
+            return
+        _preds224 = score_nodes(all_nodes, _model224)
+        _sus224 = {p["node_id"] for p in _preds224 if p["suspect_score"] >= 0.5}
+        _rule224 = {getattr(n, "node_id", "") for n in (nodes_to_remove or [])}
+        self._last_shadow224 = [p for p in _preds224 if p["node_id"] in _sus224]
+        self._log(LogLevel.INFO,
+                  f"[493.224B] shadow: suspect={len(_sus224)} "
+                  f"与规则重叠={len(_sus224 & _rule224)} 独有={len(_sus224 - _rule224)}"
+                  "（仅记录，不执行）")
+        self._m224_maybe_retrain()
+
+    def _m224_maybe_retrain(self) -> None:
+        """★493.224E：样本增量≥500 触发后台增量重训；每 24h 全量 + A/B。"""
+        try:
+            import config as _c224
+            if not bool(getattr(_c224, "ENABLE_P0_QUALITY_DISCRIMINATOR", False)):
+                return
+            _now224 = time.time()
+            _pending224 = getattr(self, "_m224_new_samples", 0) + 1
+            self._m224_new_samples = _pending224
+            _last224 = float(getattr(self, "_m224_last_retrain_ts", 0.0) or 0.0)
+            _lastfull224 = float(getattr(self, "_m224_last_full_ts", 0.0) or 0.0)
+            if _pending224 < 500 and (_now224 - _last224) < 3600:
+                return
+            _full224 = (_now224 - _lastfull224) >= 86400
+            self._m224_new_samples = 0
+            self._m224_last_retrain_ts = _now224
+            if _full224:
+                self._m224_last_full_ts = _now224
+            _cmd224 = [sys.executable, os.path.join("tools", "m224_p0_train.py"),
+                       "--apply"] + ([] if _full224 else ["--incremental"])
+            import threading as _th224
+
+            def _run224():
+                try:
+                    import subprocess as _sp224
+                    _sp224.run(_cmd224, cwd=os.path.dirname(os.path.dirname(
+                        os.path.dirname(os.path.abspath(__file__)))),
+                        timeout=180, check=False)
+                except Exception as _e224r:
+                    silent_exc(_e224r, where="PulseKidney._m224_maybe_retrain[run]", level="debug")
+            _th224.Thread(target=_run224, daemon=True).start()
+            self._log(LogLevel.INFO,
+                      f"[493.224A] 触发{'全量' if _full224 else '增量'}重训（样本增量≥500/每小时）")
+        except Exception as _e224:
+            silent_exc(_e224, where="PulseKidney._m224_maybe_retrain", level="debug")
 
     # ===== ★493.207B：肝脏融合残渣真删 =====
 

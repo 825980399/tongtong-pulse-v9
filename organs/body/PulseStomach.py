@@ -1823,6 +1823,21 @@ class PulseStomach(BasePulseOrgan):
     def _optimize_space_path(self, keywords: list[str], raw_path: str) -> str:
         """对最终路径做三重治理：语义聚合防混串 → 大小写不敏感去重 → 深度≤7。"""
         _p = str(raw_path or "/未分类")
+        # ★493.223A：相邻同名段折叠（/a/a/b → /a/b），不依赖路径优化开关
+        _parts0 = [x for x in _p.split("/") if x]
+        _fold223 = []
+        _fold_n223 = 0
+        for _seg223 in _parts0:
+            if _fold223 and _seg223 == _fold223[-1]:
+                _fold_n223 += 1
+                continue
+            _fold223.append(_seg223)
+        if _fold_n223:
+            _p = "/" + "/".join(_fold223)
+            _prev223 = getattr(self, "_m223a_fold_count", 0) + _fold_n223
+            self._m223a_fold_count = _prev223
+            self._log(LogLevel.INFO,
+                      f"[493.223A] 相邻同名段折叠: 本次{_fold_n223}段 累计{_prev223}段")
         if not self._path_optimize_enabled():
             return _p
         _parts = [x for x in _p.split("/") if x]

@@ -25,6 +25,7 @@ from nucleus.knowledge_noise_filter import is_path_fragment_word
 from nucleus.logger import get_module_logger
 
 _logger = get_module_logger("knowledge_tree")
+_M223B_LOGGED = set()   # ★493.223B：白名单放行日志去重（每路径一次）
 
 """
 KnowledgeTree —— 知识树空间坐标系
@@ -143,8 +144,17 @@ class KnowledgeTree:
                 return False, "fragment_segment"
             if len(parts) > 10:
                 return False, "path_too_deep"
-            for seg in parts:
+            for _i223, seg in enumerate(parts):
                 if is_path_fragment_word(seg):
+                    # ★493.223B：设计文档末段含冒号（如 "接口：约定"）放行
+                    _is_last223 = (_i223 == len(parts) - 1)
+                    _colon223 = (":" in seg or "：" in seg)
+                    if (_is_last223 and _colon223 and len(seg) >= 4
+                            and _p.startswith("/自我/架构/设计文档/")):
+                        if _p not in _M223B_LOGGED:
+                            _M223B_LOGGED.add(_p)
+                            _logger.info("[493.223B] 冒号段白名单放行: %s", str(_p)[:80])
+                        continue
                     return False, "fragment_segment"
             if len(parts) != len(set(parts)):
                 return False, "duplicate_segment"

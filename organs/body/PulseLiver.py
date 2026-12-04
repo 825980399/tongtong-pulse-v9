@@ -1330,7 +1330,8 @@ class PulseLiver(BasePulseOrgan):
                     _root = _p.strip('/').split('/')[0] if _p and _p != '/' else '未分类'
                     _path_counts[_root] = _path_counts.get(_root, 0) + 1
                 _dominant_root = max(_path_counts, key=_path_counts.get) if _path_counts else '综合'
-                _compress_path = f"/{_dominant_root}/综合"
+                # ★493.223A：根就是"综合"时不再双写 /综合/综合
+                _compress_path = self._m223_compress_path(_dominant_root)
                 if self.knowledge_tree:
                     self.knowledge_tree.register_path(_compress_path)
                 if self._compress_group(_compress_path, l1_nodes):
@@ -1556,7 +1557,8 @@ class PulseLiver(BasePulseOrgan):
             _summary = "；".join(_top)
             if len(_summary) > 240:
                 _summary = _summary[:240]
-            _result = f"{_summary}（由{len(nodes)}条相关知识归纳）"
+            # ★493.223C：L2 摘要不再追加「由N条」
+            _result = _summary
             # 4) 压缩质量日志
             self._log(LogLevel.INFO,
                       f"L2语义摘要: 路径={path_name} 候选句={len(_sentences)} "
@@ -1949,6 +1951,23 @@ class PulseLiver(BasePulseOrgan):
         """★493.211D：路径残词口径（扣掉代码自学习与核心文档，两者不算残词）。"""
         return (len(l1_nodes) - len(clean_l1) - len(code_l1) - len(core_l1),
                 len(l1_nodes) - len(clean_l1) - len(core_l1))
+
+    def _m223_compress_path(self, dominant_root: str) -> str:
+        """★493.223A：根为"综合"时折叠为 /综合，避免 /综合/综合。"""
+        _r = str(dominant_root or "综合").strip("/") or "综合"
+        if _r == "综合":
+            self._log(LogLevel.DEBUG, "[493.223A] 压缩路径折叠: /综合/综合 → /综合")
+            return "/综合"
+        return f"/{_r}/综合"
+
+    def _m223_build_concept(self, path_name: str, sample_value: str, kw_text: str) -> str:
+        """★493.223C：L3 正文（无「由N条」模板；输入的双重模板先剥离）。"""
+        _sv = str(sample_value or "")
+        _sv = re.sub(r"（由\s*\d+\s*条[^）]*）", "", _sv)
+        _sv = _sv.replace("核心智慧结晶", "").strip()
+        if _sv:
+            return f"[{path_name}] {_sv[:120]}..."
+        return f"[{path_name}] 核心智慧结晶（关键词: {kw_text}）。"
 
     def _m222_drop_retired(self, nodes: list) -> list:
         """★493.222C：融合素材剔除 retired_alias/retired_short。"""
@@ -3500,17 +3519,8 @@ class PulseLiver(BasePulseOrgan):
                     _sample_value = _val[:120]
                     break
 
-            if _sample_value:
-                concept = (
-                    f"[{path_name}] {_sample_value}..."
-                    f"（由{len(quality_nodes)}条认知融合而成）"
-                )
-            else:
-                concept = (
-                    f"[{path_name}] 核心智慧结晶（关键词: {kw_text}）。"
-                    f" 此知识由 {len(quality_nodes)} 条认知节点融合而成，"
-                    f"代表该领域的深层理解。"
-                )
+            # ★493.223C：正文只保留一次摘要，模板后缀删除（计数移入 source_count）
+            concept = self._m223_build_concept(path_name, _sample_value, kw_text)
 
             # ★第159批 上B 刀B②-②：融合模板「占位符存在则不产出该条」守卫（治本）。
             #   仅对含方括号占位符**字面量**生效（★红线：不得用 len>200 and
@@ -3542,6 +3552,11 @@ class PulseLiver(BasePulseOrgan):
                 abstraction=0.85,
                 space_path=prefix,
             )
+            # ★493.223C：新 L3 计数入字段，不再写进正文模板
+            l3_node.source_count = len(quality_nodes)
+            l3_node.template_version = "v2"
+            self._log(LogLevel.INFO,
+                      f"[493.223C] 新L3: source_count={len(quality_nodes)} 正文无模板 路径={prefix}")
             l3_node.ephemeral = False
             # 视角标记：仅统计通过质量筛选的节点
             inner_count = sum(1 for n in quality_nodes if getattr(n, 'view_mode', 'OUTER_VIEW') == 'INNER_VIEW')

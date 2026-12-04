@@ -56,6 +56,13 @@ class PulseCodeLearner(BasePulseOrgan):
     # ★T0 D10：7 个 emit 点分布在 5 个方法里，故收口到统一发射口；
     #   超预算入进程内 FIFO 队列，下轮 _m484_begin_round 先冲刷再受本轮预算约束。
     #   队列为内存态（重启不保留）——报告已写明边界。全程不 sleep。
+    def _m223_code_path(self, organ_name: str) -> str:
+        """★493.223A：器官名"代码"时不再叠加 /自我理解/代码/代码。"""
+        _n = str(organ_name or "").strip()
+        if _n == "代码":
+            return "/自我理解/代码"
+        return f"/自我理解/代码/{_n}"
+
     @staticmethod
     def _m484_budget_on() -> bool:
         try:
@@ -1288,7 +1295,7 @@ class PulseCodeLearner(BasePulseOrgan):
                 _already_understood = False
                 if self.node_pool:
                     _existing = self.node_pool.query(
-                        evol_level="L2", space_path_prefix=f"/自我理解/代码/{organ_name}", limit=50
+                        evol_level="L2", space_path_prefix=self._m223_code_path(organ_name), limit=50
                     )
                     for _ex_node in _existing:
                         _ex_val = str(_ex_node.value) if _ex_node.value else ""
@@ -1347,7 +1354,7 @@ class PulseCodeLearner(BasePulseOrgan):
                     evol_level=PulseNode.EVOL_L2,
                     importance=PulseNode.IMPORTANCE_A,
                     abstraction=0.6,
-                    space_path=f"/自我理解/代码/{organ_name}",
+                    space_path=self._m223_code_path(organ_name),
                 )
                 _self_understand_node.view_mode = "INNER_VIEW"
                 _self_understand_node.trigger_reason = "self_understanding.code_learning"
@@ -1367,7 +1374,7 @@ class PulseCodeLearner(BasePulseOrgan):
                     _self_understand_node.value = clean_content_text(_self_understand_node.value) or _self_understand_node.value
                     self.node_pool.add(_self_understand_node)
                 if self.knowledge_tree:
-                    self.knowledge_tree.register_path(f"/自我理解/代码/{organ_name}")
+                    self.knowledge_tree.register_path(self._m223_code_path(organ_name))
 
                 # 发射消化脉冲
                 self._m484_emit_knowledge({
@@ -1376,7 +1383,7 @@ class PulseCodeLearner(BasePulseOrgan):
                     "trigger_reason": "self_understanding.code_learning",
                     "importance": "A",
                     "view_mode": "INNER_VIEW",
-                    "space_path": f"/自我理解/代码/{organ_name}",
+                    "space_path": self._m223_code_path(organ_name),
                 }, priority=2, layer="L2")
 
                 # ★v25.0新增：记录本地分析质量到终身学习引擎Hub
@@ -1408,7 +1415,7 @@ class PulseCodeLearner(BasePulseOrgan):
                     _already_analyzed = False
                     if self.node_pool:
                         _existing_check = self.node_pool.query(
-                            evol_level="L2", space_path_prefix=f"/自我理解/代码/{organ_name}", limit=30
+                            evol_level="L2", space_path_prefix=self._m223_code_path(organ_name), limit=30
                         )
                         for _ex in _existing_check:
                             _ex_val = str(_ex.value) if _ex.value else ""
@@ -4260,7 +4267,7 @@ class PulseCodeLearner(BasePulseOrgan):
             return
 
         aliases = self._get_organ_chinese_aliases(organ_name)
-        code_path = f"/自我理解/代码/{organ_name}"
+        code_path = self._m223_code_path(organ_name)
 
         for alias in aliases:
             # ★P2-26：跳过未替换的占位符别名，避免生成"[器官别名] [器官别名] ..."异常节点
