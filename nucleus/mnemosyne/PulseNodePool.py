@@ -837,6 +837,22 @@ class PulseNodePool(SilentLogMixin):
             )
             return True
 
+    def get_quality_flag(self, node_id: str) -> str | None:
+        """★493.222A：向量层 quality_flag provider（读内存节点，O(1)；无则 None）。"""
+        _nid = str(node_id or "")
+        if not _nid:
+            return None
+        try:
+            with self._lock:
+                for _pool in (self._hot, self._warm, self._cold):
+                    _n = _pool.get(_nid)
+                    if _n is not None:
+                        _f = getattr(_n, "quality_flag", None)
+                        return str(_f) if _f else None
+        except Exception as _e222:
+            silent_exc(_e222, where="PulseNodePool.get_quality_flag", level="debug")
+        return None
+
     def get(self, node_id: str) -> PulseNode | None:
         """
         获取节点（同时激活）。
@@ -1615,7 +1631,9 @@ class PulseNodePool(SilentLogMixin):
 
         _flt = filters if isinstance(filters, dict) else {}
         _excl_states = _flt.get("state", ("dormant", "locked"))
-        _excl_quality = _flt.get("quality_flag", ("polluted",))
+        # ★493.222C：retired_* 不进查询/召回
+        _excl_quality = _flt.get("quality_flag",
+                                 ("polluted", "retired_alias", "retired_short"))
         _exclude_blanked = bool(_flt.get("exclude_blanked", True))
 
         with self._lock:

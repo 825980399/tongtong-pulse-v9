@@ -960,6 +960,9 @@ class VectorStore:
 # 权重：polluted 直接过滤(0.0)；suspect 降权；placeholder_alias 大幅降权；其他视为正常。
 QUALITY_FLAG_WEIGHTS = {
     "polluted": 0.0,
+    # ★493.222B：高置信噪音下线档（与 polluted 同权=不参与召回）
+    "retired_alias": 0.0,
+    "retired_short": 0.0,
     "suspect": 0.5,
     "placeholder_alias": 0.3,
     "clean": 1.0,

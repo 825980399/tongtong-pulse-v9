@@ -282,6 +282,7 @@ class PulseController(BasePulseOrgan):
 
         # ===== 深度搜索与窗口管理 =====
         self._browser_windows: list[int] = []
+        self._browser_soft_open: int = 0   # ★493.221C：不可 kill 的软计数（launcher 已退）
         self._deep_search_active = False
         self._last_deep_search_time = 0.0
         # ★任务C-4：最近一次提取到的网页发布时间（_extract_main_content 内赋值）
@@ -3356,8 +3357,10 @@ class PulseController(BasePulseOrgan):
             )
             self._deep_search_active = False
             if result.get("status") == "headless_completed":
+                self._log(LogLevel.INFO, "[493.221D] 搜索路径=headless(completed)")
                 return result
             self._log(LogLevel.INFO, "无头搜索降级为requests深度搜索")
+            self._log(LogLevel.INFO, "[493.221D] 搜索路径=headless(降级→纯HTTP)")
 
         try:
             total_start = time.time()
@@ -3368,13 +3371,8 @@ class PulseController(BasePulseOrgan):
             self._log(LogLevel.INFO, f"🔍 深度搜索·阶段1: 精准搜索 '{search_topic or reason}'")
 
             refined_url = self._refine_search_url(url, reason, search_topic)
-            # ★493.98 刀7：**检查返回值**（改前忽略 ⇒ partial/error 也当「已打开」）。
-            _m49398_refined_ok = self._open_browser_url(refined_url)
-            if not is_success("success" if _m49398_refined_ok is True
-                              else ("partial" if _m49398_refined_ok is False
-                                    else "error")):
-                self._log(LogLevel.WARNING,
-                          f"[493.98 刀7] 深度搜索·精炼页未打开: {refined_url[:120]}")
+            # ★493.221A：降级段纯 HTTP 抓取，不再开有头窗口（抓取本就与窗口无关）
+            self._log(LogLevel.INFO, "[493.221A] 深度搜索降级段纯HTTP抓取（不再开有头窗口）")
             stages_completed += 1
 
             search_page_content = self._fetch_url_text(refined_url)
@@ -3413,12 +3411,8 @@ class PulseController(BasePulseOrgan):
                 if not link_url.startswith("http"):
                     link_url = "https:" + link_url if link_url.startswith("//") else url.split("/search")[0] + link_url
 
-                self._log(LogLevel.INFO, f"🔍 深度搜索·阶段3-{i+1}: 打开 '{link_title[:40]}'")
-                # ★493.98 刀7：同上，检查返回值。
-                _m49398_link_ok = self._open_browser_url(link_url)
-                if _m49398_link_ok is False:
-                    self._log(LogLevel.DEBUG,
-                              f"[493.98 刀7] 深度搜索·文章页未打开: {link_url[:120]}")
+                self._log(LogLevel.INFO, f"🔍 深度搜索·阶段3-{i+1}: 抓取 '{link_title[:40]}'")
+                # ★493.221A：同上——只走 HTTP，不开有头窗口
                 opened_count += 1
 
                 page_content = self._fetch_url_text(link_url)
@@ -3460,12 +3454,8 @@ class PulseController(BasePulseOrgan):
             with self._load_level_lock:
                 self._deep_search_active = False
             # 确保无论成功/失败/提前返回，都关闭打开的浏览器窗口
+            # ★493.221C：删除「1 秒后重试」——同线程同对象，第一次已同步清完，重试无效
             self._cleanup_browser_windows()
-            # 额外保障：如果浏览器窗口列表不为空，1秒后再次尝试清理
-            if self._browser_windows:
-                # [pulse-sleep-exempt] 窗口清理前消化延时，非脉冲纪律
-                time.sleep(1)
-                self._cleanup_browser_windows()
 
     def _refine_search_url(self, original_url: str, reason: str, search_topic: str) -> str:
         """精准化搜索词（★R3治本：意图分类统一走 SearchIntentClassifier 的 5 类）。"""
@@ -3879,12 +3869,35 @@ class PulseController(BasePulseOrgan):
             try:
                 # ★去掉 `timeout=` —— `Popen.__init__` 无此参数，传了必抛 TypeError。
                 proc = subprocess.Popen(
-                    [_browser_path, "--new-window", _u],
+                    [_browser_path, _u],
                     creationflags=subprocess.CREATE_NO_WINDOW)
-                self._browser_windows.append(proc.pid)
+                # ★493.221C：0.25s 后探活——Edge 单实例下 launcher 交付 URL 后立即退出，
+                #   pid 是死的；只有真进程才可 kill，否则只记软计数（窗口真实存在但不可 kill）
+                time.sleep(0.25)
+                _poll221 = getattr(proc, "poll", None)
+                _launcher_alive = True if _poll221 is None else (_poll221() is None)
+                _soft221 = int(getattr(self, "_browser_soft_open", 0) or 0)
+                if _launcher_alive:
+                    self._browser_windows.append(proc.pid)
+                else:
+                    self._browser_soft_open = _soft221 + 1
+                try:
+                    from urllib.parse import urlparse as _up221
+                    _host221 = _up221(_u).netloc or "invalid"
+                except Exception as _e221h:
+                    silent_exc(_e221h, where="PulseController._open_browser_url[221D host]", level="debug")
+                    _host221 = "invalid"
+                self._log(LogLevel.INFO,
+                          f"[221D] mode=headed url={_host221} launcher_alive={_launcher_alive} "
+                          f"real_windows={len(self._browser_windows)} "
+                          f"soft_open={int(getattr(self, '_browser_soft_open', 0) or 0)}")
                 max_windows = self._get_config("max_browser_windows", 3)
-                if len(self._browser_windows) > max_windows:
-                    self._cleanup_browser_windows()
+                _soft_now = int(getattr(self, "_browser_soft_open", 0) or 0)
+                if len(self._browser_windows) + _soft_now > max_windows:
+                    self._log(LogLevel.WARNING,
+                              f"[493.221C] 浏览器窗口超限: real={len(self._browser_windows)} "
+                              f"soft={_soft_now} > max={max_windows}"
+                              "（软计数不可 kill，仅告警）")
                 self._write_audit("open_browser", _u, "success",
                                   detail=f"pid={proc.pid}",
                                   source_organ="PulseController")
@@ -3981,7 +3994,24 @@ class PulseController(BasePulseOrgan):
             return
 
         def _do_cleanup():
+            _real = 0
+            _gone = 0
             for pid in list(self._browser_windows):
+                # ★493.221C：先探活——只 kill 真存活的 pid；死 pid 如实记「已不存在」
+                try:
+                    os.kill(int(pid), 0)
+                except ProcessLookupError as _e221:
+                    silent_exc(_e221, where="PulseController._cleanup_browser_windows[probe]", level="debug")
+                    _gone += 1
+                    if pid in self._browser_windows:
+                        self._browser_windows.remove(pid)
+                    continue
+                except OSError as _e221b:
+                    silent_exc(_e221b, where="PulseController._cleanup_browser_windows[probe-os]", level="debug")
+                    _gone += 1
+                    if pid in self._browser_windows:
+                        self._browser_windows.remove(pid)
+                    continue
                 try:
                     if sys.platform == "win32":
                         # ★326批刀6：改成**纯 Python 关窗**，不再起外部命令。
@@ -3995,6 +4025,7 @@ class PulseController(BasePulseOrgan):
                         #   实测：隔离验证 pid 终止成功（poll None→15）；已退出进程再 kill
                         #   抛 OSError(WinError 5)，按"已关闭"处理，不刷 ERROR。
                         os.kill(int(pid), signal.SIGTERM)
+                        _real += 1
                     if pid in self._browser_windows:
                         self._browser_windows.remove(pid)
                 except ProcessLookupError as _e169:
@@ -4010,6 +4041,10 @@ class PulseController(BasePulseOrgan):
                         self._browser_windows.remove(pid)
                 except Exception as e:
                     self._log(LogLevel.ERROR, f'异常: {e}')
+            self._log(LogLevel.INFO,
+                      f"[493.221C] 清理 real={_real}（存活验证后 kill）、"
+                      f"soft={int(getattr(self, '_browser_soft_open', 0) or 0)}（不可 kill，仅计数）、"
+                      f"gone={_gone}（已不存在）")
 
         _pending = len(self._browser_windows)
         _scheduled = False

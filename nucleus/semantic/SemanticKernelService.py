@@ -91,6 +91,18 @@ def _install_inner(engine, node_pool, start_queue, auto_build) -> dict[str, Any]
     store._ensure_loaded()
     n_vec = store.status()["count"]
     _state["vectors"] = n_vec
+    # ★493.222A：注入 quality_flag provider（修 218 前置钉死的权重链断接）
+    if node_pool is not None and hasattr(node_pool, "get_quality_flag"):
+        try:
+            store.set_quality_flag_provider(node_pool.get_quality_flag)
+            _logger.info("[493.222A] VectorStore quality_flag provider 已注入"
+                         "（覆盖口径: node_id→内存池 flag，None⇒1.0 不误伤 clean）")
+            from nucleus.semantic.VectorStore import QUALITY_FLAG_WEIGHTS as _w222
+            _logger.info(f"[493.222B] QUALITY_FLAG_WEIGHTS 含 retired_alias="
+                         f"{_w222.get('retired_alias')} / retired_short="
+                         f"{_w222.get('retired_short')}")
+        except Exception as _e222a:
+            _logger.warning(f"[493.222A] provider 注入失败: {_e222a}")
 
     # ---- 1. 注入共振引擎（1.3 的向量通道入口）----
     if engine is not None:

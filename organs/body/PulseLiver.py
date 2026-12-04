@@ -1950,6 +1950,12 @@ class PulseLiver(BasePulseOrgan):
         return (len(l1_nodes) - len(clean_l1) - len(code_l1) - len(core_l1),
                 len(l1_nodes) - len(clean_l1) - len(core_l1))
 
+    def _m222_drop_retired(self, nodes: list) -> list:
+        """★493.222C：融合素材剔除 retired_alias/retired_short。"""
+        return [n for n in nodes
+                if str(getattr(n, "quality_flag", "") or "") not in
+                ("retired_alias", "retired_short")]
+
     def _m210_is_core_doc(self, node) -> bool:
         """★493.210A：核心设计文档判定（路径含任一关键词）。"""
         _p = str(getattr(node, "space_path", "") or "")
@@ -3382,6 +3388,8 @@ class PulseLiver(BasePulseOrgan):
             # 过滤掉信任度过低的L2节点（trust_score < 40 的不可信）
             quality_nodes = [n for n in nodes
                            if getattr(n, 'trust_score', 50.0) >= 40.0]
+            # ★493.222C：retired_* 不参与融合（下线噪音不进入 L3 摘要）
+            quality_nodes = self._m222_drop_retired(quality_nodes)
 
             # 过滤掉路径包含残词特征的节点
             quality_nodes = [n for n in quality_nodes
