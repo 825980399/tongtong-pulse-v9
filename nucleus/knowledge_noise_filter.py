@@ -500,3 +500,48 @@ def has_template_v228(value) -> bool:
         from nucleus._silent_except import silent_exc
         silent_exc(_e, where="knowledge_noise_filter.has_template_v228", level="debug")
         return False
+
+
+# ==================== ★493.231B：存量安全清洗（只删闭合且尾缀明确的模板） ====================
+_M231_RE_FULL = re.compile(r"（由\s*\d+\s*条\s*(?:相关知识归纳|认知融合而成)\s*）")
+_M231_RE_HALF = re.compile(r"\(由\s*\d+\s*条\s*(?:相关知识归纳|认知融合而成)\s*\)")
+_M231_RE_HINT = re.compile(r"[（(]由\s*\d+\s*条")
+
+
+def has_template_v231(value) -> bool:
+    """★493.231B：是否仍含模板痕迹（含未闭合残尾，专门用来兜住 109 条白名单）。"""
+    try:
+        _v = str(value or "")
+        return bool(_M231_RE_HINT.search(_v)) or ("条相关知识归纳" in _v)
+    except Exception as _e:
+        from nucleus._silent_except import silent_exc
+        silent_exc(_e, where="knowledge_noise_filter.has_template_v231", level="debug")
+        return False
+
+
+def strip_template_v231(value):
+    """★493.231B：只删闭合且尾缀明确的「（由N条相关知识归纳/认知融合而成）」。
+
+    返回 (new_value, changed, still_has)；new 为空或仍含模板 → 回滚原文。
+    """
+    try:
+        _orig = str(value or "")
+        _v = _orig
+        _changed = False
+        for _ in range(5):
+            _n = _M231_RE_FULL.sub("", _v)
+            _n = _M231_RE_HALF.sub("", _n)
+            if _n == _v:
+                break
+            _v = _n
+            _changed = True
+        if _changed:
+            _v = _v.replace("（）", "").replace("()", "")
+            _v = re.sub(r"(?:\.{3}|…)+$", "", _v).strip()
+        if not _v or has_template_v231(_v):
+            return _orig, False, has_template_v231(_orig)
+        return _v, _changed, False
+    except Exception as _e:
+        from nucleus._silent_except import silent_exc
+        silent_exc(_e, where="knowledge_noise_filter.strip_template_v231", level="debug")
+        return value, False, True
