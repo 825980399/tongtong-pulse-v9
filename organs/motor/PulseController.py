@@ -4172,6 +4172,22 @@ class PulseController(BasePulseOrgan):
             silent_exc(_e_af, where="PulseController::_audit_fetch",
                        level="debug")
 
+    def _m229_fetch_timeout(self) -> float:
+        """★493.229B：抓取单次超时（RUNTIME_PARAMS 可覆盖，上限 8s）。"""
+        try:
+            from config import RUNTIME_PARAMS as _rp229
+            _t = float(_rp229.get("fetch_http_timeout", 8) or 8)
+        except Exception as _e229:
+            silent_exc(_e229, where="PulseController._m229_fetch_timeout", level="debug")
+            _t = 8.0
+        _old = float(TIMEOUT_CONFIG["http_get"])
+        _t = min(_t, _old)
+        if not getattr(self, "_m229b_logged", False):
+            self._m229b_logged = True
+            self._log(LogLevel.INFO,
+                      f"[493.229B] 抓取超时: 旧={_old}s 新={_t}s（锁内最长占用）")
+        return _t
+
     def _fetch_url_text(self, url: str) -> str | None:
         """获取网页文本内容（SEC-4: 校验 scheme 并拦截内网/元数据地址，防 SSRF）"""
         # ★MAINT-1修复: 复用共享 SSRF 防护，避免两份校验逻辑漂移
@@ -4190,9 +4206,12 @@ class PulseController(BasePulseOrgan):
             from urllib3.util.retry import Retry
 
             with requests.Session() as session:
+                # ★493.229B：重试收紧（ConnectTimeout 不再被放大成 2 倍）
                 retry_strategy = Retry(
-                    total=2,
-                    backoff_factor=0.5,
+                    total=1,
+                    connect=0,   # ★493.229B：连接超时不重试（保 V5 锁占用≤10s）
+                    read=1,
+                    backoff_factor=0.3,
                     status_forcelist=[429, 500, 502, 503, 504],
                     allowed_methods=["GET"]
                 )
@@ -4215,9 +4234,10 @@ class PulseController(BasePulseOrgan):
                     safe_get_with_hops as _m49396_safe_get,
                     m49395_fetch_redirect_strict as _m49396_strict,
                 )
+                _m229_to = self._m229_fetch_timeout()
                 if _m49396_strict():
                     _m49396_resp, _m49396_fin, _m49396_why = _m49396_safe_get(
-                        session, url, timeout=TIMEOUT_CONFIG["http_get"])
+                        session, url, timeout=_m229_to)
                     if _m49396_resp is None:
                         self._log(LogLevel.WARNING,
                                   f"[493.96 刀5] 抓取被拒(逐跳校验): {_m49396_why}")
@@ -4229,7 +4249,7 @@ class PulseController(BasePulseOrgan):
                     response = _m49396_resp
                 else:
                     response = session.get(
-                        url, timeout=TIMEOUT_CONFIG["http_get"], verify=True)
+                        url, timeout=_m229_to, verify=True)
                 if response.status_code != 200:
                     # ★493.99 刀6（G-06）：**HTTP 腿出口 2/5**（非 200）
                     self._audit_fetch(url, "error", "http_status",

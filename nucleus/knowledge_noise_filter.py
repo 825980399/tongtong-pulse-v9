@@ -480,10 +480,10 @@ _M228_TPL_HINT = "条相关知识归纳"
 def strip_template_v228(value):
     """★493.228A：剥掉「（由N条…）」模板；返回 (新值, 是否发生剥离)。"""
     try:
-        _v = str(value or "")
-        _n = _M228_TPL_RE_FULL.sub("", _v)
+        _v0 = str(value or "").strip()
+        _n = _M228_TPL_RE_FULL.sub("", _v0)
         _n = _M228_TPL_RE_HALF.sub("", _n).strip()
-        return _n, (_n != _v)
+        return _n, (_n != _v0)
     except Exception as _e:
         from nucleus._silent_except import silent_exc
         silent_exc(_e, where="knowledge_noise_filter.strip_template_v228", level="debug")

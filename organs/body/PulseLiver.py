@@ -1526,14 +1526,16 @@ class PulseLiver(BasePulseOrgan):
                     _bs = cv[:150]
                     break
             if _bs:
-                return _bs   # ★493.226B：去掉「由N条」模板
+                # ★493.229A：回退路径同样剥模板
+                return strip_template_v228(_bs)[0]
             _fb = ""
             for v in all_values[:5]:
                 _f = str(v)[:120] if v else ""
                 if len(_f) > len(_fb):
                     _fb = _f
-            return (f"{_fb}..." if _fb
-                    else f"[{path_name}] 知识归纳（关键词: {kw_text}）")
+            return strip_template_v228(
+                f"{_fb}..." if _fb
+                else f"[{path_name}] 知识归纳（关键词: {kw_text}）")[0]
 
         if not getattr(config, "ENABLE_LIVER_SEMANTIC_SUMMARY", True):
             return _truncate_fallback()
@@ -1786,9 +1788,12 @@ class PulseLiver(BasePulseOrgan):
 
         # 清洗样本内容中的噪音，提取最有信息量的一段作为L2摘要
         summary = self._build_l2_summary(all_values, nodes, path_name, kw_text)
+        # ★493.229A：新建 L2 摘要先剥模板，再决定是否打 v2
+        _m229_summary, _ = strip_template_v228(summary)
+        _m229_v2 = self._m229_template_v2(summary)
 
         l2_node = PulseNode(
-            value=summary,
+            value=_m229_summary,
             keywords=top_keywords,
             source_organ=self.organ_name,
             evol_level=PulseNode.EVOL_L2,
@@ -1799,15 +1804,29 @@ class PulseLiver(BasePulseOrgan):
         # ★493.226B：L2 也带 source_count/template_version（正文不再写模板）
         try:
             l2_node.source_count = len(nodes)
-            l2_node.template_version = "v2"
+            _m229_clean = bool(_m229_v2)
+            l2_node.template_version = _m229_v2
             _n226c = int(getattr(self, "_m226_l2_count", 0) or 0) + 1
             self._m226_l2_count = _n226c
+            _t229 = int(getattr(self, "_m229a_total", 0) or 0) + 1
+            self._m229a_total = _t229
+            if _m229_clean:
+                self._m229a_v2 = int(getattr(self, "_m229a_v2", 0) or 0) + 1
+            else:
+                self._m229a_skip = int(getattr(self, "_m229a_skip", 0) or 0) + 1
+            if _t229 == 1:
+                self._log(LogLevel.INFO,
+                          f"[493.229A] 新建L2 v2 判定: total=1 v2={self._m229a_v2} "
+                          f"skip={self._m229a_skip} 层=L2")
+            elif int(getattr(self, "_m229a_logged", 0) or 0) < 10:
+                self._m229a_logged = int(getattr(self, "_m229a_logged", 0) or 0) + 1
+                self._log(LogLevel.DEBUG,
+                          f"[493.229A] 新建L2 v2 判定: total={_t229} "
+                          f"v2={getattr(self, '_m229a_v2', 0)} skip={getattr(self, '_m229a_skip', 0)} "
+                          f"层=L2 路径={prefix}")
             if _n226c == 1:
                 self._log(LogLevel.INFO,
                           f"[493.226B] 新L2 已去模板 source_count={len(nodes)}（本轮逐组统计见调试）")
-            else:
-                self._log(LogLevel.DEBUG,
-                          f"[493.226B] 新L2 source_count={len(nodes)} 路径={prefix}")
         except Exception as _e226b:
             silent_exc(_e226b, where="PulseLiver._build_compress_context[226B]", level="debug")
         return {
@@ -2002,6 +2021,10 @@ class PulseLiver(BasePulseOrgan):
         """★493.211D：路径残词口径（扣掉代码自学习与核心文档，两者不算残词）。"""
         return (len(l1_nodes) - len(clean_l1) - len(code_l1) - len(core_l1),
                 len(l1_nodes) - len(clean_l1) - len(core_l1))
+
+    def _m229_template_v2(self, value) -> str:
+        """★493.229A：正文已无模板才允许打 v2（L2/L3 共用口径）。"""
+        return "v2" if not has_template_v228(value) else ""
 
     def _m226_fold_segments(self, path: str) -> str:
         """★493.226A：相邻同名段折叠（/a/a/b → /a/b），用于组键防叠加。"""
@@ -3587,6 +3610,9 @@ class PulseLiver(BasePulseOrgan):
 
             # ★493.223C：正文只保留一次摘要，模板后缀删除（计数移入 source_count）
             concept = self._m223_build_concept(path_name, _sample_value, kw_text)
+            # ★493.229A：L3 正文同样先剥模板；v2 判定用剥离前的原值
+            _m229_v2_l3 = self._m229_template_v2(concept)
+            concept, _ = strip_template_v228(concept)
 
             # ★第159批 上B 刀B②-②：融合模板「占位符存在则不产出该条」守卫（治本）。
             #   仅对含方括号占位符**字面量**生效（★红线：不得用 len>200 and
@@ -3620,9 +3646,11 @@ class PulseLiver(BasePulseOrgan):
             )
             # ★493.223C：新 L3 计数入字段，不再写进正文模板
             l3_node.source_count = len(quality_nodes)
-            l3_node.template_version = "v2"
+            _m229_l3_clean = bool(_m229_v2_l3)
+            l3_node.template_version = _m229_v2_l3
             self._log(LogLevel.INFO,
-                      f"[493.223C] 新L3: source_count={len(quality_nodes)} 正文无模板 路径={prefix}")
+                      f"[493.223C] 新L3: source_count={len(quality_nodes)} "
+                      f"v2={'是' if _m229_l3_clean else '否'} 层=L3 路径={prefix}")
             l3_node.ephemeral = False
             # 视角标记：仅统计通过质量筛选的节点
             inner_count = sum(1 for n in quality_nodes if getattr(n, 'view_mode', 'OUTER_VIEW') == 'INNER_VIEW')
