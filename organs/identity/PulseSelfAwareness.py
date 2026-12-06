@@ -2361,6 +2361,7 @@ class PulseSelfAwareness(BasePulseOrgan):
                     for _en in _existing:
                         if hasattr(_en, 'value'):
                             _en.value = _experience
+                            _en._update_checksum()
                             _en.trust_score = 95.0
                             if hasattr(_en, 'updated_at'):
                                 _en.updated_at = time.time()

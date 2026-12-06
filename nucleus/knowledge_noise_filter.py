@@ -545,3 +545,29 @@ def strip_template_v231(value):
         from nucleus._silent_except import silent_exc
         silent_exc(_e, where="knowledge_noise_filter.strip_template_v231", level="debug")
         return value, False, True
+
+
+# ==================== ★493.236 刀2：运行期 v231 切换（默认开，可回退 v228） ====================
+def _m236_v231_on() -> bool:
+    try:
+        import config as _cfg
+        return bool(getattr(_cfg, "TEMPLATE_STRIP_V231", True))
+    except Exception as _e:
+        from nucleus._silent_except import silent_exc
+        silent_exc(_e, where="knowledge_noise_filter._m236_v231_on", level="debug")
+        return True
+
+
+def strip_template_compat(value):
+    """★493.236：生产侧统一入口；v231 开时用安全剥离，否则回退 v228（二元组语义）。"""
+    if _m236_v231_on():
+        _new, _changed, _still = strip_template_v231(value)
+        return _new, _changed
+    return strip_template_v228(value)
+
+
+def has_template_compat(value) -> bool:
+    """★493.236：模板判定统一入口（v231 口径含未闭合残尾）。"""
+    if _m236_v231_on():
+        return has_template_v231(value)
+    return has_template_v228(value)

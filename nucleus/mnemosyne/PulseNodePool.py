@@ -24,8 +24,8 @@ from typing import Any
 
 from nucleus._silent_except import silent_exc
 from nucleus.knowledge_noise_filter import (
-    has_template_v228,
-    strip_template_v228,
+    has_template_compat,
+    strip_template_compat,
 )
 
 #: ★493.209A：rebuild 白名单日志去重状态
@@ -721,7 +721,7 @@ class PulseNodePool(SilentLogMixin):
                             # ★493.228B：先剥离旧正文模板、再条件式打 v2（仅 L2/L3）
                             if _level in (PulseNode.EVOL_L2, PulseNode.EVOL_L3):
                                 _oldv228 = str(getattr(_existing, "value", "") or "")
-                                _newv228, _did228 = strip_template_v228(_oldv228)
+                                _newv228, _did228 = strip_template_compat(_oldv228)
                                 if _did228:
                                     _existing.value = _newv228
                                     if hasattr(_existing, "_update_checksum"):
@@ -733,7 +733,7 @@ class PulseNodePool(SilentLogMixin):
                                             f"[493.228A] 旧正文去模板: {len(_oldv228)}→{len(_newv228)} "
                                             f"路径={_path}")
                                 if (not str(getattr(_existing, "template_version", "") or "")
-                                        and not has_template_v228(getattr(_existing, "value", ""))):
+                                        and not has_template_compat(getattr(_existing, "value", ""))):
                                     _existing.template_version = "v2"
                         except Exception as _e227a:
                             silent_exc(_e227a, where="PulseNodePool._try_merge_duplicate[227A]", level="debug")
@@ -2928,6 +2928,12 @@ class PulseNodePool(SilentLogMixin):
             self._level_index[_level].add(node.node_id)
 
         _path = getattr(node, 'space_path', '/')
+        if not str(_path or "").strip():      # ★493.236 刀3：空路径写入侧兜底
+            _path = "/未分类"
+            try:
+                node.space_path = _path
+            except Exception as _es:
+                silent_exc(_es, where="PulseNodePool._update_index_on_add[236]", level="debug")
         for _prefix in self._iter_path_prefixes(_path):
             _ids = self._path_index.get(_prefix)
             if _ids is None:

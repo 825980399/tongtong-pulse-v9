@@ -1005,6 +1005,7 @@ class PulseCodeLearner(BasePulseOrgan):
                                             self.frequency_codec.encode_node(_kp_node)
                                         if self.node_pool:
                                             _kp_node.value = clean_content_text(_kp_node.value) or _kp_node.value
+                                            _kp_node._update_checksum()
                                             self.node_pool.add(_kp_node)
                                         _total_knowledge_points += 1
 
@@ -1035,6 +1036,7 @@ class PulseCodeLearner(BasePulseOrgan):
                                     self.frequency_codec.encode_node(_doc_node)
                                 if self.node_pool:
                                     _doc_node.value = clean_content_text(_doc_node.value) or _doc_node.value
+                                    _doc_node._update_checksum()
                                     self.node_pool.add(_doc_node)
 
                                 self._m484_emit_knowledge({
@@ -1077,6 +1079,7 @@ class PulseCodeLearner(BasePulseOrgan):
                                     self.frequency_codec.encode_node(_doc_node)
                                 if self.node_pool:
                                     _doc_node.value = clean_content_text(_doc_node.value) or _doc_node.value
+                                    _doc_node._update_checksum()
                                     self.node_pool.add(_doc_node)
                                 if self.knowledge_tree:
                                     self.knowledge_tree.register_path(f"/自我/架构/设计文档/{_doc_name}")
@@ -1372,6 +1375,7 @@ class PulseCodeLearner(BasePulseOrgan):
                     self.frequency_codec.encode_node(_self_understand_node)
                 if self.node_pool:
                     _self_understand_node.value = clean_content_text(_self_understand_node.value) or _self_understand_node.value
+                    _self_understand_node._update_checksum()
                     self.node_pool.add(_self_understand_node)
                 if self.knowledge_tree:
                     self.knowledge_tree.register_path(self._m223_code_path(organ_name))
@@ -1605,6 +1609,7 @@ class PulseCodeLearner(BasePulseOrgan):
                 self.frequency_codec.encode_node(_wf_node)
             if self.node_pool:
                 _wf_node.value = clean_content_text(_wf_node.value) or _wf_node.value
+                _wf_node._update_checksum()
                 self.node_pool.add(_wf_node)
             if self.knowledge_tree:
                 self.knowledge_tree.register_path(f"/自我理解/代码/协作流程/{_wf['name']}")
@@ -1919,6 +1924,7 @@ class PulseCodeLearner(BasePulseOrgan):
                     # 更新已有说明书的内容（覆盖旧版本）
                     if hasattr(_ex, 'value'):
                         _ex.value = _handbook
+                        _ex._update_checksum()
                         _ex.trust_score = 90.0
                         if hasattr(_ex, 'updated_at'):
                             _ex.updated_at = time.time()
@@ -2184,6 +2190,7 @@ class PulseCodeLearner(BasePulseOrgan):
                     self.frequency_codec.encode_node(_weave_node)
                 if self.node_pool:
                     _weave_node.value = clean_content_text(_weave_node.value) or _weave_node.value
+                    _weave_node._update_checksum()
                     self.node_pool.add(_weave_node)
                 if self.knowledge_tree:
                     self.knowledge_tree.register_path(f"/自我理解/代码/{caller_organ}")
@@ -2359,6 +2366,7 @@ class PulseCodeLearner(BasePulseOrgan):
                 silent_exc(e, where="organs.brain.PulseCodeLearner::_build_data_flow_graph 快照收敛", level="debug")
             if self.node_pool:
                 _flow_node.value = clean_content_text(_flow_node.value) or _flow_node.value
+                _flow_node._update_checksum()
                 self.node_pool.add(_flow_node)
             if self.knowledge_tree:
                 self.knowledge_tree.register_path(f"/自我理解/代码/{organ}")
@@ -2425,6 +2433,7 @@ class PulseCodeLearner(BasePulseOrgan):
                     _sn.trust_score = min(95.0, _old_trust + 20.0)
                 if hasattr(_sn, 'value'):
                     _sn.value = _summary
+                    _sn._update_checksum()
             self._log(LogLevel.DEBUG,
                      f"自我认知更新: {organ_name} 器官职责已从代码分析中刷新")
             return
@@ -2446,6 +2455,7 @@ class PulseCodeLearner(BasePulseOrgan):
             self.frequency_codec.encode_node(_self_node)
         if self.node_pool:
             _self_node.value = clean_content_text(_self_node.value) or _self_node.value
+            _self_node._update_checksum()
             self.node_pool.add(_self_node)
         if self.knowledge_tree:
             self.knowledge_tree.register_path(f"/自我/架构/器官/{organ_name}")
@@ -2502,6 +2512,7 @@ class PulseCodeLearner(BasePulseOrgan):
             for _en in _existing:
                 if hasattr(_en, 'value'):
                     _en.value = _scale_content
+                    _en._update_checksum()
                     _en.trust_score = 95.0
                     if hasattr(_en, 'updated_at'):
                         _en.updated_at = time.time()
@@ -4143,6 +4154,7 @@ class PulseCodeLearner(BasePulseOrgan):
                     self.frequency_codec.encode_node(_chain_node)
                 if self.node_pool:
                     _chain_node.value = clean_content_text(_chain_node.value) or _chain_node.value
+                    _chain_node._update_checksum()
                     self.node_pool.add(_chain_node)
                 if self.knowledge_tree:
                     self.knowledge_tree.register_path(f"/自我理解/代码/链路/{_organ}")
@@ -4289,6 +4301,7 @@ class PulseCodeLearner(BasePulseOrgan):
                 for _en in _existing:
                     if hasattr(_en, 'value'):
                         _en.value = alias_value
+                        _en._update_checksum()
                         _en.trust_score = 90.0
                 continue
 
@@ -4363,6 +4376,7 @@ class PulseCodeLearner(BasePulseOrgan):
             for _en in _existing:
                 if hasattr(_en, 'value'):
                     _en.value = insight_value
+                    _en._update_checksum()
                     _en.trust_score = 75.0
             return
 

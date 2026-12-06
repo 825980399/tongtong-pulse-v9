@@ -41,9 +41,9 @@ from nucleus.events.EventTap import tap_publish  # ★第17批 T3：旁路事件
 from nucleus.knowledge_noise_filter import (
     DOMAIN_SUFFIXES,
     get_top_valuable_keywords,
-    has_template_v228,
+    has_template_compat,
     is_path_fragment_word,
-    strip_template_v228,
+    strip_template_compat,
 )
 from nucleus.mnemosyne.PulseNode import PulseNode
 
@@ -1527,13 +1527,13 @@ class PulseLiver(BasePulseOrgan):
                     break
             if _bs:
                 # ★493.229A：回退路径同样剥模板
-                return strip_template_v228(_bs)[0]
+                return strip_template_compat(_bs)[0]
             _fb = ""
             for v in all_values[:5]:
                 _f = str(v)[:120] if v else ""
                 if len(_f) > len(_fb):
                     _fb = _f
-            return strip_template_v228(
+            return strip_template_compat(
                 f"{_fb}..." if _fb
                 else f"[{path_name}] 知识归纳（关键词: {kw_text}）")[0]
 
@@ -1650,7 +1650,7 @@ class PulseLiver(BasePulseOrgan):
                                               f"[493.227B] L2合并继承 source_count: {_sc_old227}→{_sc_new227}")
                             # ★493.228C：先剥离旧正文模板、再条件式打 v2
                             _oldv228 = str(getattr(existing, "value", "") or "")
-                            _newv228, _did228 = strip_template_v228(_oldv228)
+                            _newv228, _did228 = strip_template_compat(_oldv228)
                             if _did228:
                                 existing.value = _newv228
                                 if hasattr(existing, "_update_checksum"):
@@ -1662,7 +1662,7 @@ class PulseLiver(BasePulseOrgan):
                                               f"[493.228B] 旧L2正文去模板: {len(_oldv228)}→{len(_newv228)} "
                                               f"路径={prefix}")
                             if (not str(getattr(existing, "template_version", "") or "")
-                                    and not has_template_v228(getattr(existing, "value", ""))):
+                                    and not has_template_compat(getattr(existing, "value", ""))):
                                 existing.template_version = "v2"
                         except Exception as _e227b:
                             silent_exc(_e227b, where="PulseLiver._try_merge_duplicate_l2[227B]", level="debug")
@@ -1793,7 +1793,7 @@ class PulseLiver(BasePulseOrgan):
         # 清洗样本内容中的噪音，提取最有信息量的一段作为L2摘要
         summary = self._build_l2_summary(all_values, nodes, path_name, kw_text)
         # ★493.229A：新建 L2 摘要先剥模板，再决定是否打 v2
-        _m229_summary, _ = strip_template_v228(summary)
+        _m229_summary, _ = strip_template_compat(summary)
         _m229_v2 = self._m229_template_v2(summary)
 
         l2_node = PulseNode(
@@ -1803,7 +1803,7 @@ class PulseLiver(BasePulseOrgan):
             evol_level=PulseNode.EVOL_L2,
             importance=PulseNode.IMPORTANCE_A,
             abstraction=min(avg_abstraction + 0.2, 0.7),
-            space_path=prefix,
+            space_path=(prefix or "/未分类"),
         )
         # ★493.226B：L2 也带 source_count/template_version（正文不再写模板）
         try:
@@ -2032,7 +2032,7 @@ class PulseLiver(BasePulseOrgan):
 
     def _m229_template_v2(self, value) -> str:
         """★493.229A：正文已无模板才允许打 v2（L2/L3 共用口径）。"""
-        return "v2" if not has_template_v228(value) else ""
+        return "v2" if not has_template_compat(value) else ""
 
     def _m226_fold_segments(self, path: str) -> str:
         """★493.226A：相邻同名段折叠（/a/a/b → /a/b），用于组键防叠加。"""
@@ -2291,6 +2291,7 @@ class PulseLiver(BasePulseOrgan):
                     # 只在新内容长度不低于原来的60%时才替换，避免误清理
                     if _new_len >= _old_len * 0.6:
                         node.value = _cleaned_value
+                        node._update_checksum()
                         cleaned_count += 1
                         # 重新评估清洗后的质量，重置累积计数
                         score = self._assess_node_quality(node)
@@ -3620,7 +3621,7 @@ class PulseLiver(BasePulseOrgan):
             concept = self._m223_build_concept(path_name, _sample_value, kw_text)
             # ★493.229A：L3 正文同样先剥模板；v2 判定用剥离前的原值
             _m229_v2_l3 = self._m229_template_v2(concept)
-            concept, _ = strip_template_v228(concept)
+            concept, _ = strip_template_compat(concept)
 
             # ★第159批 上B 刀B②-②：融合模板「占位符存在则不产出该条」守卫（治本）。
             #   仅对含方括号占位符**字面量**生效（★红线：不得用 len>200 and
@@ -3650,7 +3651,7 @@ class PulseLiver(BasePulseOrgan):
                 evol_level=PulseNode.EVOL_L3,
                 importance=PulseNode.IMPORTANCE_S,
                 abstraction=0.85,
-                space_path=prefix,
+                space_path=(prefix or "/未分类"),
             )
             # ★493.223C：新 L3 计数入字段，不再写进正文模板
             l3_node.source_count = len(quality_nodes)

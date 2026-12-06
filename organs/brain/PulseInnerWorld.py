@@ -12086,6 +12086,7 @@ class PulseInnerWorld(
                 for _ern in _existing_review_nodes:
                     if hasattr(_ern, 'value'):
                         _ern.value = _review_state
+                        _ern._update_checksum()
                         _ern.trust_score = 95.0
             else:
                 _review_node = PulseNode(

@@ -2321,9 +2321,13 @@ class PulseSnapshot:
                 return False, "no_auth"
             with open(_p, encoding="utf-8") as _f:
                 _a = json.load(_f)
-            if not isinstance(_a, dict) or _a.get("consumed_at") is not None:
+            if not isinstance(_a, dict):
+                return False, "consumed_or_bad"
+            if _a.get("consumed_at") is not None:
+                self._m231c_release_auth("consumed_or_bad")
                 return False, "consumed_or_bad"
             if time.time() > float(_a.get("expires_at", 0) or 0):
+                self._m231c_release_auth("expired")
                 return False, "expired"
             _del = set(str(x) for x in (_a.get("deleted_ids") or []))
             if set(str(x) for x in (missing_ids or [])) != _del:
@@ -2357,6 +2361,28 @@ class PulseSnapshot:
         except Exception as _e:
             silent_exc(_e, where="PulseSnapshot._m231c_authorized_shrink", level="debug")
             return False, "error"
+
+    def _m231c_release_auth(self, reason: str) -> None:
+        """★493.236 刀5：授权过期/失败 → 标记失效并释放，避免卡死下次授权。"""
+        try:
+            _p = self._m231c_auth_path()
+            if os.path.isfile(_p):
+                with open(_p, encoding="utf-8") as _f:
+                    _a = json.load(_f)
+                if isinstance(_a, dict) and _a.get("consumed_at") is None:
+                    _a["consumed_at"] = time.time()
+                    _a["invalidated_reason"] = str(reason)
+                    _tmp = _p + ".tmp236"
+                    with open(_tmp, "w", encoding="utf-8") as _f:
+                        json.dump(_a, _f, ensure_ascii=False)
+                    os.replace(_tmp, _p)
+                    self._log(LogLevel.WARNING,
+                              f"[493.236 刀5] 授权失效释放: {reason}")
+        except Exception as _e:
+            silent_exc(_e, where="PulseSnapshot._m231c_release_auth", level="debug")
+        self._m231c_auth_nonce = None
+        self._m199_legal_shrink = None
+        self._m231c_pending_auth = None
 
     def _m231c_consume_auth(self, l1_ids):
         """★493.231C r3.3：消费授权（写 consumed_at）、刷新基线、清合法缩容标记。"""
