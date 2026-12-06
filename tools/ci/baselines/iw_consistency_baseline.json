@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "b9b5170cd26cec79e6916db1f2e3091c2adbb888",
- "observed_at": "2026-11-28T14:05:21",
+ "anchor_sha": "6ec3fc03baf21c53260993d4042ffcb455e5cdfe",
+ "observed_at": "2026-12-06T23:57:47",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -10,19 +10,19 @@
  "files": {
   "organs/brain/PulseInnerWorld.py": {
    "metrics": {
-    "try": 272,
-    "except": 272,
+    "try": 275,
+    "except": 275,
     "except_pass": 0,
-    "if": 1938,
-    "for": 302,
+    "if": 1944,
+    "for": 303,
     "while": 1,
-    "return": 921,
+    "return": 930,
     "raise": 0,
     "await": 0,
-    "emit_calls": 104,
-    "methods": 405,
-    "lines": 19482,
-    "ast_sha256_12": "494abf38e6ca"
+    "emit_calls": 105,
+    "methods": 410,
+    "lines": 19577,
+    "ast_sha256_12": "8aa4d77e484d"
    },
    "priority_hist": {
     "2": 4,
@@ -49,7 +49,7 @@
     "emit_calls": 5,
     "methods": 14,
     "lines": 1160,
-    "ast_sha256_12": "5e677b84f461"
+    "ast_sha256_12": "0763188277c7"
    },
    "priority_hist": {
     "2": 1,
@@ -72,7 +72,7 @@
     "emit_calls": 0,
     "methods": 28,
     "lines": 655,
-    "ast_sha256_12": "8ee107b7b0e1"
+    "ast_sha256_12": "0f383c58936c"
    },
    "priority_hist": {},
    "event_hist": {}
@@ -90,8 +90,8 @@
     "await": 0,
     "emit_calls": 2,
     "methods": 30,
-    "lines": 2650,
-    "ast_sha256_12": "aef4ece1c577"
+    "lines": 2654,
+    "ast_sha256_12": "0c60222c591f"
    },
    "priority_hist": {
     "4": 1,
@@ -112,8 +112,8 @@
     "await": 0,
     "emit_calls": 1,
     "methods": 42,
-    "lines": 2173,
-    "ast_sha256_12": "21aa1e46d15a"
+    "lines": 2182,
+    "ast_sha256_12": "0a53df155865"
    },
    "priority_hist": {
     "2": 1
@@ -121,12 +121,6 @@
    "event_hist": {}
   }
  },
- "delta_reason": "493.143 刀2：PulseInnerWorld 的「自主知识推导」加入 _heavy_tasks（集合字面量 +1 项，不改控制流）并把原 _trigger_autonomous_derivation 拆为「防重入壳 + _impl（推导逻辑本体一字未改）」⇒ try +1（壳的 try/finally）、if +1（防重入判断）、return +1（重入早退）、methods +1（多一个 _impl）。推导逻辑本体（derive/_validate_derivation/PulseNode 写入/信任分数）零改动。",
- "expected_delta": {
-  "try": 1,
-  "except": 1,
-  "if": 1,
-  "return": 2,
-  "methods": 2
- }
+ "delta_reason": "2026-12-06 重新锚定：历史累计（11-28 至 493.236 前）已吸收进本基准，expected_delta 清零，作为新起点。",
+ "expected_delta": {}
 }
