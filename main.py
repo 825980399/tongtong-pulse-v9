@@ -17,6 +17,7 @@ _NATIVE_CAP_RESULT = _apply_native_caps()
 日期: 2026年9月9日
 """
 
+import json
 import os
 import sys
 
@@ -2767,15 +2768,6 @@ class PulseFramework:
                   "故维持全量；切片算法优化属长期项）")
         restored_nodes = self.snapshot.load(
             full_load=not _m372_lazy_on)  # ★421/R1-A1：SIM211 等价化简
-        # 加载L1独立快照
-        l1_nodes = self.snapshot.load_l1()
-        if l1_nodes:
-            # ★优化：批量加载替代循环逐个add，减少锁竞争
-            self.node_pool.load_batch(l1_nodes)
-            for node in l1_nodes:
-                self.knowledge_tree.register_path(node.space_path)
-            self._log(LogLevel.INFO, f"L1快照恢复: {len(l1_nodes)} 个L1节点已加载(批量)")
-
         # ★353刀3：冷化链可达性自检（加载完成后打一次，只读不改状态）。
         #   任务书要求留痕 `[353冷化] 冷化链可达性=ok|blocked:<原因>`；这里如实报告，
         #   `blocked:max_warm_unreachable` 说明"温池距溢出还差 N 条"——即链路代码在、
@@ -2838,6 +2830,33 @@ class PulseFramework:
             _main_paths = [n.space_path for n in restored_nodes if hasattr(n, 'space_path') and n.space_path]
             _main_registered = self.knowledge_tree.register_paths_batch(_main_paths)
             self._log(LogLevel.INFO, f"知识树批量注册: {_main_registered}条路径(单次锁获取)")
+        # ★493.231C r3.3c-r3：cold 门禁只在冷存启用时执行；空快照也等启动门
+        if bool(getattr(self.node_pool, "_cold_storage_enabled", False)):
+            self.node_pool._m231c_startup_cold_gate_or_raise()
+            self.node_pool._m231c_startup_cold_postcheck()
+            self._log(LogLevel.INFO,
+                      f"[493.231C r3.3c-r3] startup_cold_ready: "
+                      f"files={self.node_pool.count_cold_parquet_files()}")
+        # ★493.231C：parquet 先入池，L1 独立快照只补缺（同 id 已被干净 parquet 占据则跳过）
+        l1_nodes = self.snapshot.load_l1()
+        if l1_nodes:
+            _missing_l1 = []
+            _skip231c = 0
+            # ★493.231C r3：一次预取可物化冷集合（禁止 1,387 次循环里反复读 cold.index）
+            _cold_ready = self.node_pool.materializable_cold_ids()
+            for _n231c in l1_nodes:
+                # has_node 只读查重（get 会激活，曾污染 1,387 条 activation_count）
+                if self.node_pool.has_node(_n231c.node_id,
+                                           materializable_cold_ids=_cold_ready):
+                    _skip231c += 1
+                else:
+                    _missing_l1.append(_n231c)
+            if _missing_l1:
+                self.node_pool.load_batch(_missing_l1)
+            for node in l1_nodes:
+                self.knowledge_tree.register_path(node.space_path)
+            self._log(LogLevel.INFO,
+                      f"[493.231C] L1快照补缺={len(_missing_l1)}，跳过已存在={_skip231c}")
         # ★第158批 上-A O-A1（P0）：任务态账本恢复（重启对账）。
         #   落点已裁定——「标 running 无存活任务」此前**无持久化载体**
         #   （scheduler 纯内存 / cooldown.json 纯冷却账 / runtime_state 的 running
@@ -4080,10 +4099,21 @@ class PulseFramework:
         仅池无 `remove` 或 remove 返回 False 时，标记 `ephemeral+dormant` 兜底。
         噪音节点不持久化（保存层过滤 ephemeral）——**首存比加载少 N 是设计行为，不是丢失**。
         """
+        # ★493.231C r3.3b：启动前记录遗留授权（避免误消费本次新写授权）
+        _pre_auth = None
+        try:
+            _pre_path = self.snapshot._m231c_auth_path()
+            if os.path.isfile(_pre_path):
+                with open(_pre_path, encoding="utf-8") as _paf:
+                    _pre_auth = json.load(_paf)
+        except Exception as _pa_e:
+            silent_exc(_pa_e, where="main._cleanup_legacy_noise_nodes[pre_auth]", level="debug")
         try:
             from nucleus.knowledge_noise_filter import is_path_fragment_word
             _removed = 0
             _marked = 0
+            _deleted_ids = []
+            _base_l1 = 0   # ★493.231C r3.3：删除前 L1 数（循环前补算）
             # ★493.200B：启动清理改全量视图（内存 + 冷召回）——199 实机证明
             #   只扫热池会漏掉冷存里的 1,977 条噪音；异常回退旧 query 路径。
             _missed199 = 0
@@ -4101,6 +4131,7 @@ class PulseFramework:
                 self._log(LogLevel.WARNING,
                           f"旧噪音节点清理: 全量视图失败，回退 query 路径: {_ga200}")
                 _l1_nodes = self.node_pool.query(evol_level="L1", limit=10000)
+            _base_l1 = len(_l1_nodes)
             for _node in _l1_nodes:
                 _path = getattr(_node, 'space_path', '')
                 _value = str(_node.value) if _node.value else ""
@@ -4125,6 +4156,7 @@ class PulseFramework:
                             _ok = False
                     if _ok:
                         _removed += 1
+                        _deleted_ids.append(str(_node.node_id))
                     else:
                         _node.ephemeral = True
                         _node.state = "dormant"
@@ -4152,7 +4184,50 @@ class PulseFramework:
                     _all199 = self.node_pool.get_all_including_evicted()
                     _expect199 = sum(1 for _n in _all199
                                      if not getattr(_n, "ephemeral", False))
-                    self.snapshot.mark_legal_shrink(_expect199, window_sec=180.0)
+                    _cur_l1 = sum(1 for _n in _all199
+                                  if str(getattr(_n, "evol_level", "")) == "L1")
+                    # ★493.231C r3.3b B4.5：遗留授权已满足 → 消费，不重复用于未来缩容
+                    if isinstance(_pre_auth, dict) and _pre_auth.get("consumed_at") is None:
+                        _del = set(str(x) for x in (_pre_auth.get("deleted_ids") or []))
+                        _ids_now = {str(getattr(_n, "node_id", "")) for _n in _all199
+                                    if str(getattr(_n, "evol_level", "")) == "L1"}
+                        if (int(_pre_auth.get("expected_l1", -1)) == _cur_l1
+                                and not (_del & _ids_now)
+                                and int(_pre_auth.get("base_l1", 0)) -
+                                int(_pre_auth.get("expected_l1", 0)) ==
+                                len(self.snapshot._m231c_l1_guard() or set()) - _cur_l1):
+                            self.snapshot._m231c_consume_auth(_ids_now)
+                            self._log(LogLevel.INFO,
+                                      "[493.231C r3.3b] 授权已满足，标记 consumed")
+                    _nonce = None
+                    if (_removed > 0 and _marked == 0
+                            and len(_deleted_ids) == _removed
+                            and _base_l1 > _cur_l1):
+                        import uuid as _uuid231c
+                        _nonce = str(_uuid231c.uuid4())
+                        _now231c = time.time()
+                        _auth = {"version": 1, "nonce": _nonce,
+                                 "created_at": _now231c,
+                                 "expires_at": _now231c + 180.0,
+                                 "base_l1": int(_base_l1),
+                                 "expected_l1": int(_cur_l1),
+                                 "deleted_ids": sorted(_deleted_ids),
+                                 "reason": "m198_purge", "consumed_at": None}
+                        _ap = os.path.join(
+                            os.path.dirname(self.snapshot.l1_snapshot_path),
+                            "l1_shrink_authorization.json")
+                        _tmp = _ap + ".tmp231c"
+                        with open(_tmp, "w", encoding="utf-8") as _af:
+                            json.dump(_auth, _af, ensure_ascii=False)
+                        os.replace(_tmp, _ap)
+                        self._log(LogLevel.INFO,
+                                  f"[493.231C r3.3] 写授权缩容: deleted={len(_deleted_ids)} "
+                                  f"{_base_l1}->{_cur_l1} nonce={_nonce[:8]}")
+                    self.snapshot.mark_legal_shrink(
+                        _expect199, window_sec=180.0,
+                        expected_l1=_cur_l1, base_l1=_base_l1,
+                        deleted_ids=_deleted_ids, reason="m198_purge",
+                        nonce=_nonce)
                 except Exception as _e199:
                     self._log(LogLevel.WARNING,
                               f"旧噪音节点清理: 合法缩容标记设置失败: {_e199}")

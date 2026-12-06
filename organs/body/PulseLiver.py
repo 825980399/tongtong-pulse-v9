@@ -1693,6 +1693,7 @@ class PulseLiver(BasePulseOrgan):
             self._last_optimize_time = time.time()
             # 合并成功后降级源L1节点的重要性，并从节点池中移除
             _removed_count = 0
+            _removed_ids_m = []
             for node in nodes:
                 node.importance = PulseNode.IMPORTANCE_C
                 node.abstraction = max(0.0, node.abstraction - 0.1)
@@ -1703,6 +1704,7 @@ class PulseLiver(BasePulseOrgan):
                         self._kal.remove_node(node.node_id, purge_cold_index=True)
                         self._m209_note_deleted(node.node_id)
                         _removed_count += 1
+                        _removed_ids_m.append(node.node_id)
                     except Exception as _e:
                         # ★PHASE14-P2-1：原 `except Exception: pass`。
                         #   此处失败意味着「该 L1 节点本应释放却仍留在节点池」，
@@ -1711,6 +1713,8 @@ class PulseLiver(BasePulseOrgan):
                         self._log(LogLevel.DEBUG,
                                   f"压缩后节点移除失败（该节点仍占用内存）: "
                                   f"{node.node_id} - {_e}")
+            if _removed_ids_m and self.snapshot and hasattr(self.snapshot, "note_l1_compacted"):
+                self.snapshot.note_l1_compacted(_removed_ids_m)
             if _removed_count > 0:
                 self._log(LogLevel.DEBUG, f"清理被压缩L1: {_removed_count}条")
             if self.snapshot:
@@ -1997,6 +2001,7 @@ class PulseLiver(BasePulseOrgan):
         if not self.node_pool:
             return 0
         _removed_count = 0
+        _removed_ids = []
         for _n in nodes:
             if not hasattr(self.node_pool, 'remove'):
                 continue
@@ -2008,11 +2013,14 @@ class PulseLiver(BasePulseOrgan):
                     self._kal.remove_node(_n.node_id)
                 self._m209_note_deleted(_n.node_id)
                 _removed_count += 1
+                _removed_ids.append(_n.node_id)
             except Exception as _e2:
                 # 失败意味着源 L1 未被回收、内存未释放，应留痕（DEBUG 级）
                 self._log(LogLevel.DEBUG,
                           f"{tag}后源L1移除失败（节点仍占用内存）: "
                           f"{_n.node_id} - {type(_e2).__name__}: {_e2}")
+        if _removed_ids and self.snapshot and hasattr(self.snapshot, "note_l1_compacted"):
+            self.snapshot.note_l1_compacted(_removed_ids)
         if _removed_count > 0 and not quiet:
             self._log(LogLevel.DEBUG, f"清理被压缩L1: {_removed_count}条 ({tag})")
         return _removed_count

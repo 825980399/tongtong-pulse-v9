@@ -169,6 +169,8 @@ class PulseNodePool(SilentLogMixin):
         self._cold_index: dict = {}                 # node_id -> {file, rg, offset, level} 侧车索引
         self._cold_index_loaded = False             # 索引是否已加载/构建（懒加载）
         self._cold_compacting = False               # compaction 进行中标志：期间驱逐写只进 buffer，不碎写
+        self._m231c_startup_cold_ready = threading.Event()  # ★r3.3c-r2 启动冷存就绪门
+        self._m231c_startup_cold_error = None               # ★r3.3c-r4：启动 compaction 失败原因
         self._cold_last_flush_time = 0.0
         self._cold_compact_cooldown_until = 0.0
         self._cold_compact_fail_streak = 0
@@ -405,6 +407,7 @@ class PulseNodePool(SilentLogMixin):
                 if self._m81_cold_cfg("COLD_DISABLE_STARTUP_COMPACT", False):
                     _module_logger.debug(
                         "冷存启动compaction检查被 COLD_DISABLE_STARTUP_COMPACT 关闭（测试/降级用）")
+                    self._m231c_startup_cold_ready.set()
                 else:
                     _t = threading.Thread(
                         target=self._startup_cold_compaction_check,
@@ -420,6 +423,7 @@ class PulseNodePool(SilentLogMixin):
                         _t.join(timeout=float(_wait))
             except Exception as _e:
                 _module_logger.debug(f"冷存启动compaction检查线程启动失败(忽略): {_e}")
+                self._m231c_startup_cold_ready.set()
 
     def _startup_cold_compaction_check(self) -> None:
         """★R4：启动时检查冷存小文件数，超阈值则异步合并。
@@ -444,12 +448,23 @@ class PulseNodePool(SilentLogMixin):
             # ★PHASE17-C3：改用统一常量 COLD_COMPACT_MIN_FILES，避免再次漂移。
             _result = self.maybe_compact_cold_storage(max_files=COLD_COMPACT_MIN_FILES)
             if _result.get("triggered"):
-                _module_logger.info(f"冷存启动compaction完成: {_result}")
+                if not _result.get("success", True):
+                    self._m231c_startup_cold_error = (
+                        f"startup_cold_compaction_failed:{_result.get('reason')}")
+                    _module_logger.error(
+                        f"[493.231C r3.3c-r4b] startup_cold_compaction_failed "
+                        f"reason={_result.get('reason')}")
+                else:
+                    _module_logger.info(f"冷存启动compaction完成: {_result}")
             else:
                 _module_logger.info(
                     f"冷存启动compaction未触发: {_result}")
         except Exception as _e:
-            _module_logger.warning(f"冷存启动compaction检查失败(不影响运行): {_e}")
+            self._m231c_startup_cold_error = f"startup_cold_compaction_failed:{_e}"
+            _module_logger.error(
+                f"[493.231C r3.3c-r4b] startup_cold_compaction_failed {type(_e).__name__}: {_e}")
+        finally:
+            self._m231c_startup_cold_ready.set()
 
     def is_cold_storage_enabled(self) -> bool:
         """★阶段B'新增：返回冷存储分治是否启用。"""
@@ -886,6 +901,32 @@ class PulseNodePool(SilentLogMixin):
         except Exception as _e222:
             silent_exc(_e222, where="PulseNodePool.get_quality_flag", level="debug")
         return None
+
+    def materializable_cold_ids(self) -> set:
+        """★493.231C r3：cold.index 中可召回的 id（已排除墓碑；含内存 _cold_index）。只读。"""
+        try:
+            return set(self._m187_cold_index_ids() or [])
+        except Exception as _e231c3:
+            silent_exc(_e231c3, where="PulseNodePool.materializable_cold_ids", level="debug")
+            return set()
+
+    def has_node(self, node_id: str, materializable_cold_ids=None) -> bool:
+        """★493.231C r3：只读存在性；_cold_evicted 只有可物化（在冷索引且非墓碑）才算存在。"""
+        _nid = str(node_id or "")
+        if not _nid:
+            return False
+        try:
+            with self._lock:
+                if _nid in self._hot or _nid in self._warm or _nid in self._cold:
+                    return True
+                if _nid not in self._cold_evicted:
+                    return False
+                _ready = (materializable_cold_ids if materializable_cold_ids is not None
+                          else self.materializable_cold_ids())
+                return _nid in _ready
+        except Exception as _e231c:
+            silent_exc(_e231c, where="PulseNodePool.has_node[231C-r3]", level="debug")
+            return False
 
     def get(self, node_id: str) -> PulseNode | None:
         """
@@ -1957,6 +1998,72 @@ class PulseNodePool(SilentLogMixin):
             #   不是「闸门没生效」）。放循环外只跑一次，避免每节点全扫热池。
             self._enforce_capacity()  # _m348_d5_load_batch_gate
 
+    def _m231c_cold_disk_index(self):
+        """★493.231C r3.3c：只读扫描冷盘 → (id→checksums, tomb, ok)。"""
+        try:
+            _rows, _skipped = self._cold_rows_with_files()
+            if _skipped:
+                return {}, set(), False
+            _disk = {}
+            for _r, _f, _rg, _i in _rows:
+                _nid = str((_r or {}).get("node_id") or "")
+                if _nid:
+                    _disk.setdefault(_nid, set()).add(str((_r or {}).get("checksum") or ""))
+            return _disk, set(self._m208_load_tombstone()), True
+        except Exception as _e:
+            silent_exc(_e, where="PulseNodePool._m231c_cold_disk_index", level="debug")
+            return {}, set(), False
+
+    def _m231c_startup_cold_gate_or_raise(self):
+        """★493.231C r3.3c-r4b：启动冷存门（main 与测试共用，fail-closed）。"""
+        _ready = self._m231c_startup_cold_ready.wait(timeout=60.0)
+        if not _ready:
+            raise RuntimeError("startup_cold_wait_timeout")
+        if getattr(self, "_m231c_startup_cold_error", None):
+            raise RuntimeError("startup_cold_compaction_failed")
+
+    def _m231c_startup_cold_postcheck(self) -> None:
+        """★493.231C r3.3c-r4c：启动后 cold 不变量门禁（fail-closed，抛异常）。"""
+        # ★r4c：二次启动 cold.index 尚未加载时，先经现有加载逻辑补上（失败即 fail-closed）
+        try:
+            self._ensure_cold_index()
+        except Exception as _eil:
+            raise RuntimeError("startup_cold_index_load_failed") from _eil
+        _rows, _skipped = self._cold_rows_with_files()
+        if _skipped:
+            _module_logger.error(
+                f"[493.231C r3.3c] startup_cold_postcheck_failed cold_read_incomplete "
+                f"skipped={len(_skipped)}")
+            raise RuntimeError("startup_cold_postcheck_failed:cold_read_incomplete")
+        _ids = [str((_r or {}).get("node_id") or "") for _r, _f, _rg, _i in _rows]
+        _unique = set(_ids)
+        _tomb = set(self._m208_load_tombstone())
+        _idx = set((getattr(self, "_cold_index", {}) or {}).keys())
+        _stale = 0
+        _main = self._m231c_main_checksums() or {}
+        for _r, _f, _rg, _i in _rows:
+            _nid = str((_r or {}).get("node_id") or "")
+            if _nid in _main and str((_r or {}).get("checksum") or "") != _main[_nid]:
+                _stale += 1
+        _bad = []
+        _nfiles = self.count_cold_parquet_files()
+        if (_ids or _idx) and _nfiles != 1:
+            _bad.append(f"cold_files={_nfiles}")
+        if len(_ids) != len(_unique):
+            _bad.append(f"duplicate_rows={len(_ids) - len(_unique)}")
+        if _idx != (_unique - _tomb):
+            _bad.append(f"index_mismatch={len(_idx)} vs {len(_unique - _tomb)}")
+        if _idx & _tomb:
+            _bad.append(f"index_tomb_intersect={len(_idx & _tomb)}")
+        if _stale:
+            _bad.append(f"stale_rows={_stale}")
+        if _bad:
+            _module_logger.error(
+                f"[493.231C r3.3c] startup_cold_postcheck_failed "
+                f"rows={len(_ids)} unique={len(_unique)} index={len(_idx)} "
+                f"{' '.join(_bad)}")
+            raise RuntimeError("startup_cold_postcheck_failed:" + ",".join(_bad))
+
     def load_batch_lazy(self, nodes: list[PulseNode]) -> dict[str, int]:
         """★阶段D：启动按需加载（冷存储启用时的替代 load_batch）。
 
@@ -1971,8 +2078,38 @@ class PulseNodePool(SilentLogMixin):
             self.load_batch(nodes)
             return {"in_memory": len(nodes), "in_cold_disk": 0}
 
+        # ★493.231C r3.3c-r2：启动冷存就绪门（compaction 完成前不得扫描/写 cold）
+        _t_wait231c = time.time()
+        if not self._m231c_startup_cold_ready.wait(timeout=60.0):
+            self._log(LogLevel.ERROR,
+                      "[493.231C r3.3c-r2] startup_cold_wait_timeout（60s）")
+            raise RuntimeError("startup_cold_wait_timeout")
+        if getattr(self, "_m231c_startup_cold_error", None):
+            self._log(LogLevel.ERROR,
+                      f"[493.231C r3.3c-r4] {self._m231c_startup_cold_error}")
+            raise RuntimeError("startup_cold_compaction_failed")
+        if self._cold_compacting:
+            self._log(LogLevel.ERROR,
+                      "[493.231C r3.3c-r2] cold_compaction_in_progress，拒绝并发写")
+            raise RuntimeError("cold_compaction_in_progress")
+        _waited_ms = int((time.time() - _t_wait231c) * 1000)
+        try:
+            self._ensure_cold_index()
+        except Exception as _eil2:
+            raise RuntimeError("startup_cold_index_load_failed") from _eil2
+        _files_before = self.count_cold_parquet_files()
         _in_memory = 0
         _in_cold = 0
+        _skip_existing = 0
+        _skip_tomb = 0
+        _written_missing = 0
+        _missing_nodes = []
+        with self._lock:
+            _disk231c, _tomb231c, _read_ok231c = self._m231c_cold_disk_index()
+            if not _read_ok231c:
+                self._log(LogLevel.ERROR,
+                          "[493.231C r3.3c] cold_read_incomplete：冷盘读取失败，启动中止")
+                raise RuntimeError("cold_read_incomplete")
         with self._lock:
             for node in nodes:
                 _nid = node.node_id
@@ -1981,15 +2118,24 @@ class PulseNodePool(SilentLogMixin):
                     continue
                 _target = self._determine_pool(node)
                 if _target is self._cold:
-                    # 冷节点：写盘 + 标记 evicted，不进内存
-                    if self._write_cold_node_to_disk(node):
+                    # ★493.231C r3.3c：冷盘已有当前版 → 跳过写盘；墓碑 → 跳过
+                    if _nid in _tomb231c:
+                        _skip_tomb += 1
                         self._cold_evicted.add(_nid)
-                        if self._index_store is not None:
-                            self._index_store.record_change(
-                                "add", "level_index",
-                                {"evol_level": "L1", "node_id": _nid, "evicted": True}
-                            )
-                        _in_cold += 1
+                        continue
+                    if _nid in _disk231c:
+                        if str(getattr(node, "checksum", "") or "") in _disk231c[_nid]:
+                            _skip_existing += 1
+                            self._cold_evicted.add(_nid)
+                            continue
+                        self._log(LogLevel.ERROR,
+                                  f"[493.231C r3.3c] cold_disk_stale: {_nid} 冷盘 checksum "
+                                  f"与当前节点不一致，拒绝启动")
+                        raise RuntimeError("cold_disk_stale")
+                    # 冷节点：先写（可能仅进 buffer），成功登记待 flush
+                    if self._write_cold_node_to_disk(node):
+                        _written_missing += 1
+                        _missing_nodes.append(node)
                     # 写盘失败则回退进内存，保证数据不丢
                     else:
                         _target[_nid] = node
@@ -2008,7 +2154,79 @@ class PulseNodePool(SilentLogMixin):
                 self._total_added += 1
             # ★348刀5：按需装载同样在循环外补一次闸门（理由见 load_batch 同段）
             self._enforce_capacity()  # _m348_d5_lazy_gate
-        return {"in_memory": _in_memory, "in_cold_disk": _in_cold}
+        # ★493.231C r3.3c-r3：missing 节点强制 flush → 重建索引 → 必要时合并回 1 文件
+        if _missing_nodes:
+            try:
+                with self._cold_buf_lock():
+                    _left = self._cold_write_buffer
+                    self._cold_write_buffer = []
+                _flushed = self._flush_cold_buffer_nodes(_left) if _left else 0
+                # ★493.231C r3.3c-r4：允许集合 = 旧索引 ∪ missing（禁清空、禁 orphan 回灌）
+                _old_idx = dict(getattr(self, "_cold_index", {}) or {})
+                _miss_ids = {n.node_id for n in _missing_nodes}
+                _allow = set(_old_idx) | _miss_ids
+                self._rebuild_cold_index(allow_ids=_allow)
+                _idx = getattr(self, "_cold_index", {}) or {}
+                _unexpected = set(_idx) - _allow
+                if _unexpected:
+                    raise RuntimeError(f"cold_index_ownership_failed:orphan={len(_unexpected)}")
+                if _miss_ids - set(_idx):
+                    raise RuntimeError(f"missing_not_indexed={len(_miss_ids - set(_idx))}")
+                _miss_meta = ["evicted", "state", "reload", "evict_ts", "evict_path"]
+                for _oid, _ent in _old_idx.items():
+                    _new = _idx.get(_oid)
+                    if not isinstance(_new, dict) or not isinstance(_ent, dict):
+                        continue
+                    for _k in _miss_meta:
+                        if _k in _ent and _new.get(_k) != _ent.get(_k):
+                            raise RuntimeError(f"cold_index_meta_lost:{_oid}:{_k}")
+                if self.count_cold_parquet_files() > 1:
+                    _cr = self.compact_cold_storage()
+                    if not _cr.get("success"):
+                        raise RuntimeError(f"compact_failed:{_cr.get('reason')}")
+                # ★A2：compaction 后重新读取 cold 行与真实索引，复核 missing
+                _disk, _tomb, _ok = self._m231c_cold_disk_index()
+                if not _ok:
+                    raise RuntimeError("cold_read_incomplete")
+                _idx2 = set((getattr(self, "_cold_index", {}) or {}).keys())
+                _bad = [n.node_id for n in _missing_nodes
+                        if n.node_id not in _idx2
+                        or n.node_id not in _disk
+                        or str(getattr(n, "checksum", "") or "") not in _disk[n.node_id]]
+                if _bad:
+                    raise RuntimeError(f"compact_postcheck_failed:missing={len(_bad)}")
+                # ★r3.3c-r4b：冷盘出现“非旧索引、非 missing、非墓碑”的 orphan → fail-closed
+                _extra = set(_disk) - _allow - set(_tomb)
+                if _extra:
+                    raise RuntimeError(
+                        f"cold_index_ownership_failed:orphan_parquet={len(_extra)}")
+                if self.count_cold_parquet_files() != 1:
+                    raise RuntimeError("cold_files_not_1")
+                for _n in _missing_nodes:
+                    self._cold_evicted.add(_n.node_id)
+                    if self._index_store is not None:
+                        self._index_store.record_change(
+                            "add", "level_index",
+                            {"evol_level": "L1", "node_id": _n.node_id, "evicted": True})
+                    _in_cold += 1
+                _module_logger.info(
+                    f"[493.231C r3.3c-r3] missing_flushed={_flushed} "
+                    f"written_missing={_written_missing} cold_files_after="
+                    f"{self.count_cold_parquet_files()} cold_index_after="
+                    f"{len(getattr(self, '_cold_index', {}) or {})}")
+            except Exception as _mf:
+                _module_logger.error(
+                    f"[493.231C r3.3c-r3] cold_missing_flush_failed: {_mf}")
+                raise RuntimeError("cold_missing_flush_failed") from _mf
+        _module_logger.info(
+            f"[493.231C r3.3c-r4b] lazy_cold: skip_existing={_skip_existing} "
+            f"skip_tombstone={_skip_tomb} written_missing={_written_missing} "
+            f"cold_files_before={_files_before} "
+            f"cold_files_after={self.count_cold_parquet_files()} waited_ms={_waited_ms}")
+        return {"in_memory": _in_memory, "in_cold_disk": _in_cold,
+                "skipped_existing": _skip_existing,
+                "skipped_tombstone": _skip_tomb,
+                "written_missing": _written_missing}
     def load_instincts(self, nodes: list[PulseNode]):
         """加载本能节点到独立的本能池（启动时调用）"""
         with self._lock:
@@ -3606,7 +3824,7 @@ class PulseNodePool(SilentLogMixin):
                 _module_logger.debug(f"[第81批 T4] 冷存索引读文件失败 {_fpath}: {_e}")
         return _rows
 
-    def _rebuild_cold_index(self) -> None:
+    def _rebuild_cold_index(self, allow_ids=None) -> None:
         """★第81批 T4：重建侧车索引 node_id->(file,rg,offset,level) 并持久化 JSON。
         ★第162批刀3 S1/S2：重建失败升 WARNING 并写明维持条目数；写盘失败/重建失败置
         _cold_index_stale=True（外置陈旧标记），写盘成功复位。
@@ -3626,25 +3844,40 @@ class PulseNodePool(SilentLogMixin):
             # ★493.209A：白名单——只重建旧索引已有的 id；孤儿行永不回灌
             #   （_prev 为空时退回全量重建：冷启动/索引缺失保命）
             _prev_ids_209 = set(_prev) if _prev else set()
+            if allow_ids is not None:
+                _prev_ids_209 = set(allow_ids)
             _skip_orphan_209 = 0
             _skip_tomb_209 = 0
-            for _row, _fpath, _rg, _i in _rows:
-                _nid = str(_row.get("node_id", ""))
-                if _nid and _nid in _tomb:               # ★493.208C：墓碑行不进索引
+            _main231c = self._m231c_main_checksums()
+            if _main231c is None:
+                self._cold_index_stale = True
+                _module_logger.error("[493.231C r3.3 I15] rebuild 放弃：主库 checksum 不可用")
+                return
+            _sel231c, _conf231c, _st231c_rebuild = self._cold_select_rows(
+                _rows, _main231c, set(_tomb), include_tombstone=False)
+            if _conf231c:
+                self._cold_index_stale = True
+                _module_logger.error(
+                    f"[493.231C r3.3 I15] rebuild 拒绝替换：conflicts={len(_conf231c)} "
+                    f"sample={_conf231c[:3]}")
+                return
+            for _nid in sorted(_sel231c):
+                _row, _fpath, _rg, _i = _sel231c[_nid]
+                _nid = str(_nid)
+                if _nid in _tomb:
                     _skip_tomb_209 += 1
                     continue
-                if _nid and _prev_ids_209 and _nid not in _prev_ids_209:
-                    _skip_orphan_209 += 1                # ★493.209A：孤儿行跳过
+                if _prev_ids_209 and _nid not in _prev_ids_209:
+                    _skip_orphan_209 += 1
                     continue
-                if _nid and _nid not in _idx:
-                    _idx[_nid] = {"file": _fpath, "rg": _rg, "offset": _i,
-                                  "level": _row.get("evol_level", "L1")}
-                    _p = _prev.get(_nid)
-                    if isinstance(_p, dict) and _p.get("evicted"):
-                        for _k in ("evicted", "state", "reload",
-                                   "evict_ts", "evict_path"):
-                            if _k in _p:
-                                _idx[_nid][_k] = _p[_k]
+                _idx[_nid] = {"file": _fpath, "rg": _rg, "offset": _i,
+                              "level": _row.get("evol_level", "L1")}
+                _p = _prev.get(_nid)
+                if isinstance(_p, dict) and _p.get("evicted"):
+                    for _k in ("evicted", "state", "reload",
+                               "evict_ts", "evict_path"):
+                        if _k in _p:
+                            _idx[_nid][_k] = _p[_k]
             # ★493.209A：重建口径日志（状态变化才打，防刷屏）
             try:
                 _mode209 = "old_only" if _prev_ids_209 else "full"
@@ -4116,6 +4349,118 @@ class PulseNodePool(SilentLogMixin):
             silent_exc(e, where="nucleus.mnemosyne.PulseNodePool::_get_system_load_level L2946", level="debug")
             return "low"
 
+    def _m231c_main_checksums(self):
+        """★493.231C r3.3：主库 parquet 的 node_id→checksum（不得用 cold/索引代替）。"""
+        try:
+            import glob as _g
+            import pyarrow.parquet as _pq
+            _base = os.path.join(os.path.dirname(self._cold_dir), "parquet")
+            _out = {}
+            for _lv in ("L1", "L2", "L3"):
+                for _f in _g.glob(os.path.join(_base, f"evol_level={_lv}", "*.parquet")):
+                    for _r in _pq.read_table(_f, columns=["node_id", "checksum"]).to_pylist():
+                        _out[str(_r["node_id"])] = str(_r.get("checksum") or "")
+            return _out or None
+        except Exception as _e:
+            silent_exc(_e, where="PulseNodePool._m231c_main_checksums", level="debug")
+            return None
+
+    def _cold_rows_with_files(self):
+        """★493.231C r3.3b：读 cold 全部行并保留 (file,rg,offset)；返回 (rows, skipped)。"""
+        import pyarrow.parquet as _pq
+        _rows = []
+        _skipped = []
+        for _dp, _dn, _fn in os.walk(self._cold_dir):
+            for _f in sorted(_fn):
+                if not _f.endswith(".parquet"):
+                    continue
+                _fp = os.path.join(_dp, _f)
+                try:
+                    _t = _pq.ParquetFile(_fp).read()
+                    _lv = os.path.basename(_dp).split("=")[-1]
+                    _batch = _t.to_pylist()
+                    for _i, _r in enumerate(_batch):
+                        if not _r.get("evol_level"):
+                            _r["evol_level"] = _lv if _lv in ("L1", "L2", "L3") else "L1"
+                        _rows.append((_r, _fp, 0, _i))
+                except Exception as _e:
+                    _skipped.append(_fp)
+                    _module_logger.error(
+                        f"[493.231C r3.3b I15] cold 文件读取失败，本次压缩/重建必须中止: "
+                        f"{os.path.basename(_fp)} {type(_e).__name__}: {_e}")
+        return _rows, _skipped
+
+    def _cold_select_rows(self, rows, main_checksums, tomb, include_tombstone=False):
+        """★493.231C r3.3b I15：唯一赢家规则（compaction/rebuild 共用）。
+
+        include_tombstone=True 时每个墓碑 id 保留 1 行（供 parquet - tombstone 关系），
+        但索引侧仍不得包含墓碑。
+        返回 (selected, conflicts, stats)。
+        """
+        _groups = {}
+        for _it in rows:
+            _nid = str((_it[0] or {}).get("node_id") or "")
+            if not _nid:
+                continue
+            _groups.setdefault(_nid, []).append(_it)
+        _sel = {}
+        _conflicts = []
+        _cold_only = 0
+        _stale = 0
+        _dup = 0
+        _tomb_kept = 0
+        for _nid in sorted(_groups):
+            _items = _groups[_nid]
+            _extra = len(_items) - 1
+            if _nid in tomb:
+                if not include_tombstone:
+                    _dup += _extra
+                    continue
+                _tomb_kept += 1
+                _mv = max((float(x[0].get("updated_at") or 0),
+                           int(x[0].get("version") or 0)) for x in _items)
+                _cands = [x for x in _items
+                          if (float(x[0].get("updated_at") or 0),
+                              int(x[0].get("version") or 0)) == _mv]
+                _sel[_nid] = min(_cands, key=lambda x: x[1])
+                _dup += _extra
+                continue
+            if _nid in main_checksums:
+                _mc = main_checksums[_nid]
+                _cur = [x for x in _items if str((x[0] or {}).get("checksum") or "") == _mc]
+                _stale += len(_items) - len(_cur)
+                _dup += _extra
+                if not _cur:
+                    _conflicts.append({"node_id": _nid, "type": "missing_current"})
+                    _best = max(_items, key=lambda x: (float(x[0].get("updated_at") or 0),
+                                                       int(x[0].get("version") or 0)))
+                    _sel[_nid] = _best
+                    continue
+                _vals = {str((x[0] or {}).get("value")) for x in _cur}
+                if len(_vals) > 1:
+                    _conflicts.append({"node_id": _nid, "type": "same_checksum_diff_value"})
+                    _best = max(_items, key=lambda x: (float(x[0].get("updated_at") or 0),
+                                                       int(x[0].get("version") or 0)))
+                    _sel[_nid] = _best
+                    continue
+                _mv = max((float(x[0].get("updated_at") or 0),
+                           int(x[0].get("version") or 0)) for x in _cur)
+                _cands = [x for x in _cur
+                          if (float(x[0].get("updated_at") or 0),
+                              int(x[0].get("version") or 0)) == _mv]
+                _sel[_nid] = min(_cands, key=lambda x: x[1])
+            else:
+                _cold_only += 1
+                _dup += _extra
+                _mv = max((float(x[0].get("updated_at") or 0),
+                           int(x[0].get("version") or 0)) for x in _items)
+                _cands = [x for x in _items
+                          if (float(x[0].get("updated_at") or 0),
+                              int(x[0].get("version") or 0)) == _mv]
+                _sel[_nid] = min(_cands, key=lambda x: str((x[0] or {}).get("checksum") or ""))
+        return _sel, _conflicts, {"stale_dropped": _stale, "duplicate_dropped": _dup,
+                                  "tombstone_retained": _tomb_kept, "cold_only": _cold_only}
+
     def compact_cold_storage(self) -> dict[str, Any]:
         """★阶段B'硬约束2：合并冷存 L1 分区的小文件（compaction）。
 
@@ -4183,25 +4528,51 @@ class PulseNodePool(SilentLogMixin):
             # ★T2修复（N2/P1）：逐文件容错读取（兼容历史 schema 混杂 + 多分区），
             #   单文件损坏只跳过不阻断；_read_cold_partition_tolerant 已按 COLD_COMPACT_SKIP_ERROR_ENABLED
             #   将跳过文件升为 ERROR + 汇总（T4-⑥）。
-            _rows: list[dict] = []
-            _skipped = 0
-            for _sd in _src_dirs:
-                _t, _s = self._read_cold_partition_tolerant(_sd)
-                if _t is not None:
-                    _rows.extend(_t.to_pylist())
-                _skipped += _s
+            _rows, _skipped_list = self._cold_rows_with_files()
+            _skipped = len(_skipped_list)
+            if _skipped:
+                self._cold_compacting = False
+                _module_logger.error(
+                    f"[493.231C r3.3b I15] compaction 中止：cold_read_incomplete "
+                    f"skipped={_skipped} files={_skipped_list[:5]}")
+                return {"success": False, "reason": "cold_read_incomplete",
+                        "skipped_files": _skipped_list,
+                        "before_files": _before, "after_files": _before,
+                        "node_count": 0, "dedup_count": 0}
             if not _rows:
                 self._cold_compacting = False
                 return {"before_files": _before, "after_files": _before,
                         "before_per_level": _before_per_level,
                         "node_count": 0, "dedup_count": 0, "success": False,
                         "reason": "所有parquet文件均无法读取", "skipped_files": _skipped}
-            # 按 node_id 去重，保留最新（后出现者覆盖前者）
-            _dedup: dict[str, dict[str, Any]] = {}
-            for _row in _rows:
-                _dedup[_row.get("node_id", "")] = _row
-            _dedup_count = len(_rows) - len(_dedup)
-            _merged_rows = list(_dedup.values())
+            # ★493.231C r3.3 I15：唯一赢家（主库 checksum 优先），冲突则中止
+            _main231c = self._m231c_main_checksums()
+            if _main231c is None:
+                self._cold_compacting = False
+                return {"before_files": _before, "after_files": _before,
+                        "node_count": 0, "dedup_count": 0, "success": False,
+                        "reason": "main_checksum_unavailable"}
+            _tomb231c = set(self._m208_load_tombstone())
+            _sel231c, _conf231c, _st231c = self._cold_select_rows(
+                _rows, _main231c, _tomb231c, include_tombstone=True)
+            _dropped231c = _st231c["stale_dropped"]
+            _coldonly231c = _st231c["cold_only"]
+            if _conf231c:
+                self._cold_compacting = False
+                _module_logger.error(
+                    f"[493.231C r3.3 I15] compaction 中止：conflicts={len(_conf231c)} "
+                    f"sample={_conf231c[:3]}")
+                return {"before_files": _before, "after_files": _before,
+                        "node_count": 0, "dedup_count": 0, "success": False,
+                        "reason": "cold_conflicts", "conflicts": _conf231c[:20]}
+            _dedup_count = len(_rows) - len(_sel231c)
+            _merged_rows = [_sel231c[_k][0] for _k in sorted(_sel231c)]
+            _module_logger.info(
+                f"[493.231C r3.3b I15] before_rows={len(_rows)} selected={len(_sel231c)} "
+                f"stale_dropped={_st231c['stale_dropped']} "
+                f"duplicate_dropped={_st231c['duplicate_dropped']} "
+                f"tombstone_retained={_st231c['tombstone_retained']} "
+                f"cold_only={_coldonly231c} conflicts={len(_conf231c)}")
             # 全量重写为单个 flat 文件（evol_level 作为数据列，不再按分区落子目录），
             # 先写临时目录并校验行数一致，再原子替换，避免中断损坏 / 静默丢节点（T4-⑥）。
             import shutil
@@ -4350,15 +4721,58 @@ class PulseNodePool(SilentLogMixin):
                 # 成功：重置连败计数
                 self._cold_compact_fail_streak = 0
             # 成功：重建侧车索引（单点召回命中 row_group）+ 清除进行中标志
-            self._rebuild_cold_index()
-            self._cold_compacting = False
+            # ★493.231C r4d：白名单 = 本次压缩中“主库有效、非墓碑”的行（含新写入行）
+            _allow_compact = {
+                _nid for _nid, _it in _sel231c.items()
+                if _nid in _main231c
+                and str((_it[0] or {}).get("checksum") or "") == _main231c[_nid]
+                and _nid not in _tomb231c
+            }
+            self._rebuild_cold_index(allow_ids=_allow_compact)
             _after = self.count_cold_parquet_files()
+            # ★493.231C r3.3b B5：压缩后校验索引重建
+            try:
+                _idx = dict(getattr(self, "_cold_index", {}) or {})
+                _exp_idx = len(_sel231c) - _st231c["tombstone_retained"]
+                if (bool(getattr(self, "_cold_index_stale", False))
+                        or len(_idx) != _exp_idx
+                        or bool(set(_idx) & set(_tomb231c))):
+                    self._cold_compacting = False
+                    _module_logger.error(
+                        f"[493.231C r3.3b I15] post_rebuild_check_failed: "
+                        f"stale={getattr(self, '_cold_index_stale', None)} "
+                        f"index={len(_idx)} expected={_exp_idx} "
+                        f"tomb_hit={len(set(_idx) & set(_tomb231c))}")
+                    return {"success": False, "reason": "post_rebuild_check_failed",
+                            "before_files": _before, "after_files": _after,
+                            "node_count": len(_merged_rows), "dedup_count": _dedup_count}
+            except Exception as _pc231c:
+                self._cold_compacting = False
+                _module_logger.error(f"[493.231C r3.3b I15] post_rebuild_check 异常: {_pc231c}")
+                return {"success": False, "reason": "post_rebuild_check_failed"}
+            self._cold_compacting = False
+            _match231c = sum(1 for _r in _merged_rows
+                             if _main231c.get(str(_r.get("node_id") or ""))
+                             == str(_r.get("checksum") or ""))
+            _module_logger.info(
+                f"[493.231C r3.3b I15] compaction done: before_files={_before} "
+                f"after_files={_after} before_rows={len(_rows)} selected={len(_merged_rows)} "
+                f"stale_dropped={_st231c['stale_dropped']} "
+                f"duplicate_dropped={_st231c['duplicate_dropped']} "
+                f"tombstone_retained={_st231c['tombstone_retained']} "
+                f"cold_only={_coldonly231c} conflicts=0 selected_checksum_match={_match231c}")
             return {
                 "before_files": _before,
                 "after_files": _after,
                 "before_per_level": _before_per_level,
+                "before_rows": len(_rows),
                 "node_count": len(_merged_rows),
                 "dedup_count": _dedup_count,
+                "stale_dropped": _st231c["stale_dropped"],
+                "duplicate_dropped": _st231c["duplicate_dropped"],
+                "tombstone_retained": _st231c["tombstone_retained"],
+                "cold_only": _coldonly231c,
+                "conflicts": 0,
                 "skipped_files": _skipped,
                 "success": True,
             }

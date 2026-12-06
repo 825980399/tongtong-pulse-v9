@@ -14,6 +14,7 @@ PulseSnapshot.py —— 脉冲快照
 """
 
 import gc
+import hashlib
 import json
 import os
 import shutil
@@ -459,6 +460,45 @@ class PulseSnapshot:
                       f"保存快照时有效节点数为 0（总节点 {len(all_nodes)} 个，"
                       f"可能全部为 ephemeral 或节点池为空）—— 不阻断保存，请留意")
 
+        # ★493.231C r3.1：主保存同样 fail-closed（守卫不可用/异常 → 不写任何盘）
+        try:
+            _guard231c = self._m231c_l1_guard()
+            if _guard231c is None:
+                self._log(LogLevel.ERROR,
+                          "[493.231C r3.1] L1缩水守卫不可用，拒绝保存")
+                return False
+            _l1_ids231c = {n.node_id for n in saved_nodes
+                           if str(getattr(n, "evol_level", "")) == "L1"}
+            _miss231c = _guard231c - _l1_ids231c
+            if _miss231c:
+                _prom231c, _comp231c, _trace231c, _unacc231c = self._m231c_classify_missing(_miss231c)
+                if _prom231c or _comp231c or _trace231c:
+                    self._log(LogLevel.INFO,
+                              f"[493.231C r4e-r3] L1守卫放行: promoted={len(_prom231c)} "
+                              f"compacted={len(_comp231c)} traceable={len(_trace231c)} "
+                              f"missing={len(_miss231c)} guard={len(_guard231c)} "
+                              f"-> L1={len(_l1_ids231c)}")
+                _ok231c = True
+                _why231c = ""
+                if _unacc231c:
+                    _ok231c, _why231c = self._m231c_authorized_shrink(
+                        _unacc231c, _l1_ids231c)
+                if not _ok231c:
+                    self._log(LogLevel.ERROR,
+                              f"[493.231C r3.1] L1快照拒绝缩水: 缺 {len(_miss231c)}/"
+                              f"{len(_guard231c)}（{_why231c}）")
+                    return False
+                if _unacc231c:
+                    self._m231c_pending_auth = {"missing": _unacc231c,
+                                                "l1_ids": set(_l1_ids231c)}
+                self._log(LogLevel.INFO,
+                          f"[493.231C r3.3] 授权缩容放行: 缺{len(_miss231c)}/"
+                          f"{len(_guard231c)} -> {len(_l1_ids231c)}, nonce="
+                          f"{getattr(self, '_m231c_auth_nonce', '')}")
+        except Exception as _e231c3:
+            self._log(LogLevel.ERROR,
+                      f"[493.231C r3.1] L1缩水守卫异常，拒绝保存: {type(_e231c3).__name__}")
+            return False
         # ★493.190B：把本次保存视图挂在池上，save_l1/sidecar/对账 复用（TTL 10s）
         try:
             self.node_pool._m190_save_view = saved_nodes
@@ -486,6 +526,24 @@ class PulseSnapshot:
             silent_exc(_e190, where="PulseSnapshot._save_locked[190A]", level="debug")
         # ★493.189C：把「获取节点（含冷召回/物化）」计入保存耗时
         self._m189_get_sec = time.time() - start_time
+        # ★493.231C：保存前 checksum 自愈（value 被改写但未调 _update_checksum 时）
+        _heal231c = 0
+        try:
+            for _n231c in saved_nodes:
+                _lv231c = str(getattr(_n231c, "evol_level", "L1") or "L1")
+                _exp231c = hashlib.sha256(
+                    f"{getattr(_n231c, 'node_id', '')}:{getattr(_n231c, 'value', '')}:"
+                    f"{_lv231c}:{getattr(_n231c, 'importance', 'C')}:"
+                    f"{getattr(_n231c, 'version', 1)}".encode()).hexdigest()[:16]
+                if _exp231c != str(getattr(_n231c, "checksum", "") or ""):
+                    _n231c.checksum = _exp231c
+                    _heal231c += 1
+        except Exception as _e231c:
+            silent_exc(_e231c, where="PulseSnapshot._save_locked[493.231C]", level="debug")
+        if _heal231c:
+            self._log(LogLevel.INFO, f"[493.231C] checksum自愈={_heal231c}")
+        else:
+            self._log(LogLevel.DEBUG, "[493.231C] checksum自愈=0")
         # 计算当前节点列表的校验和
         current_checksum = self._compute_node_list_checksum(saved_nodes)
 
@@ -609,10 +667,23 @@ class PulseSnapshot:
             #   失败**不影响**主流程（元状态丢一次不等于快照坏），但会留痕。
             self._m480_save_meta_state()
             # ★v24.0同步：主快照保存成功后同步保存L1独立快照
+            _l1_ok231c = True
             try:
-                self.save_l1()
+                _l1_ok231c = bool(self.save_l1())
             except Exception as _e:
                 self._log(LogLevel.WARNING, f"L1快照同步保存失败: {_e}")
+                _l1_ok231c = False
+            if not _l1_ok231c:
+                self._log(LogLevel.ERROR,
+                          "[493.231C r3.3] L1快照同步保存失败，主保存返回 False（授权不消费）")
+                return False
+            if getattr(self, "_m231c_pending_auth", None):
+                _pa = self._m231c_pending_auth
+                self._m231c_consume_auth(_pa.get("l1_ids") or set())
+            else:
+                self._m231c_l1_guard_ids = {
+                    str(n.node_id) for n in saved_nodes
+                    if str(getattr(n, "evol_level", "")) == "L1"}
             # ★阶段A：启用 Parquet 快照时，仅在全量保存成功后额外写 Parquet（失败不影响主流程）。
             # ★v30.0修复：增量保存不再触发 Parquet 写入，避免每60秒一次的全量重写导致
             #   data/knowledge/parquet 文件无限膨胀。Parquet 作为「全量列式副本」，
@@ -2066,6 +2137,200 @@ class PulseSnapshot:
         self._last_saved_nodes_map = {}
         for _node in saved_nodes:
             self._last_saved_nodes_map[_node.node_id] = getattr(_node, 'checksum', '')
+    def _m231c_l1_guard(self):
+        """★493.231C r3.1：L1 守卫三态。set()=无基线；非空 set=基线；None=守卫不可用。"""
+        if hasattr(self, "_m231c_l1_guard_ids"):
+            return self._m231c_l1_guard_ids
+        if not os.path.isfile(self.l1_snapshot_path):
+            self._m231c_l1_guard_ids = set()
+            return set()
+        try:
+            with open(self.l1_snapshot_path, encoding="utf-8") as _f:
+                _d = json.load(_f)
+            if not isinstance(_d, dict) or not isinstance(_d.get("nodes"), list):
+                return None
+            _ids = set()
+            for _n in _d["nodes"]:
+                if not isinstance(_n, dict):
+                    return None
+                _nid = str(_n.get("node_id") or "")
+                if not _nid:
+                    return None
+                _ids.add(_nid)
+        except Exception as _e231c:
+            silent_exc(_e231c, where="PulseSnapshot._m231c_l1_guard[unavailable]", level="debug")
+            return None
+        self._m231c_l1_guard_ids = _ids
+        return _ids
+
+    def _m231c_l1_shrink_missing(self, l1_ids):
+        """★493.231C r3.1：返回缺失 id 集合；守卫不可用 → None（调用方必须 fail-closed）。"""
+        _g = self._m231c_l1_guard()
+        if _g is None:
+            return None
+        try:
+            return _g - set(str(x) for x in (l1_ids or []))
+        except Exception as _e231c:
+            silent_exc(_e231c, where="PulseSnapshot._m231c_l1_shrink_missing", level="debug")
+            return None
+
+    def _m231c_auth_path(self) -> str:
+        return os.path.join(os.path.dirname(self.l1_snapshot_path) or ".",
+                            "l1_shrink_authorization.json")
+
+    def _m231c_cold_ids(self):
+        """★493.231C r4e-r3：冷盘 parquet id 集合（按 mtime 缓存，异常降级空集）。"""
+        try:
+            _d = getattr(self, "_m231c_cold_dir_ids", None)
+            _cold = os.path.join(os.path.dirname(self.l1_snapshot_path) or ".", "cold")
+            _sig = ()
+            if os.path.isdir(_cold):
+                _sig = tuple(
+                    (os.path.basename(f), os.path.getmtime(f))
+                    for f in sorted(
+                        os.path.join(dp, fn)
+                        for dp, dn, fn in os.walk(_cold)
+                        for fn in fn if fn.endswith(".parquet"))
+                )
+            if isinstance(_d, tuple) and _d[0] == _sig:
+                return _d[1]
+            _ids = set()
+            if _sig:
+                import pyarrow.parquet as _pq
+                for _dp, _dn, _fn in os.walk(_cold):
+                    for _f in _fn:
+                        if not _f.endswith(".parquet"):
+                            continue
+                        try:
+                            for _r in _pq.read_table(
+                                    os.path.join(_dp, _f), columns=["node_id"]).to_pylist():
+                                _ids.add(str(_r.get("node_id") or ""))
+                        except Exception as _e:
+                            silent_exc(_e, where="PulseSnapshot._m231c_cold_ids", level="debug")
+            self._m231c_cold_dir_ids = (_sig, _ids)
+            return _ids
+        except Exception as _e:
+            silent_exc(_e, where="PulseSnapshot._m231c_cold_ids", level="debug")
+            return set()
+
+    def note_l1_compacted(self, node_ids, ttl_sec: float = 900.0) -> None:
+        """★493.231C r4e-r2：肝压缩删除源 L1 后登记（内存、TTL、上限 2000）。"""
+        try:
+            _now = time.time()
+            _d = getattr(self, "_m231c_compacted_ids", None)
+            if not isinstance(_d, dict):
+                _d = {}
+            _d = {k: v for k, v in _d.items() if _now - float(v or 0) <= float(ttl_sec)}
+            for _nid in (node_ids or []):
+                _s = str(_nid or "")
+                if _s:
+                    _d[_s] = _now
+            if len(_d) > 2000:
+                _keep = sorted(_d.items(), key=lambda kv: kv[1], reverse=True)[:2000]
+                _d = dict(_keep)
+            self._m231c_compacted_ids = _d
+        except Exception as _e:
+            silent_exc(_e, where="PulseSnapshot.note_l1_compacted", level="debug")
+
+    def _m231c_classify_missing(self, missing_ids):
+        """★493.231C r4e：把缺失分为“压缩晋升”与“真实消失”。"""
+        _prom, _comp, _trace, _unacc = set(), set(), set(), set()
+        _ck = getattr(self, "_m231c_compacted_ids", None) or {}
+        _now_c = time.time()
+        _cold_ids = self._m231c_cold_ids()
+        try:
+            _all = self.node_pool.get_all_including_evicted() if self.node_pool else []
+        except Exception as _e:
+            silent_exc(_e, where="PulseSnapshot._m231c_classify_missing[pool]", level="debug")
+            _all = []
+        _by = {str(getattr(n, "node_id", "")): n for n in _all}
+        _tomb = set()
+        try:
+            _tp = os.path.join(os.path.dirname(self.l1_snapshot_path) or ".",
+                               "cold.tombstone.json")
+            if os.path.isfile(_tp):
+                with open(_tp, encoding="utf-8") as _tf:
+                    _tomb = set((json.load(_tf) or {}).keys())
+        except Exception as _e2:
+            silent_exc(_e2, where="PulseSnapshot._m231c_classify_missing[tomb]", level="debug")
+        for _mid in (missing_ids or []):
+            _n = _by.get(str(_mid))
+            _lv = str(getattr(_n, "evol_level", "") or "").upper() if _n else ""
+            if _n is not None and _lv in ("L2", "L3", "L4") and str(_mid) not in _tomb:
+                _prom.add(str(_mid))
+            elif str(_mid) in _ck and _now_c - float(_ck.get(str(_mid)) or 0) <= 900.0:
+                _comp.add(str(_mid))
+            elif str(_mid) in _tomb or str(_mid) in _cold_ids:
+                _trace.add(str(_mid))
+            else:
+                _unacc.add(str(_mid))
+        return _prom, _comp, _trace, _unacc
+
+    def _m231c_authorized_shrink(self, missing_ids, l1_ids):
+        """★493.231C r3.3：授权缩容四条件校验；返回 (ok, reason)。"""
+        try:
+            _p = self._m231c_auth_path()
+            if not os.path.isfile(_p):
+                return False, "no_auth"
+            with open(_p, encoding="utf-8") as _f:
+                _a = json.load(_f)
+            if not isinstance(_a, dict) or _a.get("consumed_at") is not None:
+                return False, "consumed_or_bad"
+            if time.time() > float(_a.get("expires_at", 0) or 0):
+                return False, "expired"
+            _del = set(str(x) for x in (_a.get("deleted_ids") or []))
+            if set(str(x) for x in (missing_ids or [])) != _del:
+                return False, "deleted_ids_mismatch"
+            if int(_a.get("expected_l1", -1)) != len(set(l1_ids)):
+                return False, "expected_l1_mismatch"
+            _g = self._m231c_l1_guard()
+            if _g is None:
+                return False, "guard_unavailable"
+            if int(_a.get("base_l1", -1)) - int(_a.get("expected_l1", -1)) != \
+                    len(_g) - len(set(l1_ids)):
+                return False, "base_delta_mismatch"
+            if str(_a.get("reason") or "") != "m198_purge":
+                return False, "reason_not_allowed"
+            if _a.get("nonce") is None or _a.get("nonce") != getattr(self, "_m231c_auth_nonce", None):
+                return False, "nonce_mismatch"
+            _tomb_path = os.path.join(os.path.dirname(self.l1_snapshot_path) or ".",
+                                      "cold.tombstone.json")
+            _tomb = {}
+            if os.path.isfile(_tomb_path):
+                with open(_tomb_path, encoding="utf-8") as _tf:
+                    _tomb = json.load(_tf)
+            _created = float(_a.get("created_at", 0) or 0)
+            for _mid in _del:
+                _e = (_tomb or {}).get(_mid)
+                if not isinstance(_e, dict) or str(_e.get("reason") or "") != "m198_purge":
+                    return False, f"tomb_missing:{_mid}"
+                if float(_e.get("ts", 0) or 0) < _created - 5.0:
+                    return False, f"tomb_ts_old:{_mid}"
+            return True, ""
+        except Exception as _e:
+            silent_exc(_e, where="PulseSnapshot._m231c_authorized_shrink", level="debug")
+            return False, "error"
+
+    def _m231c_consume_auth(self, l1_ids):
+        """★493.231C r3.3：消费授权（写 consumed_at）、刷新基线、清合法缩容标记。"""
+        try:
+            _p = self._m231c_auth_path()
+            _a = {}
+            if os.path.isfile(_p):
+                with open(_p, encoding="utf-8") as _f:
+                    _a = json.load(_f)
+            _a["consumed_at"] = time.time()
+            _tmp = _p + ".tmp231c"
+            with open(_tmp, "w", encoding="utf-8") as _f:
+                json.dump(_a, _f, ensure_ascii=False)
+            os.replace(_tmp, _p)
+        except Exception as _e:
+            silent_exc(_e, where="PulseSnapshot._m231c_consume_auth", level="debug")
+        self._m231c_l1_guard_ids = set(str(x) for x in (l1_ids or []))
+        self._m199_legal_shrink = None
+        self._m231c_auth_nonce = None
+        self._m231c_pending_auth = None
+
     def save_l1(self) -> bool:
         """
         独立保存L1节点快照。
@@ -2088,8 +2353,48 @@ class PulseSnapshot:
                     if n.evol_level == PulseNode.EVOL_L1
                     and not getattr(n, 'ephemeral', False)]
 
+        # ★493.231C r3.1：守卫不可用 → 拒绝保存（fail-closed）
+        _guard231c = self._m231c_l1_guard()
+        if _guard231c is None:
+            self._log(LogLevel.ERROR, "[493.231C r3.1] L1缩水守卫不可用，拒绝保存")
+            return False
         if not l1_nodes:
-            return True
+            # 空池：全部缺失若都是“压缩晋升”→ 允许（r4e）；否则拒绝
+            if _guard231c:
+                _p0, _c0, _t0, _u0 = self._m231c_classify_missing(_guard231c)
+                if _u0:
+                    self._log(LogLevel.ERROR,
+                              f"[493.231C r3.1] L1快照拒绝缩水: 缺 {len(_u0)}/"
+                              f"{len(_guard231c)}（空池,unaccounted）")
+                    return False
+                self._log(LogLevel.INFO,
+                          f"[493.231C r4e-r3] L1守卫放行: promoted={len(_p0)} "
+                          f"compacted={len(_c0)} traceable={len(_t0)} "
+                          f"missing={len(_guard231c)} guard={len(_guard231c)} -> L1=0")
+                self._m231c_l1_guard_ids = set()
+        _l1_ids_now = {n.node_id for n in l1_nodes}
+        _miss231c = _guard231c - _l1_ids_now
+        if _miss231c:
+            _prom231c, _comp231c, _trace231c, _unacc231c = self._m231c_classify_missing(_miss231c)
+            if _prom231c or _comp231c or _trace231c:
+                self._log(LogLevel.INFO,
+                          f"[493.231C r4e-r3] L1守卫放行: promoted={len(_prom231c)} "
+                          f"compacted={len(_comp231c)} traceable={len(_trace231c)} "
+                          f"missing={len(_miss231c)} guard={len(_guard231c)} "
+                          f"-> L1={len(_l1_ids_now)}")
+            _ok231c = True
+            _why231c = ""
+            if _unacc231c:
+                _ok231c, _why231c = self._m231c_authorized_shrink(_unacc231c, _l1_ids_now)
+            if not _ok231c:
+                self._log(LogLevel.ERROR,
+                          f"[493.231C r3.1] L1快照拒绝缩水: 缺 {len(_miss231c)}/"
+                          f"{len(_guard231c)}（{_why231c}）")
+                return False
+            self._log(LogLevel.INFO,
+                      f"[493.231C r3.3] 授权缩容放行: 缺{len(_miss231c)}/"
+                      f"{len(_guard231c)} -> {len(_l1_ids_now)}, nonce="
+                      f"{getattr(self, '_m231c_auth_nonce', '')}")
 
         snapshot = {
             "version": "v9.5",
@@ -2130,6 +2435,8 @@ class PulseSnapshot:
             #   且目标被占用时会先删成功再替换失败。主路径第 80 批 T4 已改，这三处漏改。
             #   同一模式必须一次修完（F 类「修一半」的直接来源）。
             os.replace(tmp_path, self.l1_snapshot_path)
+            # ★493.231C r4e：保存成功后重定基线
+            self._m231c_l1_guard_ids = {str(n.node_id) for n in l1_nodes}
 
             self._log(LogLevel.DEBUG, f"L1快照保存完成: {len(l1_nodes)} 个L1节点")
             # ★424刀2：落盘后立刻对账（只做便宜的两项：文件自洽 + 本应写入数 vs 实际条数）。
@@ -2168,10 +2475,26 @@ class PulseSnapshot:
 
         try:
             data = safe_read_json(self.l1_snapshot_path, default={})
-
-            nodes_data = data.get("nodes", [])
+            # ★493.231C r3.2：结构校验——坏 JSON/缺 nodes/非 list ⇒ 守卫不可用
+            if (not isinstance(data, dict)
+                    or "nodes" not in data
+                    or not isinstance(data.get("nodes"), list)):
+                self._log(LogLevel.ERROR,
+                          "[493.231C r3.2] L1快照结构异常，guard 不可用（保存将拒绝覆盖）")
+                self._m231c_l1_guard_ids = None
+                return []
+            nodes_data = data["nodes"]
             restored = []
+            _raw_ids = set()
+            _missing_ids = 0
             for node_dict in nodes_data:
+                # ★493.231C r3.1：guard 用原始 node_id（解析失败也保留）
+                _raw_nid = str((node_dict or {}).get("node_id") or "") \
+                    if isinstance(node_dict, dict) else ""
+                if _raw_nid:
+                    _raw_ids.add(_raw_nid)
+                else:
+                    _missing_ids += 1
                 try:
                     node = PulseNode.from_dict(node_dict)
                     # ★493.196B：L1 快照里的节点是持久化遗留，不得被首存 ephemeral 过滤器吃掉
@@ -2180,10 +2503,20 @@ class PulseSnapshot:
                 except Exception as e:
                     self._log(LogLevel.WARNING, f"L1节点恢复失败，已跳过: {e}")
 
+            # ★493.231C r3.1：原始 id 建 guard；无法建立可靠 guard → None（保存侧拒绝覆盖）
+            if _missing_ids:
+                self._log(LogLevel.ERROR,
+                          f"[493.231C r3.1] L1快照有 {_missing_ids} 条记录缺 node_id，"
+                          "guard 不可用（保存将拒绝覆盖）")
+                self._m231c_l1_guard_ids = None
+            else:
+                self._m231c_l1_guard_ids = _raw_ids
             self._log(LogLevel.INFO, f"L1快照加载完成: {len(restored)} 个L1节点")
             return restored
         except Exception as e:
             self._log(LogLevel.WARNING, f"L1快照加载失败: {e}")
+            # ★493.231C r3.2：文件存在但读取/解析异常 ⇒ 守卫不可用
+            self._m231c_l1_guard_ids = None
             return []
     def _atomic_write_with_rotation(self, snapshot: dict[str, Any],
                                      compact: bool = True,
@@ -3712,7 +4045,8 @@ class PulseSnapshot:
         return list(value or [])
 
     def mark_legal_shrink(self, expected_rows: int, window_sec: float = 180.0,
-                          tolerance: float = 0.02) -> None:
+                          tolerance: float = 0.02, expected_l1=None, base_l1=None,
+                          deleted_ids=None, reason="m198_purge", nonce=None) -> None:
         """★493.199：合法缩容标记（启动清理真删后由 main 设置）。
 
         仅当本次保存行数 ≥ expected*(1-tolerance) 时，放行 185A-1/187A-1 骤降保护；
@@ -3722,7 +4056,13 @@ class PulseSnapshot:
             "expected": int(expected_rows),
             "until": time.time() + float(window_sec),
             "tolerance": float(tolerance),
+            "expected_l1": None if expected_l1 is None else int(expected_l1),
+            "base_l1": None if base_l1 is None else int(base_l1),
+            "deleted_ids": sorted(str(x) for x in (deleted_ids or [])),
+            "reason": str(reason or "m198_purge"),
+            "nonce": nonce,
         }
+        self._m231c_auth_nonce = nonce
 
     def _m199_effective_shrink(self, prev_rows: int, rows_len: int):
         """返回 (是否按骤降拦截, 是否合法放行, 预期行数)。
