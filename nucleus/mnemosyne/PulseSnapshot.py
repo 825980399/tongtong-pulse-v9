@@ -1179,6 +1179,31 @@ class PulseSnapshot:
         _root = os.path.dirname(self._m67_incremental_log_path()) or "."
         return os.path.join(_root, "snapshot_incremental_m183.jsonl")
 
+    def _m183_clear_wal(self) -> None:
+        """★493.234A：全量检查点成功后归档清零 m183 WAL（保留最近一份 .cleared.*）。"""
+        _path = self._m183_wal_path()
+        try:
+            if os.path.exists(_path):
+                _n = sum(1 for _ in open(_path, encoding="utf-8", errors="replace"))
+                _ts = time.strftime("%H%M%S")
+                _dst = _path + f".cleared.{_ts}"
+                # 清理更旧的 .cleared.*，只留最近一份
+                _base = os.path.basename(_path) + ".cleared."
+                for _old in os.listdir(os.path.dirname(_path) or "."):
+                    if _old.startswith(_base):
+                        _op = os.path.join(os.path.dirname(_path) or ".", _old)
+                        if _op != _dst:
+                            try:
+                                os.remove(_op)
+                            except Exception as _rm_e:
+                                silent_exc(_rm_e, where="PulseSnapshot._m183_clear_wal[清理旧]", level="debug")
+                os.rename(_path, _dst)
+                self._log(LogLevel.INFO,
+                          f"[493.234A] m183 WAL 随全量检查点归档清零: {_n} 行")
+        except Exception as _e:
+            self._log(LogLevel.WARNING,
+                      f"[493.234A] m183 WAL 归档清零失败（不崩溃）: {type(_e).__name__}: {_e}")
+
     def _m183_append_wal(self, saved_nodes: list):
         """★493.183C：把本轮变更节点追加进 WAL（JSONL）并 fsync。
 
@@ -1271,6 +1296,27 @@ class PulseSnapshot:
                     # ★493.185B-4：parquet 已有该 node_id → 不覆盖（WAL 只负责补缺）
                     _consumed += 1
                     continue
+                # ★493.234B：墓碑 id 不复活（只读、fail-closed 按空集合）
+                try:
+                    _tomb = getattr(self, "_m234_tomb_cache", None)
+                    if not isinstance(_tomb, set):
+                        _tp = os.path.join(
+                            os.path.dirname(self._m183_wal_path()) or ".",
+                            "cold.tombstone.json")
+                        _tomb = set()
+                        if os.path.isfile(_tp):
+                            with open(_tp, encoding="utf-8") as _tf:
+                                _tomb = set((json.load(_tf) or {}).keys())
+                        self._m234_tomb_cache = _tomb
+                    if _nid in _tomb:
+                        _consumed += 1
+                        if getattr(self, "_m234b_logged", 0) < 20:
+                            self._m234b_logged = getattr(self, "_m234b_logged", 0) + 1
+                            self._log(LogLevel.DEBUG,
+                                      f"[493.234B] replay 跳过墓碑 id: {_nid}")
+                        continue
+                except Exception as _te:
+                    silent_exc(_te, where="PulseSnapshot._m183_replay_wal[234B]", level="debug")
                 _by_id[_nid] = _node
                 _consumed += 1
                 _n += 1
@@ -1501,6 +1547,7 @@ class PulseSnapshot:
             return False
         if self._m67_incremental_log_enabled():
             self._m67_clear_incremental_log()
+            self._m183_clear_wal()
             self._log(LogLevel.INFO,
                       f"[第81批补2 T1] 全量检查点达成: {len(saved_nodes)} 节点, "
                       f"Parquet{('已刷新' if _parquet_enabled else '未启用')}, jsonl 已重置 "
