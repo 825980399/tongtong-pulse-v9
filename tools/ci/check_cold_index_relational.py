@@ -75,7 +75,9 @@ def main(argv=None):
         return selftest()
     ap = argparse.ArgumentParser(description="冷索引关系式断言巡检（刀3 S4）")
     ap.add_argument("--cold-dir", default=None, help="冷存目录（默认 data/knowledge/cold）")
-    args = ap.parse_args()
+    ap.add_argument("--legacy", action="store_true", help="旧式 A：index == parquet（不扣墓碑）")
+    _argv = argv[1:] if argv and argv[0].endswith(".py") else argv
+    args = ap.parse_args(_argv)
     _cold = os.path.abspath(args.cold_dir) if args.cold_dir else "data/knowledge/cold"
     _idx_path = _cold.rstrip(os.sep) + ".index.json"
 
@@ -105,15 +107,41 @@ def main(argv=None):
 
     _idx_ids = set(_index.keys())
     _pq_ids = set(_parquet.keys())
+    _tomb_path = _cold.rstrip(os.sep) + ".tombstone.json"
+    _tomb = set()
+    try:
+        if os.path.isfile(_tomb_path):
+            with open(_tomb_path, "r", encoding="utf-8") as _tf:
+                _td = json.load(_tf)
+            if isinstance(_td, dict):
+                _tomb = set(_td.keys())
+    except Exception as _e:
+        silent_exc(_e, where="tools.ci.check_cold_index_relational.main(tomb)", level="debug")
+        print("[S4] FAIL：墓碑文件无法解析 %s" % _tomb_path)
+        return 1
 
     _fails = []
-    # A + B：双向 id 一致（len(index)==distinct(cold) 且 parquet==snapshot@id）
-    _only_idx = _idx_ids - _pq_ids
-    _only_pq = _pq_ids - _idx_ids
-    if _only_idx:
-        _fails.append("索引有 %d 条无对应 Parquet 落盘: %s" % (len(_only_idx), list(_only_idx)[:5]))
-    if _only_pq:
-        _fails.append("Parquet 有 %d 条未登记入索引: %s" % (len(_only_pq), list(_only_pq)[:5]))
+    if "--legacy" in argv:
+        # 旧式 A：index == parquet（不扣墓碑）
+        expected = _pq_ids
+        if _idx_ids != expected:
+            _fails.append("legacy: index != parquet")
+    else:
+        expected = _pq_ids - _tomb
+        if _idx_ids != expected:
+            _only_idx = _idx_ids - expected
+            _only_pq = expected - _idx_ids
+            if _only_idx:
+                _fails.append("索引有 %d 条不在 parquet-tombstone: %s"
+                              % (len(_only_idx), list(_only_idx)[:5]))
+            if _only_pq:
+                _fails.append("parquet-tombstone 有 %d 条未登记入索引: %s"
+                              % (len(_only_pq), list(_only_pq)[:5]))
+        if _idx_ids & _tomb:
+            _fails.append("索引与墓碑交集 %d 条: %s"
+                          % (len(_idx_ids & _tomb), list(_idx_ids & _tomb)[:5]))
+    print("[S4] index=%d parquet=%d tombstone=%d expected=%d"
+          % (len(_idx_ids), len(_pq_ids), len(_tomb), len(expected)))
     # C：level 一致（l1==L1 分区）
     for _nid in (_idx_ids & _pq_ids):
         _entry = _index[_nid]
@@ -127,8 +155,9 @@ def main(argv=None):
         for _x in _fails:
             print("  - " + _x)
         return 1
-    print("[S4] PASS：索引(%d) 与 Parquet(%d) 的 node_id 双向一致且 level 一致"
-          % (len(_idx_ids), len(_pq_ids)))
+    print("[S4] PASS：index(%d) == parquet(%d) - tombstone(%d)，且 level 一致%s"
+          % (len(_idx_ids), len(_pq_ids), len(_tomb),
+             "（legacy 模式）" if "--legacy" in argv else ""))
     return 0
 
 
