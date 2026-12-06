@@ -1,0 +1,23 @@
+{
+ "nodes": 109,
+ "after_has_tpl": 0,
+ "after_empty": 0,
+ "unclosed_before": 114,
+ "closed_before": 168,
+ "badsuffix": 0,
+ "after_unclosed": 0,
+ "after_empty_paren": 2,
+ "loss_check_bad": 0,
+ "shrink_gt30": 13,
+ "after_le20": 3,
+ "after_double_punct": 12,
+ "baseline": {
+  "rows": 13245,
+  "L1": 1438,
+  "L2": 10783,
+  "L3": 1024,
+  "empty_path": 0,
+  "has_tpl_nodes": 109
+ },
+ "spans_total": 282
+}
