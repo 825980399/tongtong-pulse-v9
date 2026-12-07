@@ -56,12 +56,13 @@ def _load(path: str):
         return [], False
     if not text:
         return [], False
-    try:
-        _doc = json.loads(text)
-        if isinstance(_doc, dict) and isinstance(_doc.get("samples"), list):
-            return _doc["samples"], True
-    except Exception as _e:
-        warn(f"单文档解析失败，按 JSONL 处理: {type(_e).__name__}")
+    if "\n" not in text:
+        try:
+            _doc = json.loads(text)
+            if isinstance(_doc, dict) and isinstance(_doc.get("samples"), list):
+                return _doc["samples"], True
+        except Exception as _e:
+            warn(f"单文档解析失败，按 JSONL 处理: {type(_e).__name__}")
     _rows = []
     for _ln in text.splitlines():
         _ln = _ln.strip()
