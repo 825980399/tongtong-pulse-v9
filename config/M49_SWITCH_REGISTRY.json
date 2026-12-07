@@ -4,12 +4,12 @@
     "purpose": "登记 config.py 中全部 ENABLE_M49* 开关；只登记不改值。",
     "generated_at": "2026-11-24",
     "source": "config.py",
-    "total": 87,
+    "total": 88,
     "false_count": 22,
-    "true_count": 62,
+    "true_count": 63,
     "non_bool_count": 3,
     "review_policy": "安全默认保留(False) 90 天复核；灰度待验证(False) 30 天复核；创意/软伤默认关(False) 30 天无开启计划标记 dormant；已启用(True) 30 天复核。",
-    "note": "introduced_at 为按批次估算值，精确引入日期以各批次交付报告为准；本表不改任何开关值。其中 3 项为数值型配置（M493107_LOG_RENOTIFY_SEC=600.0 / M493108_GEN_DEDUP_WINDOW_SEC=604800.0 / M493112_DRAIN_MAX_PER_SEC=200），不计入 true/false 布尔计数（true+false=84，total=87）。"
+    "note": "introduced_at 为按批次估算值，精确引入日期以各批次交付报告为准；本表不改任何开关值。其中 3 项为数值型配置（M493107_LOG_RENOTIFY_SEC=600.0 / M493108_GEN_DEDUP_WINDOW_SEC=604800.0 / M493112_DRAIN_MAX_PER_SEC=200），不计入 true/false 布尔计数（true+false=85，total=88）。"
   },
   "switches": [
     {
@@ -1315,6 +1315,21 @@
       "owner": "星轨",
       "rollback": "设 0 ⇒ 不限流（恢复改前行为）",
       "evidence": "config.py:10209",
+      "status": "active"
+    },
+    {
+      "name": "ENABLE_M245_MEM_PROBE_REQUEST",
+      "batch": "493.245",
+      "kind": "gray",
+      "purpose": "内存归因文件触发面（data/mem_probe_request.json → m365 同进程采样）",
+      "default": true,
+      "current": true,
+      "introduced_at": "2026-12-07",
+      "review_at": "2027-01-06",
+      "expire_at": null,
+      "owner": "星轨",
+      "rollback": "删键 / 置 False",
+      "evidence": "config.py:10416",
       "status": "active"
     }
   ]

@@ -10411,3 +10411,6 @@ M493126_CHANNEL_SUCCESS_MIN = 0.95   # 渠道成功率下界
 ENABLE_P0_QUALITY_DISCRIMINATOR = True    # ★493.226：默认开启（仅 offline_eval 记账，不做任何动作）
 P0_DISCRIMINATOR_MODE = "offline_eval"    # offline_eval / shadow_only / active_weighted
 P0_DISCRIMINATOR_MODEL_PATH = ""          # 空=默认 data/models/p0_quality_discriminator.pkl
+
+# ==================== ★493.245 内存归因文件触发面 ====================
+ENABLE_M245_MEM_PROBE_REQUEST = True    # data/mem_probe_request.json → m365 同进程采样（只读+改名）

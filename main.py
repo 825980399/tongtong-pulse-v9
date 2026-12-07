@@ -6089,6 +6089,9 @@ def main():
         logging.getLogger("pulse").info(
             "[351节拍] every=%d source=%s consume_on=%s consume_source=%s",
             _pool_consume_every, _pc_src, _pc_consume_on, _pc_sw_src)
+        # ★493.245：内存归因文件触发面（只 stat data/mem_probe_request.json；异常在模块内吞）
+        from nucleus.observability import mem_probe_request as _m245_mpr
+        _m245_mpr.poll_once()
         _shutdown_chan = None
         # ★422刀4：叙事启动补跑 —— 按**摘要日**判「该落的那天有没有行」，
         #   没有且当前 <12:00 就补一次。
