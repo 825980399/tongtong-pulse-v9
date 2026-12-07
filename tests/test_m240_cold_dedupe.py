@@ -89,14 +89,14 @@ def test_s7b_same_value_drift_heals_without_conflict():
            "version": 1, "updated_at": 1.0}
     rows = [(row, "/tmp/a.parquet", 0, 0)]
     main_rows = {"node:drift": {"node_id": "node:drift", "value": "同一正文",
-                                "checksum": "newck", "evol_level": "L2",
+                                "checksum": "newck", "evol_level": "L1",
                                 "importance": "A", "version": 2, "updated_at": 2.0}}
     sel, conf, stat = p._cold_select_rows(rows, {"node:drift": "newck"}, set(),
                                           main_rows=main_rows)
     assert conf == []
     assert stat["healed"] == 1
     assert sel["node:drift"][0]["checksum"] == "newck"
-    assert sel["node:drift"][0]["evol_level"] == "L2"
+    assert sel["node:drift"][0]["evol_level"] == "L1"
     assert sel["node:drift"][0]["importance"] == "A"
 
 
@@ -109,7 +109,7 @@ def test_s7b_value_diff_still_fail_closed():
     rows = [(row, "/tmp/a.parquet", 0, 0)]
     main_rows = {"node:bad": {"node_id": "node:bad", "value": "新正文",
                               "checksum": "newck", "evol_level": "L1",
-                              "importance": "C", "version": 2, "updated_at": 2.0}}
+                              "importance": "C", "version": 2, "updated_at": 0.5}}
     sel, conf, stat = p._cold_select_rows(rows, {"node:bad": "newck"}, set(),
                                           main_rows=main_rows)
     assert stat["healed"] == 0
@@ -188,7 +188,7 @@ def test_r3_stale_without_missing_heals_at_startup(tmp_path):
          "importance": "A", "version": 2, "updated_at": 2.0},
         {"node_id": "node:d2", "value": "同一正文二", "checksum": "newck2",
          "importance": "A", "version": 2, "updated_at": 2.0},
-    ], level="L2")
+    ], level="L1")
     _write_cold_rows(tmp_path, [
         {"node_id": "node:d1", "value": json.dumps("同一正文一"), "checksum": "oldck1",
          "evol_level": "L1", "importance": "C", "version": 1, "updated_at": 1.0},

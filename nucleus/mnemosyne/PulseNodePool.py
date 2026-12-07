@@ -2226,18 +2226,24 @@ class PulseNodePool(SilentLogMixin):
             try:
                 self._rebuild_cold_index()
                 _healed240r3 = int(getattr(self, "_m240r3_last_healed", 0) or 0)
-                if _healed240r3 > 0 or self.count_cold_parquet_files() > 1:
-                    _cr240r3 = self.compact_cold_storage(force=bool(_healed240r3 > 0))
+                _refreshed240r3 = int(getattr(self, "_m242_last_refreshed", 0) or 0)
+                _promoted240r3 = int(getattr(self, "_m242_last_promoted", 0) or 0)
+                if (_healed240r3 > 0 or _refreshed240r3 > 0 or _promoted240r3 > 0
+                        or self.count_cold_parquet_files() > 1):
+                    _cr240r3 = self.compact_cold_storage(
+                        force=bool(_healed240r3 > 0 or _refreshed240r3 > 0 or _promoted240r3 > 0))
                     if not _cr240r3.get("success"):
                         raise RuntimeError(
                             f"startup_cold_sync_failed:{_cr240r3.get('reason')}")
                     _compacted240r3 = True
                     _healed240r3 = int(_cr240r3.get("healed", _healed240r3) or 0)
+                    _refreshed240r3 = int(_cr240r3.get("refreshed", _refreshed240r3) or 0)
+                    _promoted240r3 = int(_cr240r3.get("promoted_dropped", _promoted240r3) or 0)
                 _module_logger.info(
                     "[493.240R3] 启动同步: index_before=%d index_after=%d "
-                    "healed=%d compacted=%s",
+                    "healed=%d refreshed=%d promoted=%d compacted=%s",
                     _idx_before240r3, len(getattr(self, "_cold_index", {}) or {}),
-                    _healed240r3, _compacted240r3)
+                    _healed240r3, _refreshed240r3, _promoted240r3, _compacted240r3)
             except RuntimeError:
                 raise
             except Exception as _e240r3:
@@ -3890,10 +3896,14 @@ class PulseNodePool(SilentLogMixin):
                 return
             _main_rows240 = self._m240_main_rows()
             self._m240r3_last_healed = 0
+            self._m242_last_refreshed = 0
+            self._m242_last_promoted = 0
             _sel231c, _conf231c, _st231c_rebuild = self._cold_select_rows(
                 _rows, _main231c, set(_tomb), include_tombstone=False,
                 main_rows=_main_rows240)
             self._m240r3_last_healed = int(_st231c_rebuild.get("healed", 0) or 0)
+            self._m242_last_refreshed = int(_st231c_rebuild.get("refreshed", 0) or 0)
+            self._m242_last_promoted = int(_st231c_rebuild.get("promoted_dropped", 0) or 0)
             if _conf231c:
                 self._cold_index_stale = True
                 _module_logger.error(
@@ -3926,9 +3936,11 @@ class PulseNodePool(SilentLogMixin):
                     _LAST_209A_STATE[0] = _st209
                     _module_logger.info(
                         "[493.209A] 冷索引重建: parquet=%d 白名单=%s %d"
-                        "（跳过孤儿 %d，其中墓碑 %d）healed=%d",
+                        "（跳过孤儿 %d，其中墓碑 %d）healed=%d refreshed=%d promoted=%d",
                         len(_rows), _mode209, len(_idx), _skip_orphan_209,
-                        _skip_tomb_209, int(_st231c_rebuild.get("healed", 0) or 0))
+                        _skip_tomb_209, int(_st231c_rebuild.get("healed", 0) or 0),
+                        int(_st231c_rebuild.get("refreshed", 0) or 0),
+                        int(_st231c_rebuild.get("promoted_dropped", 0) or 0))
             except Exception as _e209a:
                 silent_exc(_e209a, where="PulseNodePool._rebuild_cold_index[209A]", level="debug")
             with self._cold_buf_lock():
@@ -4480,6 +4492,10 @@ class PulseNodePool(SilentLogMixin):
         _dup = 0
         _tomb_kept = 0
         _healed = 0
+        _refreshed = 0
+        _promoted = 0
+        _refreshed_samples = []
+        _promoted_samples = []
         for _nid in sorted(_groups):
             _items = _groups[_nid]
             _extra = len(_items) - 1
@@ -4494,6 +4510,14 @@ class PulseNodePool(SilentLogMixin):
                           if (float(x[0].get("updated_at") or 0),
                               int(x[0].get("version") or 0)) == _mv]
                 _sel[_nid] = min(_cands, key=lambda x: x[1])
+                _dup += _extra
+                continue
+            # ★493.242B：主库已升 L2/L3 → 冷行全部剔除（冷层只留 L1）
+            _mr_lv = ((main_rows or {}).get(_nid) or {}).get("evol_level")
+            if _nid in main_checksums and _mr_lv in ("L2", "L3"):
+                _promoted += 1
+                if len(_promoted_samples) < 3:
+                    _promoted_samples.append((_nid, _mr_lv))
                 _dup += _extra
                 continue
             if _nid in main_checksums:
@@ -4527,6 +4551,26 @@ class PulseNodePool(SilentLogMixin):
                         _healed += 1
                         _sel[_nid] = _heal
                         continue
+                    # ★493.242A：主库 updated_at 更新 → 以主库为准刷新冷行（value 用 json.dumps）
+                    _cur_ts = max((float(x[0].get("updated_at") or 0) for x in _items),
+                                  default=0.0)
+                    if _mr and float(_mr.get("updated_at") or 0) > _cur_ts:
+                        _best = max(_items, key=lambda x: (float(x[0].get("updated_at") or 0),
+                                                           int(x[0].get("version") or 0)))
+                        _row = _best[0]
+                        _old_len = len(str(_row.get("value") or ""))
+                        _row["value"] = json.dumps(_mr.get("value"), ensure_ascii=False)
+                        for _k in ("evol_level", "importance", "version", "updated_at",
+                                   "checksum", "space_path"):
+                            if _k in _mr:
+                                _row[_k] = _mr[_k]
+                        _refreshed += 1
+                        if len(_refreshed_samples) < 3:
+                            _refreshed_samples.append((_nid, _old_len,
+                                                       len(_row["value"]),
+                                                       _row.get("evol_level")))
+                        _sel[_nid] = _best
+                        continue
                     _conflicts.append({"node_id": _nid, "type": "missing_current"})
                     _best = max(_items, key=lambda x: (float(x[0].get("updated_at") or 0),
                                                        int(x[0].get("version") or 0)))
@@ -4554,9 +4598,16 @@ class PulseNodePool(SilentLogMixin):
                           if (float(x[0].get("updated_at") or 0),
                               int(x[0].get("version") or 0)) == _mv]
                 _sel[_nid] = min(_cands, key=lambda x: str((x[0] or {}).get("checksum") or ""))
+        if _refreshed:
+            _module_logger.info("[493.242A] 冷行按主库刷新: n=%d 样例=%s",
+                                _refreshed, _refreshed_samples)
+        if _promoted:
+            _module_logger.info("[493.242B] 主库已升级，冷行剔除: n=%d 样例=%s",
+                                _promoted, _promoted_samples)
         return _sel, _conflicts, {"stale_dropped": _stale, "duplicate_dropped": _dup,
                                   "tombstone_retained": _tomb_kept, "cold_only": _cold_only,
-                                  "healed": _healed}
+                                  "healed": _healed, "refreshed": _refreshed,
+                                  "promoted_dropped": _promoted}
 
     def compact_cold_storage(self, force: bool = False) -> dict[str, Any]:
         """★阶段B'硬约束2：合并冷存 L1 分区的小文件（compaction）。
@@ -4672,7 +4723,9 @@ class PulseNodePool(SilentLogMixin):
                 f"duplicate_dropped={_st231c['duplicate_dropped']} "
                 f"tombstone_retained={_st231c['tombstone_retained']} "
                 f"cold_only={_coldonly231c} conflicts={len(_conf231c)} "
-                f"healed={_st231c.get('healed', 0)}")
+                f"healed={_st231c.get('healed', 0)} "
+                f"refreshed={_st231c.get('refreshed', 0)} "
+                f"promoted={_st231c.get('promoted_dropped', 0)}")
             # 全量重写为单个 flat 文件（evol_level 作为数据列，不再按分区落子目录），
             # 先写临时目录并校验行数一致，再原子替换，避免中断损坏 / 静默丢节点（T4-⑥）。
             import shutil
@@ -4864,7 +4917,10 @@ class PulseNodePool(SilentLogMixin):
                 f"duplicate_dropped={_st231c['duplicate_dropped']} "
                 f"tombstone_retained={_st231c['tombstone_retained']} "
                 f"cold_only={_coldonly231c} conflicts=0 "
-                f"healed={_st231c.get('healed', 0)} selected_checksum_match={_match231c}")
+                f"healed={_st231c.get('healed', 0)} "
+                f"refreshed={_st231c.get('refreshed', 0)} "
+                f"promoted={_st231c.get('promoted_dropped', 0)} "
+                f"selected_checksum_match={_match231c}")
             return {
                 "before_files": _before,
                 "after_files": _after,
@@ -4878,6 +4934,8 @@ class PulseNodePool(SilentLogMixin):
                 "cold_only": _coldonly231c,
                 "conflicts": 0,
                 "healed": int(_st231c.get("healed", 0) or 0),
+                "refreshed": int(_st231c.get("refreshed", 0) or 0),
+                "promoted_dropped": int(_st231c.get("promoted_dropped", 0) or 0),
                 "skipped_files": _skipped,
                 "success": True,
             }
