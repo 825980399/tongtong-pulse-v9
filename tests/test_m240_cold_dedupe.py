@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""★493.240：冷热双份根因修复最小复现（不启框架）。"""
+"""★493.240-r2：冷盘路由 + P5 同值自愈 + P7 斜杠（不启框架）。"""
 import json
 import threading
 import types
@@ -11,44 +11,72 @@ from nucleus.mnemosyne.PulseNode import PulseNode
 from nucleus.mnemosyne.PulseNodePool import PulseNodePool
 
 
-def _base_pool():
+def _route_pool(node):
+    """真实 _determine_pool；写冷盘打桩，只验路由与计数。"""
     p = PulseNodePool.__new__(PulseNodePool)
     p._cold_storage_enabled = True
-    p._hot = {}
-    p._warm = {}
-    p._cold = {}
-    p._cold_evicted = set()
-    p._total_added = 0
     p._cold_compacting = False
     p._m231c_startup_cold_error = None
     p._m231c_startup_cold_ready = types.SimpleNamespace(wait=lambda timeout=0: True)
     p._ensure_cold_index = lambda: None
-    p.count_cold_parquet_files = lambda: 0
+    p.count_cold_parquet_files = lambda: 1
     p._lock = threading.RLock()
-    p._m231c_cold_disk_index = lambda: ({}, set(), True)
-    p._determine_pool = lambda node: p._cold
+    p._hot, p._warm, p._cold = {}, {}, {}
+    p._cold_evicted = set()
+    p._total_added = 0
+    p._index_store = None
+    p._cold_index = {}
+    p._cold_write_buffer = []
+    p._flush_cold_buffer_nodes = lambda buf: len(buf)
+    p._write_cold_node_to_disk = lambda n: True
+    _state = {"disk": {}}
+
+    def _rebuild(allow_ids=None):
+        for _i in (allow_ids or set()):
+            p._cold_index[_i] = {}
+            _state["disk"][_i] = {node.checksum}
+
+    p._rebuild_cold_index = _rebuild
+    p._m231c_cold_disk_index = lambda: (_state["disk"], set(), True)
+    p._update_index_on_add = lambda n: None
     p._enforce_capacity = lambda: None
     p.resonance_engine = None
     p._log = lambda *a, **k: None
     return p
 
 
-def test_s7a_main_node_goes_memory_not_cold_disk():
-    """主库已有且被标 evicted → 进内存、清 evicted、不写冷盘。"""
-    p = _base_pool()
-    node = PulseNode(value="正文", keywords=["k"], source_organ="t240",
-                     evol_level="L1", importance=PulseNode.IMPORTANCE_C)
-    p._cold_evicted.add(node.node_id)
-    writes, indexed = [], []
-    p._write_cold_node_to_disk = lambda n: writes.append(n.node_id) or True
-    p._update_index_on_add = lambda n: indexed.append(n.node_id)
-    stat = p.load_batch_lazy([node])
-    assert writes == []
-    assert p._cold[node.node_id] is node
-    assert node.node_id not in p._cold_evicted
-    assert indexed == [node.node_id]
-    assert stat["in_memory"] == 1
-    assert stat["drop_evicted_in_main"] == 1
+def _node(level, importance):
+    return PulseNode(value="正文", keywords=["k"], source_organ="t240r2",
+                     evol_level=level, importance=importance)
+
+
+def test_route_l1c_goes_cold_disk():
+    """L1/C → 冷盘：written_missing=1、in_cold_disk=1、evicted 含该 id。"""
+    node = _node("L1", PulseNode.IMPORTANCE_C)
+    p = _route_pool(node)
+    st = p.load_batch_lazy([node])
+    assert st["in_cold_disk"] == 1
+    assert st["written_missing"] == 1
+    assert node.node_id in p._cold_evicted
+
+
+def test_route_l2b_goes_memory():
+    """L2/B → 温池内存，不写冷盘。"""
+    node = _node("L2", PulseNode.IMPORTANCE_B)
+    p = _route_pool(node)
+    st = p.load_batch_lazy([node])
+    assert st["in_memory"] == 1
+    assert st["written_missing"] == 0
+    assert p._warm[node.node_id] is node
+
+
+def test_route_l1a_goes_warm():
+    """L1/A → 温池内存。"""
+    node = _node("L1", PulseNode.IMPORTANCE_A)
+    p = _route_pool(node)
+    st = p.load_batch_lazy([node])
+    assert st["in_memory"] == 1
+    assert p._warm[node.node_id] is node
 
 
 def test_s7b_same_value_drift_heals_without_conflict():
@@ -84,19 +112,6 @@ def test_s7b_value_diff_still_fail_closed():
                                           main_rows=main_rows)
     assert stat["healed"] == 0
     assert conf and conf[0]["type"] == "missing_current"
-
-
-def test_s7c_write_cold_rejects_main_node():
-    """主库已有 id → 写冷返回 False，且不进入序列化/缓冲。"""
-    p = PulseNodePool.__new__(PulseNodePool)
-    p._cold_storage_enabled = True
-    p._m240_main_ids = lambda: {"node:inmain"}
-    p._cold_node_to_row = lambda n: (_ for _ in ()).throw(AssertionError("不应序列化"))
-    node = PulseNode(value="正文", keywords=["k"], source_organ="t240",
-                     evol_level="L1", importance=PulseNode.IMPORTANCE_C)
-    node.node_id = "node:inmain"
-    assert p._write_cold_node_to_disk(node) is False
-    assert p._m240_skip_in_main == 1
 
 
 def test_p7_cold_rows_file_uses_forward_slash(tmp_path):

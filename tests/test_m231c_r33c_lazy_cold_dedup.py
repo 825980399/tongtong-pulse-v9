@@ -53,11 +53,6 @@ def _pool(tmp, tomb=None):
     p._enforce_capacity = lambda: None
     p._update_index_on_add = lambda node: None
     p._log = lambda *a, **k: None
-    # ★493.240：本文件用例模拟「这些节点不在主库」的冷盘机制；
-    #   主库守卫（P4/P6）由 tests/test_m240_cold_dedupe.py 覆盖。
-    p._m240_main_ids = lambda: set()
-    _lazy240 = PulseNodePool.load_batch_lazy
-    p.load_batch_lazy = lambda nodes, main_ids=None: _lazy240(p, nodes, main_ids=set())
     p._m231c_startup_cold_ready = threading.Event()
     p._m231c_startup_cold_ready.set()
     p._cold_buf_lock = lambda: threading.RLock()

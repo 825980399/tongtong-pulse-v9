@@ -2064,7 +2064,7 @@ class PulseNodePool(SilentLogMixin):
                 f"{' '.join(_bad)}")
             raise RuntimeError("startup_cold_postcheck_failed:" + ",".join(_bad))
 
-    def load_batch_lazy(self, nodes: list[PulseNode], main_ids=None) -> dict[str, int]:
+    def load_batch_lazy(self, nodes: list[PulseNode]) -> dict[str, int]:
         """★阶段D：启动按需加载（冷存储启用时的替代 load_batch）。
 
         按 `_determine_pool` 分流：
@@ -2110,27 +2110,9 @@ class PulseNodePool(SilentLogMixin):
                 self._log(LogLevel.ERROR,
                           "[493.231C r3.3c] cold_read_incomplete：冷盘读取失败，启动中止")
                 raise RuntimeError("cold_read_incomplete")
-        # ★493.240 P4：入参默认即主库快照；主库还在的节点一律进内存，不写冷盘
-        _main_ids240 = set(main_ids) if main_ids is not None else {n.node_id for n in nodes}
-        _drop_evicted_in_main = 0
         with self._lock:
             for node in nodes:
                 _nid = node.node_id
-                if _nid in _main_ids240:
-                    _drop_evicted_in_main += 1
-                    self._cold_evicted.discard(_nid)
-                    if _nid not in self._hot and _nid not in self._warm and _nid not in self._cold:
-                        _target = self._determine_pool(node)
-                        _target[_nid] = node
-                        if getattr(self, "resonance_engine", None):
-                            try:
-                                self.resonance_engine.index_node(node.to_dict())
-                            except Exception as e:
-                                self._log(LogLevel.DEBUG, f"数据处理异常已忽略: {type(e).__name__}: {e}")
-                        _in_memory += 1
-                        self._total_added += 1
-                    self._update_index_on_add(node)
-                    continue
                 # 幂等：已在内存或已登记驱逐则跳过
                 if _nid in self._hot or _nid in self._warm or _nid in self._cold or _nid in self._cold_evicted:
                     continue
@@ -2239,14 +2221,12 @@ class PulseNodePool(SilentLogMixin):
         _module_logger.info(
             f"[493.231C r3.3c-r4b] lazy_cold: skip_existing={_skip_existing} "
             f"skip_tombstone={_skip_tomb} written_missing={_written_missing} "
-            f"drop_evicted_in_main={_drop_evicted_in_main} "
             f"cold_files_before={_files_before} "
             f"cold_files_after={self.count_cold_parquet_files()} waited_ms={_waited_ms}")
         return {"in_memory": _in_memory, "in_cold_disk": _in_cold,
                 "skipped_existing": _skip_existing,
                 "skipped_tombstone": _skip_tomb,
-                "written_missing": _written_missing,
-                "drop_evicted_in_main": _drop_evicted_in_main}
+                "written_missing": _written_missing}
     def load_instincts(self, nodes: list[PulseNode]):
         """加载本能节点到独立的本能池（启动时调用）"""
         with self._lock:
@@ -3143,19 +3123,6 @@ class PulseNodePool(SilentLogMixin):
         """
         if not self._cold_storage_enabled:
             return False
-        # ★493.240 P6：主库已有 → 拒绝写冷（防再造双份）
-        try:
-            _main_ids240 = self._m240_main_ids()
-            if _main_ids240 is not None and node.node_id in _main_ids240:
-                _n240 = int(getattr(self, "_m240_skip_in_main", 0) or 0) + 1
-                self._m240_skip_in_main = _n240
-                if _n240 <= 5:
-                    _module_logger.info(
-                        "[493.240] 拒写冷盘（主库已有）: %s 累计=%d",
-                        node.node_id, _n240)
-                return False
-        except Exception as _e240:
-            silent_exc(_e240, where="PulseNodePool._write_cold_node_to_disk[240]", level="debug")
         try:
             _row = self._cold_node_to_row(node)
             # ★P0修复：显式指定列表列的元素类型为string，避免空列表被推断为null类型
@@ -4406,21 +4373,6 @@ class PulseNodePool(SilentLogMixin):
         except Exception as _e:
             silent_exc(_e, where="PulseNodePool._m231c_main_checksums", level="debug")
             return None
-
-    def _m240_main_ids(self):
-        """★493.240 P6：主库 id 集合（30s 缓存，供写冷侧防双份）。"""
-        _now = time.time()
-        _ids = getattr(self, "_m240_main_ids_cache", None)
-        _ts = float(getattr(self, "_m240_main_ids_ts", 0.0) or 0.0)
-        if _ids is not None and (_now - _ts) < 30.0:
-            return _ids
-        _ck = self._m231c_main_checksums()
-        if _ck is None:
-            return None
-        _ids = set(_ck)
-        self._m240_main_ids_cache = _ids
-        self._m240_main_ids_ts = _now
-        return _ids
 
     def _m240_main_rows(self):
         """★493.240 P5：主库整行快照（自愈用；失败返回 None）。"""
