@@ -73,8 +73,9 @@ class TestCounting:
         def _boom(*a, **k):
             raise socket.gaierror("no such host")
         monkeypatch.setattr(socket, "getaddrinfo", _boom)
-        ok, _why = sg.is_safe_http_url("http://no-such-host-e6.invalid/x")
+        ok, why = sg.is_safe_http_url("http://no-such-host-e6.invalid/x")
         assert ok is False
+        assert why in ("dns_unresolved", "dns_timeout", "dns_circuit_open")
         assert sg.m367_ssrf_reject_stats()["by_group"].get("dns_fail") == 1
 
     def test_06_private_addr_kind(self, monkeypatch):
@@ -85,7 +86,7 @@ class TestCounting:
         monkeypatch.setattr(socket, "getaddrinfo", _fake)
         ok, why = sg.is_safe_http_url("http://intranet-probe-e6.example/x")
         assert ok is False
-        assert "拒绝非公网地址" in why
+        assert why.startswith("private_ip")
         _g = sg.m367_ssrf_reject_stats()["by_group"]
         assert _g.get("private_addr") == 1
         assert _g.get("dns_fail") is None, "两类不得混桶"

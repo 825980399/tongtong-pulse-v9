@@ -307,7 +307,9 @@ def test_m49398_knife11_lung_budget_config():
     import config
     assert float(config.LUNG_TOTAL_CALL_BUDGET_S) == 20.0
     assert float(config.LUNG_LOCK_HOLD_WARN_S) == 5.0
-    assert config.ENABLE_M49397_LUNG_TOTAL_BUDGET is False, "默认影子模式"
+    # 493.149（75ad4990，2026-11-28）小林拍板开启（肺总预算止血），非影子
+    assert config.ENABLE_M49397_LUNG_TOTAL_BUDGET is True, (
+        "493.149 75ad4990 小林拍板开启（肺总预算止血），非影子")
 
 
 def test_m49398_knife11_budget_wired():

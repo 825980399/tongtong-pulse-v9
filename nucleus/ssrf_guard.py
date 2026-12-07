@@ -975,6 +975,10 @@ _M367_REJECT_GROUP = {
 
 #: 判定顺序即优先级：先认更具体的 reason 前缀
 _M367_REJECT_RULES = (
+    ("dns_fail", "dns_unresolved"),
+    ("dns_fail", "dns_timeout"),
+    ("dns_fail", "dns_circuit_open"),
+    ("private_addr", "private_ip"),
     ("dns_fail", "无法解析主机"),
     ("private_addr", "拒绝非公网地址"),
     ("hard_block", "拒绝云元数据"),

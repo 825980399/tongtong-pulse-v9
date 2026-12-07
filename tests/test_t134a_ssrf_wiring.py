@@ -37,7 +37,7 @@ def test_trusted_allowed():
 def test_dns_failure_rejected():
     ok, reason = _sg.is_safe_http_url("http://no-such-host.invalid")
     assert ok is False, f"不可解析主机应拒绝: {reason}"
-    assert "解析" in reason or "gaierror" in reason.lower()
+    assert reason in ("dns_unresolved", "dns_timeout", "dns_circuit_open")
 
 
 def test_rss_sources_in_trusted_extra():

@@ -41,6 +41,12 @@ class _FakeLung:
     def _m32_record_quota_usage(self, name, data):
         return None
 
+    def _m360_extract_truncated(self, data):
+        return False
+
+    def _m363_note_quality_signal(self, *a, **k):
+        return None
+
 
 class _FakeResp:
     def __enter__(self):

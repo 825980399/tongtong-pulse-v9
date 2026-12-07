@@ -1170,17 +1170,17 @@
     {
       "name": "ENABLE_M49397_LUNG_TOTAL_BUDGET",
       "batch": "493.97",
-      "purpose": "肺调用总预算影子模式（默认关，观察后开）",
+      "purpose": "肺调用总预算止血（已开）",
       "default": false,
-      "current": false,
+      "current": true,
       "kind": "gray",
       "introduced_at": "2026-11-22",
       "review_at": "2027-02-22",
       "expire_at": null,
       "owner": "星轨",
       "rollback": "删键 / 保持关闭",
-      "evidence": "config.py:10142",
-      "status": "dormant"
+      "evidence": "config.py:10190",
+      "status": "active"
     },
     {
       "name": "ENABLE_M493102_TRACEMALLOC_RESIDENT",
