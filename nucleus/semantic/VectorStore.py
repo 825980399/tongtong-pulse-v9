@@ -817,7 +817,7 @@ class VectorStore:
         """
         self._ensure_loaded()
         with self._lock:
-            mat = self._matrix[: self._n]            # ★493.131 刀1（K）：截断，否则空白行参与打分
+            mat = self._matrix[: getattr(self, "_n", len(self._matrix))]  # ★493.241 R4：桩下无 _n 时兜底
             ids = list(self._ids)
             # ★493.89 刀3：开关 **关** ⇒ 逐字走原整矩阵路径（零行为变化）；
             #   开 ⇒ 逐片 cosine 后合并（数学等价；并列顺序按 node_id 稳定排序）。

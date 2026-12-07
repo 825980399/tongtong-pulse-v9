@@ -3839,6 +3839,8 @@ class PulseNodePool(SilentLogMixin):
         import pyarrow.parquet as pq
         _rows = []
         for _fpath in self._cold_data_files():
+            # ★493.241 R2：索引 file 一律正斜杠（P7 不变量；ntpath 兼容 "/"）
+            _fpath = str(_fpath).replace(os.sep, "/")
             # 从父目录名解析历史分区层级（如 "evol_level=L2" -> "L2"）
             _dir_level = None
             _pbase = os.path.basename(os.path.dirname(_fpath).rstrip(os.sep))
@@ -3910,7 +3912,8 @@ class PulseNodePool(SilentLogMixin):
                 _idx[_nid] = {"file": _fpath, "rg": _rg, "offset": _i,
                               "level": _row.get("evol_level", "L1")}
                 _p = _prev.get(_nid)
-                if isinstance(_p, dict) and _p.get("evicted"):
+                # ★493.241 R3：有元数据就复制（不要求 evicted 为真），但不伪造缺失键
+                if isinstance(_p, dict):
                     for _k in ("evicted", "state", "reload",
                                "evict_ts", "evict_path"):
                         if _k in _p:
@@ -3931,16 +3934,25 @@ class PulseNodePool(SilentLogMixin):
             with self._cold_buf_lock():
                 self._cold_index = _idx
                 self._cold_index_loaded = True
+            _ip = self._cold_dir.rstrip(os.sep) + ".index.json"
+            _tmp_ip = _ip + ".tmp"
             try:
-                _ip = self._cold_dir.rstrip(os.sep) + ".index.json"
-                with open(_ip, "w", encoding="utf-8") as _f:
+                with open(_tmp_ip, "w", encoding="utf-8") as _f:
                     json.dump(_idx, _f)
+                    _f.flush()
+                    os.fsync(_f.fileno())
+                os.replace(_tmp_ip, _ip)
                 # S2：写盘成功 → 索引新鲜，复位陈旧标记
                 self._cold_index_stale = False
             except Exception as e:
                 silent_exc(e, where="nucleus.mnemosyne.PulseNodePool::_rebuild_cold_index L2676", level="debug")
-                # S2：json.dump 写失败 → 外置陈旧标记，供 S3 新鲜度告警与可观测面板读取
+                # S2：写失败 → 外置陈旧标记，供 S3 新鲜度告警与可观测面板读取
                 self._cold_index_stale = True
+                try:
+                    if os.path.exists(_tmp_ip):
+                        os.remove(_tmp_ip)
+                except Exception as _e_tmp:
+                    silent_exc(_e_tmp, where="nucleus.mnemosyne.PulseNodePool::_rebuild_cold_index.tmp_cleanup", level="debug")
         except Exception as _e:
             # S1：重建失败（读冷存/构建索引异常）→ 升级 WARNING 并写明维持条目数
             _kept = len(getattr(self, "_cold_index", {}) or {})
