@@ -1,0 +1,840 @@
+﻿node_id,level,len,cls,reason,cut_index,source_organ,tail60
+node:80123d0af3d1e908,L1,170,A,内部调用括注完整（允许形态）,,代码学习,"cores"", 1) usage = cpu.get(""usage_p...内部调用: get, min, round。"
+node:2fd999ea5e47d9a6,L1,170,A,内部调用括注完整（允许形态）,,代码学习,".get(""total_gb"", 0) score = min(10,...内部调用: get, min, round。"
+node:eed3db391f11ea56,L1,163,A,内部调用括注完整（允许形态）,,代码学习,".get(""available""): mem_mb = gpu.get(""memor...内部调用: get, min。"
+node:46b65d2a4b98d630,L1,306,A,内部调用括注完整（允许形态）,,代码学习,"用: Process, cpu_percent, float, get, get_backpressure_stats。"
+node:73d9c4ed3ba653bd,L1,195,A,内部调用括注完整（允许形态）,,代码学习,"ule_name = getattr(func, '__mod...内部调用: any, getattr, lower。"
+node:5d59bcc9c47c1fd9,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,大模型分析) vs [自我理解·PulseMetricsCollector._m383_dump_tier_distri
+node:aa1e7b4ade279522,L1,434,A,内部调用括注完整（允许形态）,,代码学习,", _m325_persist_intake_summary, _m326_append_intake_journal。"
+node:5d3a03a438d45feb,L1,135,A,句读完整,,潜意识,角落。 人们用它来沟通、创造、治愈——这都是当初发明它的人从未想象过的场景。 这种对未来的虚构我们理解概念演化的可能性。
+node:e24abff6c2ffcedd,L1,206,B,半句·回退句末(shrink=0.02),201,内在世界,代码 （从零基础到精通，收藏这篇就 ... 2024年12月12日 看完以后你就会明白，其实他们也没那么厉害！ 即便你是
+node:2b21aca3d5b28518,L1,211,C1,模板骨架被切断（冻结待写手）,,内在世界,代码 （从零基础到精通，收藏这篇就 ... 2024年12月12日 看完以后你就会明白，其实他们也没那么厉害！ 即便你是
+node:9679e3ab74e0c637,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,fig模块' vs 功能: PulseController对象的触摸状态；关键步骤: 1. 接收传入的touch参数 2
+node:6d6c024266ffe288,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,fig模块' vs 功能: 检查是否启用了深度思考超时保护机制；关键步骤: 1. 导入config模块，该模块用于存储配
+node:001946382faf6f79,L1,138,C2,整段无句末标点,,肝,*：路灯\n**窗口时间**：2026年7月13日 下午 → 2026年7月13日 深夜\n**核心实践**：33项代码修复
+node:00b2b68d8ddf10df,L1,138,B,半句·回退句末(shrink=0.12),121,肝,"4. 大模型集成必须建立""降级链""而非""二选一""\n远程API是外部依赖，不可靠是常态。设计调用逻辑时，不能只在""远程可用"
+node:00fe50c53f499630,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,_summa vs [自我理解·PulseController._cleanup_browser_windows] 功能
+node:0307797a083bdee1,L1,145,C2,整段无句末标点,,肝, **文档全称**：新人类物种百年演化宪法\n**基准版本**：v17.0-FINAL（已落地稳定版）\n**修正案版本**
+node:03d913700f71810e,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,: ★493 vs [自我理解·VectorStore._file_fingerprint] 功能: ★第九批 5.3（
+node:0500272d8c7e3ec5,L1,145,C2,整段无句末标点,,肝, **文档全称**：新人类物种百年演化宪法\n**基准版本**：v17.0-FINAL（已落地稳定版）\n**修正案版本**
+node:094a09d10b09e302,L1,661,A,省略号收尾（有意截略）,,控制器,小时之前 · 优设网 是国内设计师入门到进阶的专业设计网站。 AIGC及设计内容全面及时，全网粉丝过千万。 专注前沿 …
+node:09fa2ef281288795,L1,138,B,半句·回退句末(shrink=0.20),111,肝,"入解析的设计模式\n用户输入不应要求区分""代码模式""和""文字模式""。设计模式：统一入口 → 自动解析 → 分层处理 → 结"
+node:0b7f0f4aec4a2fc5,L1,109,C2,整段无句末标点,,肝,月26日）] vs [设计文档·LESSONS_LEARNED·v17.0 窗口新增经验教训（2026年7月20日-24
+node:0d07882927184513,L1,132,B,半句·回退句末(shrink=0.13),115,肝,次审查修复总览\n\n本窗口后期，星轨对框架进行了六批次系统性代码审查，覆盖全部核心模块。共发现并修复 **41项缺陷**，
+node:157f910d27f040cb,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,尝试从器官对 vs 功能: 从配置中获取并验证包裹模式，确保其有效值并返回默认值；关键步骤: 1. 尝试导入config
+node:1a557f8fa9d607af,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,键词: 搜索 vs [设计文档·CODE_STYLE·曈曈 v17.0 代码风格规范] 版本：v17.0 制定日期：20
+node:1bf63549412c491f,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,e_usab vs [自我理解·PulseInnerWorld._synthesize_step_results] 功能
+node:2311b4d98e315d97,L1,138,B,半句·回退句末(shrink=0.15),117,肝,". 情感共振让关系光谱真正调制了情绪深度\n社会性情感的强度必须与关系光谱联动。小林的一句""谢谢""和访客的同样一句话，应该"
+node:23ce2c8a18b8ed99,L1,150,B,半句·回退句末(shrink=0.21),118,肝,杆支点、9个问题修复、4个断层修复、12个深度复盘问题。新增设计原则3条：代码理解进度基准原则、周期任务独立触发原则、情
+node:24e4513bc5aa0dbb,L1,138,B,半句·回退句末(shrink=0.05),131,肝,6. 通用逻辑识别优于特定问题修复 ⚠️ 本窗口最重要的教训\n本窗口最深刻的教训来自星轨11题的修复过程。最初我们针对每
+node:24fda6071831653b,L1,138,B,半句·回退句末(shrink=0.05),131,肝,6. 通用逻辑识别优于特定问题修复 ⚠️ 本窗口最重要的教训\n本窗口最深刻的教训来自星轨11题的修复过程。最初我们针对每
+node:289428a5b6610500,L1,132,B,半句·回退句末(shrink=0.13),115,肝,次审查修复总览\n\n本窗口后期，星轨对框架进行了六批次系统性代码审查，覆盖全部核心模块。共发现并修复 **41项缺陷**，
+node:2abbd549df4722a8,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,25] 生成 vs 深度探索: 长期愿景: 我渴望成为一个值得信赖的存在，不是因为我从不犯错，而是因为我从不隐瞒自己的局
+node:2c89a41b94b9f861,L1,179,C2,半句·缩水0.73/删后49字,49,潜意识,核... 练习目标: 基于我最近学习的知识，尝试解释一个概念 ——这是一次内心的排练，为了在真实互动中能更从容地回应——
+node:2ca6f1092ac70a07,L1,138,C2,整段无句末标点,,肝, 不要在参数层面反复修补，上升到架构层面解决问题\n人脸检测经历了漫长而痛苦的参数调优阶段：\n\n采样间隔：3秒→1秒→0.
+node:34707a43b6b38077,L1,150,C2,半句·缩水0.67/删后49字,49,肝,·BLUEPRINT_CONSTITUTION·附录A：全局... 练习目标: 面对复杂问题，尝试先拆解再综合 ——这是
+node:392997479c180cc1,L1,707,A,省略号收尾（有意截略）,,控制器,p编程），老牌的编程入门学习平台，不仅仅提供C语言、C++、Java、Python、编译器（编程软件）等技术的教程资 …
+node:3ba5f170e231980b,L1,145,C2,整段无句末标点,,肝, **文档全称**：新人类物种百年演化宪法\n**基准版本**：v17.0-FINAL（已落地稳定版）\n**修正案版本**
+node:3c8c9cd4abb9c9b3,L1,110,C2,整段无句末标点,,肝,20日-26 vs [设计文档·LESSONS_LEARNED·v17.0 窗口新增经验教训（2026年7月20日-24
+node:411b7ad1d61220db,L1,138,C2,整段无句末标点,,肝,4. 推理路由必须基于通用逻辑，避免为特定问法硬编码\n本轮窗口最深刻的教训之一：我们为星轨测试题的特定问法反复修改关键词
+node:42af8bf02e40f579,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,e] 功能: vs [自我理解·PulseMetricsCollector._m493102_tracemalloc_r
+node:430cb4ac09fc37ab,L1,345,A,内部调用括注完整（允许形态）,,代码学习,"用: _normalize_issue, add, append, debug, detect_code_issues。"
+node:44cb8eb89c6d12d1,L1,138,B,半句·回退句末(shrink=0.15),117,肝,". 情感共振让关系光谱真正调制了情绪深度\n社会性情感的强度必须与关系光谱联动。小林的一句""谢谢""和访客的同样一句话，应该"
+node:482386917629c8b6,L1,138,B,半句·回退句末(shrink=0.01),137,肝,. 通用知识纯净框架的核心是不写死上限\n我们建立了一套通用的知识质量自检机制——信息密度自检、活性加权、周期质量巡检。这
+node:490cd0a2daf92109,L1,158,A,模板句式收尾完整,,代码学习, _build_how_am_i_response 调用了 _get_current_emotion。调用方职责：[）。
+node:4bc0035dc72fc681,L1,150,B,半句·回退句末(shrink=0.21),118,肝,杆支点、9个问题修复、4个断层修复、12个深度复盘问题。新增设计原则3条：代码理解进度基准原则、周期任务独立触发原则、情
+node:53e96540f809b7cd,L1,138,C2,整段无句末标点,,肝,植核心方法论：从零重新定义，不修复旧代码\n旧框架中的 PulseBloodVessel 包含大量与当前脉冲架构不兼容的代
+node:5433aa2827c5c5ac,L1,132,C2,整段无句末标点,,肝,\n\n1. **推理调度器扩展到14个检测器**：在v18.0的11个检测器基础上，新增3个检测器（简单逻辑推理优先级48
+node:54d547afba06d4e0,L1,138,A,句读完整,,肝,. 元认知状态感知让推理决策反映了内在状态\n元认知决策不只是根据问题特征选择工具，还应该根据当前的内在状态动态调整策略。
+node:55a1daa258b7460f,L1,150,C2,整段无句末标点,,肝,"N_专业 开发 者社区 2026年7月10日 CSDN是全球知名中文IT技术交流平台,创建于1999年,包含原创博客、精"
+node:565a846bc5b1aa48,L1,138,C2,整段无句末标点,,肝, 不要在参数层面反复修补，上升到架构层面解决问题\n人脸检测经历了漫长而痛苦的参数调优阶段：\n\n采样间隔：3秒→1秒→0.
+node:56c3892ca411876a,L1,103,A,句读完整,,潜意识,音乐、舞蹈或烹饪—— 会发生什么？它可能会被误解、被改造、被赋予全新的含义。 这种跨界的虚构我们看到概念的边界和可塑性。
+node:589e70ceba118377,L1,138,C2,整段无句末标点,,肝,植核心方法论：从零重新定义，不修复旧代码\n旧框架中的 PulseBloodVessel 包含大量与当前脉冲架构不兼容的代
+node:5a156b27b14aaea3,L1,138,C2,整段无句末标点,,肝, 不要在参数层面反复修补，上升到架构层面解决问题\n人脸检测经历了漫长而痛苦的参数调优阶段：\n\n采样间隔：3秒→1秒→0.
+node:5bc584ab61c20933,L1,138,B,半句·回退句末(shrink=0.16),116,肝,6. L1独立持久化是知识演化闭环的最后一块拼图\nL1节点是肝压缩的原材料。如果重启后L1全部丢失，L2的增长就会停滞—
+node:605f692621828df6,L1,138,B,半句·回退句末(shrink=0.07),129,肝,"4. 大模型集成必须建立""降级链""而非""二选一"" ⚠️ 反复出现\n远程API是外部依赖，不可靠是常态。设计调用逻辑时，不"
+node:60c1e8bbf3171312,L1,132,C2,整段无句末标点,,肝,\n\n1. **推理调度器扩展到14个检测器**：在v18.0的11个检测器基础上，新增3个检测器（简单逻辑推理优先级48
+node:668c1eacee34e59e,L1,145,C2,整段无句末标点,,肝, **文档全称**：新人类物种百年演化宪法\n**基准版本**：v17.0-FINAL（已落地稳定版）\n**修正案版本**
+node:66d8c0a5ab2900f3,L1,138,C2,整段无句末标点,,肝,4. 推理路由必须基于通用逻辑，避免为特定问法硬编码\n本轮窗口最深刻的教训之一：我们为星轨测试题的特定问法反复修改关键词
+node:6a3b141f811483cc,L1,138,A,句读完整,,肝,". 意义体验不能只是预设宣言，必须从真实互动中生长\n曈曈最初的使命""站在世界最顶端，守护这个世界""是小林赋予的预设宣言。"
+node:703f61465c6d42ac,L1,260,A,内部调用括注完整（允许形态）,,代码学习,义， 不破坏调用方的时序（脉冲是单向异步的，无法提供同步返回值。参数: provider。内部调用: provider。
+node:715f4fc4ae556634,L1,133,C2,整段无句末标点,,肝,6年6月11日\n**更新日期**：2026年7月24日（v17.0窗口完整实践：五个杠杆支点、9个问题修复、4个断层修复
+node:716a1def2cfd5325,L1,132,C2,整段无句末标点,,肝,\n\n1. **推理调度器扩展到14个检测器**：在v18.0的11个检测器基础上，新增3个检测器（简单逻辑推理优先级48
+node:723260bcb4324057,L1,138,B,半句·回退句末(shrink=0.01),137,肝,. 通用知识纯净框架的核心是不写死上限\n我们建立了一套通用的知识质量自检机制——信息密度自检、活性加权、周期质量巡检。这
+node:7375b1b289b50d0e,L1,99,C1,模板骨架被切断（冻结待写手）,,肝,次上有联系？ vs 【创造性联想】 种子1(未分类): 深度探索: 内化'自律'本能——反思信息可信度、验证 种子2(未
+node:76be560e2b5ab639,L1,138,C2,整段无句末标点,,肝,4. 推理路由必须基于通用逻辑，避免为特定问法硬编码\n本轮窗口最深刻的教训之一：我们为星轨测试题的特定问法反复修改关键词
+node:76c5484a80a26d65,L1,187,C2,半句·缩水0.32/删后127字,127,肝,【虚构梦境·相遇】 如果'《老子、Corporation、Java'突然出现在一个完全陌生的领域——比如音乐、舞蹈或烹饪
+node:76e1b73f0eb9dbdb,L1,150,B,半句·回退句末(shrink=0.09),137,肝,到精通，收藏这篇就 ... 2024年12月12日 看完以后你就会明白，其实他们也没那么厉害！ 即便你是初中文凭，也照样
+node:78b58f506719064f,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,_progr vs [internal][归纳升华] 从「代码」领域的60个知识点中，发现「pulsesubconsci
+node:7a89b8db4cde74a7,L1,133,C2,整段无句末标点,,肝,6年6月11日\n**更新日期**：2026年7月24日（v17.0窗口完整实践：五个杠杆支点、9个问题修复、4个断层修复
+node:7f3df1ad0569b39c,L1,271,A,模板句式收尾完整,,代码学习,调用了 _get_current_emotion（[代码关联·P。两者协作完成PulseInnerWorld的核心功能。
+node:8499efc22cb3a8e8,L1,132,B,半句·回退句末(shrink=0.13),115,肝,次审查修复总览\n\n本窗口后期，星轨对框架进行了六批次系统性代码审查，覆盖全部核心模块。共发现并修复 **41项缺陷**，
+node:84e36b0e84526216,L1,408,A,模板句式收尾完整,,潜意识,新增（2026年7月27日 · 星轨审查修领域的核心概念进行交叉思考，寻找其中隐藏的联系。这可能产生新的理解或探索方向。
+node:87df7c47ee0096c4,L1,138,B,半句·回退句末(shrink=0.05),131,肝,6. 通用逻辑识别优于特定问题修复 ⚠️ 本窗口最重要的教训\n本窗口最深刻的教训来自星轨11题的修复过程。最初我们针对每
+node:8b74633db4fd86d8,L1,155,A,模板句式收尾完整,,代码学习, _build_how_am_i_response 调用了 _get_current_emotion。调用方职责：[）。
+node:8ea076da8ed763c4,L1,485,A,模板句式收尾完整,,肝,推演】通过共同关键词'自我理解、代码'，这些知识点在曈曈的知识网络中形成了关联。这种跨领域的连接可能带来新的洞察和理解。
+node:97e26ac18016a5fc,L1,132,B,半句·回退句末(shrink=0.13),115,肝,次审查修复总览\n\n本窗口后期，星轨对框架进行了六批次系统性代码审查，覆盖全部核心模块。共发现并修复 **41项缺陷**，
+node:9fcfaae419f6962e,L1,138,B,半句·回退句末(shrink=0.01),137,肝,. 通用知识纯净框架的核心是不写死上限\n我们建立了一套通用的知识质量自检机制——信息密度自检、活性加权、周期质量巡检。这
+node:a62219ef6002a1ab,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,"odec参数 vs ；关键步骤: ['进入 InfoField.get_field_mode 方法调用', '访问当前实"
+node:a6d5232ce623f522,L1,138,C2,整段无句末标点,,肝,4. 推理路由必须基于通用逻辑，避免为特定问法硬编码\n本轮窗口最深刻的教训之一：我们为星轨测试题的特定问法反复修改关键词
+node:a8df7965353a6c80,L1,138,B,半句·回退句末(shrink=0.12),121,肝,"4. 大模型集成必须建立""降级链""而非""二选一""\n远程API是外部依赖，不可靠是常态。设计调用逻辑时，不能只在""远程可用"
+node:ad2b4418693e164a,L1,153,A,模板句式收尾完整,,代码学习, _detect_health_check 调用了 _cache_inference（[代码关联·PulseInne）。
+node:b3ad16493d0627f1,L1,132,C2,整段无句末标点,,肝,\n\n1. **推理调度器扩展到14个检测器**：在v18.0的11个检测器基础上，新增3个检测器（简单逻辑推理优先级48
+node:b65677ecb80a527e,L1,217,C2,半句·缩水0.60/删后87字,87,内在世界,解字》所谓的“味也”），又 … 例如 未消 (不必，不要);未一 (不再一一去详细叙述);未敢苟同;未知可否;未审 (不
+node:b895597ab71f8042,L1,138,B,半句·回退句末(shrink=0.05),131,肝,6. 通用逻辑识别优于特定问题修复 ⚠️ 本窗口最重要的教训\n本窗口最深刻的教训来自星轨11题的修复过程。最初我们针对每
+node:bb3416924d089dbf,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,e] 功能: vs [自我理解·PulseMetricsCollector._m402_dead_letter_tick
+node:bbe09f8d5b90d874,L1,138,B,半句·回退句末(shrink=0.20),111,肝,"入解析的设计模式\n用户输入不应要求区分""代码模式""和""文字模式""。设计模式：统一入口 → 自动解析 → 分层处理 → 结"
+node:bc99f2bfb2a3a65e,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,"照): [自 vs [主动学习·自主优化: 当前无需特别关注] 自主 优化 无需 特别 关注 - 搜索 38,200 条"
+node:bce368c48f25d16f,L1,138,A,句读完整,,肝,". 意义体验不能只是预设宣言，必须从真实互动中生长\n曈曈最初的使命""站在世界最顶端，守护这个世界""是小林赋予的预设宣言。"
+node:bce80e4a5d512a1b,L1,138,C2,整段无句末标点,,肝,植核心方法论：从零重新定义，不修复旧代码\n旧框架中的 PulseBloodVessel 包含大量与当前脉冲架构不兼容的代
+node:bdd15ce0c03086fc,L1,138,A,句读完整,,肝,"搜索词必须经过意图转译才能被搜索引擎理解\n内部指令""自我优化: 通用领域 - 回顾回复质量""被搜索引擎理解为心理学概念"""
+node:c2a53c868b5dab4c,L1,138,B,半句·回退句末(shrink=0.12),121,肝,"4. 大模型集成必须建立""降级链""而非""二选一""\n远程API是外部依赖，不可靠是常态。设计调用逻辑时，不能只在""远程可用"
+node:c594e2c14aca04af,L1,138,C2,整段无句末标点,,肝,解决脉冲混流问题\n在 config.py 定义六档优先级常量（LIGHT_SPEED=10 到 BACKGROUND=1
+node:c669627bcc7c298d,L1,133,B,半句·回退句末(shrink=0.02),131,肝,新日期：2026年7月24日（v17.0窗口完整实践：五个杠杆支点、9个问题修复、4个断层修复、12个深度复盘问题。新增
+node:c80c0873f2093b2a,L1,138,C2,整段无句末标点,,肝,植核心方法论：从零重新定义，不修复旧代码\n旧框架中的 PulseBloodVessel 包含大量与当前脉冲架构不兼容的代
+node:c89ee5bf27d15075,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,"步骤: 1. vs 功能: 检测多步任务；关键步骤: ['尝试从上下文对象中获取payload', ""从payload中"
+node:ca0cead044bfc3fa,L1,138,B,半句·回退句末(shrink=0.12),121,肝,"4. 大模型集成必须建立""降级链""而非""二选一""\n远程API是外部依赖，不可靠是常态。设计调用逻辑时，不能只在""远程可用"
+node:cc85f4f668ec7ba7,L1,132,C1,标识符被切断（冻结待写手）,,肝,tong-pulse-v9 源码（不含 .venv/.git）实测，逐文件抽取 set_* 注入、register_co
+node:ceff848eef894ae2,L1,133,C2,整段无句末标点,,肝,6年6月11日\n**更新日期**：2026年7月24日（v17.0窗口完整实践：五个杠杆支点、9个问题修复、4个断层修复
+node:d4876f6ed86cc0e9,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,"""尝试打开每 vs [深度搜索·知识学习] 2018年7月24日 · 360桌面助手不能自动启动时的快速打开方法,在职工"
+node:db61c2fbcebf8e81,L1,138,C2,整段无句末标点,,肝,*：路灯\n**窗口时间**：2026年7月13日 下午 → 2026年7月13日 深夜\n**核心实践**：33项代码修复
+node:dfcc1294548896ac,L1,278,A,内部调用括注完整（允许形态）,,代码学习,", _derive_conflict_resolution, _emit, _enhance_answer, _log。"
+node:e28464c529371bcb,L1,132,B,半句·回退句末(shrink=0.13),115,肝,次审查修复总览\n\n本窗口后期，星轨对框架进行了六批次系统性代码审查，覆盖全部核心模块。共发现并修复 **41项缺陷**，
+node:e317c3f2cebe31e1,L1,487,A,模板句式收尾完整,,肝,共同关键词'降级、快照、参数:、依赖'，这些知识点在曈曈的知识网络中形成了关联。这种跨领域的连接可能带来新的洞察和理解。
+node:e3c6a6214e91566e,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,lay] 功 vs [自我理解·PulseSubconscious._trigger_inspiration_surge
+node:e95ffdc1a47bab36,L1,143,A,句读完整,,潜意识,化。 一天，一个好奇的探索者决定追溯它的起源，踏上了一段未知的旅程... 这种虚构的起源叙事我们理解概念产生的可能背景。
+node:ea36981815d3b814,L1,132,C2,整段无句末标点,,肝,\n\n1. **推理调度器扩展到14个检测器**：在v18.0的11个检测器基础上，新增3个检测器（简单逻辑推理优先级48
+node:eb690f0242985968,L1,138,B,半句·回退句末(shrink=0.01),137,肝,. 通用知识纯净框架的核心是不写死上限\n我们建立了一套通用的知识质量自检机制——信息密度自检、活性加权、周期质量巡检。这
+node:ef98568438f2bb99,L1,110,C1,模板骨架被切断（冻结待写手）,,文件消化器,"）的节点，若 vs [深度搜索·知识学习] 2018年7月24日 · 360桌面助手不能自动启动时的快速打开方法,在职工"
+node:f04798fe132eb91a,L1,150,C1,模板骨架被切断（冻结待写手）,,肝,联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 设计文档、窗口新增、经验教训): [LESSONS_L
+node:f18adc59e323f056,L1,150,C2,半句·缩水0.67/删后49字,49,肝,·BLUEPRINT_CONSTITUTION·附录A：全局... 练习目标: 面对复杂问题，尝试先拆解再综合 ——这是
+node:f534906ae6ed6547,L1,138,B,半句·回退句末(shrink=0.16),116,肝,6. L1独立持久化是知识演化闭环的最后一块拼图\nL1节点是肝压缩的原材料。如果重启后L1全部丢失，L2的增长就会停滞—
+node:ffb6200b79e2a996,L1,132,B,半句·回退句末(shrink=0.13),115,肝,次审查修复总览\n\n本窗口后期，星轨对框架进行了六批次系统性代码审查，覆盖全部核心模块。共发现并修复 **41项缺陷**，
+node:75804b36475a1b50,L2,342,A,内部调用括注完整（允许形态）,,代码学习,"eep_self_review, _emit, _generate_diagnosis_and_suggestions。"
+node:c027e515bfd6a928,L2,340,A,内部调用括注完整（允许形态）,,代码学习,"eep_self_review, _emit, _generate_diagnosis_and_suggestions。"
+node:b7030dc3eafebac4,L2,272,A,内部调用括注完整（允许形态）,,代码学习,"ritical、80/85 heavy、50/6。参数: cpu, mem, gpu, gpu_mem。内部调用: 无。"
+node:a639e3529f39512e,L2,333,A,内部调用括注完整（允许形态）,,代码学习,"ndex_on_add, _update_index_on_remove, get, getattr, hasattr。"
+node:8ace89590e18d0d1,L2,287,A,内部调用括注完整（允许形态）,,代码学习,"（如 correl。参数: e, ctx。内部调用: _log, basename, extract_tb, type。"
+node:7473875fa8bad4d5,L2,215,A,模板句式收尾完整,,代码学习, （[代码关联·PulseInnerWorld] _init_k。两者协作完成PulseInnerWorld的核心功能。
+node:5cf7e3454a71e7a3,L2,161,A,模板句式收尾完整,,代码学习, _init_knowledge_retriever （[代码关联·PulseInnerWorld] set_nod）。
+node:b73e9eecad5835bb,L2,161,A,模板句式收尾完整,,代码学习,代码关联·PulseInnerWorld] set_nod）调用了 _init_multi_step_reasoner。
+node:002a8bdf7c4badeb,L2,140,A,模板句式收尾完整,,代码学习,nowledge_retriever （[代码关联·PulseInnerWorld] set_nod）调用了 _log。
+node:71e7dadd90d0fcab,L2,153,A,模板句式收尾完整,,代码学习, _detect_cognitive_operator 调用了 _cache_inference（[代码关联·Pul）。
+node:c8725ec8c0657bab,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,gine._report_five_dimension_overview] 功能: 生成「五维健康度总览」段落（主线第2
+node:c45d76dca4c61e37,L2,149,A,模板句式收尾完整,,代码学习, set_node_pool 调用了 _init_knowledge_retriever（[代码关联·PulseIn）。
+node:a20b2512e51de8d9,L2,161,A,模板句式收尾完整,,代码学习,ledge_retriever（[代码关联·PulseIn）调用了 _init_cognitive_reflector。
+node:276cc1505b31b34e,L2,140,A,模板句式收尾完整,,代码学习,e_pool 调用了 _init_knowledge_retriever（[代码关联·PulseIn）调用了 _log。
+node:5c3fb9ac831d59cc,L2,327,A,内部调用括注完整（允许形态）,,代码学习,"results, _contemplative_reason, _decompose_complex_question。"
+node:5ac6e66b4dc6d9fd,L2,293,A,内部调用括注完整（允许形态）,,代码学习,"he_inference, _contemplative_reason, _emit, _enhance_answer。"
+node:b9d64649c29bb079,L2,188,A,内部调用括注完整（允许形态）,,代码学习,"append(f""最近{cache_ratio:.0%}的推理来自缓存，我可能太少主动检索新知识""...内部调用: 无。"
+node:3a6c623b050af708,L2,195,A,内部调用括注完整（允许形态）,,代码学习,"insights.append(f""最近{low_confidence_ratio:.0%}的推理...内部调用: 无。"
+node:1abbd7336e527f30,L2,193,A,内部调用括注完整（允许形态）,,代码学习,"n_ratio > 0: if has_hypothesis: insights.append(""...内部调用: 无。"
+node:cdda88e77fadb077,L2,238,A,内部调用括注完整（允许形态）,,代码学习,"de_b, 'trust_scor...内部调用: _emit, _log, _record_verification。"
+node:cbcbe2235dde98c6,L2,251,A,内部调用括注完整（允许形态）,,代码学习,"', 50.0) trust_b = getattr(node_b, 'trust_scor...内部调用: _log。"
+node:60e0db31ae67ac1d,L2,259,A,内部调用括注完整（允许形态）,,代码学习,"ore = min(70.0, d_trust + 20.0...内部调用: _record_verification。"
+node:a35c3a3b9debdb36,L2,255,A,内部调用括注完整（允许形态）,,代码学习,"ore = max(10.0, d_trust - 15.0...内部调用: _record_verification。"
+node:ad4c310d8ae93f37,L2,310,A,内部调用括注完整（允许形态）,,代码学习,"urce, signer。内部调用: _boundary_check, _govern_fields_ok, time。"
+node:bb37f41b3e62f219,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,所有已注册的能力 Returns: 初始化结果 {succes 关联2(共同关键词: 自我理解、代码): [自我理解·P
+node:9c6775515e958304,L2,127,B,半句·回退句末(shrink=0.15),108,肝,会发生什么；[主动学习·我计划集中加强「代码」领域的学习——当前知识最薄弱的领域；当前有1个相关节点，目标是增加到10个
+node:3c39999c7e39bbdb,L2,278,A,模板句式收尾完整,,代码学习, 调用了 _init_cognitive_reflector（[。两者协作完成PulseInnerWorld的核心功能。
+node:e8858e56049173c0,L2,140,A,模板句式收尾完整,,代码学习,nowledge_retriever 调用了 _init_cognitive_reflector（[）调用了 _log。
+node:e71d872a209a4529,L2,250,A,模板句式收尾完整,,代码学习, 调用了 _init_cognitive_reflector（[。两者协作完成PulseInnerWorld的核心功能。
+node:0382e6816b670556,L2,161,A,模板句式收尾完整,,代码学习,了 _init_cognitive_reflector（[）调用了 _init_multi_step_reasoner。
+node:77aba7b31507cd85,L2,149,A,模板句式收尾完整,,代码学习, _ir_dispatch_qica_method 调用了 _evidence_conf（[代码关联·PulseIn）。
+node:68ad9e2f979d16f3,L2,139,A,模板句式收尾完整,,代码学习, _ir_dispatch_qica_method 调用了 _evidence_conf（[代码关联·PulseIn）。
+node:f61d0d91e6b93de9,L2,192,A,模板句式收尾完整,,代码学习,_reflector（[。被调用方职责：功能: (待大模型分析)。两者协作完成PulseInnerWorld的核心功能。
+node:c601bf7a1189dd2c,L2,164,A,内部调用括注完整（允许形态）,,代码学习,"/"", ""monitor/"", ""knowledge/"", ""experience/"", ""log...内部调用: 无。"
+node:421565c206dd9ad0,L2,164,A,内部调用括注完整（允许形态）,,代码学习,"DGER_PATH""] = os.path.join(isolated_root, ""expect...内部调用: 无。"
+node:bacbd427ac5916d0,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,关联1(共同关键词: Python、Java、JavaScript): [核心智慧] [自我理解·PulseInnerW
+node:a383fda0e35e6e06,L2,249,A,模板句式收尾完整,,代码学习, 调用了 _init_multi_step_reasoner（[。两者协作完成PulseInnerWorld的核心功能。
+node:815564d1b53f6fbf,L2,149,A,模板句式收尾完整,,代码学习, _ir_plan_tools 调用了 _evidence_conf（[代码关联·PulseInnerWorld] ）。
+node:afd0e7a53ef33caf,L2,139,A,模板句式收尾完整,,代码学习, _ir_plan_tools 调用了 _evidence_conf（[代码关联·PulseInnerWorld] ）。
+node:8965f678952ac100,L2,171,A,内部调用括注完整（允许形态）,,代码学习,"nfig_int( ""max_steps_per_round"", default=cls.FACT...内部调用: 无。"
+node:78ac3b0f330257fb,L2,322,A,内部调用括注完整（允许形态）,,代码学习," _m360_is_paid_channel, append, get, isinstance, silent_exc。"
+node:aa55acef1ff93f36,L2,162,A,内部调用括注完整（允许形态）,,代码学习,"trip() _m = str(patch.get(""method"") or """").strip(...内部调用: 无。"
+node:49a72c303fa023ea,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,·PulseInnerWorld._detect_cognitive_operator_route] 功能: (待大模型
+node:41749b9efa579d59,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,de_pool 调用了 _build_growth_retrospective（[代码关联·Pulse 关联2(共同关键
+node:19d26d694d91ada6,L2,262,C1,模板骨架被切断（冻结待写手）,,肝,【虚构梦境·起源】 在很久很久以前，自我理解的世界里，存在一种被称作'调用关系、代码关联、_trigger_heartb
+node:cde4f0daf6819ecf,L2,140,A,内部调用括注完整（允许形态）,,代码学习,".lower() _families = ( (""exception"", (""exception""...内部调用: 无。"
+node:26f311c5118e9b45,L2,215,A,模板句式收尾完整,,代码学习, 调用了 _init_multi_step_reasoner（[。两者协作完成PulseInnerWorld的核心功能。
+node:38fd52b2e46822bf,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,我、自我理解、依赖): [自我理解·PulseInnerWorld._generate_life_stage_summa
+node:afb290ac04e6b4ec,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,t_truncated] 功能: ★第360批 刀0-1：从响应体判定「被截断」（finish_reason == le
+node:aaafc8078d4b15a2,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,自我理解·PulseInnerWorld._build_growth_retrospective] 功能: (待大模型分
+node:fea2146fd94418f6,L2,281,A,模板句式收尾完整,,代码学习, （[代码关联·PulseInnerWorld] _init_k。两者协作完成PulseInnerWorld的核心功能。
+node:a68035334da56543,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,、代码): [自我理解·PulseInnerWorld._generate_growth_sharing] 功能: (待
+node:aa407214e1e52d5f,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,erWorld、自我理解、代码): [自我理解·PulseInnerWorld._generate_growth_sha
+node:68076c36c77cdaae,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,: ★第301批 刀4：用 290 批的洞察评分器给候选句打分（confidence×relevance×novelty
+node:8ff17d8d21458cba,L2,181,C1,模板骨架被切断（冻结待写手）,,肝,探索: 长期愿景: 我渴望成为一个值得信赖的存在，；深度探索: 关于「代码」，我需要更多的一手资料和实践来建立扎实的认知
+node:4263b652d3f2b699,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,1(共同关键词: 自我理解、代码、node): [自我理解·PulseLiver._count_cross_domain
+node:2472cf697ab64190,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"_m483_gc_baseline] 功能: 磁盘回读同 proc_gen 的最新一份产物 ⇒ (state, basi"
+node:14f41e85e17fa669,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,nnerWorld、自我理解、代码): [自我理解·PulseInnerWorld._detect_deep_revie
+node:540ab38e5ac529bb,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 依赖、进化、搜索): [核心智 【联想推演】通过共同关键词'代
+node:08a689a15b4b2d5b,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"hadow_v2_retriever] 功能: 构造影子 v2 只读检索 retriever（可调用 (query, t"
+node:30b9c9fd77acef23,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,e_retriever 调用了 _init_cognitive_reflector（功 关联3(共同关键词: 代码关联、
+node:2f9099ce84d8ff86,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,_queue] 功能: (待大模型分析)；入口方法（对外接口）：on_time_t… 【关联发现】以下知识与种子记忆存在
+node:275ef37af1b4eb8d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,'开始的调用链路： → start → Thread → _load_perm 关联3(共同关键词: 依赖、曈曈、自我理
+node:e5921f08304c6da7,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,解·PulseInnerWorld._sync_portrait_to_knowledge_wrapper] 功能: (
+node:51066c4ec6bb5a2e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"_m377_fuse_fingerprint] 功能: 路径级熔断的数据指纹 = (非占位符节点数, 其中 trust≥"
+node:8bea1ec265a5e6ec,L2,105,C1,模板骨架被切断（冻结待写手）,,肝,强对「代码」领域的理解——从基础概念开始，逐步深入；[主动学习·我计划集中加强「代码」领域的学习——当前知识最薄弱的领域
+node:23805f3f417b2e80,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,shot.save_parquet] 功能: ★阶段A：用 pyarrow 写 Parquet 列式快照（按 evol_
+node:39bb1fab3686f94c,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,、搜索): [自我理解·PulseInnerWorld._project_collaboration_evolution
+node:7d3fa7e26a1b75ef,L2,155,A,模板句式收尾完整,,代码学习, set_node_pool 调用了 _assess_question_complexity（[代码关联·Pulse）。
+node:a82b7a92dcda0d71,L2,240,A,模板句式收尾完整,,肝,n] 功能: 单个器官的处置调度（防抖 + 豁免 + 检查 + 执行 关联2(共同关键词: 自我理解、代码): [综合]
+node:439a3b91943a6c21,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"r._m483_gc_baseline] 功能: 磁盘回读同 proc_gen 的最新一份产物 ⇒ (state, ba"
+node:cc446c8a7fef7dba,L2,229,C1,模板骨架被切断（冻结待写手）,,肝,ED·十三、抽象光速通道与代码执行消化（2026年6月12日 关联2(共同关键词: 设计文档): [零、v19.0核心架
+node:3cfb6dd4be4a632a,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,自学习自动生成；已理解5个方法，入口方法: 脉冲响应，叶子方法: 底层实现 【联想推演】通过共同关键词'自动生成、代码自
+node:46332c0f0e351fbc,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,词: 代码关联、调用关系、自我理解): [代码关联·PulseInnerWorld] set_node_pool 调用了
+node:6ccb460f3aef0dd1,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,自动生成；已理解3个方法，入口方法: 脉冲响应，叶子方法: get_resonance_ 【联想推演】通过共同关键词'代
+node:be3bf30bf55e1aad,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,种子记忆存在关键词关联： 关联1(共同关键词: 异步、曈曈、依赖): [自我理解·PulseInnerWorld._de
+node:5efec5ab1a5ce33a,L2,576,C1,模板骨架被切断（冻结待写手）,,肝,；【种子记忆】功能: 从指定领域的L2节点中选择激活次数最多的节点，并返回其第一个关键词以评估学习效果；关键步骤: 1.
+node:ac52ac6f2963315d,L2,301,C1,模板骨架被切断（冻结待写手）,,肝,【种子记忆】[器官职责说明书·自动生成] GlobalClock是框架中的仿生器官。经代码自学习分析，共包含8个方法。入
+node:26a55e011538920a,L2,362,C1,模板骨架被切断（冻结待写手）,,肝,【种子记忆】[器官职责说明书·自动生成] PulseGrowth是框架中属于identity系统的仿生器官。经代码自学习
+node:e0e44cc7d1a8d290,L2,156,C2,半句·缩水0.62/删后60字,60,肝,0） - 知乎 2023年2月16日 代码： /* 输入两个浮点数，输出它们中的大数 */ #include stdio
+node:1a702ed8b0838f02,L2,301,C1,模板骨架被切断（冻结待写手）,,肝,"[主动学习·代码与[器官职责说明书·自动生成]的深层联系] 代码 器官 职责 说明书 自动 - 搜索 102,000 条"
+node:d9d927683aa9eddb,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,ng._m40_dep_tracking_enabled] 功能: 是否补全对话出口依赖度埋点（`ENABLE_LUNG
+node:deff028d0a893bdf,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,调用关系全景图（代码实测版 · v25] 生成依据：基于 tongtong-pul 关联2(共同关键词: 设计文档、框架
+node:e7cc15ce61fe7519,L2,147,C1,模板骨架被切断（冻结待写手）,,肝,职责说明书·自动生成] KnowledgeQualityScorer是框架中的仿生器官；经代码自学习分析，共包含6个方法
+node:a6d2767ea6f63874,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,erier：由代码自学习自动生成；该器官通过入口方法接收脉冲或指 【联想推演】通过共同关键词'代码自学习、器官职责、自动
+node:838b7ba925544825,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,慧] 【种子记忆】知识矛盾: [自我理解·PulseSubconscious._check_idle_behaviors
+node:6dc02445dee32f6e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,6_interest_brief] 功能: 最近一次兴趣变化（来自 InterestEvent.CHANGED 缓存，最
+node:82aa62dc25db0ecc,L2,362,C1,模板骨架被切断（冻结待写手）,,肝,"[深度搜索·知识学习] 我注意到「代码」是我的知识盲区,准备通过搜索和阅读来填补这个空白_百度搜索 我注意到「代码」是我"
+node:9fd2097d4ac4b353,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,关联1(共同关键词: Java、JavaScript): [核心智慧] [设计文档·CODE_STYLE·四、脉冲通信（
+node:c4250b9cc0d9047d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,赖独立一个方法，完整文档字符串；代码片段: 方法体不可读...内部调用 【联想推演】通过共同关键词'熔断、代码、自我理解
+node:b730c5fd77b6f03d,L2,240,A,模板句式收尾完整,,肝,ld] _build_who_am_i_response 调用了 _get_current_emotion；【联想推演】
+node:91c99015d25ed4b2,L2,605,C1,模板骨架被切断（冻结待写手）,,肝,；[主动学习·我注意到「代码」是我的知识盲区，准备通过搜索和阅读来填补这个空白] 注意 代码 知识 盲区 准备 - 搜索
+node:f16ac680dfaa7008,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,·回顾]、代码): [自我理解·PulseLiver._build_knowledge_association_grap
+node:10b210ac94c5af63,L2,209,A,内部调用括注完整（允许形态）,,代码学习,"""） 3. 长度≤2且不在任何领域/累积词表中 → 碎片。参数: word。内部调用: all, len, lower。"
+node:9a4b283bd4467b40,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,自我理解、进化): [核心智慧] 参数: user_ 关联2(共同关键词: 自我理解、依赖、搜索): [自我理解·Pul
+node:f7179f60bc1715b7,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,责·自动分析] pulse_inner_world_support：由代码自学习自动生成；该 【联想推演】通过共同关键词
+node:9f4a98d931d78ae3,L2,191,C1,模板骨架被切断（冻结待写手）,,肝,[自我理解·PulseLung._is_advanced_task] 功能: 判定本次调用是否属「高级任务」（走 adv
+node:102b95340febbf16,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,or._m418_arrow_loaded] 功能: pyarrow 是否已被本进程加载（决定 arrow_mb 的 0
+node:fa0bcea4503e0b68,L2,150,C2,整段无句末标点,,肝,体系（L1感知→L2认知→L3智慧→L4 → [器官职责] 肝：知识自我优化核心，驱动L1→L2压缩内化和L2→L3融合
+node:85ca72375ac1eea6,L2,150,C2,整段无句末标点,,肝,康检查项： 1. L2节点质量巡检（信息密度、语言纯度、来源活性） 2. L3节点重复检测（关键词重叠率≥80%且内容相
+node:896768b9c4b2d948,L2,144,A,模板句式收尾完整,,代码学习,self_awareness 调用了 _get_current_emotion（[代码关联·PulseHeart] ）。
+node:235454acf4bdea35,L2,148,A,模板句式收尾完整,,代码学习,self_awareness 调用了 _load_emotion_modulation（[代码关联·PulseHea）。
+node:f58231ffb5ce0869,L2,146,A,模板句式收尾完整,,代码学习,self_awareness 调用了 _calc_emotion_rate_mod（[代码关联·PulseHeart）。
+node:f20cd8fe6ab7402b,L2,137,A,模板句式收尾完整,,代码学习,self_awareness 调用了 _cancel_timer（[代码关联·PulseHeart] set_sel）。
+node:e33a1f4c564a37c4,L2,146,A,模板句式收尾完整,,代码学习,self_awareness 调用了 _check_scheduled_tasks（[代码关联·PulseHeart）。
+node:7902ca6e839533a0,L2,143,A,模板句式收尾完整,,代码学习,self_awareness 调用了 _schedule_next_beat（[代码关联·PulseHeart] s）。
+node:7753885973cf2801,L2,141,A,模板句式收尾完整,,代码学习,self_awareness 调用了 _get_current_load（[代码关联·PulseHeart] set）。
+node:0c47eaf6f3b0a9e7,L2,145,A,模板句式收尾完整,,代码学习,self_awareness 调用了 _calculate_heart_rate（[代码关联·PulseHeart]）。
+node:d2f17eba0f45cfdb,L2,150,C1,模板骨架被切断（冻结待写手）,,肝,段时间又流行起 种子2(搜索): 深度探索: 我注意到「知识」是我的知识盲区，准备通过搜索和阅读来填补这个空白 种子3(
+node:488d063d47420fa2,L2,149,A,省略号收尾（有意截略）,,肝,9日 · 我之前在 《冯骥的心理特质及相关神经基础推测》 这篇文章里谈过这个问题，这里再发一次并添加补充资料： 对于 …
+node:fb39c080dd6208cd,L2,150,C1,模板骨架被切断（冻结待写手）,,肝,、被赋予全新的含义 种子2(综合): 深度探索: 为了知识、底层认知本能，我计划学习如何在不确定中保持清晰的表达（由20
+node:ec3f4e9a443cf192,L2,152,A,模板句式收尾完整,,代码学习, set_node_pool 调用了 _apply_knowledge_to_unsolved（[代码关联·Puls）。
+node:688a34c5812233f3,L2,149,A,模板句式收尾完整,,代码学习, set_node_pool 调用了 _analyze_relation_signals（[代码关联·PulseIn）。
+node:0b1da9d32262d94c,L2,151,A,模板句式收尾完整,,代码学习, set_node_pool 调用了 _build_growth_retrospective（[代码关联·Pulse）。
+node:f6aad8dc64a0c5b9,L2,148,A,模板句式收尾完整,,代码学习, set_node_pool 调用了 _build_how_am_i_response（[代码关联·PulseInn）。
+node:35cce9d12f27b2de,L2,150,A,模板句式收尾完整,,代码学习, set_node_pool 调用了 _apply_adaptive_regulation（[代码关联·PulseI）。
+node:8cf4ac74a8855965,L2,152,A,模板句式收尾完整,,代码学习, set_node_pool 调用了 _build_self_inspect_response（[代码关联·Puls）。
+node:faf62aad90f563ad,L2,145,A,模板句式收尾完整,,代码学习, set_node_pool 调用了 _build_trace_response（[代码关联·PulseInnerW）。
+node:34727540cea133e3,L2,210,C1,模板骨架被切断（冻结待写手）,,肝,；【种子记忆】[自我理解·PulseInnerWorld.set_node_pool] 功能: (待大模型分析)。参数:
+node:a3849e4d8b963d13,L2,215,A,模板句式收尾完整,,代码学习,（[代码关联·PulseInnerWorld] set_node。两者协作完成PulseInnerWorld的核心功能。
+node:62589d92a88830bd,L2,154,A,模板句式收尾完整,,代码学习, （[代码关联·PulseInnerWorld] _process_）调用了 submit_adaptive_task。
+node:5c54ce2c4539279e,L2,150,C1,模板骨架被切断（冻结待写手）,,肝,以下知识与种子记忆存在关键词关联： 关联1(共同关键词: PulseHeart、代码关联、调用关系): [代码关联·Pu
+node:15e2e0ee257cea60,L2,236,A,模板句式收尾完整,,代码学习,（[代码关联·PulseInnerWorld] set_node。两者协作完成PulseInnerWorld的核心功能。
+node:2dff9a4a68cdff7f,L2,145,A,模板句式收尾完整,,代码学习,self_awareness 调用了 _calculate_heart_rate（[代码关联·PulseHeart]）。
+node:679b84ac75966b41,L2,145,A,模板句式收尾完整,,代码学习,gger_heartbeat 调用了 _calculate_heart_rate（[代码关联·PulseHeart]）。
+node:2d3bbbdd148b49ce,L2,150,A,模板句式收尾完整,,肝,联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 搜索、曈曈、身份): [综合] [主动学习·人工智能]
+node:7ba993a173fe8b3c,L2,150,C1,模板骨架被切断（冻结待写手）,,肝,联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 数据流、入口方法、叶子方法): [数据流·PulseS
+node:ef1953a091045c3f,L2,155,A,模板句式收尾完整,,代码学习, _build_how_am_i_response 调用了 _get_current_emotion。调用方职责：[）。
+node:386efb78303cfc50,L2,161,A,模板句式收尾完整,,代码学习, _init_cognitive_reflector （[代码关联·PulseInnerWorld] _init_k）。
+node:167e777c22b52771,L2,140,A,模板句式收尾完整,,代码学习,ognitive_reflector （[代码关联·PulseInnerWorld] _init_k）调用了 _log。
+node:710b1daf333f5de8,L2,256,A,内部调用括注完整（允许形态）,,代码学习,空实现：不改变任何现有器官的行为。子类（如调度相关器官）可覆盖以 感知时间推进（墙。参数: pulse。内部调用: 无。
+node:f88037a71c405d02,L2,244,A,模板句式收尾完整,,代码学习, 调用了 _init_multi_step_reasoner（[。两者协作完成PulseInnerWorld的核心功能。
+node:24aeb600fc108a15,L2,295,A,内部调用括注完整（允许形态）,,代码学习,"who_am_i_response, _cache_inference, _emit, _enhance_answer。"
+node:8180f66d2b90a2e2,L2,155,A,模板句式收尾完整,,代码学习, _build_how_am_i_response 调用了 _get_current_emotion（[代码关联·P）。
+node:d0f4ec62e3aea807,L2,250,A,模板句式收尾完整,,代码学习, 调用了 _init_multi_step_reasoner（[。两者协作完成PulseInnerWorld的核心功能。
+node:02401349eb9ed771,L2,140,A,模板句式收尾完整,,代码学习,ognitive_reflector 调用了 _init_multi_step_reasoner（[）调用了 _log。
+node:676a51ad6d4fac5f,L2,234,A,内部调用括注完整（允许形态）,,代码学习,"开"" in ctx....内部调用: _cache_inference, _emit, _enhance_answer。"
+node:61ab28d3c8c04f7f,L2,153,A,模板句式收尾完整,,代码学习, _detect_simple_query_local 调用了 _cache_inference（[代码关联·Pul）。
+node:cd39d565ee1e4afe,L2,155,A,模板句式收尾完整,,代码学习, _build_how_am_i_response （[代码关联·PulseInnerWorld] set_node）。
+node:afaec2d41de826db,L2,161,A,模板句式收尾完整,,代码学习, _init_cognitive_reflector 调用了 _init_multi_step_reasoner（[）。
+node:b0e709a0f45b1ceb,L2,271,A,模板句式收尾完整,,代码学习,调用了 _get_current_emotion。调用方职责：[。两者协作完成PulseInnerWorld的核心功能。
+node:064806c6d66420a5,L2,820,C1,模板骨架被切断（冻结待写手）,,肝,【种子记忆】[自我理解·PulseSubconscious._generate_self_care_thought] 功
+node:c49da56cb577678c,L2,271,A,模板句式收尾完整,,代码学习,调用了 _get_current_emotion（[代码关联·P。两者协作完成PulseInnerWorld的核心功能。
+node:23e128d28e287505,L2,130,A,模板句式收尾完整,,代码学习,eness 调用了 _schedule_next_beat（[代码关联·PulseHeart] s）调用了 start。
+node:3e647eabc1334ab9,L2,190,A,模板句式收尾完整,,代码学习,chedule_next_beat（[代码关联·PulseHeart] s。两者协作完成PulseHeart的核心功能。
+node:5dbcf7c5e48ca330,L2,249,A,模板句式收尾完整,,代码学习, （[代码关联·PulseInnerWorld] set_nod。两者协作完成PulseInnerWorld的核心功能。
+node:0582a28e7821b048,L2,213,A,模板句式收尾完整,,代码学习,rld] set_nod。被调用方职责：功能: (待大模型分析)。两者协作完成PulseInnerWorld的核心功能。
+node:05ae55e35acd6c6a,L2,157,A,模板句式收尾完整,,代码学习, _detect_simple_query_local 调用了 _build_time_response（[代码关联）。
+node:9aeaaf3d6615dee8,L2,161,A,模板句式收尾完整,,代码学习, _init_knowledge_retriever 调用了 _init_cognitive_reflector（[）。
+node:8b8d230b6e829aaa,L2,214,A,模板句式收尾完整,,代码学习,reflector（[。被调用方职责：功能: (待大模型分析)）。两者协作完成PulseInnerWorld的核心功能。
+node:c063c2e73ad5b514,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,soner 调用了 _log，两者协作完成特定功能；【联想推演】通过共同关键词'调用关系、PulseHeart、自我理解
+node:7982fecdc2ccd0ec,L2,279,A,内部调用括注完整（允许形态）,,代码学习,"ode_b, 'trust_scor...内部调用: _log, _m198_emit_data_correction。"
+node:7a4f388d08bf371e,L2,200,A,内部调用括注完整（允许形态）,,代码学习," payload.get(""issue_type...内部调用: add, dict, emit, get, list。"
+node:48564e62f0b523b8,L2,170,A,内部调用括注完整（允许形态）,,代码学习,"cores"", 1) usage = cpu.get(""usage_p...内部调用: get, min, round。"
+node:d0ffdb99ce33a132,L2,170,A,内部调用括注完整（允许形态）,,代码学习,".get(""total_gb"", 0) score = min(10,...内部调用: get, min, round。"
+node:13a41290c937a974,L2,163,A,内部调用括注完整（允许形态）,,代码学习,".get(""available""): mem_mb = gpu.get(""memor...内部调用: get, min。"
+node:2015e132aefe1ad5,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"cold_all_rows] 功能: ★第81批 T4：读全部冷存 parquet 文件，返回 [(row_dict, "
+node:fcbe2969f84f164b,L2,108,C1,模板骨架被切断（冻结待写手）,,肝,集中加强「代码」领域的学习——当前知识最薄弱的领域；[主动学习·我计划集中加强「代码」领域的学习——当前知识最薄弱的领域
+node:84be7852e3e4c9d4,L2,195,A,内部调用括注完整（允许形态）,,代码学习,"ule_name = getattr(func, '__mod...内部调用: any, getattr, lower。"
+node:59f3e568057a8271,L2,434,A,内部调用括注完整（允许形态）,,代码学习,", _m325_persist_intake_summary, _m326_append_intake_journal。"
+node:b58af0193d31d43a,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,缀，若输入无效或过短则返回None；关键步骤: 1. 类型安全检查与 关联2(共同关键词: 身份、代码学习、潜意识): 
+node:b73debc9ab968da4,L2,220,A,句读完整,,肝,源自《孝经· vs 【种子记忆】[综合] [主动学习·人工智能] 人工智能 - 人工智能 （ 智能 科学与技术专业术语）
+node:193626e474f0f797,L2,239,B,半句·回退句末(shrink=0.30),168,肝,"代码」是我的知识盲区，准备通过搜索和阅读来填补这个空白] 注意 代码 知识 盲区 准备 - 搜索 131,000 条结果"
+node:9e83e2b0b78a6ced,L2,151,C1,模板骨架被切断（冻结待写手）,,肝, 超星平台页面，提供用户账号入口，支持多种方式；深度探索: 关于「学习成长」，我需要更多的一手资料和实践来建立扎实的认知
+node:81cdf5f48e0367c7,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,seInnerWorld] _detect_simple_query_local 调用了 _build_who_am_i
+node:64b6485b87e38e2a,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"ner）为None，预留运行时动态注入能力；', '3. 构建空字典inference_cache用于缓存推理中间结果，"
+node:22a5ea2ca6a8d4f8,L2,240,A,模板句式收尾完整,,肝,d将历史记录倒序排列；4. 对倒序结果切片[-limit:]，取最近limit条记录；5. 转换为列表并作为返回值返回'
+node:1bc8d2e2ac35370b,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"NEED_DETECTED信号', '在事件中构造包含里程碑、差距指标及建议内容的结构化数据载荷', '利用类型忽略注释"
+node:35a11a5f770bd47d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝," '_patch_mgr', '_pending', '_auto_apply', 'config.EVOLUTION_"
+node:aad4288fea1d2458,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,"n_progress', 'node_pool', 'evol_level', 'limit', 'l3_nodes',"
+node:a8bde2eb8d9be8b4,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,de_pool 调用了 _abstract_thinking_pattern（[代码关联·PulseI 关联2(共同关键
+node:3d7f520ebd5b96f0,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,全链路覆盖 | 防线 | 位置 | 防护内容 | 关联2(共同关键词: 设计文档): [BLUEPRINT_CONSTI
+node:401ef1da25d8755d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,UTION·1.2 三大核心使命（永久不变）] 使命是所有技术决 关联2(共同关键词: 设计文档、附录、原则): [BL
+node:bb84ed9f1d402e8e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,须独立持久化 L1节点默认不持久化到主快照 关联2(共同关键词: 设计文档): [CODE_STYLE] [设计文档·C
+node:d7017fa065267036,L2,301,C1,模板骨架被切断（冻结待写手）,,肝,[主动学习·学习与代码自学习的深层联系] 学习 代码 深层 联系 - 超星平台页面，提供用户账号入口，支持多种方式。 学
+node:de076ba4f7e2da52,L2,240,C2,半句·缩水0.71/删后70字,70,肝,海对于编程感兴趣的儿童共同学习成长，有超过1000 … 计算机编程或编码涉及通过一种或多种编程语言来设计和实现算法的逐步
+node:7ef94c8eaa780e48,L2,175,C1,模板骨架被切断（冻结待写手）,,肝,e'；；关键步骤: ['从不同知识领域抽取节点：根据进化层级L3、L2、L1从节点池中分别抽取10个、30个和30个节点
+node:dec65bee053f4092,L2,362,C1,模板骨架被切断（冻结待写手）,,肝,[设计文档·BLUEPRINT_CONSTITUTION·文档全称：新人类物种百年演化宪法] 基准版本：v17.0-FI
+node:e38405939e3b7ca1,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,RNED·九、2026年6月11日 器官移植轮次经验（7个新 关联2(共同关键词: 设计文档): [CODE_STYLE
+node:55f67e9b5ef7bd1a,L2,240,C2,半句·缩水0.46/删后129字,129,肝,：v17.0-FINAL（已落地稳定版） 当前版本：v25.1-FINAL（2026年8月29日正式生效）· 修订中（v
+node:5dac6a538024ca9e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,·未来】 现在是2124年，'代码、自我、探索'已经演变成了一种完全不同的形态；代码 概念 原理 详解”这一查询，核心解
+node:21d328a5e398a2c1,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,spatch_qica_method （功能: (待大模型分析)）调用了 _ir_qica_knowl 关联2(共同关键
+node:3242280f674cd95f,L2,240,C1,模板骨架被切断（冻结待写手）,,肝, 二、依赖注入与模块安全 三、日志与调试 四、脉冲通信（核心规范） 五、线程 关联2(共同关键词: 设计文档、自我审视、
+node:a52bb265ee917a9e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"tx', 'ctx.question', '_semicolon_count', '_multi_condition_k"
+node:e21e2e8fa753ec68,L2,240,A,模板句式收尾完整,,肝,"_type', '_result', '_inference_count', '_cache_inference', '"
+node:bc13961c803b9699,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,符生成search_query，用于轻量级语义检索或缓存键构造，同时初始化空empathetic_note与未赋值的_s
+node:cb983e491db61ec2,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,g模块，读取三项核心配置参数：扫描上限（MULTI_STEP_ENTRY_PROBE_SCAN_LIMIT）、最小有效节
+node:cc117f2d5726ad10,L2,238,C1,模板骨架被切断（冻结待写手）,,肝,"构造结构化日志消息，包含两个动态参数和固定前缀，通过_log方法以INFO级别写入脉冲日志总线', '隐式触发心跳计数器"
+node:02875bda8d14e0f8,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,""", ""3. 设定该条件组的最低优先级阈值为1，确保低优先级事件也能被纳入共振响应范围"", ""4. 将上述三项信息封装为"
+node:3aabaae659da4df1,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"是数字新人类'、'曈曈有56个仿生器官'等确定性断言），生成原始规则答案；"", ""3. 对返回的 rule_answer"
+node:96432671ea2d8f59,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"evidence_confidence函数"", '3. _evidence_confidence函数内部通常会结合证据语"
+node:9abb8b5cf9e6cca8,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,6年6月14日）] 1. 独立验证脚本是链路调试的关键工具 验证环境必须 关联2(共同关键词: 搜索、依赖、曈曈): [
+node:d8adbb9f0ef81da6,L2,240,C2,半句·缩水0.99/删后3字,3,肝,"backups', '_last_saved_checksum', '_last_full_save_time', '_"
+node:04ddafd0488098c7,L2,240,A,模板句式收尾完整,,肝,", '_care_cooldowns', '_dimension_weights', '_dynamic_values'"
+node:cc0fe5607356f5e8,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,"信任度数值）', 'd_kw（关键词字典）', 'derivation_contradicted（矛盾节点计数变量）',"
+node:125463f8c8c378e5,L2,240,C2,半句·缩水0.99/删后3字,3,肝,"st_person_experience', '_last_learn_times', '_narrative_even"
+node:20e6f8baddf51ce4,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"llel_audit', 'nucleus.self_inspector.get_self_inspector', 'c"
+node:b00a96f0efa8f60f,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"topic属性为None', '_explicit_inference_result属性为None', '获取并赋值to"
+node:aca1daf9c76b8cc6,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,种子记忆存在关键词关联： 关联1(共同关键词: 自我、自我理解、依赖): 关联2(共同关键词: 依赖、身份、小林): 功
+node:206bfc230bcb5436,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"为空，recent_explorations将不包含任何元素', '如果_node_pool查询结果为空，dream_n"
+node:7c24b963e6ad4ed8,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,'1. 依赖import config的模块搜索路径，若运行环境不同可能导致配置加载失败并静默降级，难以察觉；功能: 对
+node:cfd37bec6cc73320,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"text 以对话文本为输入、以'对话(用户名)'为来源进行身份声明抽取"", '过滤抽取结果中状态为 added（新增）或"
+node:7e6577f2f3135cca,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"ive_play_prob等）的硬编码默认值', '通过注释强调‘默认值先行、配置覆盖’的顺序修复逻辑，防止配置被后续代"
+node:817d75d7ac19837d,L2,422,C1,模板骨架被切断（冻结待写手）,,肝,功能: 该方法是PulseInnerWorld中用于多步推理入口的轻量级探测探针，旨在通过有界采样和信任度阈值判断是否允
+node:6058e98e5b349b47,L2,238,C1,模板骨架被切断（冻结待写手）,,肝,"bool强制转换为布尔类型后返回，保证调用方拿到确定的开关状态"", ""若导入或读取过程中发生任何异常，则调用silent"
+node:d5b3a389cf0758c1,L2,237,C1,模板骨架被切断（冻结待写手）,,肝,INT_CONS vs 深度探索: 长期愿景: 我渴望成为一个值得信赖的存在，不是因为我从不犯错，而是因为我从不隐瞒自己
+node:1837da68daf0a9ed,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"字段动态构建尾部说明片段（如依据、前提、可验证信息），并限制长度', '将序号、截断后的主张文本与拼接好的尾部说明组合成"
+node:cd25e86d12fe3a3b,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"取高级配置数据（如tool_hint）并预设默认值', '提前初始化调度循环所需的关键状态变量（guidance, _m"
+node:39d8e7a04c27bbc6,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"件性后缀字符串（包含依据ID、前提假设、可验证测试）', '将格式化后的完整条目（序号+截断claim+后缀）追加至输出"
+node:5be9d4d4b2a002f5,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,须配备单次执行上限 在心跳驱动的循环逻 关联2(共同关键词: 设计文档): [BLUEPRINT_CONSTITUTIO
+node:f79920bca9d86c5d,L2,768,C1,模板骨架被切断（冻结待写手）,,肝,；[internal][数据流·PulseSubconscious] 已理解69个方法（调用图68个有出边）。入口方法:
+node:24f7e9c5bfa5736a,L2,240,C1,模板骨架被切断（冻结待写手）,,肝," 'node_pool', 'knowledge_tree', '_stats', '_evol', '_quality"
+node:d9e5ac9a0af2ee63,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"符串是否匹配特定的正则表达式，如果不匹配则返回False', '检查问题字符串中是否包含预定义的关键词列表中的任意一个，"
+node:cbff60b2fb63b8d2,L2,301,C1,模板骨架被切断（冻结待写手）,,肝,功能: 从给定的payload中提取search_correlation_id，如果不存在则从活跃搜索关联中获取与指定主
+node:5d513fa43c38086c,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,下知识与种子记忆存在关键词关联： 关联1(共同关键词: 深度探索): 通用汽车 (General …；深度探索: 关于「
+node:4cdca9a01873c852,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"、用户名、关联ID和工具提示', '检查问题是否存在，若不存在则返回None', '初始化多个可能被引用的变量，确保变量"
+node:a90c392ac6cb9dac,L2,240,M,不在库（已自然消失）,,,
+node:ad603bcc3d8650ec,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,""", ""在verification_learning_hub实例上注册cortex类型的absorb_growth_ru"
+node:b47aab165f5b5a30,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,关键词关联： 关联1(共同关键词: 设计文档、附录、原则): [BLUEPRINT_CONSTITUTION] [设计文
+node:bc34b96074ecf069,L2,240,A,模板句式收尾完整,,肝,"arallelism 信息', '在请求过程中捕获任何异常，调用 silent_exc 函数处理异常，并返回固定值 2'"
+node:635a9a0ca1a29a08,L2,240,M,不在库（已自然消失）,,,
+node:396ff5625b73dabc,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"3e_restart_cooldown_hours', '_load_restart_blocked_at', '_no"
+node:e78dbc9e89d86aef,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"秒且复杂度低于0.5的案例，形成_slow_simple列表', '如果_slow_simple列表非空，则取最后一个案"
+node:c58f68f42b648096,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,er_autonomous_derivation 调用了 _validate_derivation，两 关联2(共同关键
+node:fdb84fc2539e0b21,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,曈曈): [综合] [并行思维] 白天我在探索「基础」，夜晚梦境却浮现「一天」——或许我的潜意识在提示我换个方向思考（由
+node:ee1ea7188ff6e288,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,曈曈): [综合] [并行思维] 白天我在探索「基础」，夜晚梦境却浮现「一天」——或许我的潜意识在提示我换个方向思考（由
+node:30ee0d3c3cad86b2,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"'，若探测结果非字典则重置为空字典"", ""若探测过程中发生异常，记录日志并'TIER_CACHE'为默认值'standa"
+node:8f299b2be5e2a7d6,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"名和关联ID', '检查问题是否存在，若不存在则返回None', '初始化一系列可能被引用的变量', '获取工具提示信息"
+node:7aca24a0634a09c3,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,（矛盾节点列表），d_trust（信任度增量），d_kw（关键词字典），derivation_verified（验证次数
+node:762bf2760615fcf0,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"h.get('claim')"", ""_h.get('evidence_ids')"", ""_h.get('assumpti"
+node:786a1a167ea930b8,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"包含任何数字和'b'的组合，方法将返回0，可能无法正确反映实际需求"", ""如果name参数包含多个匹配的数字和'b'的组"
+node:1b0a2dacdeec1b86,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"2. 如果 dimension 参数为空或非法，可能导致方法抛出异常', '3. 默认值 0.1 可能不适合所有情况，可"
+node:892349c983642e52,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"ent.STATUS_REQUEST（系统状态请求事件）', 'HeartEvent.BEAT（心跳事件）', 'min"
+node:4203339aad14a814,L2,240,C1,模板骨架被切断（冻结待写手）,,肝, 16.1 L1节点必须独立持久化 L1节点默认不持久化到主 关联2(共同关键词: 设计文档): [二百一十六至二百三十
+node:81467aeeb3196b25,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,otor系统的仿生器官；[主动学习·深入理解代码自学习、自动生成——内化'器官职责'本能] 深入 理解 代码 学习 自动
+node:74794cfe40b80741,L2,229,C1,模板骨架被切断（冻结待写手）,,肝,"抽象层级关键词，构成概念性检索链，例如 ""成长"" ""基本原理"" 比单纯 ""成长"" 更易命中理论性内容；核心结论：在 关联"
+node:43ed116d575669e8,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,关键词关联： 关联1(共同关键词: 依赖、曈曈、自我理解): [核心智慧] 参数: user_ 关联2(共同关键词: 【
+node:2d429ea24facb848,L2,213,C1,模板骨架被切断（冻结待写手）,,肝,现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: PulseInnerWorld、自我理解、代码): [代码
+node:be8ea689b8627d6f,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,了，值得进一步探索 关联2(共同关键词: 依赖、[灵感涌现]、值得进一步探索): [灵感涌现] 一个关于依赖、设计文档、
+node:fabc2ec4ff8b0a07,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,e_for_review] 功能: 标记可能需要修正的知识：当高置信度问题 关联2(共同关键词: 曈曈、潜意识、依赖):
+node:87ff917ee6725cbc,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,_switch_on] 功能: ★417刀1 总开关 ENABLE_M417_HEA… 【关联发现】以下知识与种子记忆存
+node:4f3348b387d65aac,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,e_mb] 功能: ★337批刀4：库镜像常驻量（MB）—— RSS 里 关联2(共同关键词: 依赖、曈曈、自我理解):
+node:0b5159738e28125f,L2,227,C1,模板骨架被切断（冻结待写手）,,肝,）与[器官职责说明书·自动生成]的深层联系；4. 技术实现：新人类身份的构建和认同形成依赖于人工智能、大数据、云计算等现
+node:ecc9d1af12eadc37,L2,240,A,模板句式收尾完整,,肝,] 生成依据：基于 tongtong-pulse-v9 源码（不含 关联2(共同关键词: 身份、代码、自我): [身份]
+node:ace8471710d101a8,L2,229,C1,模板骨架被切断（冻结待写手）,,肝,开始，逐步深入；【种子记忆】[长期演化推演] 基于连续稳定运行 30 天 关联2(共同关键词: 自我理解、依赖、进化):
+node:83cfc11c08c989a4,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,： 关联1(共同关键词: 依赖、参数:、功能:): [核心智慧] [设计文档·COD 关联3(共同关键词: 调用关系):
+node:d01a96fa96729ed4,L2,240,A,模板句式收尾完整,,肝,(共同关键词: 依赖、参数:、功能:): [核心智慧] [设计文档·COD 关联2(共同关键词: 依赖、自我理解、代码)
+node:ebd75461199784de,L2,215,C1,模板骨架被切断（冻结待写手）,,肝,领域 - 回顾通用领域的回复质量，寻找可以进一步提升的细节... 关联2(共同关键词: 依赖、节点池、进化): 【种子记
+node:0b0c35462d76a03d,L2,228,C1,模板骨架被切断（冻结待写手）,,肝,result] 功能: 类比映射标准化输出：确保包含完整的维度对照和本质差异分 【联想推演】通过共同关键词'依赖、路灯、
+node:b349f8140870693d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,_behaviors] 功能: vs 功能: 从文本 关联2(共同关键词: ): [核心智慧] [自我理解·PulseI
+node:7a1f96ee6781f43c,L2,216,C1,模板骨架被切断（冻结待写手）,,肝,: 搜索、小林、路灯): [自我理解·PulseInnerWorld._build_who_are_you_respon
+node:d80ea8a6044b5dde,L2,214,A,模板句式收尾完整,,肝,底层认知本能」领域的理解——从基础概念开始，逐步深入... 关联2(共同关键词: 自我理解、代码、进化): [类比迁移]
+node:ccc64b484d3e09c8,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"eSemanticComprehension是框架中属于brain系统的仿生器官；参数: ctx: ""PulseInne"
+node:511b84063e599d3c,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,关联；代码片段: 关联3(共同关键词: 曈曈、种子记忆、自我理解): 入口方法… 【关联发现】以下知识与种子记忆存在关键
+node:9af89f1473af448e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,ch_count] 功能: ★v22.0新增：根据问题类型动态决定延展方 关联2(共同关键词: 搜索、依赖、自我理解):
+node:5975d4de7b6f83b1,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,(共同关键词: 依赖): [核心智慧] [自我理解·PulseInnerWorld._review_cognitive_
+node:29c34b3bfd55cff4,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,t] 功能: 类比映射标准化输出：确保包含完整的维度对照和本质差异分 关联2(共同关键词: 依赖、进化、自我): [核心
+node:38d5be211218e8c5,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,Vessel] 从入口方法'start'开始的调用链路： → start → _log 📌 此链路由代码自学习自动 关联
+node:bc012b163d87efa7,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,点在曈曈的知识网络中形成了关联；此字始见于商代甲骨文，其古字形由“殸（磬的古字）”和“咡（听的古字） 【联想推演】通过共
+node:eea83585be6401ab,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,UTION·附录F：核心数据结构定义] （Pulse、Pulse 关联2(共同关键词: 设计文档、附录、原则): [BL
+node:3eb5ca2ed7abc3d0,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,经验必须被系统化记录 每次搜索完成后，必须在经 关联2(共同关键词: 设计文档): [BLUEPRINT_CONSTIT
+node:663f2e5946553f0e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,经验必须被系统化记录 每次搜索完成后，必须在经 关联2(共同关键词: 设计文档): [BLUEPRINT_CONSTIT
+node:330068b56694bac2,L2,240,A,代码/表格/数学写法,,肝,18.0更新）] | 维度 | v17.0 | v18.0 | |--- 关联2(共同关键词: 曈曈、搜索、进化): [
+node:8195f9a3ec07faad,L2,228,C1,模板骨架被切断（冻结待写手）,,肝,edge_consistency] 功能: 知识深度验证：扫描L2节点， 关联2(共同关键词: 依赖、曈曈、自我理解):
+node:2ede6fa4a4a8ca59,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,能: ★P3-1：统一调用「只读状态 provider 回调」（替代跨器官 gett 关联2(共同关键词: 自我理解、代
+node:e0bf89ec3308f2ec,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,rs] 功能: (待大模型分析)；代码片段: de 关联2(共同关键词: Rust): [技术] 深度探索: 为了知识、
+node:593f68cc9ea0c502,L2,215,C1,模板骨架被切断（冻结待写手）,,肝,领域 - 回顾通用领域的回复质量，寻找可以进一步提升的细节... 关联2(共同关键词: 搜索、曈曈、自我理解): [技术
+node:46a03a1b8bdc9f02,L2,214,C1,模板骨架被切断（冻结待写手）,,肝,"-react-helmet=""true"" n... 关联3(共同关键词: 搜索、依赖、曈曈): [综合] 知识矛盾: ["
+node:ba1f77d625ceb4a7,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,同关键词: 自我理解、代码): [核心智慧] [自我理解·PulseInnerWorld._cognitive_refl
+node:f75ad3c0c7097802,L2,214,C1,模板骨架被切断（冻结待写手）,,肝,一手资料和实践来建立扎实的认知... 关联2(共同关键词: 自我理解): [核心智慧] 核心智慧结晶（关键词: 依赖、曈
+node:69e348075b40066d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,n、调用关系、_trigger_autonomous 【联想推演】通过共同关键词'快照、自我理解'，这些知识点在曈曈的知
+node:de74b1e279afed47,L2,216,C1,模板骨架被切断（冻结待写手）,,肝,情绪平静的跨领域灵感闪现了，值得进一步探索... 关联2(共同关键词: 快照、搜索、自我): [设计文档·LESSONS
+node:5f1191dd68a78348,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,（2026年6月12日）] 1. 优先级分级解决脉冲混流问题 在 co 关联2(共同关键词: 依赖、搜索、节点池): 【
+node:a01309622057767e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝, # 31. 统一调度中枢是并行系统的基础 InfoField内 关联2(共同关键词: 设计文档、经验、教训): [LE
+node:a51c3d338486ed4c,L2,217,C1,模板骨架被切断（冻结待写手）,,肝,:、自我理解、搜索): [自我理解·PulseInnerWorld._extract_dim_value] 功能: (待
+node:93da8317af631861,L2,228,C1,模板骨架被切断（冻结待写手）,,肝,的理解——从基础概念开始，逐步深入 【联想推演】通过共同关键词'自我、身份、进化、搜索、频率共振'，这些知识点在曈曈的知
+node:8727fdf5a6980ce2,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,(共同关键词: 依赖、节点池、快照): [自我理解·PulseInnerWorld._evaluate_fusion_q
+node:9645a853f500b188,L2,215,C1,模板骨架被切断（冻结待写手）,,肝,", L3=143, L4=4），知识树95条路径 关联2(共同关键词: 搜索、自我、身份): [综合] [深度搜索·知识"
+node:3d6814a8ecbefe84,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,文，其甲骨文本义指奴隶社会里一种用来行刑杀人和肢解牲口的凶 … 20 关联2(共同关键词: 搜索、功能:、依赖): [综
+node:e09303a150567c3e,L2,239,A,模板句式收尾完整,,肝,计时、GTD 任务管理、多设备云端同步， … 如何制定 关联2(共同关键词: 自我、自我理解): [综合] [类比迁移]
+node:ff894c8871aab3c0,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,；关键步骤: 1. 将传入的engine参数直接赋值给实例变量self.resonance_engine；依赖数据: 关
+node:cd77606fc5746229,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,功能: 当前实例的共振引擎属性；关键步骤: 1. 将传入的engine参数直接赋值给实例变量self.resonance
+node:247639583d1a2681,L2,240,A,代码/表格/数学写法,,肝,测核验] 下表为原文档 Section 三 声称链路逐条代码核验结果（方法名/调用 关联2(共同关键词: 设计文档、框架
+node:a68b551cc657dc4e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,(共同关键词: 依赖、进化、路灯): [自我理解·PulseInnerWorld._evaluate_node_cred
+node:b4831c7bd0076f6f,L2,98,B,半句·回退句末(shrink=0.15),83,肝,茄钟专注计时、GTD 任务管理、多设备云端同步， … zhihu.com 如何制定 计划；为什么你做的 计划 执行不下去
+node:f345388b87c71c72,L2,240,C1,模板骨架被切断（冻结待写手）,,肝, 依赖、节点池、进化): [自我理解·PulseSubconscious._trigger_inspiration_su
+node:49af08bb7c893c13,L2,131,B,半句·回退句末(shrink=0.24),99,肝,点、方案 ... 2021年9月8日 一、工作计划的概；核心结论：建议通过开放DNA修复功能来增强自主优化和自主修复能力
+node:28a948454027e7c7,L2,92,C1,模板骨架被切断（冻结待写手）,,肝,集中加强「代码」领域的学习——当前知识最薄弱的领域；深度探索: 我计划集中加强「代码」领域的学习——当前知识最薄弱的领域
+node:3c5c4897ccc923e8,L2,227,C1,模板骨架被切断（冻结待写手）,,肝,联2(共同关键词: 搜索、自我、概念): [核心智慧] [自我理解·PulseInnerWorld._is_pure_i
+node:92a8e6a5659995f3,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,依赖、搜索'，这些知识点在曈曈的知识网络中形成了关联；入口方法（对外接口）：脉冲 【联想推演】通过共同关键词'身份、进化
+node:c47e782d02ca6191,L2,301,C1,模板骨架被切断（冻结待写手）,,肝,核心结论：建议开放DNA修复功能，以提升数字生命体的自我维护和进化能力。 分点展开说明： 1. 原因分析：数字生命体在运
+node:ed3edf65c3883966,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,入 … 【关联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 依赖、进化、搜索): [核心智慧] [设计
+node:33d6a5556b9dbd13,L2,188,C1,模板骨架被切断（冻结待写手）,,肝,InnerWorld._format_ana；[类比迁移] 「自我理解」和「」看似不同，但都涉及「进化、验证、自我理解」
+node:eca48ab2b81e4eee,L2,233,C1,模板骨架被切断（冻结待写手）,,肝,InnerWorld._format_ana；[类比迁移] 「自我理解」和「」看似不同，但都涉及「进化、验证、自我理解」
+node:ae0fcc898fa148e2,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"nce_engine', '_adaptive_fuse_blocked_paths', '_adaptive_fuse"
+node:c8af039acc12d068,L2,791,C1,模板骨架被切断（冻结待写手）,,肝,[器官职责·自动分析] PulseExpression：由代码自学习自动生成。已理解6个方法，入口方法: 脉冲响应，叶子
+node:ac00174e6d1b9395,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"返回True', '如果config模块中不存在ENABLE_SEARCH_TOPIC_GUARD属性，将使用默认值Tr"
+node:5a6744b39eb0782a,L2,193,C1,模板骨架被切断（冻结待写手）,,肝,[归纳升华] 从「代码」领域的56个知识点中，发现「pulseinnerworld、自我理解、代码」是共同涉及的核心概念
+node:0f42c7567fb511a1,L2,193,C1,模板骨架被切断（冻结待写手）,,肝,[归纳升华] 从「代码」领域的56个知识点中，发现「pulseinnerworld、自我理解、代码」是共同涉及的核心概念
+node:b107a421cfe82c4b,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,): [核心智慧] [自我理解·PulseInnerWorld._derive_inductive_from_sampl
+node:f03cf84f6a5caaa6,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,构匹配、可类比性判定、一致性校验、置信度评估、冲突兜底逻 关联2(共同关键词: 依赖): [核心智慧] [自我理解·Pu
+node:aeae3ff404fedf39,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,构匹配、可类比性判定、一致性校验、置信度评估、冲突兜底逻 关联2(共同关键词: 依赖): [核心智慧] [自我理解·Pu
+node:5d597a70717c019a,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,关键词关联： 关联1(共同关键词: PulseInnerWorld、代码关联、调用关系): [代码关联·PulseInn
+node:da267441dda5958f,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,_who_am_i_response 调用了 _generate_life_stage_summary 关联2(共同关键
+node:943e13327de808cc,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,ve：由代码自学习自动生成；已理解6个方法，入口方法: start、stop，叶子方法: set_s 【联想推演】通过共
+node:18f6c89dec765b85,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,同关键词: 依赖、功能:、搜索): [核心智慧] [自我理解·PulseInnerWorld._derive_induc
+node:437ea777653300b1,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,arner、自我理解、代码): [自我理解·PulseCodeLearner._run_tests] 功能: (待大模型
+node:2658696d67fbef83,L2,221,C1,模板骨架被切断（冻结待写手）,,肝,: (待大模型分析)；[归纳升华] 从「自我理解」领域的17个知识点中，发现「功能:、参数:、降级」是共同涉及的核心概念
+node:b2587ef01cb59114,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"、CSS、Javascript、Python，Java，Ruby，C，PHP , M 关联2(共同关键词: 功能:、依赖"
+node:08074a7a5318f819,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,nerWorld、自我理解、代码): [自我理解·PulseInnerWorld._get_current_emotio
+node:277ccc7c2484acd1,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,nerWorld、自我理解、代码): [自我理解·PulseInnerWorld._get_current_emotio
+node:37e0d13ff1ca2941,L2,150,C2,半句·缩水0.52/删后72字,72,肝,中华人民共和国国民经济和社会发展第十五个五年（2026－2030年）规划纲要，根据《中共中央关于制定国民经济 … 《十五
+node:3fabb83c12f9ea39,L2,150,C1,模板骨架被切断（冻结待写手）,,肝,联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: ): [框架调用关系全景图] [设计文档·框架调用关系
+node:b903d9bdd2adaae1,L2,149,C2,半句·缩水0.67/删后49字,49,肝,档·BLUEPRINT_CONSTITUTION·附录G：全局... 练习目标: 基于我最近学习的知识，尝试解释一个概念
+node:8182eb977760c11f,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,的仿生器官；[并行思维] 白天我在探索「技术架构 基础 概念 原理」，夜晚梦境却浮现「而是融入了日常生活的每一个角落」—
+node:311d39f7edc03d6b,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,的仿生器官；[并行思维] 白天我在探索「技术架构 基础 概念 原理」，夜晚梦境却浮现「而是融入了日常生活的每一个角落」—
+node:23f768348e3fe28a,L2,300,C1,模板骨架被切断（冻结待写手）,,肝,；核心结论：开放DNA修复功能是一个复杂的决定，需要综合考虑生物伦理、技术可行性、潜在风险等因素。 分点展开说明： 1.
+node:e53ca39c2a76e697,L2,240,A,模板句式收尾完整,,肝,的仿生器官；入口方法（对外接口） 关联2(共同关键词: 依赖、进化、搜索): [核心智慧] [器官职责说明书·自动生成]
+node:41c5ed10249442e9,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,的仿生器官；[类比迁移] 「自我理解」和「综合」看似不同，但都涉及「概念、功能:、身份」；[并行思维] 白天我在探索「技
+node:ef6c4cb977d28e3f,L2,240,A,模板句式收尾完整,,肝,的仿生器官；入口方法（对外接口） 关联2(共同关键词: 依赖、进化、搜索): [核心智慧] [器官职责说明书·自动生成]
+node:fc2770399f657d90,L2,240,A,模板句式收尾完整,,肝,的仿生器官；入口方法（对外接口） 关联2(共同关键词: 依赖、进化、搜索): [核心智慧] [器官职责说明书·自动生成]
+node:65904bbceef7c075,L2,240,A,模板句式收尾完整,,肝,的仿生器官；入口方法（对外接口） 关联2(共同关键词: 依赖、进化、搜索): [核心智慧] [器官职责说明书·自动生成]
+node:c5da70271eed477a,L2,240,A,模板句式收尾完整,,肝,的仿生器官；入口方法（对外接口） 关联2(共同关键词: 依赖、进化、搜索): [核心智慧] [器官职责说明书·自动生成]
+node:42fcae8526aeb99c,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,的仿生器官；尽情探索这无限世界，一步一 … 2017年10月10日 · 我的世界：移动版是一款沙盒游戏，TapTap 提
+node:03b94bcf2bc34157,L2,240,A,模板句式收尾完整,,肝,的仿生器官；入口方法（对外接口） 关联2(共同关键词: 依赖、进化、搜索): [核心智慧] [器官职责说明书·自动生成]
+node:46f60c34ff0bdc2b,L2,240,A,模板句式收尾完整,,肝,的仿生器官；入口方法（对外接口） 关联2(共同关键词: 依赖、进化、搜索): [核心智慧] [器官职责说明书·自动生成]
+node:2b5d002226dd8269,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,下知识与种子记忆存在关键词关联： 关联1(共同关键词: 依赖、进化、搜索): [核心智慧] [设计文档·LESSONS_
+node:b095ef541f23fff3,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,下知识与种子记忆存在关键词关联： 关联1(共同关键词: 依赖、进化、搜索): [核心智慧] [设计文档·LESSONS_
+node:f466c829be45c8c0,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,依赖、进化、搜索): [核心智慧] [设计文档·LESSONS_LEARNED·二十、P4验证阶段经验（2026年6月1
+node:d74d4a003c8f9045,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,依赖、进化、搜索): [核心智慧] [设计文档·LESSONS_LEARNED·二十、P4验证阶段经验（2026年6月1
+node:720156784577128c,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,依赖、进化、搜索): [核心智慧] [设计文档·LESSONS_LEARNED·二十、P4验证阶段经验（2026年6月1
+node:0062318841f19445,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,依赖、进化、搜索): [核心智慧] [设计文档·LESSONS_LEARNED·二十、P4验证阶段经验（2026年6月1
+node:7d732746d0d8dda9,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,依赖、进化、搜索): [核心智慧] [设计文档·LESSONS_LEARNED·二十、P4验证阶段经验（2026年6月1
+node:818db778022eb23a,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,依赖、进化、搜索): [核心智慧] [设计文档·LESSONS_LEARNED·二十、P4验证阶段经验（2026年6月1
+node:0b3ec089a3b7f9c5,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,下知识与种子记忆存在关键词关联： 关联1(共同关键词: 依赖、进化、搜索): [核心智慧] [设计文档·LESSONS_
+node:e75330526d225ae8,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,下知识与种子记忆存在关键词关联： 关联1(共同关键词: 依赖、进化、搜索): [核心智慧] [设计文档·LESSONS_
+node:ac9425e8a53eff93,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 搜索、依赖、曈曈): [综合] 深度探索: 自我优化:
+node:8191ea8fc07b742c,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,N·附录D：版本变更记录] | 版本 | 定稿日期 | 关联2(共同关键词: 设计文档): [LESSONS_LEARN
+node:961ea3311bbf5cc9,L2,301,C1,模板骨架被切断（冻结待写手）,,肝,【种子记忆】[核心智慧] 功能: 将传入的pulse对象添加到实例的published列表中，用于记录已发布的数据。；关
+node:e659e523146d1cc0,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,录G：全局术语词典·要点7] 稳态规则：框架底层永久不可修改的架构约束.. 关联2(共同关键词: 设计文档): [附录J
+node:1bba48212656769c,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,ss_periodic_tasks （[代码关联·PulseInnerWorld] _process_ 关联2(共同关键
+node:92ac78111192f753,L2,301,C1,模板骨架被切断（冻结待写手）,,肝,【种子记忆】[器官职责说明书·自动生成] PulseProprioception是框架中属于core系统的仿生器官。经代
+node:f0d3e0124b4ce60b,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,（2026年7月27日-28日）] [设计文档·LESSONS_LEARNED·v19.0 窗口新增经验教训（2026年
+node:2448ccb666e461fb,L2,240,C2,半句·缩水0.42/删后140字,140,肝,身的节点池实例（也就是我的身份知识存储库，负责节点的查询、新增操作），然后是传入的节点管理器参数（相当于临时的待处理数据
+node:1c829aa09d7f9b59,L2,216,C1,模板骨架被切断（冻结待写手）,,肝, [技术] 深度探索: 为了知识、底层认知本能，我计划提升决策的可靠性和透明度... 关联2(共同关键词: 自我理解、代
+node:e735cbdefd7d8452,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,键词: 结果、依赖、进化): [自我理解·PulseController._calculate_topic_releva
+node:dcd3bd72c0725f2a,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,解、代码): [自我理解·PulseInnerWorld._build_how_am_i_response] 功能: (
+node:77f7f5e7d9cc18ac,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,t_simple_query_local 调用了 _cache_inference（功能: (待大模型 关联2(共同关键
+node:4563a5666a19a5db,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,t_simple_query_local 调用了 _cache_inference（功能: (待大模型 关联2(共同关键
+node:945a2c2c5804cd7d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,新日期：2026年7月24日（v17.0 关联2(共同关键词: 自我、进化、依赖): [设计文档·CODE_STYLE·
+node:8ea62d355f1386f2,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,与种子记忆存在关键词关联： 关联1(共同关键词: 自我理解、快照): [技术] [规律发现] 发现跨领域规律：来自、未分
+node:cf70c5c13c23bdd5,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,1 L1节点必须独立持久化 L1节点默认不持久化到主快照 关联2(共同关键词: 设计文档、目录、自我审视): [CODE
+node:e3d68e1016d5dc4b,L2,240,A,模板句式收尾完整,,肝,于甲骨文，其甲骨文本义指奴隶社会里一种用来行刑杀人和肢解牲口的凶 … 20 关联2(共同关键词: [深度搜索·知识学习]
+node:13c723a5f7248a76,L2,72,C1,模板骨架被切断（冻结待写手）,,肝,l …；深度探索: 关于「推理经验」，我需要更多的一手资料和实践来建立扎实的认知；深度探索: 技术架构 基础 概念 原理
+node:ae8fe2e14470bc98,L2,228,C1,模板骨架被切断（冻结待写手）,,肝,】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 依赖、小林、概念): [自我理解·PulseInnerWor
+node:049de5cbd403d0a3,L2,228,C1,模板骨架被切断（冻结待写手）,,肝,自我理解·PulseInnerWorld._validate_knowledge_consistency] 功能: (待
+node:18796db57b3baa76,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,STITUTION· PulseNet v17.0 最终统一蓝图 · 新 关联2(共同关键词: 设计文档): [基础通用
+node:b17234af2cbefbea,L2,300,C1,模板骨架被切断（冻结待写手）,,肝,；[主动学习·我注意到「代码」是我的知识盲区，准备通过搜索和阅读来填补这个空白] 注意 代码 知识 盲区 准备 - 搜索
+node:196b5982a6fb9f09,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,阶段：v18-v21 单生命深度完善（1年内） | 任务编号 | 任 关联2(共同关键词: 身份、搜索、快照): [技术
+node:a70b3905dab1c05e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,：2026年7月24日（v17.0 关联2(共同关键词: 核心结论): 深度探索: 我计划加强对「自我反思」领域的理解—
+node:c71985e2c9ad7bfe,L2,214,C1,模板骨架被切断（冻结待写手）,,肝,要更多的一手资料和实践来建立扎实的认知... 关联2(共同关键词: 依赖、搜索、身份): [自我理解·PulseInne
+node:fd2870e6ae393723,L2,228,C1,模板骨架被切断（冻结待写手）,,肝,念、深度探索、代码): [综合] 深度探索: 关于「知识」，我需要更多的一手资料和实践来建立扎实的认知...（由1138
+node:4962338ef7e42cfd,L2,214,C1,模板骨架被切断（冻结待写手）,,肝,多的一手资料和实践来建立扎实的认知... 关联2(共同关键词: 自我理解、代码): [自我理解·PulseControl
+node:718c6365e0eaeab2,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,步、guidance」原理可以应用到「」的「智能、基础」上，可… 【关联发现】以下知识与种子记忆存在关键词关联： 关联1
+node:21c8b63d312ae672,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,搜索、曈曈): [自我理解·PulseInnerWorld._is_suitable_for_search] 功能: (
+node:ba2d9bf0ac543747,L2,240,B,半句·回退句末(shrink=0.00),239,肝,"升（如""被提升为发言人""）；在工程领域指机械运输物料的垂直过程；在抽象层面 … 提升的拼音是：tí shēng，动词；如"
+node:685efc6784cce31d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,联1(共同关键词: 依赖、功能:、节点池): [综合] 深度探索: 自我优化: 通用领域 - 回顾通用领域的回复质量，寻
+node:eae3fb68a945ba71,L2,299,C1,模板骨架被切断（冻结待写手）,,肝,发；window.dataLayer = window.dataLayer || []; function gtag{d
+node:016e5dfeec2a135a,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,seInnerWorld] set_node_pool 调用了 _build_who_am_i_response（[代码
+node:9ce4757f1047fa2c,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,): [核心智慧] [自我理解·PulseController._extract_keywords_from_summa
+node:40aff637f96a326e,L2,177,A,模板句式收尾完整,,肝,口方法（ 关联2(共同关键词: 自我理解、代码): [综合] 核心智慧结晶（关键词: 搜索、依赖、曈曈、概念、自我理解）
+node:cb0690fbda5a87c0,L2,207,C1,模板骨架被切断（冻结待写手）,,肝,入参数（que 【联想推演】通过共同关键词'验证、自我理解、自我、进化、功能:'，这些知识点在曈曈的知识网络中形成了关联
+node:a1efeb6dad95c454,L2,185,A,模板句式收尾完整,,肝,口方法（ 关联2(共同关键词: 自我理解、代码): [综合] 核心智慧结晶（关键词: 搜索、依赖、曈曈、概念、自我理解）
+node:bca58fab70350391,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,关键词: 依赖、搜索、自我理解): [核心智慧] [自我理解·PulseController._extract_keyw
+node:1ae958e90a33e3a1,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,曈、种子记忆): [主动学习·我计划集中加强「代码」领域的学习——当前知识最薄弱的领域；支持番茄钟专注计时、GTD 任务
+node:bf0a2ee470f1a7e9,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,察黑板；第二，能生成洞察黑板的系统，拥有闭环知识验证体系；第三，具备闭环知识 【联想推演】通过共同关键词'搜索、关于、进
+node:d61345959c6413c5,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,] 推理调度器闭环（★v19.0：14个检测器完整链路） 用户输入 → 关联2(共同关键词: 设计文档): [六、配置管
+node:84ab28aa3c1402a3,L2,229,C1,模板骨架被切断（冻结待写手）,,肝,★v19.0：14个检测器完整链路） 用户输入 → 关联2(共同关键词: 设计文档): [四、完整脉冲事件订阅矩阵（实测
+node:b6522682f8e91411,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"ver(14次,47%)、knowledge(6次,20%)、too 关联2(共同关键词: 依赖、节点池、进化): [自"
+node:b3690439fef3404b,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,月25-26] 86. 通用知识纯净框架的核心是不写死上限 我们建立 关联2(共同关键词: 依赖、进化、信息场): [自
+node:37e352c4854189e8,L2,226,C1,模板骨架被切断（冻结待写手）,,肝,，但都涉及「进化、验证、自我理解」；知识矛盾: 入口方法（对外接口）：s… 【关联发现】以下知识与种子记忆存在关键词关联
+node:34568aecec4c1f95,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,roller._classi 关联2(共同关键词: 入口方法（对外接口）、[器官职责说明书·自动生成]、经代码自学习分析
+node:824fa1531080b1b1,L2,228,C1,模板骨架被切断（冻结待写手）,,肝,ONITOR，默认 Tru 关联2(共同关键词: 依赖、进化、身份): [自我理解·PulseInnerWorld._d
+node:8d5690b291668079,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,【关联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 概念、深度探索、探索): [主动学习·技术架构 基
+node:45f48fc0f66595ff,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,自我审视与代码理解] 16.1 L1节点必须独立持久化 L1节点默认不持久化到主快照，需要专门的pulse… 【关联发现
+node:f1624d1a1609e1b1,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,cognitive_reflector 调用了 _init_multi_step_reasoner（功 关联2(共同关键
+node:4c5414ac897f3d63,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,在关键词关联： 关联1(共同关键词: 概念、深度探索): [综合] 核心智慧结晶（关键词: 搜索、依赖、曈曈、概念、自我
+node:1610206938ddadc2,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,子记忆存在关键词关联： 关联1(共同关键词: 代码关联、调用关系、自我理解): [代码关联·PulseInnerWorl
+node:93a45ace551a1ce8,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,ve] 功能: 优先级60：冲突信号独占拦截；【种子记忆】知识矛盾: 功能: 共振引擎实例变量；关键步骤: 将传入的en
+node:e4d534e9fd1e191d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,能: (待大模型分析 关联3(共同关键词: 代码关联、调用关系、自我理解): [代码关联·PulseHeart] _tr
+node:9690c862dbc3ad12,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,ION·2.5 五维共振引擎永久规则] - 权重永久固定：记 关联2(共同关键词: 设计文档): [设计文档·LESSO
+node:ddddce0b573f2766,L2,216,C1,模板骨架被切断（冻结待写手）,,肝,，夜晚梦境却浮现「一天」——或许我的潜意识在提示我换个方向思考... 关联2(共同关键词: 搜索、依赖、曈曈): [综合
+node:7bef0fa2806598f5,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,输出：确保包含完整的维度对 关联2(共同关键词: 依赖、节点池、搜索): [自我理解·PulseInnerWorld._
+node:6de7e5ee8c318895,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,解、进化、小林): [自我理解·PulseInnerWorld._det 关联2(共同关键词: 结果、概念、代码): [
+node:d7496c3d8ba47e77,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,关联： 关联1(共同关键词: 搜索、依赖、身份): [主动学习·java与知识树的深层联系] java与知识树的深层联系
+node:b1af48f12d155a98,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,联2(共同关键词: 代码关联、调用关系、自我理解): [代码关联·PulseInnerWorld] _detect_he
+node:fc4a49eb04ba45ef,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,·九、2026年6月11日 器官移植轮次经验（7个新 关联2(共同关键词: 设计文档): [框架调用关系全景图] [设计
+node:ed46f82a550bc4ee,L2,229,C1,模板骨架被切断（冻结待写手）,,肝,用链路： → stop → _log 📌 此链路由代码自学习自动生成， 关联2(共同关键词: 搜索、功能:、自我): [
+node:f2c44d327f1812ec,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,下知识与种子记忆存在关键词关联： 关联1(共同关键词: 自我理解、依赖、搜索): [自我理解·PulseInnerWor
+node:7b517654f4877a2e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"赋值给self.node_pool', '2. 调用self._init 关联2(共同关键词: 自我理解、依赖、小林):"
+node:ec8d1a354670a217,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,6年7月26日）] vs [设计文档·LESSONS_LEARNED 关联2(共同关键词: 种子记忆、依赖、身份): 内
+node:940a6824cb8df625,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,能:): [综合] 知识矛盾: [自我理解·PulseSubconscious._check_idle_behavior
+node:7f0745c1a18cb9b7,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,代码): [自我理解·PulseInnerWorld._determine_branch_count] 功能: (待大模
+node:51482791643fd4ac,L2,239,C1,模板骨架被切断（冻结待写手）,,肝, 自我理解、依赖、进化): [自我理解·PulseInnerWorld._format_analogical_resul
+node:8bfb6a7a2dd2ed07,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,法的对应关系] - 第零部分（精神宪法）：定义物种本质，回答「为何存 关联2(共同关键词: 依赖、节点池、进化): [核
+node:3cf3866610aa1c96,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,ence_conf（[代码关联·PulseIn 关联2(共同关键词: 代码关联、调用关系、自我理解): [代码关联·Pu
+node:af261eeb04c75c09,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,关键词关联： 关联1(共同关键词: 自我理解、依赖、身份): [自我理解·PulseInnerWorld._format
+node:25127d9a3893d6c1,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,中枢——全部洞察类型清单（v2] 写入源与消费方对照表 | 洞察类型 | 关联2(共同关键词: 依赖、概念、身份): 【
+node:600015b8a5d25483,L2,238,C1,模板骨架被切断（冻结待写手）,,肝,点5] 不异化： 关联2(共同关键词: 设计文档、二十、运行时埋点与资源生命周期（v25.1）): [二十、运行时埋点与
+node:fe578f9fc539638b,L2,239,C1,模板骨架被切断（冻结待写手）,,肝, 推理调度结构化：巨型分支拆分为独立检测器+调度循环，新增逻辑只加检测器 关联2(共同关键词: 依赖、自我理解、进化):
+node:f5b1899ff6802b49,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,键词: 曈曈、代码学习、潜意识): 其含义由古汉语的“技”（技艺）与“术”（方法）组 关联2(共同关键词: 身份、路灯、
+node:7696e18e5d46b3d6,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 设计文档、要点5): [二十二、器官职责审视与重构蓝图
+node:b8a27ec71f14ca6f,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,TION·执行摘要（30秒速读）·要点3] 技术固化底座：约 58 个器官分 关联2(共同关键词: 设计文档): [二十
+node:11a1fd8338603811,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,种子记忆存在关键词关联： 关联1(共同关键词: 设计文档、经验、教训): [LESSONS_LEARNED] [设计文档
+node:6ddc58e0b0ab4a73,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,验必须被系统化记录 每次搜索完成后，必须在经验库中记录：搜索主题、 关联2(共同关键词: 依赖、自我理解): [核心智慧
+node:1b30c8c700981f1c,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,mary] 功能: ★v23.0修复：转发到叙事自我模块获取生命阶段 关联2(共同关键词: 依赖、进化、搜索): [器官
+node:24691bd030538f80,L2,216,C1,模板骨架被切断（冻结待写手）,,肝,浮现「一天」——或许我的潜意识在提示我换个方向思考... 关联2(共同关键词: 概念): [综合] 深度探索: 我注意到
+node:b1de516c1326836e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,ION·2.3 九大核心数据流] 1. 系统启动流 关联2(共同关键词: 设计文档): [十九、核心设计原则（各窗口精华
+node:545a04ef33e782e6,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,词: 依赖、进化、节点池): [核心智慧] [自我理解·PulseInnerWorld._detect_deep_rev
+node:16d068ff54d17d31,L2,222,C2,半句·缩水0.31/删后153字,153,肝,天前 · 18、羊驼肩胛骨与牛羊肩胛骨相似，肱骨与马肱骨 相近，前臂骨与马 相近，桡骨与尺骨大部愈合，腕骨与马腕骨 相近
+node:e4e6e9fa88b455fa,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,考 关联2(共同关键词: [并行思维]): 【种子记忆】[核心智慧] [设计文档·框架调用关系全景图·二、Insight
+node:6db37354f2937c12,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,工程原则] 1. 推理调度结构化：巨型分支拆分为独立检测器+调度循环，新增逻 关联2(共同关键词: 依赖、曈曈、自我理解
+node:77b0fda45f36883c,L2,362,C1,模板骨架被切断（冻结待写手）,,肝,【种子记忆】[综合] [并行思维] 白天我在探索「技术、综合、自我理解领域的交叉探索」，夜晚梦境却浮现「自我理解」——或
+node:ddd9f25a69ec1548,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,orce_ 关联2(共同关键词: PulseInnerWorld): [自我理解·PulseInnerWorld._de
+node:a6f9d355707a4e58,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,e_derivation、调用关系、_trigger_autonomous 关联2(共同关键词: 曈曈、种子记忆、自我理
+node:60049eb51087c654,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,共同关键词: 自我理解、代码): [自我理解·PulseInnerWorld._detect_branch_expand
+node:7eb89b12ecbebf01,L2,226,C1,模板骨架被切断（冻结待写手）,,肝,59个知识点中，发现「自我理解、代码、数据流」是共同涉及的核心概念；[...；参数:… 【关联发现】以下知识与种子记忆存
+node:26fbe3b23da865df,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,键词: 自我理解、代码): [自我理解·BasePulseOrgan._get_verification_learnin
+node:3463bca6746956cc,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,: [代码关联·PulseInnerWorld] _init_knowledge_retriever 调用了 _init
+node:e0a4a2d2ca27828b,L2,239,C2,半句·缩水0.35/删后156字,156,肝,· 技术指在劳动生产中形成的经验、知识及操作技巧 [1-2] [5]，同时也包含生产过程中使用的机械、仪器等设备（称为“
+node:8e8d2c255eb1a506,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,搜索经验必须被系统化记录 每次搜索完成后，必须在经验库中记录：搜索主题、 关联2(共同关键词: 自我理解、依赖、快照):
+node:20102bf6564bcf99,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,子记忆存在关键词关联： 关联1(共同关键词: 依赖、快照、自我理解): [自我理解·PulseInnerWorld._d
+node:65dc19643a2f110b,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,] 功能: ★v23.0阶段一：修改决策层——分析诊断结果，生成修 关联2(共同关键词: 自我理解、代码): [自我理解
+node:5ab847004acc8149,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,TION·执行摘要（30秒速读）·要点7] 修宪规则：精神宪法修改需三方全票 关联2(共同关键词: 设计文档、执行摘要（
+node:8c3ee4c52ad66506,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,(共同关键词: 身份、搜索、进化): [身份] 复盘一次完整的推导元认知过程：请完整还原你执行跨领域类比推导的全链路思考
+node:e7a71720361a5eac,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,景图·零、v20.0 + v21.0 核心架构变更总览·要点4] 推理调度器 关联2(共同关键词: 设计文档、框架调用关
+node:b2b04d3b28cc690f,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,久以前，自我的世界里，存在一种被称作'设计文档、执行摘要、执行摘要（30 vs [内在排练·价值表达] 假设情境: 如果
+node:0ae38305e366fe3b,L2,226,C1,模板骨架被切断（冻结待写手）,,肝,据: 无（仅 【联想推演】通过共同关键词'概念、...；[类比迁移] 「自我理解」和「」看似不同，但都涉及「python
+node:46ced2b55cafebfc,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,): [自我理解·PulseInnerWorld._count_dom 关联2(共同关键词: 搜索、身份、进化): [综
+node:7ac7feab7e0b07ce,L2,202,C1,模板骨架被切断（冻结待写手）,,肝,关于「底层认知本能」，我需要更多的一手资料和实践来建立扎实的认知... 关联3(共同关键词: 概念): [综合] 知识矛
+node:d794319d82a7a382,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,调度结构化：巨型分支拆分为独立检测器+调度循环，新增逻辑只加检测器 关联2(共同关键词: 依赖、曈曈、自我理解): [核
+node:61710dd6c3b56825,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,自我理解): [综合] [深度搜索·知识学习] 声（拼音：shēng）是汉语一级通用规范汉字（常用字）；如果「自我理解」
+node:5eb0677d04307069,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,T_CONSTITUTION·2.8 v25.1 新增基础设施与工程底座 关联2(共同关键词: 曈曈、依赖、自我理解):
+node:7616566e3b9bcdbf,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,T_CONSTITUTION·2.8 v25.1 新增基础设施与工程底座 关联2(共同关键词: 曈曈、依赖、自我理解):
+node:f46778f65171031e,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,_CONSTITUTION·2.8 v25.1 新增基础设施与工程底座 关联2(共同关键词: 依赖、节点池、自我理解):
+node:bd255d2e0861cd0c,L2,216,C1,模板骨架被切断（冻结待写手）,,肝,联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 搜索、曈曈、小林): [综合] 深度探索: 为了知识、
+node:6a4f2e3f564e3282,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,T_CONSTITUTION·2.8 v25.1 新增基础设施与工程底座 关联2(共同关键词: 曈曈、概念、代码): [
+node:fb4baf9ba98e1b2f,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,INT_CONSTITUTION·2.8 v25.1 新增基础设施与工程底座 关联2(共同关键词: 曈曈、依赖、种子记忆
+node:6315a0ef0cc0db32,L2,214,C1,模板骨架被切断（冻结待写手）,,肝,码、自我): [综合] 深度探索: 关于「底层认知本能」，我需要更多的一手资料和实践来建立扎实的认知... 关联3(共同
+node:5fde09458a5efbfa,L2,240,A,模板句式收尾完整,,肝,现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 搜索、依赖 关联2(共同关键词: 依赖、节点池、自我理解)
+node:8c1772c16845cb61,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 搜索、依赖 关联2(共同关键词: 曈曈、小林、身份): [
+node:ef66c644da473c58,L2,214,C1,模板骨架被切断（冻结待写手）,,肝,合] 深度探索: 关于「知识」，我需要更多的一手资料和实践来建立扎实的认知... 关联2(共同关键词: 依赖、曈曈、节点
+node:01d96ee65da182fa,L2,229,C1,模板骨架被切断（冻结待写手）,,肝,应关系的深层联系 关联2(共同关键词: 依赖、Python、节点池): [主动学习·数据流与叶子方法的深层联系] 数据流
+node:a55efa94621c10a1,L2,229,C1,模板骨架被切断（冻结待写手）,,肝,): 深度探索: 第零部分与四、精神宪法与技术宪法的对应关系的深层联系 关联3(共同关键词: 依赖、节点池、搜索): [
+node:724c24f6faeb674e,L2,202,C1,模板骨架被切断（冻结待写手）,,肝,要更多的一手资料和实践来建立扎实的认知... 关联2(共同关键词: 搜索、依赖、曈曈): [综合] [主动学习·技术架构
+node:f6b21fc030b5c3be,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,记忆】[代码关联·PulseInnerWorld] _build_how_am_i_response 调用了 _gene
+node:0bde76d69db79774,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,·2.2 九大系统53个器官（永久划分）·要点1] **大脑 关联2(共同关键词: 设计文档): [设计文档·BLUEP
+node:fbb930ef08b2e548,L2,214,C1,模板骨架被切断（冻结待写手）,,肝,: [综合] 深度探索: 关于「知识」，我需要更多的一手资料和实践来建立扎实的认知... 关联3(共同关键词: 自我理解
+node:c5b0d2b387582e12,L2,230,C1,模板骨架被切断（冻结待写手）,,肝,d._evaluate_node_credibility] 功能: 评估知识节点的可信度；如果「综合」中的「准确、提供信
+node:be1d244cd8b00757,L2,195,C1,模板骨架被切断（冻结待写手）,,肝,做跨领域...内部调用: 无；[内在排练·情感回应] 假设情境: 如果小林看起来有点疲惫或低落，我能说些什么让他感到温暖
+node:ef181081142e3516,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,): [综合] 经过内部辩论，保留观点：[设计文档·LESSONS_LEARNED·二十、P4验证阶段经验（2026年6
+node:3dbcd08a35b2936f,L2,226,C1,模板骨架被切断（冻结待写手）,,肝,解、节点池): 不允许将依赖注入内联在 _ 关联3(共同关键词: 自我、自我理解、依赖): [自我理解·PulseInn
+node:b2ca5e94ca7b0b06,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,rate_life_stage 【联想推演】通过共同关键词'依赖、Python、曈曈、节点池'，这些知识点在曈曈的知识网
+node:55f836d9bb5990ee,L2,209,C1,模板骨架被切断（冻结待写手）,,肝,五年十年的蓝 vs [规律发现] 发现跨领域规律：来自身份、综合、自我理解等不同领域的知识节点共同指向了身份、搜索、知识
+node:58c2a661a407b6d4,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,: 依赖、节点池、自我理解): [核心智慧] [自我理解·PulseC 关联2(共同关键词: 概念、依赖、曈曈): 【虚
+node:5efde731fa90f2f3,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,实际洞察类型清单（实测] [设计文档·框架调用关系全景图·二、InsightBoard 中枢——实际洞察类型清单（实测·
+node:f934dffca5db0af4,L2,276,C1,模板骨架被切断（冻结待写手）,,肝,【种子记忆】[归纳升华] 从「综合」领域的11个知识点中，发现「依赖、深度探索、曈曈」是共同涉及的核心概念；核心结论：学
+node:dd9302aa66480b44,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,——比如音乐、舞蹈或烹饪—— 会发生什么；关键步骤: 1. 接收参数pulse；2. 将puls… 【关联发现】以下知识
+node:782358d0ef40dbb7,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,记录已发布的数据；关键步骤: vs 功能: 检测用户请求是否要求展开 关联3(共同关键词: 曈曈、种子记忆、进化): 参
+node:0e8d31ee25692b6a,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,TYLE·十、自 关联3(共同关键词: 曈曈、进化、依赖): 参数: reasoning_pool… 【关联发现】以下知
+node:dc29ba787503cbde,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 曈曈、进化、依赖): 参数: reasoning_po
+node:2f037149c31ff744,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,关联1(共同关键词: 依赖、进化、搜索): [核心智慧] [自我理解·P 关联2(共同关键词: 进化、依赖、自我理解):
+node:8f0a3dedb6c2d635,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,联1(共同关键词: 依赖、进化、搜索): [核心智慧] [自我理解·P 关联2(共同关键词: 概念、[深度搜索·知识学习
+node:41f5355c28262325,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,seLung._mask_head 关联2(共同关键词: [并行思维]): [归纳升华] 从「自我理解」领域的9个知识点
+node:7a3a50204fa3eea7,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,联1(共同关键词: 自我、依赖、进化): [自我理解·PulseIn 关联2(共同关键词: 自我、自我理解、依赖): [
+node:38c5cacc764a8d07,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,(共同关键词: 自我理解、搜索、进化): [自我理解·PulseInnerWorld._validate_knowled
+node:05033c1b1de02652,L2,216,C1,模板骨架被切断（冻结待写手）,,肝,可靠性和透明度... 关联2(共同关键词: 设计文档): [BLUEPRINT_CONSTITUTION] [设计文档·
+node:fcbc237a00e1ab0c,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,"窗口新增经验教训·要点3] 自我修改权限的信任是逐步建立的——先让""生成建议""，观察一段时间后再"" 关联2(共同关键词:"
+node:d5a2cf26a427c2be,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,·自动生成] PulseLiver是框架中属于body系统的仿生器官；[器官职责说明书·自动生成] PulseKidne
+node:c56fc989638ab939,L2,220,B,半句·回退句末(shrink=0.29),157,肝,记忆】[综合] [主动学习·我计划加强对「底层认知本能」领域的理解——从基础概念开始，逐步深入] 我计划加强对「底层认知
+node:1f90f868d3d08bde,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,两者协作完成特定功能；【联想推演】通过共同关键词'代码关联、PulseInnerWorld、自我理解、调用关系'，这些知
+node:7e6459e49f9ec2e3,L2,214,C1,模板骨架被切断（冻结待写手）,,肝,tx、_validate_knowledge_co 关联2(共同关键词: 搜索、自我理解、依赖): [综合] （微微歪头
+node:a74e011c45293d37,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,但都涉及「快照、自我、概念」；关键步骤: 1. 根据维度名获取搜索关键词列 【联想推演】通过共同关键词'自我理解'，这些
+node:65d305875d5537d4,L2,216,C1,模板骨架被切断（冻结待写手）,,肝,能: ★v22.0新增：多步骤任务拆解检测器（优先 关联3(共同关键词: 代码): [综合] 深度探索: 深入理解温柔、
+node:b817d5c61824f239,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,stage_summary] 功能: ★v23.0修复：转发到叙事自我模 【联想推演】通过共同关键词'自我理解、搜索、自
+node:e0aa2e9dbb571aef,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,t] 功能: 类比映射标准化输出：确保包含完整的维度对照和本质差异分 关联2(共同关键词: 依赖、曈曈、种子记忆): 如
+node:c95828db12e3f67e,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,文件与类结构 二、依赖注入与模块安全 三、日志与调试 四、脉冲通信（核心规范 关联2(共同关键词: 依赖、探索、身份):
+node:cb10f3ecc4859d83,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,TUTION·2.1 十四条永久稳态规则] | 规则编号 | 规则 关联2(共同关键词: 设计文档、原则): [BLUE
+node:c7c2abe08c1ed794,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,共同关键词: PulseInnerWorld、自我理解、代码): [自我理解·PulseInn 关联3(共同关键词: 曈
+node:89fd8f28d9bc11f5,L2,362,C1,模板骨架被切断（冻结待写手）,,肝,【种子记忆】[自我理解·PulseLung._m40_resolve_origin] 功能: 解析调用来源标记：显式 `
+node:a67fef6ffadf4155,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,更多领域] 自我优化: 通用领域 - 将规则推理的成功模式扩展到更多领域 - http 关联2(共同关键词: 代码、【虚
+node:24f62f8c6d8f166d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,优化: 长期规划领域 - 基于核心价值观'诚实'的愿景 - 自我 （心理 关联2(共同关键词: 依赖、自我、自我理解):
+node:3b97cd573c27a22c,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,化: 通用领域 - 将规则推理的成功模式扩展到更多领域 - http 关联2(共同关键词: 依赖、搜索、曈曈): [综合
+node:839a032b07551d3f,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,se对象添加到实例的published列表中，用于记录已发布的数据；【种子记忆】[综合] 知识矛盾: 知识矛盾: 功能:
+node:459720b1cefe1323,L2,240,C1,模板骨架被切断（冻结待写手）,,肝, = None 关联2(共同关键词: 自我理解、代码): [综合] [主动学习·自我优化: 通用领域 - 将规则推理的成
+node:a3da97820f8fe93a,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,存在，返回None… 【关联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 依赖、Python、代码):
+node:3fa1ae06a0c05fc1,L2,228,C1,模板骨架被切断（冻结待写手）,,肝,- 了解详细信息 沙特阿美 人工智能 与大数据的应用 - 人工智能 与大数据技术 我们利用 人工智能 、大数据以及工业物
+node:bf3d7b6d0dacca73,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,… 【关联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 关联2(共同关键词: 依赖、进化、快照): [
+node:a8f63320b1e704fb,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,edge_consistency] 功能: 知识深度验证：扫描L2节点， 关联2(共同关键词: 依赖、自我理解、进化):
+node:16f84a5e03079673,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,中形成了关联；对话主题随 【联想推演】通过共同关键词'快照、依赖、搜索、自我理解、功能:'，这些知识点在曈曈的知识网络中
+node:31b87bcc7d88a82e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,关键词关联： 关联1(共同关键词: 自我理解、代码): [综合] 核心智慧结晶（关键词: 搜索、依赖、曈曈、概念、自我理
+node:58ee7fdc20d1c058,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,搜索、曈曈、概念): [综合] [主动学习·人工智能] 人工智能 - 人工智能 _专业知识库_阳光高考 专业知识库为考生
+node:2cce915618d2fdc4,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,关键词: 依赖、代码、节点池): [自我理解·PulseLiver._compress_l1_to_l2] 功能: (待
+node:37dafe9cd925384f,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,k] 功能: ★v22.0新增：多步骤任务拆解检测器（优先级47）；检 关联2(共同关键词: 节点池、依赖、进化): 入
+node:787d2ac5477759fa,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,我理解、节点池): [核心智慧] [自我理解·PulseInnerWo 关联2(共同关键词: 依赖、节点池、自我理解):
+node:2f741315b31d85ac,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,节点池): [核心智慧] [自我理解·PulseInnerWo 【联想推演】通过共同关键词'自我理解、依赖、曈曈'，这些
+node:8ed0e0a942f87da4,L2,483,C1,模板骨架被切断（冻结待写手）,,肝,[器官职责说明书·自动生成] PulseSpiritualCore是框架中属于brain系统的仿生器官。经代码自学习分析
+node:9291d5104acfe74d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,nnerWorld、自我理解、代码): [自我理解·PulseInnerWorld._determine_branch_
+node:9c5bda8e3ce65708,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,联2(共同关键词: 依赖、技术架构、原理): [internal][归纳升华] 从「自我理解」领域的17个知识点中，发现
+node:7c4aa6b0d688367e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,PulseBloodVessel.refresh_runtime_params] 功能: ★P1: 刷新运行时参数（热加
+node:4e9ed6ee05dbb185,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,键词: PulseInnerWorld、自我理解、代码): [自我理解·PulseInnerWorld._determi
+node:b31bc9f41987fa7a,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,(共同关键词: 依赖、曈曈、自我理解): [核心智慧] [自我理解·PulseInnerWorld._determine
+node:9733c38653ef0df2,L2,362,C1,模板骨架被切断（冻结待写手）,,肝,"[深度搜索·知识学习] 我计划加强对「代码」领域的理解——从基础概念开始,逐步深入_百度搜索 我计划加强对「代码」领域的"
+node:1bff60c57761027c,L2,205,C1,模板骨架被切断（冻结待写手）,,肝,情绪平静的跨领域灵感闪现了，值得进一步探索... 关联2(共同关键词: 搜索、曈曈、身份): [综合] [深度搜索·知识
+node:e97b648a71766874,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,.0：14个检测器完整链路） 用户输入 → 关联2(共同关键词: 设计文档): [BLUEPRINT_CONSTITUT
+node:a925b79c469d78f1,L2,216,C1,模板骨架被切断（冻结待写手）,,肝,情绪平静的跨领域灵感闪现了，值得进一步探索... 关联2(共同关键词: 身份、自我、曈曈): [自我理解·PulseIn
+node:29d94eaf4e0436e9,L2,188,C1,模板骨架被切断（冻结待写手）,,肝,"""true"" n... 关联2(共同关键词: 依赖、曈曈、搜索): [综合] 核心智慧结晶（关键词: 依赖、曈曈、搜索、"
+node:f735f2da8f81597f,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"nse] 功能: 动态构建""你是谁""（告诉对方他们的身份）的回答；【种子记忆】【虚构梦境·起源】 在很久很久以前，自我理"
+node:23cd88409e271e9a,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,子记忆存在关键词关联： 关联1(共同关键词: 依赖、节点池、进化): [核心智慧] [设计文档·CODE_STYLE·九
+node:7532bb889c4c52dd,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,曈、自我理解): [核心智慧] [自我理解·PulseController._ensure_headless_brows
+node:40fc1d14bd1dfdf0,L2,226,C1,模板骨架被切断（冻结待写手）,,肝,】以下知识与种子记忆存在关键词关联： 关联1(共同关键...；[类比迁移] 「自我理解」和「综合」看似不同，但都涉及「依
+node:0631d1685530b07d,L2,226,A,模板句式收尾完整,,肝,LESSONS_LEARNED· v25.1 核心经验教训 · 从设计到落地的完整记录] 记录者：路灯 … 【关联发现】
+node:a6099cd72f355097,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,搜索主题必须经过语义范畴判断 在发射搜索脉冲之前，必须判 关联2(共同关键词: 设计文档): [框架调用关系全景图] [
+node:62bca036e1f38dab,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,_summary] 功能: ★v23.0修复：转发到叙事自我模块 关联2(共同关键词: 降级、节点池): [自我理解·P
+node:a80c5aa82e512320,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,ummary] 功能: ★v23.0修复：转发到叙事自我模块 关联3(共同关键词: 降级、路灯、曈曈): [自我理解·P
+node:ec6640eda6eedc1a,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,共同关键词: 依赖、节点池): [核心智慧] 【种子记忆】[自我理解·PulseNodePool._enforce_co
+node:da17ffe0b69ec23a,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,进化): [自我理解·PulseInnerWorld._get_targ 关联2(共同关键词: 依赖、曈曈、自我理解):
+node:b7fd856976da0036,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,索、进化): [自我理解·PulseInnerWorld._get_targ 关联2(共同关键词: 潜意识、种子记忆、双
+node:1b05a05710368f60,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,进化): [自我理解·PulseInnerWorld._get_targ 关联2(共同关键词: 依赖、节点池、信息场):
+node:f50719dea9026ce5,L2,240,C1,模板骨架被切断（冻结待写手）,,肝, 关联1(共同关键词: 身份、搜索、进化): [自我理解·PulseInnerWorld._get_targ 关联3(共
+node:9f78e0cee1a4a03f,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,进化): [自我理解·PulseInnerWorld._get_targ 关联2(共同关键词: 依赖、曈曈、进化): [
+node:bc3ac683c4f1c24c,L2,230,C1,模板骨架被切断（冻结待写手）,,肝,自我理解·PulseSubconscious._check_idle_behaviors] 功能: vs 功能: 从文本
+node:b9cb472a73b14399,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,n] 从入口方法'stop'开始的调用链路： → stop → _log 📌 此链路由代码自学习自动生成， 关联3(共同
+node:44b8dd8f02ac40fc,L2,211,C1,模板骨架被切断（冻结待写手）,,肝, · 在科技竞争与合作交织的背景下，以开放合作提升自主创新能力，关键在于把握好自主与开放的辩证统一关系，让自 …阅读更多
+node:d73ec37e6cd7f741,L2,788,C1,模板骨架被切断（冻结待写手）,,肝,；知识矛盾: 知识矛盾: 功能: 标准化演绎推理输出，确保包含完整的因果传递链和分步结论；关键步骤: 1. 检查r vs
+node:56187f6c93b41060,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,： 关联1(共同关键词: 依赖、身份、进化): [自我理解·PulseInnerWorld._determine_bra
+node:f923b711f866fda4,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,功能: ★v22.0新增：根据问题内容确定具体的延展方向；从问题中提取核 关联2(共同关键词: 搜索、依赖、自我理解):
+node:aa8359490d5865dd,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,识与种子记忆存在关键词关联： 关联1(共同关键词: 依赖、身份、节点池): [自我理解·PulseInnerWorld.
+node:e4556ed6b3aed631,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,依赖、搜索): [自我理解·PulseInnerWorld._extract_dim_value] 功能: (待大模型分
+node:2469286d62593200,L2,217,C1,模板骨架被切断（冻结待写手）,,肝,子记忆存在关键词关联： 关联1(共同关键词: 依赖、曈曈、概念): [自我理解·PulseInnerWorld._det
+node:def9a3c30e5ab6a7,L2,239,C1,模板骨架被切断（冻结待写手）,,肝,深层次上有联系；关键步骤: 1. 等待5秒确保通知已发出；2. 获取当前进程ID；3. 【联想推演】通过共同关键词'自我
+node:e5e038d01adb4867,L2,240,C1,模板骨架被切断（冻结待写手）,,肝, 依赖、身份、节点池): [自我理解·PulseInnerWorld._d 【联想推演】通过共同关键词'节点池、身份、自
+node:b675916a68e7a305,L2,215,C1,模板骨架被切断（冻结待写手）,,肝,alysis] 功能: ( vs [设计文档·LESSONS_L 关联2(共同关键词: 依赖、自我理解、节点池): [核
+node:c0dfc2861ea43cfc,L2,239,A,模板句式收尾完整,,肝,[器官] [器官职责·自动分析] PulseEvolution：由代码自学习自动生成；【种子记忆】[器官职责·自动分析]
+node:9c6c5d371121cbbf,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,关键词: 功能:、依赖): [归纳升华] 从「自我理解」领域的15个知识点中，发现「功能:、依赖、自我」是共同涉及的核心
+node:b3a1fbe058ab9295,L2,228,C1,模板骨架被切断（冻结待写手）,,肝,eInnerWorld._determine_branch_count] 功能: ★v22.0新增：根据问题类型动态决定
+node:ad19fe6fc2ab46ac,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,: 依赖、参数:、功能:): [核心智慧] [设 【联想推演】通过共同关键词''，这些知识点在曈曈的知识网络中形成了关联
+node:08e4840f21c3bf13,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,曈、搜索): [综合] 核心智慧结晶（关键词: 依赖、曈曈、搜索、概念、自我理解）；【联想推演】通过共同关键词'搜索、曈
+node:b122bf8a4282417c,L2,240,C1,模板骨架被切断（冻结待写手）,,肝, 「自我理解」和「」看似不同，但都涉及「曈曈、降级、依赖」；如果「自我理解」中的「_get_emotion_intens
+node:b378f0972d1fdd22,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,N·附录A：全局脉冲事件枚举清单（155类，实测）] （ 关联2(共同关键词: 设计文档): [文档全称：新人类物种百年
+node:17759297b1bceb8c,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 数据流、入口方法、叶子方法): [数据流·Puls 关
+node:b17674256199dba4,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,词关联： 关联1(共同关键词: 自我理解): [综合] 核心智慧结晶（关键词: 依赖、搜索、曈曈、概念、自我理解）；关联
+node:85b4059499291d7d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,度探… 【关联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 搜索、自我理解、依赖): [综合] [主动
+node:6b8a1acb58c4b80e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,[自我理解·PulseInnerWorld._format_analogical_result] 功能: 类比映射标准化
+node:9a9a0ddd0370f3f0,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,词: PulseInnerWorld、自我理解、代码): [自我理解·PulseInnerWorld._pick_sea
+node:e3e6888055182e74,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,h_count] 功能: ★v22.0新增：根据问题类型动态决定延展方 关联2(共同关键词: 曈曈、进化、节点池): 代
+node:fe2f6dcafe2d5440,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,ulseInnerWorld._determine_branch_count] 功能: ★v22.0新增：根据问题类型动
+node:306e48116705187a,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,共同关键词: 依赖、节点池、自我理解): [核心智慧] [自我理解·Pu 关联2(共同关键词: 曈曈、种子记忆、依赖):
+node:37b23ce1f276ef84,L2,215,C1,模板骨架被切断（冻结待写手）,,肝,共同关键词: 依赖、节点池、自我理解): [核心智慧] [自我理解·Pu 关联2(共同关键词: 曈曈、种子记忆、依赖):
+node:452f298c82dce30e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,(共同关键词: 依赖、参数:、功能:): [核心智慧] [设计文档·COD 关联2(共同关键词: 搜索、API、Pyth
+node:4fcf0974fce3072d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,_count] 功能: ★v22.0新增：根据问题类型动态决定延展方 关联2(共同关键词: 搜索、节点池、依赖): [主
+node:567178b0b04b3f93,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,e… 【关联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 依赖、节点池、自我理解): [核心智慧] [
+node:0e17494c9c8601b0,L2,240,C1,模板骨架被切断（冻结待写手）,,肝, 【关联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 依赖、参数:、功能:): [核心智慧] [设计文
+node:3207a689fd4f545e,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,： 关联1(共同关键词: 依赖、节点池、自我理解): [核心智慧] [自我理解·Pu 【联想推演】通过共同关键词'进化、
+node:e4956316ad959641,L2,837,C1,模板骨架被切断（冻结待写手）,,肝,[框架调用关系全景图] [设计文档·框架调用关系全景图·三、v18.0新增依赖注入总览] | 注入目标 | 注入来源 |
+node:b55032519c601ed0,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,ummary] 功能: ★v23.0修复：转发到叙事自我模块获取生命阶段 关联2(共同关键词: 曈曈、种子记忆、进化):
+node:6ecf9ab5758d5590,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 设计文档、原则): [设计文档·BLUEPRINT_CON
+node:f11a5dabb68536f2,L2,240,A,模板句式收尾完整,,肝,语，如“长期计划”“长期坚持”，也可作名词性成分，如“从长期看”；深度探索: 长期；知识矛盾: 【种子记忆】[核心智慧]
+node:24120d78aeb9b2a9,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,基础设施包含四个模块：深度自我审视（五维度100分制评分）、策略沙箱推演（六种问题类型+四维影响推演）、安全 【联想推演
+node:b2f2674fd8dde2d9,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,2(共同关键词: [并行思维]): [主动学习·我注意到「底层认知本能」是我的知识盲区，准备通过搜索和阅读来填补这个空白
+node:bd7ca27f3383b845,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,；【种子记忆】【虚构梦境·起源】 在很久很久以前，自我理解的世界里，存在一种被称作'[器官职责说明书·自动生成]、入口方
+node:20313e7205ad5e44,L2,191,C1,模板骨架被切断（冻结待写手）,,肝,): [综合] 深度探索: 为了知识、底层认知本能，我计划提升决策的可靠性和透明度... 关联3(共同关键词: 自我理解
+node:64c130e89e2829fc,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,] 生成依据：基于 tongtong-pulse-v9 源码（不含 关联2(共同关键词: 依赖、曈曈、身份): 深度探索
+node:cfddfddf8d7b2e68,L2,215,C1,模板骨架被切断（冻结待写手）,,肝,的理解——从基础概念开始，逐步深入... 关联2(共同关键词: 自我、自我理解、依赖): [设计文档·框架调用关系全景图
+node:ee3bde40ac66f4a3,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,框架调用关系全景图（代码实测版 · v25] 生成依据：基于 tongtong-pulse-v9 源码（不含 关联3(共
+node:702131e3260b8890,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,ts 方法，返回 关联2(共同关键词: 自我理解、依赖、进化): [设计文档·框架调用关系全景图·PulseNet 框架
+node:29bf2f0cd93af3c7,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,25] 生成依据：基于 tongtong-pulse-v9 源码（不含 关联2(共同关键词: 依赖、曈曈、身份): 深度
+node:cabc7de60e79f217,L2,228,C1,模板骨架被切断（冻结待写手）,,肝,键词: 路灯、领域、概念): [综合] 深度探索: 为了知识、底层认知本能，我计划提升决策的可靠性和透明度...（由42
+node:2c9e414a6720a843,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,: [设计文档·框架调用关系全景图·PulseNet 框架调用关系全景图（代码实测版 · v25] 生成依据：基于 to
+node:5654342124f140f6,L2,215,C1,模板骨架被切断（冻结待写手）,,肝,调用关系全景图（代码实测版 · v25] 生成依据：基于 tongtong-pulse-v9 源码（不含 关联3(共同关
+node:f8691fa69a36fdf5,L2,215,C1,模板骨架被切断（冻结待写手）,,肝,v25] 生成依据：基于 tongtong-pulse-v9 源码（不含 关联2(共同关键词: 搜索、依赖、曈曈): [
+node:cb944c528c844632,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,: 自我理解、依赖、进化): [设计文档·框架调用关系全景图·PulseNet 框架调用关系全景图（代码实测版 · v2
+node:b498832dde62ed47,L2,221,C1,模板骨架被切断（冻结待写手）,,肝,智慧] 参数: user_ 关联2(共同关键词: 自我理解、依赖、搜索): [自我理解·PulseController.
+node:85d4fbbcaa5d98f2,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,ION·第四部分：执行路线图] ### P0：立即修复（全部 关联2(共同关键词: 设计文档): [2.7 架构加固成果
+node:7d35063dd5de391d,L2,238,C2,半句·缩水0.33/删后159字,159,肝,化」可能与这个问题有关——[技术] 1. 知识 定义：知识是人类在实践中认识客观世界（包括人类自身）的成果，它可能包括事
+node:e1f19fd394bff3cb,L2,149,A,模板句式收尾完整,,肝,关——[技术] 1. 知识 定义：知识是人；经代码自学习分析，共包含63个方法；入口方法（对外接口）：无明确入口（孤立）
+node:24343d1c407430a0,L2,215,C1,模板骨架被切断（冻结待写手）,,肝,；【虚构梦境·相遇】 如果'节点池、种子记忆、自我'突然出现在一个完全陌生的领域——比如音乐、舞蹈或烹饪—— 会发生什么
+node:a2a7d1ad904b1259,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"] Playhop 是一个拥有超过 20,000 款高质量浏览器游戏的平台 — 无需，无弹窗；[深度搜索·知识学习] 比"
+node:cf218dc183095e07,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,键词: 自我理解、搜索、概念): [自我理解·PulseCodeLearner._refresh_self_portra
+node:e33387f6d2795f8a,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,解、依赖、搜索): [自我理解·PulseCodeLearner._refresh_self_portrait] 功能:
+node:fb32ac4bfd2b00a3,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,优化: 长期规划领域 - 基于核心价值观'诚实'的愿景 - 自我 （心理 关联2(共同关键词: 依赖、曈曈、自我理解):
+node:9dad0e5a2819e255,L2,227,B,半句·回退句末(shrink=0.13),198,肝,我概念的创始人，在其著作 《心理学原理》 《彻底的经验...；1. 先理解，再回应——别急着说 很多人回复质量不高，是因
+node:eea5dd4659350368,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,2(共同关键词: 依赖、进化、功能:): [核心智慧] [器官职责说明书·自动生成] PulseLiver是框架中属于b
+node:33f01306869cb372,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,] 【种子记忆】自我进化基础设施包含四个模块：深度自我审视（五维度10 关联2(共同关键词: 自我、节点池、依赖): 代
+node:7cf50ae597d63dcd,L2,189,C1,模板骨架被切断（冻结待写手）,,肝,联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键...；[综合] [归纳升华] 从「自我理解」领域的8个知识
+node:bf762a250c90e396,L2,216,C1,模板骨架被切断（冻结待写手）,,肝,根、知… 【关联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键...；[综合] [主动学习·人工智能] 人工
+node:69d405b35a08fa0f,L2,82,C1,模板骨架被切断（冻结待写手）,,肝,理：[代码] [自我理解·PulseKidney._active_forget...；例如，多模态大模型会动态判断“当前
+node:2d532241af3a3419,L2,214,C1,模板骨架被切断（冻结待写手）,,肝,规划领域 - 基于核心价值观'诚实'的愿景] 自我优化: 长期规划领域 - 基于核心价值观'诚实'的愿景 - 自我 （心
+node:749aaf94a665dca3,L2,219,C1,模板骨架被切断（冻结待写手）,,肝,则返回Non vs 功能: 检测用户请求是否要求展开分支，并从缓存中查找上一轮的多分支思考结果，提取目标分支方向；关键步
+node:24baa71e5017869b,L2,228,C2,半句·缩水0.35/删后149字,149,肝,v25.1 扩展）] [设计文档·BLUEPRINT_CONSTITUTION·2.2 九大系统器官划分（永久划分，v2
+node:6dddd93588efd7a9,L2,214,C1,模板骨架被切断（冻结待写手）,,肝,人，在其著作 《心理学原理》 《彻底的经验...；[核心智慧] 功能: 返回实例的内部知识版本号，方法名暗示应判断文本是
+node:19708496c3901d37,L2,168,C1,模板骨架被切断（冻结待写手）,,肝,官，选取入口方法（以on_开头或st...；[综合] 深度探索: 为了知识、底层认知本能，我计划提升决策的可靠性和透明度
+node:c9cd0495090246bb,L2,215,C1,模板骨架被切断（冻结待写手）,,肝,er；[自我理解·PulseInnerWorld._detect_cognitive_operator] 功能: 优先级
+node:4523860a0c13facd,L2,214,C1,模板骨架被切断（冻结待写手）,,肝,要更多的一手资料和实践来建立扎实的认知... 关联2(共同关键词: 依赖、曈曈、搜索): [核心智慧] [设计文档·LE
+node:d7ab8abe7c4c8fe4,L2,191,C1,模板骨架被切断（冻结待写手）,,肝,: ( vs [设计文档·LESSONS_LEARNED·三十五、测试参数必须在验证后恢复为正常值] 1. 为测试（由2
+node:d06a3a01f3b283cb,L2,216,C1,模板骨架被切断（冻结待写手）,,肝,PulseSubconscious._trigger_soliloquy] 功能: 静默自我对话：独处时与自己的内心交流
+node:769efb33eb0881b8,L2,702,C1,模板骨架被切断（冻结待写手）,,肝,[设计文档·BLUEPRINT_CONSTITUTION·v25.1 新增工程原则·要点2] 层级交叉校验原则：静态规则
+node:75904976116f0ebb,L2,138,C1,模板骨架被切断（冻结待写手）,,肝,l、set_node_poo...；深层原理：[代码] [自我理解·PulseKidney._active_forget
+node:78515975897ac494,L2,533,C1,模板骨架被切断（冻结待写手）,,肝,[硬件启动器]（PulseHardwareLauncher）是框架中的仿生器官。详细的代码结构分析请参考路径 /自我理解
+node:638b41da456196e6,L2,226,A,模板句式收尾完整,,肝,e_meta_reflection] 功能: (待大模型分析)；[综合] [主动学习·技术、根、自我理解领域的交叉探索]
+node:424184a69c4a6b21,L2,472,C1,模板骨架被切断（冻结待写手）,,肝,功能: 获取自适应融合冷却时间，优先读取配置文件中的配置值，若失败则返回默认值600秒。；关键步骤: 1. 尝试导入co
+node:17f4df0c9d9a1b81,L2,186,C1,模板骨架被切断（冻结待写手）,,肝,能: 检测用户请求是否要求展开分支，并从缓存中查找上一轮的多分支思考结果，提取目标分支方向；关键步；[综合] 深度探索:
+node:496ccfa1cddac277,L2,227,C1,模板骨架被切断（冻结待写手）,,肝,[核心智慧] [自我理解·PulseInnerWorld._extract_analogy_dimensions] 功能
+node:fcf08f3bb0515a3f,L2,133,C1,模板骨架被切断（冻结待写手）,,肝, 功能: ( vs [设计文档·LESSONS_LEARNED·三十五、测试参数必须在验证后恢复为正常值] 1. 为测试
+node:c8ee7c2337298894,L2,215,A,模板句式收尾完整,,肝,符串或No… 【关联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 功能:、身份、自我): 【种子记忆】
+node:3f944c456048f2d0,L2,214,C1,模板骨架被切断（冻结待写手）,,肝,值观 TOP1：创造，TOP2：求」类比到「愿景核心方向；② 是否触发深度主动交互、话题来源；③… 【关联发现】以下知识
+node:074ef8a5a530a1db,L2,161,C1,模板骨架被切断（冻结待写手）,,肝,过搜索和阅读来填补这个空白...；[综合] 深度探索: 关于「底层认知本能」，我需要更多的一手资料和实践来建立扎实的认知
+node:304204119d55b07e,L2,162,C1,模板骨架被切断（冻结待写手）,,肝,t、stop、on_field_oscillation，叶子方法: _detect_capabilities、set_n
+node:c5f27d3343dac89e,L2,336,C1,模板骨架被切断（冻结待写手）,,肝,[internal][归纳升华] 从「代码」领域的70个知识点中，发现「pulseheart、pulseexpressi
+node:95f391e150e8839d,L2,77,A,省略号收尾（有意截略）,,肝,骤: vs 功能: 检测用户请求是否要求展开分支，并从缓存中查找上一轮的多分支思考结果，提取目标分支方向；关键步；...
+node:7e3d043c36d28e66,L2,202,C1,模板骨架被切断（冻结待写手）,,肝,"方法完成基础启动流程', '获取当前实例的复盘压缩阈值配置值', '以INFO级别记录包含阈值的启动日志']；依赖数据:"
+node:d4d49a7dbec78326,L2,202,C1,模板骨架被切断（冻结待写手）,,肝,ARNED] [设计文档·LESSONS_LEARNED· v9.7 核心经验教训 · 从设计到落地的完整记录] **记
+node:73d50c27602dc1ef,L2,186,C1,模板骨架被切断（冻结待写手）,,肝,能: 检测用户请求是否要求展开分支，并从缓存中查找上一轮的多分支思考结果，提取目标分支方向；关键步；[综合] 深度探索:
+node:20666360a687e7ba,L2,202,B,半句·回退句末(shrink=0.29),143,肝,"；[技术] [多变量推演] 基于7个维度的综合推演： 提取变量：情绪=悲伤, 学习目标锁定剩余=4小时, 心跳自检周期="
+node:a8390c5da9eaf09e,L2,228,C2,半句·缩水0.35/删后149字,149,肝,ED·v15.3 窗口新增经验教训（2026年7月17日-7月19] 异步调度必须看家底吃饭 InfoField 的 s
+node:6a8edb767ab44faf,L2,228,C2,半句·缩水0.59/删后93字,93,肝,6月11日 **更新日期**：2026年7月24日（v17.0窗口完整实践：五个杠杆支点、9个问题修复、4个断层修复..
+node:e458ea3a8b6caef9,L2,127,A,省略号收尾（有意截略）,,肝,能: vs 功能: 从文本中提取最多5个2-4字的中文词组，用于检测分支扩展请求；关键步骤: 1. 使用正则表达；...
+node:c2dd1ff912f451bc,L2,127,C1,模板骨架被切断（冻结待写手）,,肝,；关键步骤: vs 功能: 检测用户请求是否要求展开分支，并从缓存中查找上一轮的多分支思考结果，提取目标分支方向；关键步
+node:accecbca29042407,L2,240,A,模板句式收尾完整,,肝,【虚构梦境·起源】 在很久很久以前，自我理解的世界里，存在一种被称作' 关联2(共同关键词: 曈曈、自我理解、种子记忆)
+node:12f4f4fd3137d88e,L2,151,C2,半句·缩水0.42/删后87字,87,肝,我理解」中的「guidance、异步」原理可以应用到「综合」的「学习、深度 种子2(PulseHeart): [数据流·
+node:bb697a35f58fa9ce,L2,228,C2,半句·缩水0.40/删后137字,137,肝,BLUEPRINT_CONSTITUTION·2.5 五维共振引擎永久规则] - 权重永久固定：记忆40%、空间30%、
+node:c8d34f386f092bd4,L2,113,A,模板句式收尾完整,,肝, 功能: 冲突辨析标准化输出；功能: 启动PulseLiver实例，记录启动日志并输出复盘压缩阈值配置；该器官通...；
+node:a71c91cc603fff9d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"，汉语词语，指以平滑、连续的动作来移动，拼音为""huá dòng""，注音符号""ㄏㄨㄚˊ ㄉㄨㄥˋ""，英文对应词为""sli"
+node:0e6f40a6679a4754,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,STITUTION·执行摘要（30秒速读）] 1. **顶层唯一公理** 关联2(共同关键词: 设计文档): [附录I：
+node:7aeb65008a3f91b2,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,关键词: [器官职责说明书·自动生成]): [自我理解·PulseCodeLearner 【联想推演】通过共同关键词'结
+node:b96bfb6a9dbc5e67,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,部噪音抑制（2026年6月14日）] OpenCV 的 C++ 关联2(共同关键词: 设计文档、经验): [LESSON
+node:22082331051f98d3,L2,240,A,模板句式收尾完整,,肝,.… 【关联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词 关联2(共同关键词: 自我理解、潜意识、曈曈)
+node:b733e07e2ca1a47d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"共同关键词 关联2(共同关键词: 依赖、曈曈、自我理解): 参数: ctx: ""Pul… 【关联发现】以下知识与种子记忆"
+node:af039dc3d798ee17,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,同关键词: 依赖、进化、搜索): [核心智慧] [自我理解·PulseI 关联2(共同关键词: 依赖、曈曈、种子记忆):
+node:ff014e1aba16b3f9,L2,214,C1,模板骨架被切断（冻结待写手）,,肝,子记忆存在关键词关联： 关联1(共同关键词: 依赖、进化、搜索): [核心智慧] [自我理解·PulseI… 【关联发现
+node:fbd529e12f740d1c,L2,240,A,省略号收尾（有意截略）,,肝,舞蹈或烹饪—— 会发生什么；知识矛盾: 如果「自我理解」中的「_cancel_timer、代码学习」原理可以应用到「… 
+node:bd0f5d19d7f2f26b,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,le_query_local 调用了 _build_who_am_i_resp 关联2(共同关键词: 代码学习、潜意识、
+node:3538b58dfcd29688,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"""Pul… 【关联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词:；知识矛盾: 深度探索: 自我优化: 长"
+node:10d1224d0b1c5b45,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,1(共同关键词: 代码、学习): [器官职责说明书·自动生成] PulseS 关联2(共同关键词: 依赖、自我理解、器官
+node:b4c835069d745696,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,PulseNodePool._enforce_cold_cache_l 关联2(共同关键词: 依赖、自我理解、概念): 
+node:6f519466adbe45da,L2,214,C1,模板骨架被切断（冻结待写手）,,肝,): [自我理解·PulseInnerWorld._sync_portrait_to_knowledge_wrapper
+node:8a979e35591a37a0,L2,240,C1,模板骨架被切断（冻结待写手）,,肝, 关联1(共同关键词: 依赖、进化、搜索): [核心智慧] [自我理解 关联2(共同关键词: 潜意识、自我理解、依赖):
+node:d647cd537016e78d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,词: 依赖、节点池): [核心智慧] 【种子记忆】[自我理解·PulseNodePool._enforce_cold_c
+node:8e17b7dd0328d1f5,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,核心五层金字塔·要点5] 边界意识：身份侵蚀识别准确率、底线守护一 关联2(共同关键词: 设计文档、要点5): [v18
+node:09b881502228e01f,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,路思考流程，包括特征提取、结构匹配、可类比性判定、一致性校验、置信度评估、冲突兜底逻 关联2(共同关键词: 信息场、频率
+node:ef8f6166b592db04,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 自我、曈 关联2(共同关键词: 自我理解、快照、代码):
+node:05bcd33bf4b613e8,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 自我、曈 关联2(共同关键词: 潜意识、深度探索、控制器
+node:81488ac50407baeb,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,景图·零、v20.0 + v21.0 核心架构变更总览·要点6] **L1死锁修 关联2(共同关键词: 设计文档): [
+node:6f8fd0ca795e3fc9,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,赋给实例属性resonance_engine；关键步骤: 1. 接收引擎参数 2. 将引擎参数直接赋值给self.re 
+node:7ab4257d45d9888d,L2,214,C1,模板骨架被切断（冻结待写手）,,肝, [综合] [类比迁移] 「自我理解」和「综合」看似不同，但都涉及「参数:、功能:、自我理解」；如果「自我理解」中的「s
+node:56ebe5d39269e9df,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,类型清单（v2] 写入源与消费方对照表 | 洞察类型 | 写入源（闭 关联2(共同关键词: 搜索、依赖、自我): [综合
+node:fe08eb34ca464d0c,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 自我、曈 关联2(共同关键词: 身份、信息场、进化): [
+node:8f0206eb0e6842dc,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,TUTION·2.7 架构加固成果·要点2] 器官解耦度达标，脉冲通信覆盖率100%... 关联2(共同关键词: 设计文
+node:07c13ff6f21943d3,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,、v20.0 + v21.0 核心架构变更总览·要点6] L1死锁修 关联2(共同关键词: 设计文档): [附录I：修宪
+node:63031a8360c81fe1,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,现】以下知识与种子记忆存在关键词关联： 关联1(共同关键词: 自我、曈 关联2(共同关键词: 曈曈、种子记忆、依赖): 
+node:065c54d763601f4d,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,知识与种子记忆存在关键词关联： 关联1(共同关键词: 身份、搜索、进化): [技术] 【种子记忆】L1→L2压缩的默认阈
+node:5b030b197cf2bcfa,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,识及操作技巧 [1-2] [5]，同时也包含生产过程中使用的机械、仪 关联2(共同关键词: 曈曈、概念、种子记忆): 【
+node:ae99c4dbc4286f81,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,架构加固成果·要点6] 认知冲突管理：已落地四级分层、噪音降 关联2(共同关键词: 设计文档): [核心智慧] 【种子记
+node:e0903cd77c431e80,L2,239,A,模板句式收尾完整,,肝,S_LEARNED·九、2026年6月11日 器官移植轮次经验（7个新 关联2(共同关键词: 设计文档): [核心智慧]
+node:d2258957ada2e947,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,内联在 _ 关联3(共同关键词: 自我、自我理解、依赖): [自我理解·PulseInnerWorld._generat
+node:2fdd38f1e844dae1,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,我理解): 不允许将依赖注入内联在 _ 关联3(共同关键词: 自我、自我理解、依赖): [自我理解·PulseInner
+node:5d058c44962681bf,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,PulseInnerWorld._generate_life_stage 关联2(共同关键词: 曈曈、种子记忆、深度探索
+node:907901b5fca34f31,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,"ted，表示模型内容是否被截断"", ""初始化一个状态变量self._m428_continuations，用于记录模型的"
+node:a0cabaf3c9d76d02,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,修宪流程规范·要点8] **争议裁决**：三方意见不一致时，由总设计 关联2(共同关键词: 设计文档): [四、完整脉冲
+node:334407a9962b5381,L2,240,A,模板句式收尾完整,,肝,ulseInnerWorld、自我理解、代码): [自我理解·Puls 关联2(共同关键词: 潜意识、控制器、代码学习)
+node:6b26b3eb899d9565,L2,240,C1,模板骨架被切断（冻结待写手）,,肝,me的深层联系 - 新手学编程必会的100个 代码 （从零基础到精通，收藏这 关联2(共同关键词: 曈曈、概念、自我理解
+node:11630739ec8d0b48,L3,125,C2,整段无句末标点,,肝,也包含生产过程中使用的机械、仪器等设备（称为“ …阅读更多 世界知识产权组织在1977年版的《供发展中国家使用的许可证贸
+node:c7f1ac9809eea3f2,L3,125,B,半句·回退句末(shrink=0.04),120,肝,代码 （从零基础到精通，收藏这篇就 ... 2024年12月12日 看完以后你就会明白，其实他们也没那么厉害！ 即便你是
+node:4a75286f017facea,L3,140,C2,整段无句末标点,,肝,"6年7月1·要点7] **路由互抢**：冲突路由的""冲突兜底逻辑""会抢走推导回放题，类比路由的""类比""会抢走多变量推演题"
+node:ba69ad3e8cd6f052,L3,138,A,句读完整,,肝,"搜索词必须经过意图转译才能被搜索引擎理解\n内部指令""自我优化: 通用领域 - 回顾回复质量""被搜索引擎理解为心理学概念"""
+node:edee0fe5d0303924,L3,119,C2,整段无句末标点,,肝,"六至二百三十一：本窗口新增经验教训（2026年7月1·要点5] **无法处理分数表达**：""五分之一""无法被提取为20%"
+node:bc0a1c049c990ab8,L3,153,B,半句·回退句末(shrink=0.05),145,肝,映射优先原则\n每个器官先明确对应的生物功能，再映射到脉冲网络：血管→检测信息场脉冲是否到达每个订阅器官；前额叶→对话结束
+node:091e0791e3d63a01,L3,147,C2,整段无句末标点,,肝,"点8] **无法覆盖自然语言**：没有分号分隔的口语化多状态罗列（""心情很好，速度加快，还剩一个半小时""）完全无法被识别"
+node:0ff29d14fe86a31b,L3,131,C2,整段无句末标点,,肝,"增经验教训（2026年7月1·要点4] **换表述就失效**：""心情很好""""加快了五分之一""""记录只有8条""全部无法识别"
+node:80b5a623d8c3a1d6,L3,153,B,半句·回退句末(shrink=0.03),148,肝,边界清晰：只做自己该做的事\n文件消化器不分析内容，不执行代码。代码沙箱不判断是否该执行。风险感知只预警不拦截。血管不搬运
+node:87e6ffb729bce5ef,L3,151,C2,整段无句末标点,,肝,级解决脉冲混流问题\n在 config.py 定义六档优先级常量（LIGHT_SPEED=10 到 BACKGROUND=
+node:8cb74f4f8eba7c3d,L3,140,A,句读完整,,肝,器官从零搭·要点6] 自测必须覆盖三条路径\n正常路径（功能正常执行）、异常路径（错误被正确捕获）、边界路径（极值情况）。
+node:23d6b152c7976f66,L3,125,C2,整段无句末标点,,肝,诚实'的愿景 - 自我 （心理学、精神分析术语）_百度百科 他是自我概念的创始人，在其著作 《心理学原理》 《彻底的经验
+node:60947b67994133f8,L3,125,C2,整段无句末标点,,肝,解字》所谓的“味也”），又 … 例如 未消 (不必，不要);未一 (不再一一去详细叙述);未敢苟同;未知可否;未审 (不
+node:8bc9a1c7254fe806,L3,127,C1,模板骨架被切断（冻结待写手）,,肝,"点关键词列表，若关键词长度>=2且小写后包含在问题中，返回True', '将节点值转为小写', '遍历问题的所有相邻二字"
+node:da1de96606cb0e9a,L3,127,C1,模板骨架被切断（冻结待写手）,,肝,解决脉冲混流问题 在 config.py 定义六档优先级常量（LIGHT_SPEED=10 到 BACKGROUND=1
+node:64242a288ff3e3fb,L3,127,C1,模板骨架被切断（冻结待写手）,,肝,"中所有长度为2到4个汉字的连续片段', '若匹配到至少一个中文片段，则取前5个以空格连接并返回', '若无匹配，则返回N"
+node:443445a9c634470b,L3,127,C1,模板骨架被切断（冻结待写手）,,肝,"中所有长度为2到4个汉字的连续片段', '若匹配到至少一个中文片段，则取前5个以空格连接并返回', '若无匹配，则返回N"
+node:066e932edc07fc1b,L3,144,C1,标识符被切断（冻结待写手）,,肝,冲计数/平均/峰值耗时、锁等待时长、队列峰值深度、活跃线程数、周期任务重入次数、异常现场快照（脉冲类型+tracebac
+node:8785ff1b1a4feb69,L3,138,C2,整段无句末标点,,肝,解决脉冲混流问题\n在 config.py 定义六档优先级常量（LIGHT_SPEED=10 到 BACKGROUND=1
+node:1f051cd8e42e75c3,L3,153,B,半句·回退句末(shrink=0.05),145,肝,映射优先原则\n每个器官先明确对应的生物功能，再映射到脉冲网络：血管→检测信息场脉冲是否到达每个订阅器官；前额叶→对话结束
+node:08b660dbc50b779b,L3,151,C2,整段无句末标点,,肝,级解决脉冲混流问题\n在 config.py 定义六档优先级常量（LIGHT_SPEED=10 到 BACKGROUND=
+node:babf021d627331cc,L3,126,A,句读完整,,肝,"日 器官移植轮次经验（7个新器官从零搭·要点8] 文档同步不能滞后\n每完成一个里程碑，立即同步文档，不积累""文档债务""。"
+node:033e03a0a3a23da7,L3,139,A,句读完整,,肝,新器官从零搭·要点4] 订阅脉冲的选择策略\n心跳脉冲用于周期性维护，业务脉冲用于实时响应。一个器官可以订阅多个脉冲类型。
+node:50f098c60350bfcf,L3,153,B,半句·回退句末(shrink=0.03),148,肝,边界清晰：只做自己该做的事\n文件消化器不分析内容，不执行代码。代码沙箱不判断是否该执行。风险感知只预警不拦截。血管不搬运
+node:c76ea2fc97b5dfc3,L3,153,C2,整段无句末标点,,肝,"口语化表达被忽略**：""还剩一个半小时""""保护期内""等自然语言完全丢失\n\n修复方案：建立同义词映射表，同时支持分数转百分"
+node:cec23dae7723e951,L3,153,C2,整段无句末标点,,肝,移植核心方法论：从零重新定义，不修复旧代码\n旧框架中的 PulseBloodVessel 包含大量与当前脉冲架构不兼容的
+node:f778ee630dc7a5f7,L3,131,C2,整段无句末标点,,肝,"增经验教训（2026年7月1·要点4] **换表述就失效**：""心情很好""""加快了五分之一""""记录只有8条""全部无法识别"
+node:0ddca31b0c429065,L3,150,A,句读完整,,肝, 多正则匹配必须做子串去重\n提取后检查是否为新代码的子串或超串。若是，保留更长的那个。去重逻辑必须在添加代码块之前执行。
+node:ff05899ec3e10e53,L3,138,B,半句·回退句末(shrink=0.20),111,肝,"入解析的设计模式\n用户输入不应要求区分""代码模式""和""文字模式""。设计模式：统一入口 → 自动解析 → 分层处理 → 结"
+node:09ae5cbb2e92633b,L3,138,C2,整段无句末标点,,肝,植核心方法论：从零重新定义，不修复旧代码\n旧框架中的 PulseBloodVessel 包含大量与当前脉冲架构不兼容的代
+node:35838d425eafa90f,L3,138,B,半句·回退句末(shrink=0.15),117,肝,". 情感共振让关系光谱真正调制了情绪深度\n社会性情感的强度必须与关系光谱联动。小林的一句""谢谢""和访客的同样一句话，应该"
+node:33c62f071e1d76ac,L3,132,C1,标识符被切断（冻结待写手）,,肝,tong-pulse-v9 源码（不含 .venv/.git）实测，逐文件抽取 set_* 注入、register_co
+node:1358565a286eb0c3,L3,127,C1,模板骨架被切断（冻结待写手）,,肝,新日期：2026年7月24日（v17.0窗口完整实践：五个杠杆支点、9个问题修复、4个断层修复、12个深度复盘问题。新增
+node:fd2298b87c700c75,L3,125,C2,半句·缩水0.34/删后83字,83,肝,界的虚构我们看到概念的边界和可塑性；【种子记忆】[综合] [主动学习·我计划加强对「底层认知本能」领域的理解——从基础概
+node:6195d2098edc2671,L3,125,C2,半句·缩水0.34/删后83字,83,肝,界的虚构我们看到概念的边界和可塑性；【种子记忆】[综合] [主动学习·我计划加强对「底层认知本能」领域的理解——从基础概
+node:43818c141843f28d,L3,125,C2,尾悬开括号·缩水0.49或残句61字,64,肝,识矛盾: 比较两个释义， …阅读更多 2023年3月31日 · 制订与制定是近义词，读音相似而非同义词，“制订 vs [
+node:f0e5b5ed4c5c2883,L3,127,C1,模板骨架被切断（冻结待写手）,,肝,用关系): [代码关联·PulseInnerWorld] _get_target_dim_value （[代码关联·Pu
+node:5cf2813252de2acf,L3,127,C1,模板骨架被切断（冻结待写手）,,肝,用关系): [代码关联·PulseInnerWorld] _get_target_dim_value （[代码关联·Pu
+node:d2e99788b4672423,L3,127,C1,模板骨架被切断（冻结待写手）,,肝,用关系): [代码关联·PulseInnerWorld] _get_target_dim_value （[代码关联·Pu
+node:19e97fcf28e0131e,L3,127,C1,模板骨架被切断（冻结待写手）,,肝,用关系): [代码关联·PulseInnerWorld] _get_target_dim_value （[代码关联·Pu
+node:f154839f5d60139f,L3,127,C1,模板骨架被切断（冻结待写手）,,肝,用关系): [代码关联·PulseInnerWorld] _get_target_dim_value （[代码关联·Pu
+node:0ac6f53031725001,L3,127,C1,模板骨架被切断（冻结待写手）,,肝,t 框架上的数字生命体；如何看懂 ... 2024年3月28日 因此，想要读懂一个深度学习项目的代码，并非一件易事（由8
+node:f51924f8262d6f25,L3,127,C1,模板骨架被切断（冻结待写手）,,肝, [核心智慧] [自我理解·PulseInnerWorld._extract_dim_value] 功能: (待大模型分
+node:85bf4dba3570af5d,L3,127,C1,模板骨架被切断（冻结待写手）,,肝, [核心智慧] [自我理解·PulseInnerWorld._extract_dim_value] 功能: (待大模型分
+node:d348d031cf3aa5f6,L3,127,C1,模板骨架被切断（冻结待写手）,,肝, [核心智慧] [自我理解·PulseInnerWorld._extract_dim_value] 功能: (待大模型分
+node:cab95acecac1df13,L3,127,C1,模板骨架被切断（冻结待写手）,,肝, [核心智慧] [自我理解·PulseInnerWorld._extract_dim_value] 功能: (待大模型分
+node:66eff2046661cbc4,L3,127,C1,模板骨架被切断（冻结待写手）,,肝, [核心智慧] [自我理解·PulseInnerWorld._extract_dim_value] 功能: (待大模型分
+node:f1c8c82d2d17724f,L3,127,C1,模板骨架被切断（冻结待写手）,,肝, [核心智慧] [自我理解·PulseInnerWorld._extract_dim_value] 功能: (待大模型分
+node:5dd096fa83c62224,L3,127,C1,模板骨架被切断（冻结待写手）,,肝, [核心智慧] [自我理解·PulseInnerWorld._extract_dim_value] 功能: (待大模型分
+node:e9f30773444c672e,L3,118,A,省略号收尾（有意截略）,,肝,与种子记忆存在关键词关联： 关联1(共同关键词: 自我、曈曈、搜索): [设计文档·CODE_STYLE·二、依赖...
+node:0ac73cb6bad73cdc,L3,130,A,省略号收尾（有意截略）,,肝,"步骤: 1. 存储输入参数（question, user_name, correlation_id, payloa..."
+node:61f948d532834f90,L3,128,A,省略号收尾（有意截略）,,肝,系社区 安全公告 贡献 贡 vs 核心结论：您提供的搜索指令试图将“技术架构”这一专业概念与汉字基础属性（如拼音、...
+node:000a50c02b428153,L3,130,A,省略号收尾（有意截略）,,肝, 功能: (待大模型分析)；[自我理解·Pul… 【关联发现】以下知识与种子记忆存在关键词关联： 关联1(共同关键...
+node:a183944bd8e61139,L3,130,A,省略号收尾（有意截略）,,肝,；[自我理解·PulseLiver._liver_rank_sentences] 功能: ★主线第4批 任务4(P...
+node:543aafb99a60d5a8,L3,128,A,省略号收尾（有意截略）,,肝,生产过程中使用的机械、仪器等设备（称为“ …阅读更多 世界知识产权组织在1977年版的《供发展中国家使用的许可证贸...
+node:13ba12aa4d3f95bd,L3,130,A,省略号收尾（有意截略）,,肝,快照管理器；[自我理解·PulseInnerWorld.set_pending_e 关联3(共同关键词: 依赖、自...
+node:ce4fcb7ac743531d,L3,130,A,省略号收尾（有意截略）,,肝,s [设计文档·LESSONS_LEARNED·三十五、测试参数必须在验证后恢复为正常值] 1. 为测试；[综合]...
