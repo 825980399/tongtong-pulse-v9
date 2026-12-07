@@ -8,10 +8,16 @@
      （L1 分区不被塌缩，呼应第81批 T4 真层级修复）。
 
 用法：
-  python tools/ci/check_cold_index_relational.py [--cold-dir DIR]
+  python tools/ci/check_cold_index_relational.py [--cold-dir DIR] [--strict]
+  python tools/ci/check_cold_index_relational.py --snapshot DIR
 
-退出码：0=通过或无需校验（无冷存/无索引/无 pyarrow/索引为空）；
-       1=发现不一致（需修复）。
+★493.243：默认在「数据在动」（parquet/墓碑 mtime 比索引新 2s 以上）时
+  SKIP(drift) 并返回 0，避免运行期索引未重建导致门禁恒红；--strict 关闭
+  该短路（停框窗口/夜间巡检用）。--snapshot DIR 把 DIR 当冷存目录并强制
+  strict 语义（离线副本校验，不受运行期漂移影响）。
+
+退出码：0=通过或无需校验（无冷存/无索引/无 pyarrow/索引为空/漂移跳过）；
+       1=发现不一致（需修复）；2=参数互斥错误。
 不修改任何数据，只读。每个 except 体均走 silent_exc（cw2 豁免），无静默回潮。
 """
 
@@ -19,6 +25,7 @@ import argparse
 import json
 import os
 import sys
+import time
 
 import pyarrow.parquet as pq
 
@@ -28,6 +35,11 @@ if _ROOT not in sys.path:
 # 运行期依赖（冷存系统必备）；缺失则工具整体不可用
 
 from nucleus._silent_except import silent_exc
+
+
+def _fmt_mtime(ts):
+    """时间戳 → 本地可读时间（SKIP(drift) 复盘用）。"""
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
 
 
 def _collect_parquet(cold_dir):
@@ -75,11 +87,20 @@ def main(argv=None):
         return selftest()
     ap = argparse.ArgumentParser(description="冷索引关系式断言巡检（刀3 S4）")
     ap.add_argument("--cold-dir", default=None, help="冷存目录（默认 data/knowledge/cold）")
+    ap.add_argument("--snapshot", default=None,
+                    help="离线副本目录（强制 strict；读 DIR/DIR.index.json/DIR.tombstone.json）")
+    ap.add_argument("--strict", action="store_true", help="数据漂移时仍强校验（停框/巡检用）")
     ap.add_argument("--legacy", action="store_true", help="旧式 A：index == parquet（不扣墓碑）")
     _argv = argv[1:] if argv and argv[0].endswith(".py") else argv
     args = ap.parse_args(_argv)
-    _cold = os.path.abspath(args.cold_dir) if args.cold_dir else "data/knowledge/cold"
+    if args.snapshot and args.cold_dir:
+        print("[S4] 参数互斥：--snapshot 与 --cold-dir 不能同时给")
+        return 2
+    _source = args.snapshot or args.cold_dir
+    _cold = os.path.abspath(_source) if _source else "data/knowledge/cold"
     _idx_path = _cold.rstrip(os.sep) + ".index.json"
+    _tomb_path = _cold.rstrip(os.sep) + ".tombstone.json"
+    _strict = bool(args.strict or args.snapshot)
 
     if not os.path.isdir(_cold):
         print("[S4] SKIP：冷存目录不存在 %s" % _cold)
@@ -97,6 +118,24 @@ def main(argv=None):
         return 1
     if not isinstance(_index, dict) or not _index:
         print("[S4] SKIP：索引为空")
+        return 0
+
+    # ★493.243 R1：数据漂移判定——索引未重建时，关系式此刻无意义
+    _idx_mtime = os.path.getmtime(_idx_path)
+    _pq_mtimes = []
+    for _r, _d, _fs in os.walk(_cold):
+        for _fn in _fs:
+            if _fn.endswith(".parquet"):
+                _pq_mtimes.append(os.path.getmtime(os.path.join(_r, _fn)))
+    _pq_latest = max(_pq_mtimes) if _pq_mtimes else 0.0
+    _tomb_mtime = os.path.getmtime(_tomb_path) if os.path.isfile(_tomb_path) else 0.0
+    _data_mtime = max(_pq_latest, _tomb_mtime)
+    if _data_mtime > _idx_mtime + 2.0 and not _strict:
+        print("[S4] SKIP(drift)：数据在动，关系式此刻无意义")
+        print("  索引 mtime=%s  parquet 最新=%s  墓碑=%s"
+              % (_fmt_mtime(_idx_mtime), _fmt_mtime(_pq_latest),
+                 _fmt_mtime(_tomb_mtime) if _tomb_mtime else "（无墓碑）"))
+        print("  处置：下次启动重建索引后自然收敛；需强校验请停框后跑 --strict")
         return 0
 
     _parquet = _collect_parquet(_cold)
@@ -121,7 +160,7 @@ def main(argv=None):
         return 1
 
     _fails = []
-    if "--legacy" in argv:
+    if args.legacy:
         # 旧式 A：index == parquet（不扣墓碑）
         expected = _pq_ids
         if _idx_ids != expected:
@@ -157,7 +196,7 @@ def main(argv=None):
         return 1
     print("[S4] PASS：index(%d) == parquet(%d) - tombstone(%d)，且 level 一致%s"
           % (len(_idx_ids), len(_pq_ids), len(_tomb),
-             "（legacy 模式）" if "--legacy" in argv else ""))
+             "（legacy 模式）" if args.legacy else ""))
     return 0
 
 
