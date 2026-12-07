@@ -635,7 +635,7 @@ def m49395_fetch_redirect_strict() -> bool:
 
 
 def safe_get_with_hops(session, url: str, max_hops: int = M49396_MAX_REDIRECT_HOPS,
-                       timeout: float = 5.0, **kwargs):
+                       timeout: float = 5.0, deadline: float | None = None, **kwargs):
     """★493.96 刀5（H2S-07）：**逐跳校验**的 GET（堵 302 到内网的 SSRF 绕过）。
 
     返回 `(resp | None, final_url: str, reason: str)`。
@@ -661,7 +661,9 @@ def safe_get_with_hops(session, url: str, max_hops: int = M49396_MAX_REDIRECT_HO
     · 最多 `max_hops` 跳（默认 3），超出即拒；
     · `seen` 集合防 A→B→A 循环；
     · **https → http 拒绝**（降级会泄漏已加密的查询/凭据）；http → https 允许；
-    · 失败返回 `None` + reason，**绝不回退到 `allow_redirects=True`**。
+    · 失败返回 `None` + reason，**绝不回退到 `allow_redirects=True`**；
+    · ★493.230：`deadline` 为整次抓取（含全部跳转）的总预算秒数，默认 None = 旧行为；
+      超预算返回 `deadline_exceeded`，每跳请求超时取 `min(timeout, 剩余预算)`（不放大）。
     """
     from urllib.parse import urljoin
 
@@ -669,6 +671,7 @@ def safe_get_with_hops(session, url: str, max_hops: int = M49396_MAX_REDIRECT_HO
     if not _cur:
         return None, "", "empty_url"
 
+    _t0 = time.monotonic()
     _seen: set[str] = set()
     for _hop in range(max_hops + 1):
         # ---- 每跳都要过两道校验 ----
@@ -683,9 +686,16 @@ def safe_get_with_hops(session, url: str, max_hops: int = M49396_MAX_REDIRECT_HO
             return None, _cur, "redirect_loop"
         _seen.add(_cur)
 
+        _hop_timeout = timeout
+        if deadline is not None:
+            _left = float(deadline) - (time.monotonic() - _t0)
+            if _left <= 0.05:
+                return None, _cur, "deadline_exceeded"
+            _hop_timeout = min(float(timeout), _left)
+
         try:
             _resp = session.get(_cur, allow_redirects=False,
-                                timeout=timeout, **kwargs)
+                                timeout=_hop_timeout, **kwargs)
         except Exception as _e:  # noqa: BLE001
             silent_exc(_e, where="ssrf_guard::safe_get_with_hops.request",
                        level="warning")

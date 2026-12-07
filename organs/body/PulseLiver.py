@@ -1792,9 +1792,9 @@ class PulseLiver(BasePulseOrgan):
 
         # 清洗样本内容中的噪音，提取最有信息量的一段作为L2摘要
         summary = self._build_l2_summary(all_values, nodes, path_name, kw_text)
-        # ★493.229A：新建 L2 摘要先剥模板，再决定是否打 v2
-        _m229_summary, _ = strip_template_compat(summary)
-        _m229_v2 = self._m229_template_v2(summary)
+        # ★493.230（R-229-2）：先剥模板，再按剥离后的正文判 v2（与合并路径同口径）
+        _m229_summary, _m229_did = strip_template_compat(summary)
+        _m229_v2 = self._m229_template_v2(_m229_summary)
 
         l2_node = PulseNode(
             value=_m229_summary,
@@ -1818,15 +1818,21 @@ class PulseLiver(BasePulseOrgan):
                 self._m229a_v2 = int(getattr(self, "_m229a_v2", 0) or 0) + 1
             else:
                 self._m229a_skip = int(getattr(self, "_m229a_skip", 0) or 0) + 1
+            if _m229_did:
+                self._m229a_stripped = int(getattr(self, "_m229a_stripped", 0) or 0) + 1
             if _t229 == 1:
                 self._log(LogLevel.INFO,
-                          f"[493.229A] 新建L2 v2 判定: total=1 v2={self._m229a_v2} "
-                          f"skip={self._m229a_skip} 层=L2")
+                          f"[493.229A] 新建L2 v2 判定: total=1 "
+                          f"v2={int(getattr(self, '_m229a_v2', 0) or 0)} "
+                          f"skip={int(getattr(self, '_m229a_skip', 0) or 0)} "
+                          f"stripped={int(getattr(self, '_m229a_stripped', 0) or 0)} 层=L2")
             elif int(getattr(self, "_m229a_logged", 0) or 0) < 10:
                 self._m229a_logged = int(getattr(self, "_m229a_logged", 0) or 0) + 1
                 self._log(LogLevel.DEBUG,
                           f"[493.229A] 新建L2 v2 判定: total={_t229} "
-                          f"v2={getattr(self, '_m229a_v2', 0)} skip={getattr(self, '_m229a_skip', 0)} "
+                          f"v2={int(getattr(self, '_m229a_v2', 0) or 0)} "
+                          f"skip={int(getattr(self, '_m229a_skip', 0) or 0)} "
+                          f"stripped={int(getattr(self, '_m229a_stripped', 0) or 0)} "
                           f"层=L2 路径={prefix}")
             if _n226c == 1:
                 self._log(LogLevel.INFO,
@@ -3619,9 +3625,11 @@ class PulseLiver(BasePulseOrgan):
 
             # ★493.223C：正文只保留一次摘要，模板后缀删除（计数移入 source_count）
             concept = self._m223_build_concept(path_name, _sample_value, kw_text)
-            # ★493.229A：L3 正文同样先剥模板；v2 判定用剥离前的原值
+            # ★493.230（R-229-2）：L3 先剥模板，再按剥离后的正文判 v2（与 L2 同口径）
+            concept, _m229_did_l3 = strip_template_compat(concept)
+            if _m229_did_l3:
+                self._m229a_stripped = int(getattr(self, "_m229a_stripped", 0) or 0) + 1
             _m229_v2_l3 = self._m229_template_v2(concept)
-            concept, _ = strip_template_compat(concept)
 
             # ★第159批 上B 刀B②-②：融合模板「占位符存在则不产出该条」守卫（治本）。
             #   仅对含方括号占位符**字面量**生效（★红线：不得用 len>200 and

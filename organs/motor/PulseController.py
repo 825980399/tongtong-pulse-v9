@@ -4188,6 +4188,21 @@ class PulseController(BasePulseOrgan):
                       f"[493.229B] 抓取超时: 旧={_old}s 新={_t}s（锁内最长占用）")
         return _t
 
+    def _m229_fetch_budget(self) -> float:
+        """★493.230：抓取总预算（整次含跳转，RUNTIME_PARAMS 可覆盖，上限 30s）。"""
+        try:
+            from config import RUNTIME_PARAMS as _rp230
+            _b = float(_rp230.get("fetch_total_budget", 10) or 10)
+        except Exception as _e230:
+            silent_exc(_e230, where="PulseController._m229_fetch_budget", level="debug")
+            _b = 10.0
+        _b = min(_b, 30.0)
+        if not getattr(self, "_m230_budget_logged", False):
+            self._m230_budget_logged = True
+            self._log(LogLevel.INFO,
+                      f"[493.230] 抓取总预算: {_b}s（整次含跳转）")
+        return _b
+
     def _fetch_url_text(self, url: str) -> str | None:
         """获取网页文本内容（SEC-4: 校验 scheme 并拦截内网/元数据地址，防 SSRF）"""
         # ★MAINT-1修复: 复用共享 SSRF 防护，避免两份校验逻辑漂移
@@ -4236,8 +4251,9 @@ class PulseController(BasePulseOrgan):
                 )
                 _m229_to = self._m229_fetch_timeout()
                 if _m49396_strict():
+                    _m229_budget = self._m229_fetch_budget()
                     _m49396_resp, _m49396_fin, _m49396_why = _m49396_safe_get(
-                        session, url, timeout=_m229_to)
+                        session, url, timeout=_m229_to, deadline=_m229_budget)
                     if _m49396_resp is None:
                         self._log(LogLevel.WARNING,
                                   f"[493.96 刀5] 抓取被拒(逐跳校验): {_m49396_why}")

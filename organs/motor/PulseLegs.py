@@ -1189,6 +1189,22 @@ class PulseLegs(BasePulseOrgan):
             raise
 
         return session
+
+    def _m229_fetch_budget(self) -> float:
+        """★493.230：抓取总预算（与 PulseController 同源同值：fetch_total_budget，默认 10s、上限 30s）。"""
+        try:
+            from config import RUNTIME_PARAMS as _rp230
+            _b = float(_rp230.get("fetch_total_budget", 10) or 10)
+        except Exception as _e230:
+            silent_exc(_e230, where="PulseLegs._m229_fetch_budget", level="debug")
+            _b = 10.0
+        _b = min(_b, 30.0)
+        if not getattr(self, "_m230_budget_logged", False):
+            self._m230_budget_logged = True
+            self._log(LogLevel.INFO,
+                      f"[493.230] 抓取总预算: {_b}s（整次含跳转）")
+        return _b
+
     @budget_guard("search")
     def _fetch_url(self, url: str) -> str | None:
         """使用requests获取网页内容（带重试和编码自动检测，SEC-4: 防 SSRF）"""
@@ -1236,8 +1252,10 @@ class PulseLegs(BasePulseOrgan):
                 m49395_fetch_redirect_strict as _m49396_strict,
             )
             if _m49396_strict():
+                _m229_budget = self._m229_fetch_budget()
                 _m49396_resp, _m49396_fin, _m49396_why = _m49396_safe_get(
-                    _session, url, timeout=TIMEOUT_CONFIG['http_get'])
+                    _session, url, timeout=TIMEOUT_CONFIG['http_get'],
+                    deadline=_m229_budget)
                 if _m49396_resp is None:
                     # ★493.118 L-1：security 类全量（逐跳/重定向拒绝，任务书未列但同属安全面）
                     self._m493118_audit("denied", "security",

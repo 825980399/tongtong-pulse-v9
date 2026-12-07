@@ -34,14 +34,14 @@ def test_1_l2_embedded_fullwidth():
     c = _ctx(_pl("正文中段（由8条相关知识归纳）后续"))
     n = c["l2_node"]
     assert "（由8条" not in n.value
-    assert n.template_version == ""
+    assert n.template_version == "v2"
 
 
 def test_2_l2_embedded_halfwidth():
     c = _ctx(_pl("正文(由8条相关知识归纳)后续"))
     n = c["l2_node"]
     assert "(由8条" not in n.value
-    assert n.template_version == ""
+    assert n.template_version == "v2"
 
 
 def test_3_l2_hint_only_no_v2():
