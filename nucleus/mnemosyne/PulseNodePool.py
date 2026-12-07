@@ -2218,6 +2218,32 @@ class PulseNodePool(SilentLogMixin):
                 _module_logger.error(
                     f"[493.231C r3.3c-r3] cold_missing_flush_failed: {_mf}")
                 raise RuntimeError("cold_missing_flush_failed") from _mf
+        # ★493.240R3：启动同步（无条件）—— 重建索引 + 必要时压缩，确保 P5 自愈写回 parquet
+        if self._cold_storage_enabled:
+            _idx_before240r3 = len(getattr(self, "_cold_index", {}) or {})
+            _healed240r3 = 0
+            _compacted240r3 = False
+            try:
+                self._rebuild_cold_index()
+                _healed240r3 = int(getattr(self, "_m240r3_last_healed", 0) or 0)
+                if _healed240r3 > 0 or self.count_cold_parquet_files() > 1:
+                    _cr240r3 = self.compact_cold_storage(force=bool(_healed240r3 > 0))
+                    if not _cr240r3.get("success"):
+                        raise RuntimeError(
+                            f"startup_cold_sync_failed:{_cr240r3.get('reason')}")
+                    _compacted240r3 = True
+                    _healed240r3 = int(_cr240r3.get("healed", _healed240r3) or 0)
+                _module_logger.info(
+                    "[493.240R3] 启动同步: index_before=%d index_after=%d "
+                    "healed=%d compacted=%s",
+                    _idx_before240r3, len(getattr(self, "_cold_index", {}) or {}),
+                    _healed240r3, _compacted240r3)
+            except RuntimeError:
+                raise
+            except Exception as _e240r3:
+                silent_exc(_e240r3, where="PulseNodePool.load_batch_lazy[240R3]",
+                           level="debug")
+                raise RuntimeError("startup_cold_sync_failed:exception") from _e240r3
         _module_logger.info(
             f"[493.231C r3.3c-r4b] lazy_cold: skip_existing={_skip_existing} "
             f"skip_tombstone={_skip_tomb} written_missing={_written_missing} "
@@ -3846,6 +3872,7 @@ class PulseNodePool(SilentLogMixin):
             self._ensure_cold_index()
             _prev = dict(getattr(self, "_cold_index", {}) or {})
             _idx = {}
+            self._m240r3_last_healed = 0
             _tomb = self._m208_load_tombstone()          # ★493.208C
             # ★493.209A：白名单——只重建旧索引已有的 id；孤儿行永不回灌
             #   （_prev 为空时退回全量重建：冷启动/索引缺失保命）
@@ -3860,9 +3887,11 @@ class PulseNodePool(SilentLogMixin):
                 _module_logger.error("[493.231C r3.3 I15] rebuild 放弃：主库 checksum 不可用")
                 return
             _main_rows240 = self._m240_main_rows()
+            self._m240r3_last_healed = 0
             _sel231c, _conf231c, _st231c_rebuild = self._cold_select_rows(
                 _rows, _main231c, set(_tomb), include_tombstone=False,
                 main_rows=_main_rows240)
+            self._m240r3_last_healed = int(_st231c_rebuild.get("healed", 0) or 0)
             if _conf231c:
                 self._cold_index_stale = True
                 _module_logger.error(
@@ -4517,7 +4546,7 @@ class PulseNodePool(SilentLogMixin):
                                   "tombstone_retained": _tomb_kept, "cold_only": _cold_only,
                                   "healed": _healed}
 
-    def compact_cold_storage(self) -> dict[str, Any]:
+    def compact_cold_storage(self, force: bool = False) -> dict[str, Any]:
         """★阶段B'硬约束2：合并冷存 L1 分区的小文件（compaction）。
 
         读取整个 evol_level=L1 分区的所有小 parquet 文件，按 node_id 去重
@@ -4574,7 +4603,7 @@ class PulseNodePool(SilentLogMixin):
                 _before_per_level["flat" if _sd == _base else os.path.basename(_sd)] = _c
             _before = _total_files
             # ★PHASE17-C3：与调用方共用同一阈值常量
-            if _before < COLD_COMPACT_MIN_FILES:
+            if _before < COLD_COMPACT_MIN_FILES and not force:
                 # 不足 COLD_COMPACT_MIN_FILES 个文件，无需合并
                 self._cold_compacting = False
                 return {"before_files": _before, "after_files": _before,
@@ -4780,12 +4809,15 @@ class PulseNodePool(SilentLogMixin):
                 # 成功：重置连败计数
                 self._cold_compact_fail_streak = 0
             # 成功：重建侧车索引（单点召回命中 row_group）+ 清除进行中标志
-            # ★493.231C r4d：白名单 = 本次压缩中“主库有效、非墓碑”的行（含新写入行）
+            # ★493.240R3：白名单 = 主库有效行 + 旧索引已有的冷独有行；
+            #   真正的 orphan（不在主库也不在旧索引）仍排除，避免孤儿回灌。
+            _prev_idx_240 = set(getattr(self, "_cold_index", {}) or {})
             _allow_compact = {
                 _nid for _nid, _it in _sel231c.items()
-                if _nid in _main231c
-                and str((_it[0] or {}).get("checksum") or "") == _main231c[_nid]
-                and _nid not in _tomb231c
+                if _nid not in _tomb231c
+                and ((_nid in _main231c
+                      and str((_it[0] or {}).get("checksum") or "") == _main231c[_nid])
+                     or (_nid not in _main231c and _nid in _prev_idx_240))
             }
             self._rebuild_cold_index(allow_ids=_allow_compact)
             _after = self.count_cold_parquet_files()
@@ -4833,6 +4865,7 @@ class PulseNodePool(SilentLogMixin):
                 "tombstone_retained": _st231c["tombstone_retained"],
                 "cold_only": _coldonly231c,
                 "conflicts": 0,
+                "healed": int(_st231c.get("healed", 0) or 0),
                 "skipped_files": _skipped,
                 "success": True,
             }

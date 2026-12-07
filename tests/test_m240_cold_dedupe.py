@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """★493.240-r2：冷盘路由 + P5 同值自愈 + P7 斜杠（不启框架）。"""
 import json
+import os
 import threading
+import time
 import types
 
 import pyarrow as pa
@@ -124,3 +126,114 @@ def test_p7_cold_rows_file_uses_forward_slash(tmp_path):
     assert skipped == []
     assert rows and rows[0][1].endswith("/a.parquet")
     assert "\\" not in rows[0][1]
+
+
+# ==================== ★493.240-r3：启动期同步前置 ====================
+
+def _real_pool(tmp_path):
+    p = PulseNodePool()
+    p._cold_dir = str(tmp_path / "cold")
+    os.makedirs(p._cold_dir, exist_ok=True)
+    p._cold_storage_enabled = True
+    p._cold_compacting = False
+    p._cold_index = {}
+    p._cold_index_loaded = True
+    p._cold_index_stale = False
+    p._cold_buffer_lock = threading.RLock()
+    p._lock = threading.RLock()
+    p._hot, p._warm, p._cold = {}, {}, {}
+    p._cold_evicted = set()
+    p._cold_write_buffer = []
+    p._level_index = {"L1": set(), "L2": set(), "L3": set()}
+    p._path_index = {}
+    p._total_added = 0
+    p._index_store = None
+    p._m231c_startup_cold_ready = threading.Event()
+    p._m231c_startup_cold_ready.set()
+    p._m231c_startup_cold_error = None
+    p._m208_tomb = {}
+    p._m208_tomb_loaded = True
+    p._cold_last_flush_time = time.time()
+    p._cold_write_count = 0
+    p._cold_last_check_ts = 0.0
+    p._m343_mark_flushed = lambda n: None
+    p.maybe_compact_cold_storage = lambda max_files=None: {"triggered": False}
+    return p
+
+
+def _write_main(tmp_path, rows, level="L1"):
+    d = tmp_path / "parquet" / f"evol_level={level}"
+    d.mkdir(parents=True, exist_ok=True)
+    pq.write_table(pa.Table.from_pylist(rows), d / "part.parquet")
+
+
+def _write_cold_rows(tmp_path, rows):
+    d = tmp_path / "cold"
+    d.mkdir(parents=True, exist_ok=True)
+    pq.write_table(pa.Table.from_pylist(rows), d / "p0.parquet")
+
+
+def _node_with(nid, ck):
+    n = PulseNode(value="正文", keywords=["k"], source_organ="t240r3",
+                  evol_level="L1", importance=PulseNode.IMPORTANCE_C)
+    n.node_id = nid
+    n.checksum = ck
+    return n
+
+
+def test_r3_stale_without_missing_heals_at_startup(tmp_path):
+    """冷盘 2 条漂移 + 零 missing → 启动同步 healed=2、写回 checksum、postcheck 通过。"""
+    _write_main(tmp_path, [
+        {"node_id": "node:d1", "value": "同一正文一", "checksum": "newck1",
+         "importance": "A", "version": 2, "updated_at": 2.0},
+        {"node_id": "node:d2", "value": "同一正文二", "checksum": "newck2",
+         "importance": "A", "version": 2, "updated_at": 2.0},
+    ], level="L2")
+    _write_cold_rows(tmp_path, [
+        {"node_id": "node:d1", "value": json.dumps("同一正文一"), "checksum": "oldck1",
+         "evol_level": "L1", "importance": "C", "version": 1, "updated_at": 1.0},
+        {"node_id": "node:d2", "value": json.dumps("同一正文二"), "checksum": "oldck2",
+         "evol_level": "L1", "importance": "C", "version": 1, "updated_at": 1.0},
+        {"node_id": "node:coldonly", "value": json.dumps("冷独有"), "checksum": "ckonly",
+         "evol_level": "L1", "importance": "C", "version": 1, "updated_at": 1.0},
+    ])
+    (tmp_path / "cold.index.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "cold.tombstone.json").write_text("{}", encoding="utf-8")
+    p = _real_pool(tmp_path)
+    seen = []
+    _orig = p._rebuild_cold_index
+
+    def _spy(*a, **k):
+        _orig(*a, **k)
+        seen.append(int(getattr(p, "_m240r3_last_healed", 0) or 0))
+
+    p._rebuild_cold_index = _spy
+    st = p.load_batch_lazy([_node_with("node:d1", "oldck1"),
+                            _node_with("node:d2", "oldck2")])
+    assert st["skipped_existing"] == 2
+    assert st["written_missing"] == 0
+    assert 2 in seen
+    f = os.path.join(p._cold_dir, os.listdir(p._cold_dir)[0])
+    rows = {r["node_id"]: r for r in pq.read_table(f).to_pylist()}
+    assert rows["node:d1"]["checksum"] == "newck1"
+    assert rows["node:d2"]["checksum"] == "newck2"
+    assert "node:coldonly" in p._cold_index
+    p._m231c_startup_cold_postcheck()
+
+
+def test_r3_empty_index_rebuilds_full(tmp_path):
+    """索引文件为 {}、冷盘 10 行、无墓碑 → 启动后索引 10 条。"""
+    _write_main(tmp_path, [{"node_id": "node:other", "value": "x", "checksum": "ckother",
+                            "importance": "C", "version": 1, "updated_at": 1.0}])
+    _write_cold_rows(tmp_path, [
+        {"node_id": f"node:c{i}", "value": json.dumps("v%d" % i),
+         "checksum": f"ck{i}", "evol_level": "L1", "importance": "C",
+         "version": 1, "updated_at": 1.0}
+        for i in range(10)])
+    (tmp_path / "cold.index.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "cold.tombstone.json").write_text("{}", encoding="utf-8")
+    p = _real_pool(tmp_path)
+    st = p.load_batch_lazy([_node_with(f"node:c{i}", f"ck{i}") for i in range(10)])
+    assert st["skipped_existing"] == 10
+    assert len(p._cold_index) == 10
+    p._m231c_startup_cold_postcheck()
