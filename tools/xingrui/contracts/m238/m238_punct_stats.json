@@ -1,0 +1,45 @@
+{
+ "scanned_rows": 13272,
+ "candidates_with_dup_punct": 1719,
+ "kept": 1610,
+ "excluded_code_like": 109,
+ "excluded_ids_sample": [
+  "node:64b0cbdb942986b7",
+  "node:17f3e75dff522dd2",
+  "node:e99efb01f650e091",
+  "node:dfe9d36bb5da63ef",
+  "node:8dee9464766a3aba",
+  "node:2d8c1a20ff1f7af6",
+  "node:e00d15ddc84cd3ce",
+  "node:4da1a006497031f4",
+  "node:e97051b89f748260",
+  "node:ad97c259e058ea90",
+  "node:10b535212daaf1ba",
+  "node:116b8caf4bedd30b",
+  "node:4dc717b3124ac462",
+  "node:4bb4125f4cd15b2a",
+  "node:19e86f0409702b92",
+  "node:03f8b59bb5dfcdb9",
+  "node:2af1fb4feb77a47c",
+  "node:62d89711fb77b6af",
+  "node:736a82e5858467d8",
+  "node:4cfeafa9a6a99935"
+ ],
+ "by_level": {
+  "L1": 282,
+  "L2": 1313,
+  "L3": 15
+ },
+ "by_organ": {
+  "代码学习": 1479,
+  "肝": 130,
+  "内在世界": 1
+ },
+ "del_chars_total": 1615,
+ "after_le20": [],
+ "patterns": {
+  "。。": 1517,
+  "；；": 97,
+  "、、": 1
+ }
+}
