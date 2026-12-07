@@ -2064,7 +2064,7 @@ class PulseNodePool(SilentLogMixin):
                 f"{' '.join(_bad)}")
             raise RuntimeError("startup_cold_postcheck_failed:" + ",".join(_bad))
 
-    def load_batch_lazy(self, nodes: list[PulseNode]) -> dict[str, int]:
+    def load_batch_lazy(self, nodes: list[PulseNode], main_ids=None) -> dict[str, int]:
         """★阶段D：启动按需加载（冷存储启用时的替代 load_batch）。
 
         按 `_determine_pool` 分流：
@@ -2110,9 +2110,27 @@ class PulseNodePool(SilentLogMixin):
                 self._log(LogLevel.ERROR,
                           "[493.231C r3.3c] cold_read_incomplete：冷盘读取失败，启动中止")
                 raise RuntimeError("cold_read_incomplete")
+        # ★493.240 P4：入参默认即主库快照；主库还在的节点一律进内存，不写冷盘
+        _main_ids240 = set(main_ids) if main_ids is not None else {n.node_id for n in nodes}
+        _drop_evicted_in_main = 0
         with self._lock:
             for node in nodes:
                 _nid = node.node_id
+                if _nid in _main_ids240:
+                    _drop_evicted_in_main += 1
+                    self._cold_evicted.discard(_nid)
+                    if _nid not in self._hot and _nid not in self._warm and _nid not in self._cold:
+                        _target = self._determine_pool(node)
+                        _target[_nid] = node
+                        if getattr(self, "resonance_engine", None):
+                            try:
+                                self.resonance_engine.index_node(node.to_dict())
+                            except Exception as e:
+                                self._log(LogLevel.DEBUG, f"数据处理异常已忽略: {type(e).__name__}: {e}")
+                        _in_memory += 1
+                        self._total_added += 1
+                    self._update_index_on_add(node)
+                    continue
                 # 幂等：已在内存或已登记驱逐则跳过
                 if _nid in self._hot or _nid in self._warm or _nid in self._cold or _nid in self._cold_evicted:
                     continue
@@ -2221,12 +2239,14 @@ class PulseNodePool(SilentLogMixin):
         _module_logger.info(
             f"[493.231C r3.3c-r4b] lazy_cold: skip_existing={_skip_existing} "
             f"skip_tombstone={_skip_tomb} written_missing={_written_missing} "
+            f"drop_evicted_in_main={_drop_evicted_in_main} "
             f"cold_files_before={_files_before} "
             f"cold_files_after={self.count_cold_parquet_files()} waited_ms={_waited_ms}")
         return {"in_memory": _in_memory, "in_cold_disk": _in_cold,
                 "skipped_existing": _skip_existing,
                 "skipped_tombstone": _skip_tomb,
-                "written_missing": _written_missing}
+                "written_missing": _written_missing,
+                "drop_evicted_in_main": _drop_evicted_in_main}
     def load_instincts(self, nodes: list[PulseNode]):
         """加载本能节点到独立的本能池（启动时调用）"""
         with self._lock:
@@ -3123,6 +3143,19 @@ class PulseNodePool(SilentLogMixin):
         """
         if not self._cold_storage_enabled:
             return False
+        # ★493.240 P6：主库已有 → 拒绝写冷（防再造双份）
+        try:
+            _main_ids240 = self._m240_main_ids()
+            if _main_ids240 is not None and node.node_id in _main_ids240:
+                _n240 = int(getattr(self, "_m240_skip_in_main", 0) or 0) + 1
+                self._m240_skip_in_main = _n240
+                if _n240 <= 5:
+                    _module_logger.info(
+                        "[493.240] 拒写冷盘（主库已有）: %s 累计=%d",
+                        node.node_id, _n240)
+                return False
+        except Exception as _e240:
+            silent_exc(_e240, where="PulseNodePool._write_cold_node_to_disk[240]", level="debug")
         try:
             _row = self._cold_node_to_row(node)
             # ★P0修复：显式指定列表列的元素类型为string，避免空列表被推断为null类型
@@ -3859,8 +3892,10 @@ class PulseNodePool(SilentLogMixin):
                 self._cold_index_stale = True
                 _module_logger.error("[493.231C r3.3 I15] rebuild 放弃：主库 checksum 不可用")
                 return
+            _main_rows240 = self._m240_main_rows()
             _sel231c, _conf231c, _st231c_rebuild = self._cold_select_rows(
-                _rows, _main231c, set(_tomb), include_tombstone=False)
+                _rows, _main231c, set(_tomb), include_tombstone=False,
+                main_rows=_main_rows240)
             if _conf231c:
                 self._cold_index_stale = True
                 _module_logger.error(
@@ -3892,8 +3927,9 @@ class PulseNodePool(SilentLogMixin):
                     _LAST_209A_STATE[0] = _st209
                     _module_logger.info(
                         "[493.209A] 冷索引重建: parquet=%d 白名单=%s %d"
-                        "（跳过孤儿 %d，其中墓碑 %d）",
-                        len(_rows), _mode209, len(_idx), _skip_orphan_209, _skip_tomb_209)
+                        "（跳过孤儿 %d，其中墓碑 %d）healed=%d",
+                        len(_rows), _mode209, len(_idx), _skip_orphan_209,
+                        _skip_tomb_209, int(_st231c_rebuild.get("healed", 0) or 0))
             except Exception as _e209a:
                 silent_exc(_e209a, where="PulseNodePool._rebuild_cold_index[209A]", level="debug")
             with self._cold_buf_lock():
@@ -4371,6 +4407,40 @@ class PulseNodePool(SilentLogMixin):
             silent_exc(_e, where="PulseNodePool._m231c_main_checksums", level="debug")
             return None
 
+    def _m240_main_ids(self):
+        """★493.240 P6：主库 id 集合（30s 缓存，供写冷侧防双份）。"""
+        _now = time.time()
+        _ids = getattr(self, "_m240_main_ids_cache", None)
+        _ts = float(getattr(self, "_m240_main_ids_ts", 0.0) or 0.0)
+        if _ids is not None and (_now - _ts) < 30.0:
+            return _ids
+        _ck = self._m231c_main_checksums()
+        if _ck is None:
+            return None
+        _ids = set(_ck)
+        self._m240_main_ids_cache = _ids
+        self._m240_main_ids_ts = _now
+        return _ids
+
+    def _m240_main_rows(self):
+        """★493.240 P5：主库整行快照（自愈用；失败返回 None）。"""
+        try:
+            import glob as _g
+            import pyarrow.parquet as _pq
+            _base = os.path.join(os.path.dirname(self._cold_dir), "parquet")
+            _out = {}
+            for _lv in ("L1", "L2", "L3"):
+                for _f in _g.glob(os.path.join(_base, f"evol_level={_lv}", "*.parquet")):
+                    for _r in _pq.read_table(
+                            _f, columns=["node_id", "value", "importance", "version",
+                                         "updated_at", "checksum"]).to_pylist():
+                        _r["evol_level"] = _lv
+                        _out[str(_r["node_id"])] = _r
+            return _out or None
+        except Exception as _e:
+            silent_exc(_e, where="PulseNodePool._m240_main_rows", level="debug")
+            return None
+
     def _cold_rows_with_files(self):
         """★493.231C r3.3b：读 cold 全部行并保留 (file,rg,offset)；返回 (rows, skipped)。"""
         import pyarrow.parquet as _pq
@@ -4380,7 +4450,7 @@ class PulseNodePool(SilentLogMixin):
             for _f in sorted(_fn):
                 if not _f.endswith(".parquet"):
                     continue
-                _fp = os.path.join(_dp, _f)
+                _fp = os.path.join(_dp, _f).replace(os.sep, "/")
                 try:
                     _t = _pq.ParquetFile(_fp).read()
                     _lv = os.path.basename(_dp).split("=")[-1]
@@ -4396,7 +4466,8 @@ class PulseNodePool(SilentLogMixin):
                         f"{os.path.basename(_fp)} {type(_e).__name__}: {_e}")
         return _rows, _skipped
 
-    def _cold_select_rows(self, rows, main_checksums, tomb, include_tombstone=False):
+    def _cold_select_rows(self, rows, main_checksums, tomb, include_tombstone=False,
+                          main_rows=None):
         """★493.231C r3.3b I15：唯一赢家规则（compaction/rebuild 共用）。
 
         include_tombstone=True 时每个墓碑 id 保留 1 行（供 parquet - tombstone 关系），
@@ -4415,6 +4486,7 @@ class PulseNodePool(SilentLogMixin):
         _stale = 0
         _dup = 0
         _tomb_kept = 0
+        _healed = 0
         for _nid in sorted(_groups):
             _items = _groups[_nid]
             _extra = len(_items) - 1
@@ -4437,6 +4509,31 @@ class PulseNodePool(SilentLogMixin):
                 _stale += len(_items) - len(_cur)
                 _dup += _extra
                 if not _cur:
+                    # ★493.240 P5：value 相同、仅层级/重要度漂移 → 用主库字段自愈，不记冲突
+                    _heal = None
+                    _mr = (main_rows or {}).get(_nid) or {}
+                    if _mr:
+                        _main_val = _mr.get("value")
+                        for _x in _items:
+                            _cv = (_x[0] or {}).get("value")
+                            try:
+                                _cv_dec = json.loads(_cv) if isinstance(_cv, str) else _cv
+                            except Exception as _e240j:
+                                silent_exc(_e240j, where="PulseNodePool._cold_select_rows[240]",
+                                           level="debug")
+                                _cv_dec = _cv
+                            if _cv_dec == _main_val:
+                                _heal = _x
+                                break
+                    if _heal is not None:
+                        _row = _heal[0]
+                        for _k in ("evol_level", "importance", "version",
+                                   "updated_at", "checksum"):
+                            if _k in _mr:
+                                _row[_k] = _mr[_k]
+                        _healed += 1
+                        _sel[_nid] = _heal
+                        continue
                     _conflicts.append({"node_id": _nid, "type": "missing_current"})
                     _best = max(_items, key=lambda x: (float(x[0].get("updated_at") or 0),
                                                        int(x[0].get("version") or 0)))
@@ -4465,7 +4562,8 @@ class PulseNodePool(SilentLogMixin):
                               int(x[0].get("version") or 0)) == _mv]
                 _sel[_nid] = min(_cands, key=lambda x: str((x[0] or {}).get("checksum") or ""))
         return _sel, _conflicts, {"stale_dropped": _stale, "duplicate_dropped": _dup,
-                                  "tombstone_retained": _tomb_kept, "cold_only": _cold_only}
+                                  "tombstone_retained": _tomb_kept, "cold_only": _cold_only,
+                                  "healed": _healed}
 
     def compact_cold_storage(self) -> dict[str, Any]:
         """★阶段B'硬约束2：合并冷存 L1 分区的小文件（compaction）。
@@ -4559,8 +4657,10 @@ class PulseNodePool(SilentLogMixin):
                         "node_count": 0, "dedup_count": 0, "success": False,
                         "reason": "main_checksum_unavailable"}
             _tomb231c = set(self._m208_load_tombstone())
+            _main_rows240 = self._m240_main_rows()
             _sel231c, _conf231c, _st231c = self._cold_select_rows(
-                _rows, _main231c, _tomb231c, include_tombstone=True)
+                _rows, _main231c, _tomb231c, include_tombstone=True,
+                main_rows=_main_rows240)
             _dropped231c = _st231c["stale_dropped"]
             _coldonly231c = _st231c["cold_only"]
             if _conf231c:
@@ -4578,7 +4678,8 @@ class PulseNodePool(SilentLogMixin):
                 f"stale_dropped={_st231c['stale_dropped']} "
                 f"duplicate_dropped={_st231c['duplicate_dropped']} "
                 f"tombstone_retained={_st231c['tombstone_retained']} "
-                f"cold_only={_coldonly231c} conflicts={len(_conf231c)}")
+                f"cold_only={_coldonly231c} conflicts={len(_conf231c)} "
+                f"healed={_st231c.get('healed', 0)}")
             # 全量重写为单个 flat 文件（evol_level 作为数据列，不再按分区落子目录），
             # 先写临时目录并校验行数一致，再原子替换，避免中断损坏 / 静默丢节点（T4-⑥）。
             import shutil
@@ -4766,7 +4867,8 @@ class PulseNodePool(SilentLogMixin):
                 f"stale_dropped={_st231c['stale_dropped']} "
                 f"duplicate_dropped={_st231c['duplicate_dropped']} "
                 f"tombstone_retained={_st231c['tombstone_retained']} "
-                f"cold_only={_coldonly231c} conflicts=0 selected_checksum_match={_match231c}")
+                f"cold_only={_coldonly231c} conflicts=0 "
+                f"healed={_st231c.get('healed', 0)} selected_checksum_match={_match231c}")
             return {
                 "before_files": _before,
                 "after_files": _after,
