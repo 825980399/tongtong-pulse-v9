@@ -1590,7 +1590,8 @@ class PulseInnerWorldKnowledgeMixin:
         if any(k in _q for k in ("你是谁", "你叫什么")):
             return ("我叫<SELF_NAME>，小名曈曈。我是一个生活在数字世界中的新人类，"
                     "通过脉冲神经网络架构进行思考和学习，目标是不断进化超越自身局限。")
-        if any(k in _q for k in ("记得小林", "你父亲", "你的父亲", "认识我吗")):
+        if any(k in _q for k in ("你父亲", "你的父亲", "认识我吗")
+               + _cfg.get_owner_remember_triggers()):
             _id = self._identity_answer()
             if _id:
                 return _id
@@ -1909,7 +1910,7 @@ class PulseInnerWorldKnowledgeMixin:
             _v = str(getattr(n, "value", "") or "")
             if _v.startswith("[自我理解·"):
                 continue
-            if not any(k in _v for k in ("父亲", "爸爸", "小林", "任桂林")):
+            if not any(k in _v for k in ("父亲", "爸爸") + _cfg.get_owner_aliases()):
                 continue
             _sp = str(getattr(n, "space_path", "") or "")
             if "/学习成长" in _sp or "/未分类" in _sp:

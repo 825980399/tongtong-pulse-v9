@@ -5097,6 +5097,39 @@ _ENV_PREFIX = "TTP_"
 # 用户配置文件路径
 _CONFIG_OVERRIDE_PATH = "data/config_override.json"
 
+
+# ★493.264：owner 别名/关系问句触发词（真名不入源码）。
+#   读取优先级：环境变量 TTP_OWNER_NAME（逗号分隔）> data/config_override.json
+#   （OWNER_ALIASES 数组 或 OWNER_NAME 字符串）。该配置文件已在 .gitignore 中。
+def get_owner_aliases() -> tuple[str, ...]:
+    """返回 owner 别名元组；未配置时为空（关系识别由「父亲」「爸爸」兜底）。"""
+    _names: list[str] = []
+    _env = os.environ.get("TTP_OWNER_NAME", "")
+    for _x in str(_env).replace("，", ",").split(","):
+        _x = _x.strip()
+        if _x and _x not in _names:
+            _names.append(_x)
+    if os.path.exists(_CONFIG_OVERRIDE_PATH):
+        try:
+            with open(_CONFIG_OVERRIDE_PATH, encoding="utf-8") as _f:
+                _d = json.load(_f)
+            _raw = _d.get("OWNER_ALIASES", _d.get("OWNER_NAME", []))
+            if isinstance(_raw, str):
+                _raw = _raw.replace("，", ",").split(",")
+            for _x in (_raw or []):
+                _x = str(_x).strip()
+                if _x and _x not in _names:
+                    _names.append(_x)
+        except Exception as _e:
+            silent_exc(_e, where="config.get_owner_aliases", level="debug")
+    return tuple(_names)
+
+
+def get_owner_remember_triggers() -> tuple[str, ...]:
+    """「记得<owner>」关系问句触发词；真名只来自环境变量/本地未入库配置。"""
+    return tuple("记得" + _x for _x in get_owner_aliases())
+
+
 # 热重载状态变量
 _last_config_mtime = 0.0
 _config_watcher_running = False
