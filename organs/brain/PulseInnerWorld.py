@@ -1395,6 +1395,9 @@ class PulseInnerWorld(
                                      f"更深入的结论我还没有，不想编。")
                 self._log(LogLevel.INFO,
                           f"QICA知识模板: 概念={'、'.join(_concepts)} 来源=命中词")
+            self._log(LogLevel.INFO,
+                      f"QICA知识检索: 命中={'是' if _knowledge_result else '否'} "
+                      f"模板={'是' if (_breadth or not _knowledge_result) else '否'}")
             _final = self._enhance_answer(
                 answer=_knowledge_result, question=ctx.question, method="qica_knowledge",
                 complexity=ctx._question_complexity, empathetic_note=ctx.empathetic_note,
