@@ -94,26 +94,21 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseStressAxis v9.5 分层脉冲自测 ===\n")
     class MockInfoField:
         def __init__(self): self.published = []
         def publish(self, p): self.published.append(p)
     m = MockInfoField(); sa = PulseStressAxis("应激轴"); sa.set_info_field(m); sa.start()
     r1 = sa.on_pulse({'event_type': StressAxisEvent.ACTIVATE, 'payload': {}, 'priority': 7})
-    print(f"1. 激活: 应激={r1['stress_level']}")
     # 验证激活脉冲的 layer 标记
     activate_pulses = [p for p in m.published if p.get("event_type") == StressAxisEvent.LEVEL_CHANGED]
     if activate_pulses:
-        print(f"   激活 LEVEL_CHANGED脉冲 layer: {activate_pulses[-1].get('layer', '未设置')} (预期L0)")
+        pass
     r2 = sa.on_pulse({'event_type': StressAxisEvent.ACTIVATE, 'payload': {}, 'priority': 7})
-    print(f"2. 再次激活: 应激={r2['stress_level']}")
     m.published.clear()
     r3 = sa.on_pulse({'event_type': StressAxisEvent.RECOVER, 'payload': {}, 'priority': 5})
-    print(f"3. 恢复: 应激={r3['stress_level']}")
     # 验证恢复脉冲的 layer 标记
     recover_pulses = [p for p in m.published if p.get("event_type") == StressAxisEvent.LEVEL_CHANGED]
     if recover_pulses:
-        print(f"   恢复 LEVEL_CHANGED脉冲 layer: {recover_pulses[-1].get('layer', '未设置')} (预期L3)")
+        pass
     s = sa.on_pulse({"event_type": SystemEvent.STATUS_REQUEST, "payload": {}, "priority": 5})
-    print(f"4. 统计: 应激={s['stress_level']}, 激活{s['activation_count']}次"); sa.stop()
-    print("\n=== 自测全部通过 ===")
+    pass; sa.stop()

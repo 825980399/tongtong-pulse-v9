@@ -1880,7 +1880,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseLegs v9.5 分层脉冲自测 ===\n")
 
     class MockInfoField:
         def __init__(self):
@@ -1908,12 +1907,11 @@ if __name__ == "__main__":
         "payload": {},
         "priority": 4,
     })
-    print(f"1. 抓取: {result1['status']}")
 
     # 验证知识消化脉冲的 layer 标记
     digest_pulses = [p for p in mock_field.published if p.get("event_type") == DigestEvent.KNOWLEDGE]
     if digest_pulses:
-        print(f"   KNOWLEDGE脉冲 layer: {digest_pulses[-1].get('layer', '未设置')} (预期L2)")
+        pass
 
     legs._consecutive_failures = 3
     legs._cooldown_until = time.time() + 1800
@@ -1922,7 +1920,6 @@ if __name__ == "__main__":
         "payload": {},
         "priority": 4,
     })
-    print(f"2. 熔断: {result2['status']} (剩余{result2.get('remaining_seconds', 0)}秒)")
 
     legs._consecutive_failures = 0
     legs._cooldown_until = 0
@@ -1932,10 +1929,8 @@ if __name__ == "__main__":
         "payload": {},
         "priority": 5,
     })
-    print(f"3. 统计: 抓取{status['fetch_count']}次 成功{status['success_count']}次")
 
     legs.stop()
-    print("\n=== 自测全部通过 ===")
 # _m49_t2_init_done
 # _m49_t2_helpers_done
 # _m49_t2_record_done

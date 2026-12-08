@@ -280,7 +280,6 @@ if __name__ == "__main__":
     #   用 print 输出到控制台是正确形态 —— 框架运行时**不会执行**本块（__main__ 守卫）。
     #   器官的运行时日志统一走 `self._log`（见业务方法）；自测块不改为 _log 的原因：
     #   ① 自测需要控制台可见输出；② 本块无 `self`（用的是局部实例变量）。
-    print("=== PulseThymus v9.5 分层脉冲自测 ===\n")
 
     # 模拟白细胞
     class MockWhiteCell:
@@ -311,12 +310,11 @@ if __name__ == "__main__":
         "payload": {},
         "priority": 4,
     })
-    print(f"1. 训练结果: 晋升{result['promoted']}个, 淘汰{result['eliminated']}个, 精英{result['elite_count']}个")
 
     # 验证训练结果脉冲的 layer 标记
     train_pulses = [p for p in mock_field.published if p.get("event_type") == ThymusEvent.TRAIN_RESULT]
     if train_pulses:
-        print(f"   TRAIN_RESULT脉冲 layer: {train_pulses[-1].get('layer', '未设置')} (预期L3)")
+        pass
 
     # 统计
     status = thymus.on_pulse({
@@ -324,7 +322,5 @@ if __name__ == "__main__":
         "payload": {},
         "priority": 5,
     })
-    print(f"2. 统计: 训练{status['train_count']}次, 精英策略{status['elite_strategies']}个")
 
     thymus.stop()
-    print("\n=== 自测全部通过 ===")

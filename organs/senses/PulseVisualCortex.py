@@ -1244,7 +1244,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseVisualCortex v9.5 分层脉冲自测 ===\n")
 
     class MockField:
         def __init__(self):
@@ -1265,7 +1264,6 @@ if __name__ == "__main__":
 
     cortex.start()
 
-    print("1. 处理 CAMERA_FRAME 脉冲:")
     result1 = cortex.on_pulse({
         "event_type": VisualEvent.CAMERA_FRAME,
         "payload": {
@@ -1276,18 +1274,13 @@ if __name__ == "__main__":
         },
         "priority": 3,
     })
-    print(f"   分辨率: {result1.get('resolution')}")
 
-    print("\n2. 模拟本地不存在图片:")
     result2 = cortex.on_pulse({
         "event_type": VisualEvent.SIMULATE,
         "payload": {"file_path": "nonexistent.jpg"},
         "priority": 3,
     })
-    print(f"   文件异常: {'error' in result2}")
 
     stats = cortex.get_stats()
-    print(f"3. 统计: 处理{stats['frame_count']}帧, OpenCV={'有' if stats['has_opencv'] else '无'}")
 
     cortex.stop()
-    print("\n=== 自测全部通过 ===")

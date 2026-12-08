@@ -1982,7 +1982,6 @@ class QICA(BasePulseOrgan):
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== QICA v9.5 分层脉冲自测 ===\n")
 
     class MockInfoField:
         def __init__(self):
@@ -2012,15 +2011,12 @@ if __name__ == "__main__":
             "priority": 7,
         })
         ch_status = "✅" if r["channel"] == expected_channel else "❌"
-        print(f"{ch_status} '{text}': channel={r['channel']} (expected={expected_channel}), intent={r['intent_type']}")
 
     # 验证分类结果脉冲的 layer 标记
     classify_pulses = [p for p in mock.published if p.get("event_type") == QICAEvent.CLASSIFY_RESULT]
     if classify_pulses:
-        print(f"\n   CLASSIFY_RESULT脉冲 layer: {classify_pulses[-1].get('layer', '未设置')} (预期L2)")
+        pass
 
     s = qica.on_pulse({"event_type": SystemEvent.STATUS_REQUEST, "payload": {}, "priority": 5})
-    print(f"统计: 分类{s['classify_count']}次, 规则命中={s['rule_hits']}")
 
     qica.stop()
-    print("\n=== 自测完成 ===")

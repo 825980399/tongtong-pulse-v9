@@ -258,7 +258,6 @@ def get_detector():
 
 
 if __name__ == "__main__":
-    print("=== ResonanceDetector 自测 ===\n")
 
     detector = ResonanceDetector()
     detector.enable()
@@ -274,14 +273,10 @@ if __name__ == "__main__":
 
     # 3. 查询统计
     heart_stats = detector.get_organ_resonance_stats("心脏")
-    print(f"1. 心脏共振统计: 总响应{heart_stats['total_resonances']}次, 事件类型{heart_stats['event_types']}种")
 
     # 4. 协同对
     top_pairs = detector.get_top_co_responses(5)
-    print(f"2. 最佳协同对: {top_pairs}")
 
     stats = detector.get_stats()
-    print(f"3. 检测器统计: 总检测{stats['total_detections']}次, 追踪器官{stats['tracked_organs']}个")
 
     detector.disable()
-    print("\n=== 自测全部通过 ===")

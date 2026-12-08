@@ -683,7 +683,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseSystemManager v9.5 分层脉冲自测 ===\n")
 
     class MockInfoField:
         def __init__(self):
@@ -698,28 +697,22 @@ if __name__ == "__main__":
 
     # 测试启动
     boot = sm.on_pulse({"event_type": SystemEvent.BOOT, "payload": {}, "priority": 10})
-    print("1. 启动完成")
-    print(f"   服务状态: {boot['services']}")
-    print(f"   硬件状态: CPU={boot['hardware'].get('cpu_percent', '?')}%, 内存={boot['hardware'].get('memory_percent', '?')}%")
 
     # 验证系统就绪脉冲的 layer 标记
     ready_pulses = [p for p in mock.published if p.get("event_type") == SystemManagerEvent.SYSTEM_READY]
     if ready_pulses:
-        print(f"   SYSTEM_READY脉冲 layer: {ready_pulses[-1].get('layer', '未设置')} (预期L0)")
+        pass
 
     # 验证健康告警脉冲的 layer 标记
     alarm_pulses = [p for p in mock.published if p.get("event_type") == SystemEvent.ALARM]
     if alarm_pulses:
-        print(f"   ALARM脉冲 layer: {alarm_pulses[-1].get('layer', '未设置')} (预期L0)")
+        pass
 
     # 测试健康检查
     health = sm.on_pulse({"event_type": SystemManagerEvent.HEALTH_CHECK, "payload": {}, "priority": 5})
-    print(f"2. 健康检查: {'健康' if health['healthy'] else '需关注'}")
 
     # 统计
     s = sm.on_pulse({"event_type": SystemEvent.STATUS_REQUEST, "payload": {}, "priority": 5})
-    print(f"3. 统计: 检查{s['check_count']}次, 修复{s['repair_count']}次")
 
     sm.on_pulse({"event_type": SystemEvent.STOP, "payload": {}, "priority": 10})
     sm.stop()
-    print("\n=== 自测全部通过 ===")

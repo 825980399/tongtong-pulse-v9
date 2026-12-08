@@ -243,7 +243,6 @@ def get_causal_inferrer(log_fn=None) -> CausalInferrer:
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== CausalInferrer 自测 ===\n")
     _logs = []
     ci = CausalInferrer(log_fn=lambda l, m: _logs.append((l, m)))
 
@@ -284,13 +283,11 @@ if __name__ == "__main__":
     r = ci.verify_edge({"cause": "降水", "effect": "水位上涨",
                         "source_node_id": "nA"}, pool)
     check1 = r["verified"]
-    print(f"  {'✅' if check1 else '❌'} 边A→B: verified={r['verified']} 证据={r['evidence']}")
 
     # 2. 边校验：B→C 无证据 ✗
     r2 = ci.verify_edge({"cause": "水位上涨", "effect": "地震",
                          "source_node_id": "nB"}, pool)
     check2 = not r2["verified"]
-    print(f"  {'✅' if check2 else '❌'} 边B→C: verified={r2['verified']} 证据={r2['evidence']}")
 
     # 3. 链校验：A→B→C 应截断为 A→B，置信度按未验证跳衰减
     res = ci.verify_chain([
@@ -298,28 +295,22 @@ if __name__ == "__main__":
         {"cause": "水位上涨", "effect": "地震", "relation": "引发", "source_node_id": "nB", "trust": 60},
     ], pool)
     check3 = (res is not None and res["truncated"] and len(res["chain"]) == 1)
-    print(f"  {'✅' if check3 else '❌'} 链截断: {res['report'] if res else None}")
 
     # 4. 置信度：全验证 > 截断链（未验证不输出，但截断链应 < 全验证基准）
     res2 = ci.verify_chain([
         {"cause": "降水", "effect": "水位上涨", "relation": "导致", "source_node_id": "nA", "trust": 60},
     ], pool)
     check4 = res2 and not res2["truncated"] and res2["confidence"] > res["confidence"]
-    print(f"  {'✅' if check4 else '❌'} 置信度: 全验证={res2['confidence']} "
-          f"截断链={res['confidence']}")
 
     # 5. 整链拒绝：首边就无证据
     res3 = ci.verify_chain([
         {"cause": "月球", "effect": "地震", "relation": "引发", "source_node_id": "nC", "trust": 60},
     ], pool)
     check5 = res3 is None
-    print(f"  {'✅' if check5 else '❌'} 整链拒绝: {res3}")
 
     # 6. 禁止虚假标记：截断链的输出不含未验证边
     check6 = res is not None and all(
         e["verified"] for e in res["edge_report"])
-    print(f"  {'✅' if check6 else '❌'} 输出边全部已验证: "
-          f"{[e['edge'] for e in res['edge_report']] if res else None}")
 
     # 7. 校验报告有 INFO 日志
     check7 = any("因果推理" in m for _, m in _logs)

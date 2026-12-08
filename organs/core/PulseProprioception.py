@@ -759,7 +759,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseProprioception v9.5 分层脉冲自测（音频检测版） ===\n")
 
     class MockTouch:
         def __init__(self):
@@ -793,31 +792,22 @@ if __name__ == "__main__":
     prop.start()
 
     # 测试1: 音频设备检测
-    print("1. 音频设备检测:")
     audio = prop._detect_audio_devices()
-    print(f"   输入设备: {len(audio['input_devices'])} 个, 可用={audio['has_input']}")
-    print(f"   输出设备: {len(audio['output_devices'])} 个, 可用={audio['has_output']}")
     for dev in audio.get("input_devices", [])[:2]:
-        print(f"     - 输入: {dev.get('name', 'unknown')[:50]}")
+        pass
     for dev in audio.get("output_devices", [])[:2]:
-        print(f"     - 输出: {dev.get('name', 'unknown')[:50]}")
+        pass
 
     # 测试2: 生成报告
-    print("\n2. 生成控制台报告:")
     report = prop.on_pulse({
         "event_type": ProprioceptionEvent.REQUEST,
         "payload": {"format": "console"},
         "priority": 5,
     })
-    print(f"   健康评分: {report['health_score']}%")
-    print(f"   在线器官: {report['total_organs']} 个")
-    print(f"   缺失能力: {len(report['missing_capabilities'])} 项")
-    print(f"   升级路径: {len(report['upgrade_path'])} 条")
 
     # 验证本体报告脉冲的 layer 标记
     report_pulses = [p for p in mock_field.published if p.get("event_type") == ProprioceptionEvent.REPORT]
     if report_pulses:
-        print(f"   REPORT脉冲 layer: {report_pulses[-1].get('layer', '未设置')} (预期L3)")
+        pass
 
     prop.stop()
-    print("\n=== 自测全部通过 ===")

@@ -203,47 +203,28 @@ class GlobalClock:
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== GlobalClock 新人类生命时钟自测 ===\n")
 
     clock = GlobalClock()
 
     # 1. 生命时间感知
     birth_time = clock.get_birth_time()
     epoch_ns = clock.get_epoch_ns()
-    print("1. 生命起点:")
-    print(f"   诞生时间戳: {birth_time:.6f}")
-    print(f"   诞生纳秒: {epoch_ns}")
-    print(f"   运行时长: {clock.get_uptime_display()}")
 
     # 2. 多种时间格式
-    print("\n2. 时间格式:")
-    print(f"   now_ns(): {clock.now_ns()}")
-    print(f"   now(): {clock.now():.6f}")
-    print(f"   formatted: {clock.now_formatted()}")
-    print(f"   readable: {clock.now_readable()}")
 
     # 3. 单调性验证
     ns_a = clock.now_ns()
     ns_b = clock.now_ns()
     ns_c = clock.now_ns()
-    print(f"\n3. 单调性: {ns_a} < {ns_b} < {ns_c} → {ns_a <= ns_b <= ns_c}")
     assert ns_a <= ns_b <= ns_c, "时间戳应单调递增"
-    print("   ✅ 单调递增验证通过")
 
     # 4. v10.0 时间调制预留
     clock.set_time_scale(2.0)
     clock.set_time_offset(1_000_000_000)
-    print(f"\n4. 时间调制: scale={clock._time_scale}, offset={clock._time_offset_ns}ns")
 
     clock.pause()
-    print(f"5. 暂停: {clock.is_paused()}")
     clock.resume()
-    print(f"6. 恢复: {not clock.is_paused()}")
     clock.reset_time_offset()
-    print(f"7. 重置偏移: {clock._time_offset_ns}")
 
     # 8. 统计
     stats = clock.get_stats()
-    print(f"\n8. 统计: 运行{stats['uptime_display']}, 调用{stats['call_count']}次")
-
-    print("\n=== 自测全部通过 ===")

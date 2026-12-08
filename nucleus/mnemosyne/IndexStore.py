@@ -256,7 +256,6 @@ class IndexStore:
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== IndexStore 自测 ===\n")
 
     import tempfile
 
@@ -270,25 +269,17 @@ if __name__ == "__main__":
 
     # 1. 全量落盘
     _res = _store.save_all(_level, _path, _semantic)
-    print("落盘结果:", _res)
 
     # 2. 读回校验
     _l2 = _store.load_level_index()
     _p2 = _store.load_path_index()
     _s2 = _store.load_semantic_index()
-    print("level 读回一致:", _l2 == _level)
-    print("path 读回一致:", _p2 == _path)
-    print("semantic 读回一致:", _s2 == _semantic)
 
     # 3. 对账
     _verify = _store.verify(_level, _path, _semantic)
-    print("对账一致:", _verify["consistent"])
 
     # 4. 异步加载
     _store2 = IndexStore(index_dir=_tmp)
     _done = {}
     _store2.load_async(on_done=lambda d: _done.update(d))
     time.sleep(1.5)
-    print("异步加载完成:", _store2.is_loaded, "键:", sorted(_done.keys()))
-
-    print("\n=== 自测通过 ===")

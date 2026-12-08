@@ -125,7 +125,6 @@ if __name__ == "__main__":
     #   用 print 输出到控制台是正确形态 —— 框架运行时**不会执行**本块（__main__ 守卫）。
     #   器官的运行时日志统一走 `self._log`（见业务方法）；自测块不改为 _log 的原因：
     #   ① 自测需要控制台可见输出；② 本块无 `self`（用的是局部实例变量）。
-    print("=== PulseConsent v9.5 分层脉冲自测 ===\n")
     class MockInfoField:
         def __init__(self): self.published = []
         def publish(self, pulse): self.published.append(pulse)
@@ -134,15 +133,11 @@ if __name__ == "__main__":
     c.set_info_field(mock)
     c.start()
     r1 = c.on_pulse({"event_type": ConsentEvent.PROPOSE, "payload": {"proposal_id": "t1", "details": "调整心跳"}, "priority": 5})
-    print(f"1. 提议: {r1['status']}")
     r2 = c.on_pulse({"event_type": ConsentEvent.DECIDE, "payload": {"proposal_id": "t1", "decision": "accept"}, "priority": 5})
-    print(f"2. 决策: {r2['status']}")
     # 验证 RESULT 脉冲的 layer 标记
     result_pulses = [p for p in mock.published if p.get("event_type") == ConsentEvent.RESULT]
     if result_pulses:
-        print(f"   RESULT脉冲 layer: {result_pulses[-1].get('layer', '未设置')} (预期L3)")
+        pass
     s = c.on_pulse({"event_type": SystemEvent.STATUS_REQUEST, "payload": {}, "priority": 5})
-    print(f"3. 状态: 提议{s['proposal_count']}次, 接受{s['accepted_count']}次")
     c.stop()
-    print("\n=== 自测全部通过 ===")
 

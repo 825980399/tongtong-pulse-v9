@@ -265,9 +265,6 @@ if __name__ == "__main__":
     sc = SelfCorrector(max_retries=2, min_interval=0.1)
     # 模拟输出验证失败
     ver = {"relevance_score": 0.3, "reason": "知识检索不足，找不到相关内容", "needs_verification": True}
-    print(f"should_correct: {sc.should_correct(ver, 0)}")
     corr = sc.generate_correction(ver, {"method": "simple_logic", "top_k": 20}, 0)
-    print(f"correction: {corr}")
     if corr:
         sc.report_result(corr, success=True, new_score=0.75)
-    print(f"stats: {sc.get_stats()}")

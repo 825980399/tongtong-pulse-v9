@@ -252,7 +252,4 @@ if __name__ == "__main__":
     # 模拟低成功率推理
     for i in range(15):
         loop.record_quality("rule_reason", 0.3 + i * 0.01, success=False, latency_ms=3000)
-    print(f"should_optimize: {loop.should_optimize()}")
     result = loop.optimize_params()
-    print(f"optimization: {result}")
-    print(f"stats: {loop.get_stats()}")

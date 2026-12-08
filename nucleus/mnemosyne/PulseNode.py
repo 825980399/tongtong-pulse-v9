@@ -928,7 +928,6 @@ class PulseNode:
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== PulseNode v9.5 自测 ===\n")
 
     # 1. 创建 L1 感知节点
     node1 = PulseNode(
@@ -940,26 +939,18 @@ if __name__ == "__main__":
         abstraction=0.1,
         space_path="/知识/编程/Python/语法"
     )
-    print(f"✅ L1节点: {node1}")
-    print(f"   node_id: {node1.node_id}")
-    print(f"   可淘汰: {node1.is_obsolete()} (刚创建，不应淘汰)")
 
     # 2. 激活节点
     node1.activate()
-    print(f"✅ 激活后: count={node1.activation_count}, last={node1.last_activated:.0f}")
 
     # 3. 升级为 L2
     node1.upgrade_to_L2(
         new_value="Python列表推导式是一种简洁的序列构造语法",
         new_keywords=["Python", "列表推导式", "序列构造"]
     )
-    print(f"✅ 升级L2: level={node1.evol_level}, imp={node1.importance}, abst={node1.abstraction:.2f}")
 
     # 4. 升级为 L3
     node1.upgrade_to_L3()
-    print(f"✅ 升级L3: level={node1.evol_level}, imp={node1.importance}, state={node1.state}")
-    print(f"   可淘汰: {node1.is_obsolete()} (L3 永不淘汰)")
-    print(f"   完整性校验: {node1.verify_integrity()}")
 
     # 5. 创建身份节点（L3 智慧节点）
     node2 = PulseNode(
@@ -974,24 +965,15 @@ if __name__ == "__main__":
     node2.frequency_signature = 42.0
     node2.hebbian_weight = 1.0
     node2.state = "locked"
-    print(f"✅ L3身份节点: {node2}")
-    print(f"   频率签名: {node2.frequency_signature}")
-    print(f"   赫布权重: {node2.hebbian_weight}")
-    print(f"   可淘汰: {node2.is_obsolete()} (L3 永不淘汰)")
 
     # 6. 序列化往返
     d = node1.to_dict()
     restored = PulseNode.from_dict(d)
-    print(f"✅ 序列化往返: id={restored.node_id}, value={str(restored.value)[:40]}...")
-    print(f"   校验和一致: {restored.checksum == node1.checksum}")
 
     # 7. 节点关联
     node1.linked_nodes.append(node2.node_id)
     node1.hebbian_weight = 0.6
-    print(f"✅ 关联节点: {node1.linked_nodes}")
-    print(f"   赫布权重: {node1.hebbian_weight}")
 
-    print("\n=== 自测全部通过 ===")
 
 
 

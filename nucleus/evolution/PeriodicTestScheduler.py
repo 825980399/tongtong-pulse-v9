@@ -431,15 +431,6 @@ if __name__ == "__main__":
     _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     _sched = PeriodicTestScheduler(_root)
 
-    print("=== 脚本分类（★T8 显式清单） ===")
     _disc = _sched.discover_scripts()
-    print(f"自动跑·轻量({len(_disc['light'])}): {_disc['light']}")
-    print(f"自动跑·重负载({len(_disc['heavy'])}): {_disc['heavy']}")
-    print(f"不自动跑({len(_disc['excluded'])}): {_disc['excluded']}")
-    print(f"清单登记但文件缺失({len(_disc['missing'])}): {_disc['missing']}")
-    print(f"未登记的重型脚本({len(_disc['unregistered'])}): {_disc['unregistered']}")
 
-    print("\n=== 跑一轮轻量测试 ===")
     _r = _sched.run_cycle(include_heavy=False)
-    print(f"结果: {_r['total_passed']}/{_r['total_ran']} 通过, "
-          f"{_r['total_failed']} 失败")

@@ -560,7 +560,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseDeviceManager v9.5.1 硬件能力枚举自测 ===\n")
 
     class MockInfoField:
         def __init__(self):
@@ -593,32 +592,22 @@ if __name__ == "__main__":
     d.start()
 
     # 测试启动
-    print("1. 启动并构建能力表:")
     boot_result = d.on_pulse({"event_type": SystemEvent.BOOT, "payload": {}, "priority": 10})
-    print(f"   状态: {boot_result['status']}")
     caps = boot_result["capabilities"]
-    print(f"   CPU: {caps.get('compute.cpu.model')}, {caps.get('compute.cpu.cores')}核")
-    print(f"   GPU: 可用={caps.get('compute.gpu.available')}, 型号={caps.get('compute.gpu.model')}")
-    print(f"   计算等级: {caps.get('compute.level')}")
 
     # 验证能力更新脉冲
     cap_pulses = [p for p in m.published if p.get("event_type") == DeviceEvent.CAPABILITY_UPDATE]
     if cap_pulses:
-        print(f"   CAPABILITY_UPDATE 脉冲已发射 (layer={cap_pulses[-1].get('layer', '未设置')})")
+        pass
 
     # 测试分配
     r2 = d.on_pulse({"event_type": DeviceEvent.ALLOCATE, "payload": {"task_type": "vision", "preferred_device": "auto"}, "priority": 5})
-    print(f"\n2. 自动分配视觉任务: 设备={r2['device']} (预期=gpu)")
 
     r3 = d.on_pulse({"event_type": DeviceEvent.ALLOCATE, "payload": {"task_type": "chat", "preferred_device": "auto"}, "priority": 5})
-    print(f"3. 自动分配对话任务: 设备={r3['device']} (预期=cpu)")
 
     # 测试硬件快照更新
     r4 = d.on_pulse({"event_type": TouchEvent.HARDWARE_SNAPSHOT, "payload": {}, "priority": 3})
-    print(f"\n4. 收到硬件快照: 状态={r4['status']}")
 
     s = d.on_pulse({"event_type": SystemEvent.STATUS_REQUEST, "payload": {}, "priority": 5})
-    print(f"\n5. 状态: 分配{s['allocation_count']}次, GPU可用={s['devices']['gpu']['available']}")
 
     d.stop()
-    print("\n=== 自测全部通过 ===")

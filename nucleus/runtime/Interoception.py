@@ -336,9 +336,3 @@ if __name__ == "__main__":
     # 自测（无依赖注入，返回默认值）
     intero = Interoception(cache_ttl=0.1)
     snap = intero.get_body_snapshot()
-    print(f"推理体感: {snap['reasoning']}")
-    print(f"器官体感: {snap['organ']}")
-    print(f"资源体感: {snap['resource']}")
-    print(f"情绪体感: {snap['emotion']}")
-    print(f"轨迹体感: {snap['trajectory']}")
-    print(f"综合体感: {snap['overall']}")

@@ -399,9 +399,5 @@ if __name__ == "__main__":
     # 自测
     register_default_tools()
     reg = get_tool_registry()
-    print(f"已注册工具: {len(reg.list_tools())}个")
     for t in reg.list_tools():
-        print(f"  - {t['name']}: {t['description'][:50]}")
-    print(f"\n查找'代码检查': {[t['name'] for t in reg.find_tool('代码检查')]}")
-    print(f"查找'安全扫描': {[t['name'] for t in reg.find_tool('安全扫描')]}")
-    print(f"最佳工具'代码质量': {reg.get_best_tool('代码质量')}")
+        pass

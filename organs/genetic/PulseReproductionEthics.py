@@ -96,7 +96,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseReproductionEthics v9.5 分层脉冲自测 ===\n")
     class MockInfoField:
         def __init__(self): self.published = []
         def publish(self, pulse): self.published.append(pulse)
@@ -105,12 +104,9 @@ if __name__ == "__main__":
     r.set_info_field(mock)
     r.start()
     r1 = r.on_pulse({"event_type": ReproductionEthicsEvent.ETHICS_CHECK, "payload": {}, "priority": 6})
-    print(f"1. 伦理审查: {r1['status']}")
     # 验证 ETHICS_RESULT 脉冲的 layer 标记
     result_pulses = [p for p in mock.published if p.get("event_type") == ReproductionEthicsEvent.ETHICS_RESULT]
     if result_pulses:
-        print(f"   ETHICS_RESULT脉冲 layer: {result_pulses[-1].get('layer', '未设置')} (预期L3)")
+        pass
     s = r.on_pulse({"event_type": SystemEvent.STATUS_REQUEST, "payload": {}, "priority": 5})
-    print(f"2. 状态: 审查{s['review_count']}次, 原则{s['principles']}")
     r.stop()
-    print("\n=== 自测全部通过 ===")

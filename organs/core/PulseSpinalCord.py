@@ -124,22 +124,19 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseSpinalCord v9.5 分层脉冲自测 ===\n")
     class MockInfoField:
         def __init__(self): self.published = []
         def publish(self, p): self.published.append(p)
     m = MockInfoField(); sc = PulseSpinalCord("脊髓"); sc.set_info_field(m); sc.start()
     sc._known_organs = {"心脏": time.time(), "胃": time.time() - 200}
     r = sc.on_pulse({"event_type": SpinalCordEvent.INSPECT, "payload": {}, "priority": 4})
-    print(f"1. 巡检: 状态={r['status']}, 总数={r['total_organs']}, 失联={r['missing']}")
     # 验证告警脉冲的 layer 标记
     alarm_pulses = [p for p in m.published if p.get("event_type") == SystemEvent.ALARM]
     if alarm_pulses:
-        print(f"   ALARM脉冲 layer: {alarm_pulses[-1].get('layer', '未设置')} (预期L0)")
+        pass
     # 验证巡检报告脉冲的 layer 标记
     report_pulses = [p for p in m.published if p.get("event_type") == SpinalCordEvent.INSPECTION_REPORT]
     if report_pulses:
-        print(f"   INSPECTION_REPORT脉冲 layer: {report_pulses[-1].get('layer', '未设置')} (预期L3)")
+        pass
     s = sc.on_pulse({"event_type": SystemEvent.STATUS_REQUEST, "payload": {}, "priority": 5})
-    print(f"2. 统计: 巡检{s['inspection_count']}次, 已知器官{s['known_organs']}个")
-    sc.stop(); print("\n=== 自测全部通过 ===")
+    sc.stop(); pass

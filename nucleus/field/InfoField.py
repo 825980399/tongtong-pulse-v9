@@ -5126,7 +5126,6 @@ def register_infofield_dead_events_schedule(scheduler=None):
 
 
 if __name__ == "__main__":
-    print("=== InfoField v9.5 终极版自测 ===\n")
 
     class MockOrgan:
         def __init__(self, name):
@@ -5162,27 +5161,20 @@ if __name__ == "__main__":
     field.register_condition("心脏", event_types=["heart.*", "system.*", "test.*"], handler=heart.on_pulse)
     field.register_condition("肺", event_types=["lung.*", "system.*", "test.*"], handler=lung.on_pulse)
 
-    print("1. 基础异步分发:")
     result = field.publish({
         "pulse_id": "p1", "source_organ": "main",
         "event_type": "test.normal", "layer": "L1",
         "priority": 5, "timestamp_ns": time.time_ns(), "payload": {}
     })
-    print(f"   publish返回: {result['status']}, 异步={result.get('dispatched_async')}")
 
     time.sleep(0.3)
-    print(f"   心脏收到: {heart.received}")
-    print(f"   肺收到: {lung.received}")
 
-    print("\n2. 幂等防重放:")
     result2 = field.publish({
         "pulse_id": "p1", "source_organ": "main",
         "event_type": "test.duplicate", "layer": "L1",
         "priority": 5, "timestamp_ns": time.time_ns(), "payload": {}
     })
-    print(f"   重复pulse_id: {result2['status']} (预期duplicate)")
 
-    print("\n3. N对一并发:")
     heart.received.clear()
     for i in range(5):
         field.publish({
@@ -5191,21 +5183,12 @@ if __name__ == "__main__":
             "priority": 5, "timestamp_ns": time.time_ns(), "payload": {"index": i}
         })
     time.sleep(0.5)
-    print(f"   心脏收到并发脉冲: {len([e for e in heart.received if e == 'test.concurrent'])} 条 (预期5)")
 
-    print("\n4. 分层线程池:")
     for layer in ["L0", "L1", "L2", "L3"]:
         pool = field.get_layer_pool(layer)
-        print(f"   {layer}: {'✅' if pool else '❌'}")
 
     stats = field.get_stats()
-    print(f"\n5. 统计: 发布{stats['total_published']} 匹配{stats['total_matched']} "
-          f"重复{stats['total_duplicated']} 风暴{stats['total_storm_blocked']} "
-          f"缓存{stats['processed_cache_size']}")
-    print(f"   负载等级: {stats['load_level']}, CPU: {stats['cpu_usage']}, MEM: {stats['mem_usage']}")
-    print(f"   自适应线程池: {stats['adaptive_pool_size']} 线程, 活跃任务: {stats['active_tasks']}")
 
-    print("\n6. 自适应任务提交:")
     submitted = field.submit_adaptive_task(
         lambda msg: print(f"   [异步任务] {msg}"),
         task_name="测试任务",

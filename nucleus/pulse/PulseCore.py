@@ -567,46 +567,33 @@ class PulseCore:
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== PulseCore v9.5 终极版自测 ===\n")
 
     core = PulseCore()
 
     # 1. layer 显式指定
     p0 = core.emit("心脏", HeartEvent.BEAT, priority=7, layer="L0")
     assert p0["layer"] == "L0", "显式 layer 失败"
-    print(f"1. 显式 L0: layer={p0['layer']} ✅")
 
     # 2. 自动推断 layer
     p1 = core.emit("胃", Event.DIGEST_KNOWLEDGE)
     assert p1["layer"] == "L2", f"自动推断失败: {p1['layer']}"
-    print(f"2. 自动推断 L2: event=digest.knowledge, layer={p1['layer']} ✅")
 
     p2 = core.emit("耳朵", Event.CHAT_MESSAGE)
     assert p2["layer"] == "L1", f"自动推断失败: {p2['layer']}"
-    print(f"3. 自动推断 L1: event=chat.message, layer={p2['layer']} ✅")
 
     p3 = core.emit("潜意识", Event.CURIOSITY_TICK)
     # ★379刀3：curiosity.* 属"节拍类"，按新规则归 L1（原断言 L3 是改前口径）。
     assert p3["layer"] == "L1", f"自动推断失败: {p3['layer']}"
-    print(f"4. 节拍类归 L1: event={Event.CURIOSITY_TICK}, layer={p3['layer']} ✅")
 
     # 未知事件默认 L1
     p4 = core.emit("未知", Event.UNKNOWN_EVENT)
     assert p4["layer"] == "L1", f"未知事件默认失败: {p4['layer']}"
-    print(f"5. 默认 L1: event=unknown.event, layer={p4['layer']} ✅")
 
     # 6. 分层统计
     stats = core.get_stats()
-    print(f"6. 分层统计: {stats['layer_stats']}")
 
     # 7. 幂等保护
     def handler(p): return {"ok": True}
     r1 = core.dispatch(p0, handler=handler)
     r2 = core.dispatch(p0, handler=handler)
     assert r2["status"] == "duplicate", "幂等保护失效"
-    print(f"7. 幂等保护: {r2['status']} ✅")
-
-    print(f"\n8. 总览: 发射{stats['total_emitted']} 完成{stats['total_completed']} 超时{stats['total_timeout']} 重复{stats['total_duplicated']}")
-    print("=== 自测全部通过 ===")
-
-

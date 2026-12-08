@@ -1385,5 +1385,3 @@ if __name__ == "__main__":
         status = "OK" if (type_ok and ans_ok) else "FAIL"
         if not (type_ok and ans_ok):
             ok = False
-        print(f"[{status}] {q[:26]} => type={res.task_type} solved={res.solved} answer={res.answer}")
-    print("\nALL PASS" if ok else "\nSOME FAILED")

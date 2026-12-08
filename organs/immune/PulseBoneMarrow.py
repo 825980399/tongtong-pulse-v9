@@ -178,7 +178,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseBoneMarrow v9.5 分层脉冲自测 ===\n")
 
     class MockWhiteCell:
         def __init__(self):
@@ -208,12 +207,11 @@ if __name__ == "__main__":
         "payload": {},
         "priority": 4,
     })
-    print(f"1. 生成结果: 新模式{result['new_patterns']}个, 新规则{result['new_rules']}个, 类别{result['pattern_categories']}个")
 
     # 验证生成结果脉冲的 layer 标记
     generate_pulses = [p for p in mock_field.published if p.get("event_type") == BoneMarrowEvent.GENERATE_RESULT]
     if generate_pulses:
-        print(f"   GENERATE_RESULT脉冲 layer: {generate_pulses[-1].get('layer', '未设置')} (预期L3)")
+        pass
 
     # 统计
     status = marrow.on_pulse({
@@ -221,7 +219,5 @@ if __name__ == "__main__":
         "payload": {},
         "priority": 5,
     })
-    print(f"2. 统计: 生成{status['generate_count']}次, 类别{status['pattern_categories']}个, 规则{status['preventive_rules']}条")
 
     marrow.stop()
-    print("\n=== 自测全部通过 ===")

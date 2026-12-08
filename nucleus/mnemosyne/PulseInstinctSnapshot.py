@@ -210,7 +210,6 @@ class PulseInstinctSnapshot:
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== PulseInstinctSnapshot v9.5 自测 ===\n")
 
     # 创建测试本能节点
     instinct1 = PulseNode(
@@ -240,26 +239,16 @@ if __name__ == "__main__":
     # 测试保存
     snapshot = PulseInstinctSnapshot(snapshot_path="data/test_instinct_snapshot.json")
 
-    print("1. 保存本能快照:")
     ok = snapshot.save([instinct1, instinct2])
-    print(f"   保存结果: {'✅ 成功' if ok else '❌ 失败'}")
-    print(f"   节点数: {snapshot._last_save_count}")
 
     # 测试加载
-    print("\n2. 加载本能快照:")
     loaded = snapshot.load()
-    print(f"   加载节点数: {len(loaded)} (预期2)")
     for node in loaded:
-        print(f"   - {node.value[:50]}... (instinct={node.instinct})")
+        pass
 
     # 测试统计
     stats = snapshot.get_stats()
-    print("\n3. 统计:")
-    print(f"   文件大小: {stats['file_size_bytes']} 字节")
-    print(f"   保存次数: {stats['total_saves']}")
 
     # 清理测试文件
     if os.path.exists("data/test_instinct_snapshot.json"):
         os.remove("data/test_instinct_snapshot.json")
-
-    print("\n=== 自测全部通过 ===")

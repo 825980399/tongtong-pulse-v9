@@ -439,7 +439,6 @@ def get_shared_tagger(config: dict[str, Any] | None = None, log_fn=None) -> Poll
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== PollutionTagger 自测 ===\n")
     _t = PollutionTagger()
 
     _cases = [
@@ -466,19 +465,14 @@ if __name__ == "__main__":
         _flag, _reason = _t.classify(_node)
         _good = _flag == _expect
         _ok += 1 if _good else 0
-        print(f"  {'✅' if _good else '❌'} {_node['node_id']}: 期望={_expect} 实际={_flag} ({_reason})")
 
     # 降权系数
     _f_clean = _t.downweight_factor(_cases[0][0])
     _f_pol = _t.downweight_factor(_cases[1][0])
     _f_sus = _t.downweight_factor(_cases[4][0])
-    print(f"\n降权系数: clean={_f_clean}, suspect={_f_sus}, polluted={_f_pol}")
     assert _f_clean == 1.0 and abs(_f_pol - 0.3) < 1e-6 and abs(_f_sus - 0.7) < 1e-6
 
     # 扫描统计
     _stats = _t.scan_nodes([c[0] for c in _cases], log_fn=lambda l, m: None)
-    print(f"扫描统计: { {k: v for k, v in _stats.items() if k != 'factors'} }")
     assert _stats["scanned"] == len(_cases)
     assert _stats["polluted"] == 4 and _stats["suspect"] == 4 and _stats["clean"] == 1
-
-    print(f"\n✅ 自测全部通过（{_ok}/{len(_cases)} 分类用例）")

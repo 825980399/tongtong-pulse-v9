@@ -826,7 +826,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseInterestModel v9.5 分层脉冲自测 ===\n")
 
     class MockField:
         def __init__(self):
@@ -854,26 +853,20 @@ if __name__ == "__main__":
 
     model.start()
 
-    print("1. 初始兴趣值:")
     stats = model.get_stats()
-    print(f"   人文哲学: {stats['interests']['人文哲学']:.2f}")
-    print(f"   技术架构: {stats['interests']['技术架构']:.2f}")
 
-    print("\n2. 普通技术对话增强:")
     model.on_pulse({
         "event_type": EarEvent.HEARD,
         "payload": {"text": "脉冲场架构的核心是事件驱动"},
         "priority": 3,
     })
     stats = model.get_stats()
-    print(f"   技术架构: {stats['interests']['技术架构']:.2f} (+0.05)")
 
     # 验证兴趣变化脉冲的 layer 标记
     change_pulses = [p for p in mock_field.published if p.get("event_type") == InterestEvent.CHANGED]
     if change_pulses:
-        print(f"   CHANGED脉冲 layer: {change_pulses[-1].get('layer', '未设置')} (预期L2)")
+        pass
 
-    print("\n3. 前额叶洞察驱动增强（身份违规）:")
     mock_field.published.clear()
     model.on_pulse({
         "event_type": ReflectionEvent.INSIGHT,
@@ -885,16 +878,11 @@ if __name__ == "__main__":
         },
     })
     stats = model.get_stats()
-    print(f"   人文哲学: {stats['interests']['人文哲学']:.2f} (+{model._insight_boost_amount})")
-    print(f"   洞察增强次数: {stats['insight_boost_count']}")
 
     insight_pulses = [p for p in mock_field.published if p.get("event_type") == InterestEvent.CHANGED]
     if insight_pulses:
         last = insight_pulses[-1]
-        print(f"   CHANGED脉冲 layer: {last.get('layer', '未设置')} (预期L2)")
-        print(f"   兴趣变化脉冲: boosted={last['payload']['boosted']}, reason={last['payload'].get('reason')}")
 
-    print("\n4. 多重问题洞察（技术+关系）:")
     model.on_pulse({
         "event_type": ReflectionEvent.INSIGHT,
         "payload": {
@@ -905,7 +893,6 @@ if __name__ == "__main__":
         },
     })
     stats = model.get_stats()
-    print(f"   技术架构: {stats['interests']['技术架构']:.2f}")
     print(f"   人工智能: {stats['interests']['人工智能']:.2f}")
     print(f"   洞察增强总次数: {stats['insight_boost_count']}")
 

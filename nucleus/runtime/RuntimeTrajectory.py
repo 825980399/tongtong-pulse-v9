@@ -372,10 +372,7 @@ if __name__ == "__main__":
     trj.record("self_correction", "SelfCorrector", "输出相关性低，调整检索参数", "success", "相关性0.3→0.7", 200.0)
     trj.record("error", "PatchManager", "JSON加载失败", "failed", "文件为空", 0.0)
 
-    print(f"stats: {trj.get_stats()}")
-    print("\n最近2条:")
     for r in trj.get_recent(2):
-        print(f"  [{r['datetime']}] {r['event_type']}/{r['source']}: {r['content'][:40]} → {r['result']}")
-    print("\n查询 self_correction:")
+        pass
     for r in trj.query(event_type="self_correction"):
-        print(f"  {r['content']} (原因: {r['reason']})")
+        pass

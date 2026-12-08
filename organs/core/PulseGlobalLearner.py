@@ -712,7 +712,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseGlobalLearner v24.0 自测 ===\n")
 
     class MockInfoField:
         def __init__(self):
@@ -757,9 +756,5 @@ if __name__ == "__main__":
         learner.on_pulse({"event_type": HeartEvent.BEAT, "payload": {}, "priority": 5})
 
     stats = learner.get_stats()
-    print(f"统计: 心跳={stats['heartbeat_count']}, 漂移告警={stats['drift_alert_count']}, "
-          f"学习={stats['learning_count']}")
-    print(f"体验池记录: {len(mock_pool.experiences)}条")
 
     learner.stop()
-    print("\n=== 自测完成 ===")

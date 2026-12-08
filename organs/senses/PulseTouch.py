@@ -985,7 +985,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseTouch v9.5 分层脉冲自测 ===\n")
 
     class MockInfoField:
         def __init__(self):
@@ -1002,42 +1001,35 @@ if __name__ == "__main__":
     cpu = touch._hardware_info.get("cpu", {})
     mem = touch._hardware_info.get("memory", {})
     gpu = touch._hardware_info.get("gpu", {})
-    print(f"1. 硬件检测: CPU={cpu.get('cores', '?')}核 内存={mem.get('total_gb', '?')}GB GPU={'有' if gpu.get('available') else '无'}")
 
     result = touch.on_pulse({
         "event_type": TouchEvent.SNAPSHOT,
         "payload": {},
         "priority": 5,
     })
-    print(f"2. 快照发射: {result['status']}, ID={result['snapshot_id']}")
 
     # 验证硬件快照脉冲的 layer 标记
     snapshot_pulses = [p for p in mock_field.published if p.get("event_type") == TouchEvent.HARDWARE_SNAPSHOT]
     if snapshot_pulses:
-        print(f"   HARDWARE_SNAPSHOT脉冲 layer: {snapshot_pulses[-1].get('layer', '未设置')} (预期L3)")
+        pass
 
     boot_result = touch.on_pulse({
         "event_type": SystemEvent.BOOT,
         "payload": {},
         "priority": 10,
     })
-    print(f"3. 启动: {boot_result['status']}")
 
     status = touch.on_pulse({
         "event_type": SystemEvent.STATUS_REQUEST,
         "payload": {},
         "priority": 5,
     })
-    print(f"4. 状态: 快照{status['snapshot_count']}次 psutil={'有' if status['has_psutil'] else '无'}")
 
-    print(f"5. 硬件快照脉冲: {len(snapshot_pulses)} 条")
 
     touch.on_pulse({
         "event_type": SystemEvent.STOP,
         "payload": {},
         "priority": 10,
     })
-    print("6. 停止: 定时器已取消")
 
     touch.stop()
-    print("\n=== 自测全部通过 ===")

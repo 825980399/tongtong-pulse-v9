@@ -321,6 +321,3 @@ if __name__ == "__main__":
     _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     _driver = EvolutionDriver(_root)
     _r = _driver.evaluate(force=True)
-    print(f"健康度: {_r['score']} 分 ({_r['grade']}), 基线={_r['baseline']}, delta={_r['delta']}")
-    print(f"是否触发进化: {_r['should_evolve']} ({_r['trigger_reason']})")
-    print(f"薄弱维度: {_r['dimensions_weak']}")

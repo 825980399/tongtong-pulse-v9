@@ -316,7 +316,6 @@ def get_shared_extractor(log_fn=None, max_scan: int = WebTimeExtractor.MAX_SCAN)
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== WebTimeExtractor 自测 ===\n")
     _e = WebTimeExtractor()
 
     _cases = [
@@ -342,8 +341,5 @@ if __name__ == "__main__":
         if _got == _expect_kind:
             _ok += 1
         _detail = f"→ {_r['iso']} 置信度{_r['confidence']:.2f}" if _r else ""
-        print(f"  {_flag} 期望={_expect_kind} 实际={_got} {_detail}")
 
-    print(f"\n统计: {_e.get_stats()}")
     assert _ok == len(_cases), f"自测失败: {_ok}/{len(_cases)}"
-    print(f"✅ 自测全部通过（{_ok}/{len(_cases)}）")

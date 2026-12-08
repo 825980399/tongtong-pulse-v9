@@ -196,7 +196,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseDNARepair v9.5 分层脉冲自测 ===\n")
 
     class MockInfoField:
         def __init__(self):
@@ -216,12 +215,11 @@ if __name__ == "__main__":
         "payload": {"error_type": "timeout", "error_message": "Ollama API 调用超时", "source_organ": "嘴巴"},
         "priority": 5,
     })
-    print(f"1. 超时修复: {r1['status']}, 方案={r1.get('solution', '')[:40]}...")
 
     # 验证修复方案生成脉冲的 layer 标记
     solution_pulses = [p for p in mock_field.published if p.get("event_type") == DNARepairEvent.SOLUTION_GENERATED]
     if solution_pulses:
-        print(f"   SOLUTION_GENERATED脉冲 layer: {solution_pulses[-1].get('layer', '未设置')} (预期L3)")
+        pass
 
     # 测试2: 经验库命中
     r2 = repair.on_pulse({
@@ -229,7 +227,6 @@ if __name__ == "__main__":
         "payload": {"error_type": "timeout", "error_message": "Ollama API 调用超时", "source_organ": "嘴巴"},
         "priority": 5,
     })
-    print(f"2. 重复错误: {r2['status']}, 方法={r2.get('method', '')}")
 
     # 统计
     s = repair.on_pulse({
@@ -237,8 +234,6 @@ if __name__ == "__main__":
         "payload": {},
         "priority": 5,
     })
-    print(f"3. 统计: 修复{s['fix_count']}次, 成功{s['success_count']}次, 经验{s['experience_size']}条")
 
     repair.stop()
-    print("\n=== 自测全部通过 ===")
 

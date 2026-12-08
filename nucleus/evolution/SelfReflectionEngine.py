@@ -251,10 +251,9 @@ if __name__ == "__main__":
     }
     _verif = {"passed": False, "checks": {"basic_reasoning": False}, "detail": {"basic_reasoning": "无答案"}}
     _result = _engine.reflect_and_improve(_failed, _verif, 80.0, 60.0)
-    print(f"无 API key 时反思返回: {_result} (应为 None，优雅降级)")
 
     # 测试解析逻辑
     _fake = '{"root_cause": "返回了None导致推理失败", "modified_code": "def foo():\\n    return \\"你好\\""}'
     _parsed = _engine._parse_reflection(_fake, _failed)
     if _parsed:
-        print(f"解析成功: {_parsed['repair_source']} 信任={_parsed['trust_score']} 描述={_parsed['description']}")
+        pass

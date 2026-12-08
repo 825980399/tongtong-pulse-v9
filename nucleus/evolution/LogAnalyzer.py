@@ -777,10 +777,5 @@ if __name__ == "__main__":
     # 自测：分析当前项目日志
     _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     _r = analyze_logs(_root)
-    print(f"日志总行数: {_r['total_lines']}")
-    print(f"归因摘要: Traceback={_r['summary']['tracebacks']}, "
-          f"ERROR={_r['summary']['errors']}, CRITICAL={_r['summary']['criticals']}, "
-          f"唯一定位={_r['summary']['unique_locations']}")
     for _i in _r["issues"][:10]:
         _loc = f"{os.path.basename(_i['file_path'])}:{_i['line']}" if _i["file_path"] else f"[{_i['organ']}]"
-        print(f"  [{_i['error_type']}] {_loc} {_i['method']} ×{_i['count']} - {_i['message'][:60]}")

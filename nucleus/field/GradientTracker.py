@@ -464,45 +464,36 @@ class GradientTracker(SilentLogMixin):
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== GradientTracker 自测（P3预留接口） ===\n")
 
     tracker = GradientTracker(window_size=20, sample_interval_seconds=1.0)
     tracker.enable()
 
     # 1. 模拟频率上升
-    print("1. 模拟频率上升趋势:")
     base_freq = 10.0
     for i in range(10):
         freq = base_freq + i * 0.5  # 每次+0.5
         result = tracker.sample_frequency(freq)
         if i >= 3:
-            print(f"   采样#{i+1}: 值={freq:.1f}, 一阶梯度={result.get('first_order', 0):.2f}, 趋势={result.get('trend', '?')}")
+            pass
 
     # 2. 模拟频率下降
-    print("\n2. 模拟频率下降趋势:")
     for i in range(10):
         freq = base_freq + 5.0 - i * 0.5  # 从峰值下降
         result = tracker.sample_frequency(freq)
         if i >= 3:
-            print(f"   采样#{i+1}: 值={freq:.1f}, 一阶梯度={result.get('first_order', 0):.2f}, 趋势={result.get('trend', '?')}")
+            pass
 
     # 3. 振幅采样
-    print("\n3. 模拟振幅采样:")
     for i in range(5):
         amp = 0.5 + i * 0.1
         result = tracker.sample_amplitude(amp)
         if i >= 2:
-            print(f"   采样#{i+1}: 值={amp:.2f}, 一阶梯度={result.get('first_order', 0):.3f}")
+            pass
 
     # 4. 趋势预判
     prediction = tracker.predict_next_value("frequency", forecast_steps=3)
-    print(f"\n4. 频率预判（3步后）: {prediction}")
 
     # 5. 统计
     stats = tracker.get_stats()
-    print(f"\n5. 统计: 总采样{stats['total_samples']}次, "
-          f"频率采样{stats['frequency_samples']}个, "
-          f"振幅采样{stats['amplitude_samples']}个")
 
     tracker.disable()
-    print("\n=== 自测全部通过 ===")

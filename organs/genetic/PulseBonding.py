@@ -112,7 +112,6 @@ if __name__ == "__main__":
     #   用 print 输出到控制台是正确形态 —— 框架运行时**不会执行**本块（__main__ 守卫）。
     #   器官的运行时日志统一走 `self._log`（见业务方法）；自测块不改为 _log 的原因：
     #   ① 自测需要控制台可见输出；② 本块无 `self`（用的是局部实例变量）。
-    print("=== PulseBonding v9.5 分层脉冲自测 ===\n")
     class MockInfoField:
         def __init__(self): self.published = []
         def publish(self, pulse): self.published.append(pulse)
@@ -121,11 +120,8 @@ if __name__ == "__main__":
     b.set_info_field(mock)
     b.start()
     r1 = b.on_pulse({"event_type": BondingEvent.RECORD, "payload": {"target": "小林", "event": "小林夸奖了曈曈"}, "priority": 4})
-    print(f"1. 记录事件: {r1['status']}")
     # ★P2-37：BondingEvent.UPDATED 已按 P3-5 作为孤儿脉冲移除，常量同步摘除。
     #   原为死代码——脉冲已不再发射，updated_pulses 恒为空、if 分支永不执行。
     r2 = b.on_pulse({"event_type": SystemEvent.STATUS_REQUEST, "payload": {}, "priority": 5})
-    print(f"2. 状态: {r2['bonds']}")
     b.stop()
-    print("\n=== 自测全部通过 ===")
 

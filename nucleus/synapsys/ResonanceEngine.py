@@ -1414,14 +1414,11 @@ class ResonanceEngine:
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== ResonanceEngine 自测 ===")
 
     engine = ResonanceEngine()
 
     # 1. 权重永久固定验证
-    print(f"✅ 五维权重: {engine.WEIGHTS}")
     assert sum(engine.WEIGHTS.values()) == 1.0, "权重总和应为1.0"
-    print(f"✅ 权重总和: {sum(engine.WEIGHTS.values())}")
 
     # 2. 构建测试节点
     nodes = [
@@ -1469,8 +1466,6 @@ if __name__ == "__main__":
     # 3. 索引节点
     for node in nodes:
         engine.index_node(node)
-    print(f"✅ 频率索引大小: {len(engine._freq_index)}")
-    print(f"✅ 空间索引大小: {len(engine._space_index)}")
 
     # 4. 五维共振检索
     query = {
@@ -1481,9 +1476,8 @@ if __name__ == "__main__":
     }
 
     results = engine.resonate(query, nodes, top_k=5)
-    print(f"✅ 共振结果数: {len(results)}")
     for i, r in enumerate(results):
-        print(f"   #{i+1}: {r['node']['value'][:40]}... (score={r['score']})")
+        pass
 
     # 5. 验证 S 级节点提权
     # node_3（身份节点）即使 space 不匹配，记忆维 + 状态维也应得分

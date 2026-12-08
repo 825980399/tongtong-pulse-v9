@@ -538,7 +538,6 @@ class FrequencyCodec:
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== FrequencyCodec v9.5 分层共振版 自测 ===\n")
 
     codec = FrequencyCodec()
 
@@ -552,11 +551,6 @@ if __name__ == "__main__":
     freq4 = codec.encode("脉冲神经网络使用脉冲信号",
                           keywords=["脉冲", "神经", "网络"], layer="L2")
 
-    print("1. 频率编码:")
-    print(f"   '脉冲场架构v8.0' → {freq1} Hz")
-    print(f"   'v9.0脉冲架构'   → {freq2} Hz")
-    print(f"   'Python编程语言'  → {freq3} Hz")
-    print(f"   '脉冲神经网络'    → {freq4} Hz")
 
     # 2. 语义相近验证
     sim_12 = codec.similarity(freq1, freq2)
@@ -564,21 +558,14 @@ if __name__ == "__main__":
     sim_13 = codec.similarity(freq1, freq3)
     sim_24 = codec.similarity(freq2, freq4)
 
-    print("\n2. 语义相近验证:")
-    print(f"   脉冲场v8.0 vs v9.0脉冲架构: {sim_12:.4f}")
-    print(f"   脉冲场v8.0 vs 脉冲神经网络:   {sim_14:.4f}")
-    print(f"   脉冲场v8.0 vs Python编程:     {sim_13:.4f}")
-    print(f"   v9.0脉冲 vs 脉冲神经网络:     {sim_24:.4f}")
 
     assert sim_12 > sim_13, "共享关键词的频率应更接近！"
     assert sim_14 > sim_13, "共享关键词的频率应更接近！"
-    print("   ✅ 语义相近性验证通过")
 
     # 3. 编码确定性
     freq1_again = codec.encode("脉冲场架构是v8.0的核心设计",
                                 keywords=["脉冲场", "架构", "设计"])
     assert freq1 == freq1_again, "同一输入应产生相同频率"
-    print("\n3. 编码确定性: ✅")
 
     # 4. 共振记忆（带 layer）
     codec.record_resonance(freq1, "node_001", layer="L2")
@@ -587,21 +574,14 @@ if __name__ == "__main__":
     codec.record_resonance(freq3, "node_003", layer="L2")
 
     top = codec.get_top_frequencies(3)
-    print(f"\n4. 共振记忆: {len(codec.resonance_memory)} 个频率")
     for t in top:
-        print(f"   {t['frequency']} Hz → {t['total_resonance']}次共振")
+        pass
 
     # 按层过滤
     top_l2 = codec.get_top_frequencies(3, layer="L2")
-    print(f"   L2层过滤: {len(top_l2)} 个频率")
 
     # 5. 解码查询
     results = codec.decode(freq1, tolerance=0.5)
-    print(f"\n5. 解码查询 (freq={freq1}, tol=0.5): {len(results)} 条")
 
     # 6. 全局统计
     stats = codec.get_stats()
-    print(f"\n6. 统计: 编码{stats['total_encoded']}次 解码{stats['total_decoded']}次 "
-          f"记忆{stats['resonance_memory_size']}条 层级共振{stats['layer_resonance_stats']}")
-
-    print("\n=== 自测全部通过 ===")

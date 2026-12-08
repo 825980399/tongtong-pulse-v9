@@ -437,4 +437,3 @@ if __name__ == "__main__":
     _c = RssCollector(cfg={"feeds": [
         {"name": "本地测试", "url": "file:///nonexistent", "weight": 0.8,
          "category": "测试"}]})
-    print(_c.get_stats())

@@ -792,6 +792,4 @@ if __name__ == "__main__":
     _engine = LLMEvolutionEngine(_root)
     _issue = {"type": "refactor", "description": "测试多步规划"}
     _result = _engine.plan_multi_step(_issue, None)
-    print(f"无 API key 时多步规划返回: {_result} (应为空列表，优雅降级)")
     _patches = _engine.generate_multi_file_patch(_issue, "def x():\n    pass\n", "organs/test.py", "x", None, None)
-    print(f"无 API key 时跨文件补丁返回: {_patches} (应为空列表，优雅降级)")

@@ -207,7 +207,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseEvolution v9.5 分层脉冲自测 ===\n")
 
     class MockInfoField:
         def __init__(self):
@@ -227,12 +226,11 @@ if __name__ == "__main__":
         "payload": {"param_name": "heartbeat_interval", "new_value": 15.0, "reason": "加速心跳测试"},
         "priority": 4,
     })
-    print(f"1. 心跳加速: {r1['status']}, {r1['old']}→{r1['new']}")
 
     # 验证变异成功脉冲的 layer 标记
     success_pulses = [p for p in mock_field.published if p.get("event_type") == EvolutionEvent.MUTATION_SUCCESS]
     if success_pulses:
-        print(f"   MUTATION_SUCCESS脉冲 layer: {success_pulses[-1].get('layer', '未设置')} (预期L3)")
+        pass
 
     # 测试2: 失败变异（越界）
     r2 = evo.on_pulse({
@@ -240,7 +238,6 @@ if __name__ == "__main__":
         "payload": {"param_name": "heartbeat_interval", "new_value": 200, "reason": "越界测试"},
         "priority": 4,
     })
-    print(f"2. 越界测试: {r2['status']}, 回滚到={r2.get('old_value')}")
 
     # 测试3: 保存蓝图
     r3 = evo.on_pulse({
@@ -248,7 +245,6 @@ if __name__ == "__main__":
         "payload": {},
         "priority": 4,
     })
-    print(f"3. 保存蓝图: {r3['status']}, 参数数={r3['parameters']}")
 
     # 统计
     s = evo.on_pulse({
@@ -256,7 +252,5 @@ if __name__ == "__main__":
         "payload": {},
         "priority": 5,
     })
-    print(f"4. 统计: 变异{s['mutation_count']}次, 成功{s['success_count']}次")
 
     evo.stop()
-    print("\n=== 自测全部通过 ===")

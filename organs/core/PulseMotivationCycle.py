@@ -730,7 +730,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseMotivationCycle v24.0 自测 ===\n")
 
     class MockInfoField:
         def __init__(self):
@@ -780,9 +779,6 @@ if __name__ == "__main__":
     for i in range(3):
         mc._last_cycle_time = 0
         result = mc.on_pulse({"event_type": HeartEvent.BEAT, "payload": {}, "priority": 5})
-        print(f"循环{i+1}: {result['status']}, 压力={result['pressure']}, 动机数={result['active_motivations']}")
 
     stats = mc.get_stats()
-    print(f"统计: 循环{stats['cycle_count']}次, 生成动机{stats['motivation_generated']}, 奖赏{stats['reward_issued']}")
     mc.stop()
-    print("\n=== 自测完成 ===")

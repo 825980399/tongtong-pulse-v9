@@ -401,7 +401,6 @@ def get_experience_transfer(config: dict[str, Any] | None = None,
 if __name__ == "__main__":
     import tempfile
 
-    print("=== ExperienceTransfer 自测 ===\n")
     _tmpdir = tempfile.mkdtemp(prefix="exptransfer_test_")
     _store = os.path.join(_tmpdir, "experience_transfer.json")
     _et = ExperienceTransfer(storage_path=_store,
@@ -412,33 +411,26 @@ if __name__ == "__main__":
         {"organ": "双腿", "method": "_fetch_url", "description": "请求超时导致抓取失败"},
         "增加超时重试与指数退避，超时时间从5秒提升到15秒",
         source="code_learner", success=True)
-    print(f"1. 经验入库: {_id1}")
     assert _id1, "经验入库失败"
 
     # 2. 跨领域匹配（领域B 遇到同类问题）
     _hits = _et.match({"organ": "控制器", "method": "fetch",
                        "description": "网页请求超时抓取失败"}, top_k=3)
-    print(f"2. 跨领域匹配命中: {len(_hits)}条, "
-          f"最佳匹配度={_hits[0]['match_score'] if _hits else 0}")
     assert _hits, "跨领域应能匹配到超时经验"
     assert "超时" in _hits[0]["strategy"] or "重试" in _hits[0]["strategy"]
 
     # 3. 不相关问题不应命中
     _miss = _et.match({"organ": "胃", "description": "关键词提取纯度偏低需要优化"}, top_k=3)
-    print(f"3. 不相关问题命中: {len(_miss)}条（应为0）")
     assert len(_miss) == 0, "不相关问题不应命中"
 
     # 4. 反馈闭环
     _et.feedback(_id1, success=True)
     _w_after = _et.get_stats()
-    print(f"4. 反馈后统计: 经验{_w_after['total_experiences']}条, "
-          f"成功反馈={_w_after['feedback_success']}")
 
     # 5. 持久化 + 重载
     assert _et.save()
     _et2 = ExperienceTransfer(storage_path=_store, log_fn=lambda l, m: None)
     _n = _et2.load()
-    print(f"5. 重载恢复: {_n}条")
     assert _n == 1, "持久化恢复失败"
 
     # 6. 衰减淘汰（把 last_hit_at 推到 60 天前）
@@ -450,7 +442,4 @@ if __name__ == "__main__":
     _et3 = ExperienceTransfer(storage_path=_store, log_fn=lambda l, m: None)
     _et3.load()
     _removed = _et3.decay()
-    print(f"6. 衰减淘汰: {_removed}条（应为1）")
     assert _removed == 1, "过期经验应被淘汰"
-
-    print("\n✅ 自测全部通过（6/6）")

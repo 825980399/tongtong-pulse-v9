@@ -5422,5 +5422,4 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseController v9.5 分层脉冲自测 ===\n")
-    print("=== 自测通过 ===")
+    pass

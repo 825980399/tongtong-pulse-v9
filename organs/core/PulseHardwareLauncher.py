@@ -181,7 +181,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseHardwareLauncher v9.5 分层脉冲自测 ===\n")
     class MockInfoField:
         def __init__(self): self.published = []; self._data = {}
         def publish(self, p): self.published.append(p)
@@ -190,11 +189,9 @@ if __name__ == "__main__":
     m._data[EnergyEvent.METABOLISM_SNAPSHOT] = {"payload": {"profile": {"overall": 7.5}}}
     h = PulseHardwareLauncher("硬件启动器"); h.set_info_field(m); h.start()
     r = h.on_pulse({"event_type": HardwareEvent.ASSESS, "payload": {}, "priority": 5})
-    print(f"1. 评估: {r['status']}, 等级={r['tier']}")
     # 验证评估脉冲的 layer 标记
     launch_pulses = [p for p in m.published if p.get("event_type") == HardwareEvent.LAUNCH_PLAN]
     if launch_pulses:
-        print(f"   LAUNCH_PLAN脉冲 layer: {launch_pulses[-1].get('layer', '未设置')} (预期L3)")
+        pass
     s = h.on_pulse({"event_type": SystemEvent.STATUS_REQUEST, "payload": {}, "priority": 5})
-    print(f"2. 加载计划: 核心{s['load_plan']['core']}, 功能{s['load_plan']['functional']}")
-    h.stop(); print("\n=== 自测全部通过 ===")
+    h.stop(); pass

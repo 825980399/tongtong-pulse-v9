@@ -531,7 +531,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseEmergencyHandler v9.5 分层脉冲自测（含SILENT_ORGAN） ===\n")
     class MockInfoField:
         def __init__(self):
             self.published = []
@@ -540,35 +539,24 @@ if __name__ == "__main__":
         def set_load_level(self, level): self._load_level = level
 
     m = MockInfoField(); eh = PulseEmergencyHandler("紧急处理"); eh.set_info_field(m); eh.start()
-    print(f"1. L3告警: {eh.on_pulse({'event_type': SystemEvent.ALARM, 'payload': {'level': 'L3', 'type': 'energy_critical'}, 'priority': 9})['status']}")
     # 验证恢复尝试脉冲的 layer 标记
     recovery_pulses = [p for p in m.published if p.get("event_type") == SystemEvent.RECOVERY_ATTEMPT]
     if recovery_pulses:
-        print(f"   RECOVERY_ATTEMPT脉冲 layer: {recovery_pulses[-1].get('layer', '未设置')} (预期L3)")
-    print(f"2. L4灾难: {eh.on_pulse({'event_type': SystemEvent.ALARM, 'payload': {'level': 'L4', 'type': 'kernel_panic'}, 'priority': 10})['status']}")
+        pass
     # 验证安全模式脉冲的 layer 标记
     safe_pulses = [p for p in m.published if p.get("event_type") == SystemEvent.SAFE_MODE]
     if safe_pulses:
-        print(f"   SAFE_MODE脉冲 layer: {safe_pulses[-1].get('layer', '未设置')} (预期L0)")
-    print(f"3. L1轻微: {eh.on_pulse({'event_type': SystemEvent.ALARM, 'payload': {'level': 'L1', 'type': 'minor_warning'}, 'priority': 5})['status']}")
+        pass
     r4 = eh.on_pulse({"event_type": VascularEvent.SILENT_ORGAN, "payload": {"silent_organs": ["胃", "眼睛"], "silence_details": [], "beat": 15}, "priority": 6})
-    print(f"4. 沉默器官告警: {r4['status']}, 沉默={r4['silent_organs']}")
 
     # 测试硬件告警降级
-    print("\n5. 硬件告警测试:")
-    print(f"   告警前 load_level: {m._load_level}")
     eh.on_pulse({"event_type": SystemEvent.ALARM, "payload": {"level": "L3", "type": "hardware_critical"}, "priority": 9})
-    print(f"   hardware_critical 后 load_level: {m._load_level} (预期 critical)")
 
     # 恢复
     m.set_load_level("light")
 
     # 测试熔断告警降级
-    print("\n6. 熔断告警测试:")
-    print(f"   告警前 load_level: {m._load_level}")
     eh.on_pulse({"event_type": SystemEvent.ALARM, "payload": {"level": "L3", "type": "organ_fused"}, "priority": 9})
-    print(f"   organ_fused 后 load_level: {m._load_level} (预期 heavy)")
 
     s = eh.on_pulse({"event_type": SystemEvent.STATUS_REQUEST, "payload": {}, "priority": 5})
-    print(f"\n7. 统计: 紧急{s['emergency_count']}次, 安全模式={s['safe_mode']}, 恢复{s['successful_recoveries']}次, 沉默告警{s['silent_organ_alerts']}条")
-    eh.stop(); print("\n=== 自测全部通过 ===")
+    eh.stop(); pass

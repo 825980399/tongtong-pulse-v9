@@ -380,14 +380,10 @@ if __name__ == "__main__":
     sel = StrategySelector()
     # 简单问题
     r1 = sel.select_strategy("什么是脉冲架构？", complexity=0.2, question_type="定义解释")
-    print(f"简单问题: {r1['strategy']} (置信度={r1['confidence']})")
     # 复杂问题
     r2 = sel.select_strategy("设计一个超越人类的AI架构，需要考虑哪些维度？",
                              complexity=0.8, question_type="方案设计")
-    print(f"复杂问题: {r2['strategy']} (置信度={r2['confidence']})")
     # 报告结果
     sel.report_result("deep_think", success=True)
     sel.report_result("simple_logic", success=False)
-    print(f"stats: {sel.get_stats()}")
     # 复杂度估算
-    print(f"复杂度估算: {sel.estimate_complexity('比较分析两种架构的优劣')}")

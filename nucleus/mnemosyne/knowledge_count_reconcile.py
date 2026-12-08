@@ -340,4 +340,3 @@ def format_report(res: dict) -> str:
 if __name__ == "__main__":  # pragma: no cover - 手工对账入口
     import sys as _sys
     _root = _sys.argv[1] if len(_sys.argv) > 1 else "."
-    print(format_report(reconcile(_root, full=True)))

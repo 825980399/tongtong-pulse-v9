@@ -9797,22 +9797,12 @@ def shutdown_self_inspector() -> None:
                 silent_exc(_se, "self_inspector.py:3966", level="debug")
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== SelfInspector v9.5 自测 ===\n")
 
     inspector = SelfInspector()
 
-    print("1. 公开信息:")
-    print(inspector.get_self_description("public")[:300])
 
-    print("\n2. 受限信息:")
     desc = inspector.get_self_description("restricted")
-    print(desc[:400])
 
-    print("\n3. 器官数量:")
-    print(f"   {inspector.get_info_by_field('organ_count')}个器官")
 
-    print("\n4. 器官分类:")
-    print(f"   {inspector.get_info_by_field('organ_categories')}")
 
-    print("\n=== 自测完成 ===")
 # _m69_t3b_inspector

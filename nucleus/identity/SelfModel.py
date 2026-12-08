@@ -277,11 +277,3 @@ if __name__ == "__main__":
     # 自测（无依赖注入，返回默认值）
     model = SelfModel(cache_ttl=0.1)
     snap = model.get_self_snapshot()
-    print(f"身份: {snap['identity']}")
-    print(f"状态: {snap['current_state']}")
-    print(f"体感: {snap['feelings']}")
-    print(f"健康: {snap['health']}")
-    print(f"历史: {snap['history']}")
-    print(f"\n我是谁: {model.who_am_i()}")
-    print(f"我感觉: {model.how_am_i()}")
-    print(f"我在做: {model.what_am_i_doing()}")

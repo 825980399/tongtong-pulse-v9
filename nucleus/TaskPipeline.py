@@ -216,7 +216,6 @@ def get_recent_pipelines(limit: int = 50) -> list[dict[str, Any]]:
 if __name__ == "__main__":
     # 验证：合法流转 + 非法流转拒绝 + 序列化
     _tp = TaskPipeline(task_pattern="修复式", strategy="multi_step_execute")
-    print(f"初始: {_tp}")
 
     assert _tp.transition_to(TaskStage.DESIGN), "需求→方案 应成功"
     assert _tp.transition_to(TaskStage.IMPLEMENT), "方案→实施 应成功"
@@ -227,13 +226,9 @@ if __name__ == "__main__":
 
     _tp.add_evidence("root_cause", "测试证据")
     _tp.set_result({"success": True})
-    print(f"序列化: {_tp.to_dict()}")
 
     # 验证：模式归纳
     assert infer_pattern_from_intent("知识") == TaskPattern.RETRIEVAL
     assert infer_pattern_from_intent("代码") == TaskPattern.REPAIR
     assert infer_pattern_from_intent("状态") == TaskPattern.DIAGNOSTIC
     assert infer_pattern_from_intent("未知新意图") == TaskPattern.UNKNOWN
-    print("模式归纳验证通过")
-
-    print("TaskPipeline 自测通过 ✅")

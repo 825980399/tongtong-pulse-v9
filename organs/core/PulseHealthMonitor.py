@@ -155,7 +155,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseHealthMonitor v9.5 分层脉冲自测 ===\n")
     class MockInfoField:
         def __init__(self): self.published = []
         def publish(self, p): self.published.append(p)
@@ -166,15 +165,13 @@ if __name__ == "__main__":
     h.on_pulse({"event_type": TouchEvent.HARDWARE_SNAPSHOT, "payload": {"cpu": {"usage_percent": 95}, "memory": {"usage_percent": 92}}, "priority": 4})
     h.on_pulse({"event_type": EnergyEvent.METABOLISM_SNAPSHOT, "payload": {"energy_level": 0.05}, "priority": 4})
     r = h.on_pulse({"event_type": HealthEvent.CHECK, "payload": {}, "priority": 4})
-    print(f"1. 异常检查: 状态={r['status']}, 告警={r['alarms']}")
     # 验证告警脉冲的 layer 标记
     alarm_pulses = [p for p in m.published if p.get("event_type") == SystemEvent.ALARM]
     if alarm_pulses:
-        print(f"   ALARM脉冲 layer: {alarm_pulses[-1].get('layer', '未设置')} (预期L0)")
+        pass
     # 验证健康报告脉冲的 layer 标记
     report_pulses = [p for p in m.published if p.get("event_type") == HealthEvent.REPORT]
     if report_pulses:
-        print(f"   REPORT脉冲 layer: {report_pulses[-1].get('layer', '未设置')} (预期L3)")
+        pass
     s = h.on_pulse({"event_type": SystemEvent.STATUS_REQUEST, "payload": {}, "priority": 5})
-    print(f"2. 统计: 检查{s['check_count']}次, 告警{s['alarm_count']}次")
-    h.stop(); print("\n=== 自测全部通过 ===")
+    h.stop(); pass

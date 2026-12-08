@@ -105,22 +105,18 @@ class PulseInferenceCache(BasePulseOrgan):
 
 
 if __name__ == "__main__":
-    print("=== PulseInferenceCache v9.5 分层脉冲自测（452刀5 改名）===\n")
     class MockInfoField:
         def __init__(self): self.published = []
         def publish(self, p): self.published.append(p)
     m = MockInfoField(); e = PulseInferenceCache("推理缓存"); e.set_info_field(m); e.start()
     r1 = e.on_pulse({"event_type": InferenceEngineEvent.EXECUTE, "payload": {"query": "曈曈是谁"}, "priority": 6})
-    print(f"1. 首次推理: {r1['status']}")
     # 验证推理结果脉冲的 layer 标记
     result_pulses = [p for p in m.published if p.get("event_type") == InferenceEngineEvent.RESULT]
     if result_pulses:
-        print(f"   RESULT脉冲 layer: {result_pulses[-1].get('layer', '未设置')} (预期L2)")
+        pass
     r2 = e.on_pulse({"event_type": InferenceEngineEvent.EXECUTE, "payload": {"query": "曈曈是谁"}, "priority": 6})
-    print(f"2. 缓存命中: {r2['status']}")
     s = e.on_pulse({"event_type": SystemEvent.STATUS_REQUEST, "payload": {}, "priority": 5})
-    print(f"3. 统计: 推理{s['inference_count']}次, 缓存命中{s['cache_hit_count']}次")
-    e.stop(); print("\n=== 自测全部通过 ===")
+    e.stop(); pass
 
 # ==================== ★452刀5：兼容别名（**不可删**）====================
 # `nucleus/organ_loader.py::load_organs_from_dir` 按**文件名**取属性：

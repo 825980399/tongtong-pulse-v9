@@ -477,4 +477,3 @@ def rollback_file(path: str, backup: str) -> dict:
 if __name__ == "__main__":   # pragma: no cover - 手工自检
     _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     _P = os.path.join(_ROOT, "data", "experience", "experience_pool.json")
-    print(json.dumps(cleanup_file(_P, dry_run=True), ensure_ascii=False, indent=1)[:1500])

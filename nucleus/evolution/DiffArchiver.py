@@ -163,8 +163,6 @@ if __name__ == "__main__":
     _orig = "def foo():\n    x = 1\n    return x\n"
     _mod = "def foo():\n    x = 1\n    y = 2\n    return x + y\n"
     _diff = _archiver.generate_diff("test_patch", "organs/test.py", _orig, _mod)
-    print("=== diff ===")
-    print(_diff)
     _archiver.record_trace("test_patch", {
         "file": "organs/test.py",
         "method": "foo",
@@ -173,6 +171,5 @@ if __name__ == "__main__":
         "change": {"summary": "新增变量 y 并返回 x+y"},
         "test": {"passed": True},
     })
-    print("=== 溯源索引 ===")
     for _e in _archiver.list_traces(5):
-        print(f"  {_e['patch_id']} {_e['file']} - {_e['summary']}")
+        pass

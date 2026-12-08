@@ -519,6 +519,5 @@ if __name__ == "__main__":
         "modified_code": "def compute_health_score():\n    return {'score': 100}\n",
     }
     _r = _gen.generate_and_run(_patch)
-    print(f"测试结果: {'通过' if _r['passed'] else '失败'} - {_r['summary']}")
     for _stage, _info in _r["stages"].items():
-        print(f"  {_stage}: {_info.get('detail', _info.get('summary', ''))}")
+        pass

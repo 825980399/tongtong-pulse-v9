@@ -200,7 +200,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseEnergyMetabolism v9.5 分层脉冲自测 ===\n")
     class MockInfoField:
         def __init__(self):
             self.published = []
@@ -219,12 +218,9 @@ if __name__ == "__main__":
     e.set_info_field(mock)
     e.start()
     r = e.on_pulse({"event_type": EnergyEvent.ASSESS, "payload": {}, "priority": 4})
-    print(f"1. 评估: 综合={r['overall']}, 能量={r['energy_level']}")
     # 验证代谢快照脉冲的 layer 标记
     snapshot_pulses = [p for p in mock.published if p.get("event_type") == EnergyEvent.METABOLISM_SNAPSHOT]
     if snapshot_pulses:
-        print(f"   METABOLISM_SNAPSHOT脉冲 layer: {snapshot_pulses[-1].get('layer', '未设置')} (预期L3)")
+        pass
     s = e.on_pulse({"event_type": SystemEvent.STATUS_REQUEST, "payload": {}, "priority": 5})
-    print(f"2. 状态: {s['profile']}, 代谢={s['metabolic_state']}")
     e.stop()
-    print("\n=== 自测全部通过 ===")

@@ -3914,7 +3914,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseLung v9.5 分层脉冲自测（P0重构版） ===\n")
 
     class MockInfoField:
         def __init__(self):
@@ -3935,8 +3934,6 @@ if __name__ == "__main__":
         "payload": {"task_type": "chat", "user_name": "小林"},
         "priority": 7,
     })
-    print(f"1. 查询模型（无prompt）: {r1['status']}")
-    print(f"   本地模型: {r1.get('available_models', 'N/A')}")
 
     # 测试2: 无本地模型时的兜底回复
     # 模拟_get_local_models返回空
@@ -3952,17 +3949,15 @@ if __name__ == "__main__":
         },
         "priority": 7,
     })
-    print(f"\n2. 无本地模型: {r2['status']}")
     reply_pulses = [p for p in mock_field.published if p.get("event_type") == MouthEvent.SPEAK]  # type: ignore[possibly-unbound]
     if reply_pulses:  # type: ignore[possibly-unbound]
-        print(f"   兜底回复: {reply_pulses[0]['payload']['content'][:60]}...")  # type: ignore[possibly-unbound]
-        print(f"   SPEAK脉冲 layer: {reply_pulses[0].get('layer', '未设置')} (预期L1)")  # type: ignore[possibly-unbound]
+        pass  # type: ignore[possibly-unbound]
+        pass  # type: ignore[possibly-unbound]
 
     # 恢复
     lung._get_local_models = original_get_local
 
     # 测试3: 模型选择逻辑
-    print("\n3. 模型选择逻辑:")
     test_models = [
         "qwen2:0.5b",
         "qwen2:7b-instruct-q4_K_M",
@@ -3970,17 +3965,13 @@ if __name__ == "__main__":
         "codellama:7b",
     ]
     best = lung._pick_best_chat_model(test_models)
-    print(f"   从 {test_models} 中选择: {best}")
     # 应该选最大的聊天模型
     assert best in test_models, "选中的模型不在列表中"
-    print("   ✅ 模型选择逻辑正常")
 
     # 测试4: 无聊天模型时回退到第一个
     no_chat_models = ["codellama:7b", "deepseek-coder:6.7b"]
     best2 = lung._pick_best_chat_model(no_chat_models)
-    print(f"\n4. 无聊天模型回退: 从 {no_chat_models} 中选择: {best2}")
     assert best2 in no_chat_models, "回退模型不在列表中"
-    print("   ✅ 回退逻辑正常")
 
     # 测试5: 状态查询
     s = lung.on_pulse({
@@ -3988,10 +3979,8 @@ if __name__ == "__main__":
         "payload": {},
         "priority": 5,
     })
-    print(f"\n5. 统计: 请求{s['selection_count']}次, 成功{s['call_success_count']}次, 失败{s['call_fail_count']}次")
 
     lung.stop()
-    print("\n=== 自测全部通过 ===")
 
 # _m49_t1_wired
 # _m49_t1_refresh_done

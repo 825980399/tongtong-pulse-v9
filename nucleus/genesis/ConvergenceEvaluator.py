@@ -387,13 +387,11 @@ def get_convergence_evaluator() -> ConvergenceEvaluator:
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== ConvergenceEvaluator 自测 ===\n")
 
     evaluator = ConvergenceEvaluator(max_snapshots=50)
     evaluator.enable()
 
     # 1. 采集多个快照（模拟知识密度逐步上升）
-    print("1. 采集快照（模拟收敛过程）:")
     for i in range(8):
         # 模拟节点池数据
         class MockNodePool:
@@ -408,29 +406,17 @@ if __name__ == "__main__":
 
         evaluator.node_pool = MockNodePool()
         snapshot = evaluator.take_snapshot()
-        print(f"   快照#{i+1}: 知识密度={snapshot['knowledge_density']:.2%}")
 
     # 2. 执行收敛评估
-    print("\n2. 收敛评估:")
     result = evaluator.evaluate()
-    print(f"   状态: {result['status']}")
-    print(f"   消息: {result['message']}")
-    print(f"   当前值: {result['current_values']}")
-    print(f"   趋势: {result['trends']}")
-    print(f"   收敛维度: {result['converging_dimensions']}/{result['total_dimensions']}")
 
     # 3. 收敛速度
-    print("\n3. 收敛速度:")
     speed = evaluator.get_convergence_speed()
     if speed.get("status") == "ok":
         for metric, data in speed["speeds"].items():
-            print(f"   {metric}: 速度={data['speed']:.6f}/s, "
-                  f"近期均值={data['recent_average']:.4f}")
+            pass
 
     # 4. 统计
     stats = evaluator.get_stats()
-    print(f"\n4. 统计: 评估{stats['total_evaluations']}次, "
-          f"快照{stats['snapshot_count']}个, 状态={stats['convergence_status']}")
 
     evaluator.disable()
-    print("\n=== 自测全部通过 ===")

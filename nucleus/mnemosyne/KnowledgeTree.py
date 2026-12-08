@@ -594,7 +594,6 @@ class KnowledgeTree:
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== KnowledgeTree 自测 ===\n")
 
     tree = KnowledgeTree()
 
@@ -612,41 +611,28 @@ if __name__ == "__main__":
     for p in paths:
         tree.register_path(p)
 
-    print(f"1. 注册路径: {len(paths)} 条")
-    print(f"   根节点计数: {tree._path_stats['/']['count']} (应为 {len(paths)})")
 
     # 2. 五维归属
     result = tree.find_optimal_parent(
         keywords=["Python", "列表", "推导式"],
         abstraction=0.1,
     )
-    print(f"2. 最优父节点: {result}")
     assert "Python" in result, f"应匹配到Python相关路径，实际: {result}"
-    print("   ✅ 归属正确")
 
     # 3. 获取集群路径
     cluster = tree.get_cluster_path("/技术/编程")
-    print(f"3. /技术/编程 集群: {len(cluster)} 条路径")
     for c in cluster:
-        print(f"   - {c} ({tree._path_stats[c]['count']} 节点)")
+        pass
 
     # 4. 注销路径
     tree.unregister_path("/技术/编程/Python/库")
-    print(f"4. 注销后 /技术/编程/Python/库 计数: {tree._path_stats['/技术/编程/Python/库']['count']}")
 
     # 5. 碎片合并
     tree.register_path("/技术/编程/Go")  # 新增小集群
     merged = tree.merge_fragments(max_fragments=3)
-    print(f"5. 碎片合并: {merged} 个 (Go集群计数≤3，应被合并)")
 
     # 6. 拓扑健康
     health = tree.run_topology_health_check()
-    print(f"6. 拓扑健康: {health['score']}分 - {health['status']}")
-    print(f"   详情: {health['details']}")
 
     # 7. 统计
     stats = tree.get_stats()
-    print(f"7. 统计: {stats['total_paths']}路径 {stats['active_paths']}活跃 "
-          f"拆分{stats['total_splits']}次 合并{stats['total_merges']}次")
-
-    print("\n=== 自测全部通过 ===")

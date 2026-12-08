@@ -1138,13 +1138,11 @@ def shutdown_stream_miner() -> None:
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== StreamMiner 自测 ===\n")
 
     miner = StreamMiner(window_size=20, baseline_window=50)
     miner.enable()
 
     # 1. 喂入事件（模拟心跳周期性事件 + 随机事件）
-    print("1. 喂入事件:")
     base_time = time.time()
     # 模拟心跳事件——每2秒一次
     for i in range(10):
@@ -1168,25 +1166,19 @@ if __name__ == "__main__":
             "timestamp": base_time + i * 10.0,
         })
 
-    print(f"   总计喂入: {miner._total_events_processed} 条")
 
     # 2. 发现模式
-    print("\n2. 模式发现:")
     patterns = miner.discover_patterns()
     for p in patterns:
-        print(f"   [{p['discovery_type']}] {p.get('message', '')[:80]}")
+        pass
 
     # 3. 事件频率摘要
-    print("\n3. 事件频率摘要:")
     freq = miner.get_event_frequency_summary()
     for etype, f in freq.items():
-        print(f"   {etype}: {f:.1%}")
+        pass
 
     # 4. 统计
     stats = miner.get_stats()
-    print(f"\n4. 统计: 处理{stats['total_events_processed']}条, "
-          f"发现{stats['total_patterns_discovered']}个模式")
 
     miner.disable()
-    print("\n=== 自测全部通过 ===")
 # _m51_t4_d

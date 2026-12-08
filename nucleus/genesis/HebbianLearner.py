@@ -349,13 +349,11 @@ class HebbianLearner:
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== HebbianLearner 自测 ===\n")
 
     learner = HebbianLearner(cooccurrence_window=5.0, learning_rate=0.1)
     learner.enable()
 
     # 1. 模拟节点共现激活
-    print("1. 模拟节点共现:")
     # 节点A、B、C经常一起激活
     for _ in range(5):
         learner.on_node_activated("node_A")
@@ -366,42 +364,26 @@ if __name__ == "__main__":
     w_ab = learner.get_weight("node_A", "node_B")
     w_ac = learner.get_weight("node_A", "node_C")
     w_bc = learner.get_weight("node_B", "node_C")
-    print(f"   A-B 权重: {w_ab:.4f} (应 > 0)")
-    print(f"   A-C 权重: {w_ac:.4f} (应 > 0)")
-    print(f"   B-C 权重: {w_bc:.4f} (应 > 0)")
     assert w_ab > 0 and w_ac > 0 and w_bc > 0, "共现节点应有正权重"
-    print("   ✅ 共现权重增强正确")
 
     # 2. 节点D独立激活（不应与其他节点产生强连接）
-    print("\n2. 孤立节点:")
     for _ in range(3):
         learner.on_node_activated("node_D")
         time.sleep(6.0)  # 超过共现窗口
 
     w_da = learner.get_weight("node_D", "node_A")
     w_db = learner.get_weight("node_D", "node_B")
-    print(f"   D-A 权重: {w_da:.4f} (应 ≈ 0)")
-    print(f"   D-B 权重: {w_db:.4f} (应 ≈ 0)")
-    print("   ✅ 孤立节点无连接正确")
 
     # 3. 衰减与修剪
-    print("\n3. 衰减测试:")
     old_count = len(learner._connections)
     for _ in range(3):
         learner.apply_decay()
     new_count = len(learner._connections)
-    print(f"   衰减前连接数: {old_count}, 衰减后: {new_count}")
-    print("   ✅ 衰减机制正常")
 
     # 4. 节点连接查询
     connections = learner.get_node_connections("node_A")
-    print(f"\n4. node_A的连接: {[(k, round(v, 4)) for k, v in connections.items()]}")
 
     # 5. 统计
     stats = learner.get_stats()
-    print(f"\n5. 统计: 激活{stats['total_activations']}次, "
-          f"共现{stats['total_cooccurrences']}次, "
-          f"连接{stats['connection_count']}个")
 
     learner.disable()
-    print("\n=== 自测全部通过 ===")

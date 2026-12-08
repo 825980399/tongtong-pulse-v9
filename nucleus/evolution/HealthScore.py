@@ -336,6 +336,5 @@ if __name__ == "__main__":
     # 自测：用当前项目日志算一次健康度
     _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     _result = compute_health_score(_root)
-    print(f"健康度: {_result['score']} 分 ({_result['grade']})")
     for _dim, _info in _result["dimensions"].items():
-        print(f"  {_dim:12s}: {_info['score']:5.1f} 分  {_info['detail']}")
+        pass

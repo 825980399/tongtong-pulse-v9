@@ -5136,7 +5136,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseMetricsCollector v9.5 分层脉冲自测 ===\n")
     class MockInfoField:
         def __init__(self):
             self.published = []
@@ -5163,20 +5162,15 @@ if __name__ == "__main__":
     c._snapshot_interval = 1  # 加速测试：每次心跳都输出
     # 刷新缓存
     c._refresh_organ_cache()
-    print(f"1. 缓存器官数: {len(c._cached_organ_stats)}")
     # 心跳触发可观测性
     c._beat_count = 0
     r = c.on_pulse({"event_type": HeartEvent.BEAT, "payload": {}, "priority": 3})
     if r:
-        print(f"2. 可观测性快照: 状态={r['status']}, 心跳={r['beat']}")
+        pass
     # 验证扁平时序输出
     flat_pulses = [p for p in m.published if p.get("event_type") == ObservabilityEvent.SNAPSHOT]
     if flat_pulses:
         payload = flat_pulses[-1].get("payload", {})
-        print(f"3. 扁平输出: pulse_emitted={payload.get('pulse_emitted')}, nodes_total={payload.get('nodes_total')}, organs_running={payload.get('organs_running')}")
-        print(f"   ObservabilityEvent.SNAPSHOT脉冲 layer: {flat_pulses[-1].get('layer', '未设置')} (预期L3)")
     s = c.on_pulse({"event_type": SystemEvent.STATUS_REQUEST, "payload": {}, "priority": 5})
-    print(f"4. 统计: 采集{s['snapshot_count']}次, 可观测={'启用' if s['obs_enabled'] else '关闭'}")
     c.stop()
-    print("\n=== 自测全部通过 ===")
 # _m50_t3_mc_done

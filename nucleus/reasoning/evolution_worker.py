@@ -251,5 +251,4 @@ if __name__ == "__main__":
     if len(sys.argv) >= 3:
         run_evolution_worker(sys.argv[1], sys.argv[2])
     else:
-        print("Usage: python evolution_worker.py <input_json> <output_json>")
         sys.exit(1)

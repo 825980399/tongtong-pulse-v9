@@ -974,6 +974,10 @@ class PulseNodePool(SilentLogMixin):
                                 silent_exc(e, where="nucleus.mnemosyne.PulseNodePool::get L717", level="debug")
                             if hasattr(node, "_update_checksum"):
                                 node._update_checksum()
+                            else:
+                                _module_logger.debug(
+                                    f"[493.265] 节点缺少 _update_checksum，checksum 未刷新: "
+                                    f"{getattr(node, 'node_id', '?')} ({type(node).__name__})")
                         if "linked_nodes" in _keep:
                             try:
                                 node.linked_nodes = _keep["linked_nodes"]
@@ -1813,6 +1817,10 @@ class PulseNodePool(SilentLogMixin):
                         silent_exc(e, where="nucleus.mnemosyne.PulseNodePool::_m70_batch_materialize L1335", level="debug")
                     if hasattr(_n, "_update_checksum"):
                         _n._update_checksum()
+                    else:
+                        _module_logger.debug(
+                            f"[493.265] 节点缺少 _update_checksum，checksum 未刷新: "
+                            f"{getattr(_n, 'node_id', '?')} ({type(_n).__name__})")
                 if "linked_nodes" in _keep:
                     try:
                         _n.linked_nodes = _keep["linked_nodes"]
@@ -1843,6 +1851,10 @@ class PulseNodePool(SilentLogMixin):
                         silent_exc(e, where="nucleus.mnemosyne.PulseNodePool::_m70_batch_materialize L1363", level="debug")
                     if hasattr(_n, "_update_checksum"):
                         _n._update_checksum()
+                    else:
+                        _module_logger.debug(
+                            f"[493.265] 节点缺少 _update_checksum，checksum 未刷新: "
+                            f"{getattr(_n, 'node_id', '?')} ({type(_n).__name__})")
                     try:
                         _n.linked_nodes = getattr(_rn, "linked_nodes", _n.linked_nodes)
                     except Exception as e:
@@ -2330,6 +2342,10 @@ class PulseNodePool(SilentLogMixin):
             node.evol_level = new_level
             if hasattr(node, "_update_checksum"):
                 node._update_checksum()
+            else:
+                _module_logger.debug(
+                    f"[493.265] 节点缺少 _update_checksum，checksum 未刷新: "
+                    f"{getattr(node, 'node_id', '?')} ({type(node).__name__})")
 
             # ★P1-2核心修复：同步迁移分层索引
             if old_level in self._level_index:
@@ -2386,6 +2402,10 @@ class PulseNodePool(SilentLogMixin):
                     node.abstraction = max(0.0, node.abstraction - 0.2)
                     if hasattr(node, "_update_checksum"):
                         node._update_checksum()
+                    else:
+                        _module_logger.debug(
+                            f"[493.265] 节点缺少 _update_checksum，checksum 未刷新: "
+                            f"{getattr(node, 'node_id', '?')} ({type(node).__name__})")
                     # 更新分层索引：从L2迁移到L1
                     if "L2" in self._level_index:
                         self._level_index["L2"].discard(node_id)
@@ -4238,6 +4258,10 @@ class PulseNodePool(SilentLogMixin):
                     silent_exc(e, where="nucleus.mnemosyne.PulseNodePool::_m70_materialize_lazy_node L2849", level="debug")
                 if hasattr(node, "_update_checksum"):
                     node._update_checksum()
+                else:
+                    _module_logger.debug(
+                        f"[493.265] 节点缺少 _update_checksum，checksum 未刷新: "
+                        f"{getattr(node, 'node_id', '?')} ({type(node).__name__})")
             if "linked_nodes" in _keep:
                 try:
                     node.linked_nodes = _keep["linked_nodes"]
@@ -4266,6 +4290,10 @@ class PulseNodePool(SilentLogMixin):
                         silent_exc(e, where="nucleus.mnemosyne.PulseNodePool::_m70_materialize_lazy_node L2874", level="debug")
                     if hasattr(node, "_update_checksum"):
                         node._update_checksum()
+                    else:
+                        _module_logger.debug(
+                            f"[493.265] 节点缺少 _update_checksum，checksum 未刷新: "
+                            f"{getattr(node, 'node_id', '?')} ({type(node).__name__})")
                     try:
                         node.linked_nodes = getattr(_rn, "linked_nodes", node.linked_nodes)
                     except Exception as e:

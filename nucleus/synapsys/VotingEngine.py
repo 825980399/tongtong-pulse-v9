@@ -250,7 +250,6 @@ class VotingEngine:
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== VotingEngine 三层投票引擎自测 ===\n")
 
     engine = VotingEngine()
     engine.enable()
@@ -263,7 +262,6 @@ if __name__ == "__main__":
         tier=VoteTier.DIRECTED,
         required_participants=["大脑皮层", "潜意识", "能量代谢"]
     )
-    print(f"1. 提案创建: {proposal['proposal_id']}")
 
     # 测试2：器官投票
     engine.cast_vote(proposal["proposal_id"], "大脑皮层", "同意")
@@ -272,12 +270,8 @@ if __name__ == "__main__":
 
     # 测试3：计票
     result = engine.tally(proposal["proposal_id"])
-    print(f"2. 计票结果: {result['status']} - {result['result']['winning_option']}")
-    print(f"   票数分布: {result['result']['tallies']}")
 
     # 测试4：统计
     stats = engine.get_stats()
-    print(f"3. 统计: 提案{stats['total_proposals']} 已解决{stats['total_resolved']}")
 
     engine.disable()
-    print("\n=== 自测全部通过 ===")

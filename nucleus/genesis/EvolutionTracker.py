@@ -299,7 +299,6 @@ class EvolutionTracker:
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== EvolutionTracker 自测 ===\n")
 
     tracker = EvolutionTracker(max_history=100)
     tracker.enable()
@@ -313,7 +312,6 @@ if __name__ == "__main__":
         success=True,
         reason="加速心跳测试"
     )
-    print(f"1. 成功变异: {r1['mutation_id']}, 参数={r1['param']}")
 
     # 2. 记录失败的变异（回滚）
     r2 = tracker.record_mutation(
@@ -324,7 +322,6 @@ if __name__ == "__main__":
         success=False,
         reason="越界测试"
     )
-    print(f"2. 失败变异: {r2['mutation_id']}, 状态={'回滚' if not r2['success'] else '成功'}")
 
     # 3. 记录多次成功变异
     for i in range(5):
@@ -343,27 +340,19 @@ if __name__ == "__main__":
     tracker.record_node_evolution("node_002", "L1", "L2", "复盘压缩")
 
     path = tracker.get_node_evolution_path("node_001")
-    print(f"\n3. node_001 演化路径: {len(path)} 步")
     for step in path:
-        print(f"   {step['from_level']} → {step['to_level']} ({step['reason']})")
+        pass
 
     # 5. 演化方向评估
     evaluation = tracker.evaluate_evolution_direction()
-    print(f"\n4. 演化评估: {evaluation['direction']} - {evaluation['assessment']}")
-    print(f"   成功率: {evaluation['success_rate']:.1%}")
-    print(f"   回滚率: {evaluation['rollback_rate']:.1%}")
 
     # 6. 演化建议
     suggestions = tracker.get_evolution_suggestions()
     if suggestions:
-        print("\n5. 演化建议:")
         for s in suggestions:
-            print(f"   - {s}")
+            pass
 
     # 7. 统计
     stats = tracker.get_stats()
-    print(f"\n6. 统计: 变异{stats['total_mutations']}次, "
-          f"追踪节点{stats['tracked_nodes']}个")
 
     tracker.disable()
-    print("\n=== 自测全部通过 ===")

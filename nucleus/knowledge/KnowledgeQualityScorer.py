@@ -224,7 +224,6 @@ if __name__ == "__main__":
         space_path="/技术/电力工程/预算",
         source_trust=80,
     )
-    print(f"高质量内容: {r1['total_score']}分 ({r1['level']}) - {r1['suggestion']}")
 
     r2 = scorer.score(
         content="的了是在有",
@@ -233,4 +232,3 @@ if __name__ == "__main__":
         space_path="/未分类",
         source_trust=20,
     )
-    print(f"低质量内容: {r2['total_score']}分 ({r2['level']}) - 临时={r2['is_temporary']} - {r2['suggestion']}")

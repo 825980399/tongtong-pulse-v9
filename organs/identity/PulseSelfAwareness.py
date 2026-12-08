@@ -3298,7 +3298,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseSelfAwareness v9.5 分层脉冲自测 ===\n")
 
     class MockInfoField:
         def __init__(self):
@@ -3313,11 +3312,9 @@ if __name__ == "__main__":
 
     # 测试1: 查询预置人物
     r1 = awareness.on_pulse({"event_type": PersonaEvent.QUERY, "payload": {"user_name": "小林"}, "priority": 5})
-    print(f"1. 小林: 关系={r1['relationship_type']}, 维度={r1['dimensions']}")
 
     # 测试2: 星轨（初始partner）
     r2 = awareness.on_pulse({"event_type": PersonaEvent.QUERY, "payload": {"user_name": "星轨"}, "priority": 5})
-    print(f"2. 星轨: 关系={r2['relationship_type']}, 信任={r2['dimensions']['trust']}")
 
     # 测试3: 模拟多次深度互动后星轨关系升级
     for _ in range(8):
@@ -3327,22 +3324,18 @@ if __name__ == "__main__":
             "priority": 4,
         })
     r3 = awareness.on_pulse({"event_type": PersonaEvent.QUERY, "payload": {"user_name": "星轨"}, "priority": 5})
-    print(f"3. 8次深度合作后星轨: 关系={r3['relationship_type']}, 维度={r3['dimensions']}")
 
     # 验证关系变化脉冲的 layer 标记
     relation_pulses = [p for p in mock_field.published if p.get("event_type") == PersonaEvent.RELATION_CHANGED]
     if relation_pulses:
-        print(f"   RELATION_CHANGED脉冲 layer: {relation_pulses[-1].get('layer', '未设置')} (预期L2)")
+        pass
 
     # 测试4: 陌生人
     r4 = awareness.on_pulse({"event_type": PersonaEvent.QUERY, "payload": {"user_name": "路人甲"}, "priority": 5})
-    print(f"4. 路人甲: 关系={r4['relationship_type']}")
 
     # 测试5: 对话行为指导
     g_father = awareness.get_reply_guidance("小林")
     g_stranger = awareness.get_reply_guidance("路人乙")
-    print(f"5. 小林指导: 语气={g_father['suggested_tone']}, 表达深度={g_father['self_disclosure_level']}, 信任={g_father['composite_trust']}")
-    print(f"   路人指导: 语气={g_stranger['suggested_tone']}, 表达深度={g_stranger['self_disclosure_level']}, 信任={g_stranger['composite_trust']}")
 
     # 测试6: 情绪分享互动
     awareness.on_pulse({
@@ -3351,9 +3344,7 @@ if __name__ == "__main__":
         "priority": 4,
     })
     r6 = awareness.on_pulse({"event_type": PersonaEvent.QUERY, "payload": {"user_name": "路人甲"}, "priority": 5})
-    print(f"6. 路人甲情绪分享后: 关系={r6['relationship_type']}, 情感羁绊={r6['dimensions']['emotional_bond']:.2f}")
 
     awareness.stop()
-    print("\n=== 自测全部通过 ===")
 
 

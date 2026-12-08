@@ -1226,8 +1226,6 @@ if __name__ == "__main__":
 
     # 阶段 1：发现问题
     _r = _loop.discover_issues()
-    print(f"发现问题: {_r['summary']['unique_locations']} 个唯一定位, "
-          f"Traceback={_r['summary']['tracebacks']}")
 
     # 阶段 4+5：归档 + 测试示例补丁
     _patch = {
@@ -1240,5 +1238,3 @@ if __name__ == "__main__":
         "status": "approved",
     }
     _full = _loop.run_full_loop([_patch], auto_apply=False)
-    print(f"全流程: 归档={_full['archived']}, 测试={_full['tested']}, "
-          f"通过={_full['test_passed']}")

@@ -187,9 +187,6 @@ class FailureTracker:
 if __name__ == "__main__":
     _ft = FailureTracker()
     _sig = FailureTracker.build_signature("test.py", "test_type")
-    print("初始失败数:", _ft.get_failure_count(_sig))
     for _i in range(1, 4):
         _n = _ft.record_failure(_sig, f"第{_i}次失败")
-        print(f"  第{_i}次 → 累计{_n}, 需升级={_ft.should_escalate(_sig)}")
     _ft.record_success(_sig)
-    print("成功后 → 累计", _ft.get_failure_count(_sig), ", 需升级=", _ft.should_escalate(_sig))

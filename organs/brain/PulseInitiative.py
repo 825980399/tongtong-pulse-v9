@@ -645,7 +645,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseInitiative v9.5 分层脉冲自测 ===\n")
 
     class MockField:
         def __init__(self):
@@ -669,32 +668,23 @@ if __name__ == "__main__":
 
     init.start()
 
-    print("1. 刚启动，静默短:")
     result = init.on_pulse({"event_type": HeartEvent.BEAT, "payload": {}, "priority": 2})
-    print(f"   结果: {result} (应为None)")
 
-    print("\n2. 模拟长时间静默:")
     init._last_interaction_time = time.time() - 10
     result2 = init.on_pulse({"event_type": HeartEvent.BEAT, "payload": {}, "priority": 2})
     if result2:
-        print(f"   状态: {result2['status']}")
-        print(f"   问候: {result2['greeting']}")
-        print(f"   静默: {result2['silence_seconds']}s")
+        pass
     else:
-        print("   结果: None (未触发)")
+        pass
 
     # 验证主动问候脉冲的 layer 标记
     initiative_pulses = [p for p in mock_field.published if p.get("event_type") == ChatEvent.INITIATIVE]
     if initiative_pulses:
-        print(f"   INITIATIVE脉冲 layer: {initiative_pulses[-1].get('layer', '未设置')} (预期L1)")
+        pass
 
-    print("\n3. 记录交互后检查:")
     init.on_pulse({"event_type": MouthEvent.REPLY, "payload": {"user_name": "小林"}, "priority": 3})
     silence = init._get_silence_duration()
-    print(f"   静默时长: {silence:.1f}s (应<1s)")
 
     stats = init.get_stats()
-    print(f"\n4. 统计: 交互{stats['interaction_count']}次, 静默{stats['silence_seconds']}s")
 
     init.stop()
-    print("\n=== 自测全部通过 ===")

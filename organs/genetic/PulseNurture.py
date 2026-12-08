@@ -102,7 +102,6 @@ if __name__ == "__main__":
     #   用 print 输出到控制台是正确形态 —— 框架运行时**不会执行**本块（__main__ 守卫）。
     #   器官的运行时日志统一走 `self._log`（见业务方法）；自测块不改为 _log 的原因：
     #   ① 自测需要控制台可见输出；② 本块无 `self`（用的是局部实例变量）。
-    print("=== PulseNurture v9.5 分层脉冲自测 ===\n")
     class MockInfoField:
         def __init__(self): self.published = []
         def publish(self, pulse): self.published.append(pulse)
@@ -111,10 +110,7 @@ if __name__ == "__main__":
     n.set_info_field(mock)
     n.start()
     r1 = n.on_pulse({"event_type": NurtureEvent.ADVANCE, "payload": {}, "priority": 4})
-    print(f"1. 进阶: {r1['status']}, 阶段={r1['stage']}")
     # ★P2-37：NurtureEvent.STAGE_CHANGED 已按 P3-5 作为孤儿脉冲移除，常量同步摘除。
     #   原为死代码——脉冲已不再发射，stage_pulses 恒为空、if 分支永不执行。
     s = n.on_pulse({"event_type": SystemEvent.STATUS_REQUEST, "payload": {}, "priority": 5})
-    print(f"2. 状态: {s['current_stage']}, 进阶{s['advance_count']}次")
     n.stop()
-    print("\n=== 自测全部通过 ===")

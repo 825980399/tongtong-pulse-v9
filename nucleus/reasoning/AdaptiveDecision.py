@@ -208,7 +208,6 @@ def get_adaptive_decision(name: str, **kwargs: Any) -> AdaptiveDecision:
 if __name__ == "__main__":
     # 自测
     ad = AdaptiveDecision(strategies=["a", "b", "c"], epsilon=0.3)
-    print(f"初始: {ad.get_stats()}")
     # 模拟100次选择，策略a成功率80%，b 50%，c 20%
     for _ in range(100):
         choice = ad.choose()
@@ -218,5 +217,3 @@ if __name__ == "__main__":
             ad.report(choice, success=random.random() < 0.5)
         else:
             ad.report(choice, success=random.random() < 0.2)
-    print(f"100次后: {ad.get_stats()}")
-    print(f"最优策略: {ad.get_best_strategy()}")

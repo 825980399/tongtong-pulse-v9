@@ -1696,7 +1696,6 @@ def shutdown_experience_pool() -> None:
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== ExperiencePool v24.0 自测 ===\n")
 
     pool = ExperiencePool(base_dir="data/experience_test")
 
@@ -1712,7 +1711,6 @@ if __name__ == "__main__":
         emotion_intensity=0.85,
         content="成功帮小林解决了技术问题，他夸我厉害",
     )
-    print(f"1. 高强度体验: id={exp1_id}, 衰减率=0.0（不衰减）")
 
     # 测试2：记录低强度体验（快速衰减）
     exp2_id = pool.record_experience(
@@ -1726,27 +1724,20 @@ if __name__ == "__main__":
         emotion_intensity=0.2,
         content="看了一些资料，没有特别的感觉",
     )
-    print(f"2. 低强度体验: id={exp2_id}, 衰减率=0.05（快速衰减）")
 
     # 测试3：查询正向体验
     positive = pool.get_positive_experiences()
-    print(f"3. 正向体验: {len(positive)}条 → {positive[0]['result_reward']['type'] if positive else '无'}")
 
     # 测试4：查询所有体验
     all_exp = pool.query_experiences()
-    print(f"4. 所有体验: {len(all_exp)}条")
 
     # 测试5：统计
     stats = pool.get_stats()
-    print(f"5. 统计: 总体验{stats['total_experiences']}条, "
-          f"完整{stats['full_experiences']}条, "
-          f"高强度{stats['high_emotion_experiences']}条")
 
     # 清理测试文件
     import shutil
     shutil.rmtree("data/experience_test", ignore_errors=True)
 
-    print("\n=== 自测全部通过 ===")
 # _m49_t3_1_done
 # _m50_t2_gate_done
 # _m50_t2_q1_done

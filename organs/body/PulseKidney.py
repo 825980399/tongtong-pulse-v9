@@ -242,6 +242,11 @@ class PulseKidney(BasePulseOrgan):
                     node.importance = "C"
                     if hasattr(node, "_update_checksum"):
                         node._update_checksum()
+                    else:
+                        self._log(
+                            LogLevel.DEBUG,
+                            f"[493.265] 节点缺少 _update_checksum，checksum 未刷新: "
+                            f"{getattr(node, 'node_id', '?')} ({type(node).__name__})")
                     # ★P1-2修复：同步分层索引
                     self._kal.upgrade_node_level(node.node_id, "L1")
                     downgraded_count += 1
@@ -320,6 +325,11 @@ class PulseKidney(BasePulseOrgan):
             node.importance = "C"
             if hasattr(node, "_update_checksum"):
                 node._update_checksum()
+            else:
+                self._log(
+                    LogLevel.DEBUG,
+                    f"[493.265] 节点缺少 _update_checksum，checksum 未刷新: "
+                    f"{getattr(node, 'node_id', '?')} ({type(node).__name__})")
             # ★P1-2修复：同步分层索引
             self._kal.upgrade_node_level(node.node_id, "L1")
             downgraded_count += 1

@@ -506,4 +506,3 @@ class AutonomousProbeOrchestrator(SilentLogMixin):
 if __name__ == "__main__":
     _orch = AutonomousProbeOrchestrator()
     _r = _orch.run_probe_cycle(force=True)
-    print(json.dumps(_r, ensure_ascii=False, indent=2)[:3000])

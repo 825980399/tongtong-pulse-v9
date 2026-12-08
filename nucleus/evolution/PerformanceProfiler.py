@@ -215,13 +215,8 @@ if __name__ == "__main__":
         for i in range(100)
     ]
     _dist = _profiler.analyze_field_distribution(_test_nodes, "value")
-    print(f"字段分布: {_dist['type_distribution']}")
-    print(f"长度分布: {_dist['length_distribution']}")
-    print(f"全同类型: {_dist['all_same_type']}")
 
     # 自测：cProfile
     def _slow():
         return sum(i * i for i in range(100000))
     _prof = _profiler.profile_function(_slow)
-    print(f"cProfile: {_prof['total_time']}s, {_prof['call_count']} calls")
-    print(f"top1: {_prof['top_functions'][0] if _prof['top_functions'] else 'none'}")

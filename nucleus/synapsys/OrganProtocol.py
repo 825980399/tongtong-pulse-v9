@@ -436,7 +436,6 @@ class OrganProtocol:
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== OrganProtocol 自测（P3补齐版） ===\n")
 
     protocol = OrganProtocol()
     protocol.enable()
@@ -449,16 +448,13 @@ if __name__ == "__main__":
         "dependencies": ["node_pool", "knowledge_tree", "frequency_codec"],
     }
     result = protocol.register_manifest("胃", manifest)
-    print(f"1. 注册: {result['status']} v{result.get('version', '?')}")
 
     # 2. 幂等注册
     result_idem = protocol.register_manifest("胃", manifest)
-    print(f"2. 幂等注册: {result_idem['status']} - {result_idem.get('note', '')}")
 
     # 3. 升级器官
     manifest_v2 = {**manifest, "version": "2.0.0", "capabilities": ["知识消化", "五维归属", "词表增强"]}
     result2 = protocol.upgrade_organ("胃", manifest_v2)
-    print(f"3. 升级: {result2['status']} v{result2.get('new_version', '?')}")
 
     # 4. 依赖检查
     result_dep = protocol.register_manifest("肝", {
@@ -467,20 +463,14 @@ if __name__ == "__main__":
         "capabilities": ["知识压缩"],
         "dependencies": ["胃", "node_pool"],  # 依赖已注册的胃
     })
-    print(f"4. 依赖注册: {result_dep['status']}")
 
     # 5. 注销阻塞
     result_block = protocol.unregister_organ("胃")
-    print(f"5. 注销阻塞: {result_block['status']} - 依赖者: {result_block.get('dependents', [])}")
 
     # 6. 强制注销
     result_force = protocol.unregister_organ("胃", force=True)
-    print(f"6. 强制注销: {result_force['status']}")
 
     # 7. 统计
     stats = protocol.get_stats()
-    print(f"7. 统计: 注册{stats['total_registered']} 注销{stats['total_unregistered']} "
-          f"升级{stats['total_upgrades']} 回滚{stats['total_rollbacks']} 活跃{stats['active_organs']}")
 
     protocol.disable()
-    print("\n=== 自测全部通过 ===")

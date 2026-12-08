@@ -5253,7 +5253,6 @@ ORGAN_META = {
 }
 
 if __name__ == "__main__":
-    print("=== PulseSubconscious v9.5 分层脉冲自测 ===\n")
 
     class MockInfoField:
         def __init__(self):
@@ -5284,26 +5283,20 @@ if __name__ == "__main__":
     sub.start()
 
     boot = sub.on_pulse({"event_type": SystemEvent.BOOT, "payload": {}, "priority": 10})
-    print(f"1. 启动: {boot['status']}, 间隔={boot['explore_interval']}s")
 
-    print("\n2. 好奇心触发（验证L3层级标记）:")
     tick = sub.on_pulse({"event_type": SubconsciousEvent.CURIOSITY_TICK, "payload": {}, "priority": 3})
-    print(f"   状态: {tick['status']}")
 
     # 验证 DigestEvent.KNOWLEDGE 脉冲的 layer 标记
     digest_pulses = [p for p in mock.published if p.get("event_type") == DigestEvent.KNOWLEDGE]
     if digest_pulses:
-        print(f"   KNOWLEDGE脉冲 layer: {digest_pulses[0].get('layer', '未设置')} (预期L3)")
+        pass
 
     # 验证自触发脉冲的 layer 标记
     tick_pulses = [p for p in mock.published if p.get("event_type") == SubconsciousEvent.CURIOSITY_TICK]
     if tick_pulses:
-        print(f"   CURIOSITY_TICK脉冲 layer: {tick_pulses[0].get('layer', '未设置')} (预期L3)")
+        pass
 
-    print("\n3. 统计:")
     s = sub.on_pulse({"event_type": SystemEvent.STATUS_REQUEST, "payload": {}, "priority": 5})
-    print(f"   探索{s['exploration_count']}次, 深度队列={s['deep_exploration_queue_size']}")
 
     sub.on_pulse({"event_type": SystemEvent.STOP, "payload": {}, "priority": 10})
     sub.stop()
-    print("\n=== 自测全部通过 ===")

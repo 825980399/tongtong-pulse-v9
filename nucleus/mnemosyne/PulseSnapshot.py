@@ -2997,6 +2997,10 @@ class PulseSnapshot:
                         _n.value = ""
                         if hasattr(_n, "_update_checksum"):
                             _n._update_checksum()
+                        else:
+                            self._logger.debug(
+                                f"[493.265] 节点缺少 _update_checksum，checksum 未刷新: "
+                                f"{getattr(_n, 'node_id', '?')} ({type(_n).__name__})")
                     if hasattr(_n, "linked_nodes"):
                         _n.linked_nodes = []
                     try:
@@ -3116,6 +3120,10 @@ class PulseSnapshot:
                     silent_exc(e, where="nucleus.mnemosyne.PulseSnapshot::_materialize_lazy_node L1782", level="debug")
                 if hasattr(node, "_update_checksum"):
                     node._update_checksum()
+                else:
+                    self._logger.debug(
+                        f"[493.265] 节点缺少 _update_checksum，checksum 未刷新: "
+                        f"{getattr(node, 'node_id', '?')} ({type(node).__name__})")
             if "linked_nodes" in _keep:
                 try:
                     node.linked_nodes = _keep["linked_nodes"]
@@ -3139,6 +3147,10 @@ class PulseSnapshot:
                         silent_exc(e, where="nucleus.mnemosyne.PulseSnapshot::_materialize_lazy_node L1803", level="debug")
                     if hasattr(node, "_update_checksum"):
                         node._update_checksum()
+                    else:
+                        self._logger.debug(
+                            f"[493.265] 节点缺少 _update_checksum，checksum 未刷新: "
+                            f"{getattr(node, 'node_id', '?')} ({type(node).__name__})")
                     try:
                         node.linked_nodes = getattr(_rn, "linked_nodes", node.linked_nodes)
                     except Exception as e:

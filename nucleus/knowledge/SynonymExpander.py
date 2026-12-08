@@ -175,7 +175,3 @@ def get_synonym_expander() -> SynonymExpander:
 
 if __name__ == "__main__":
     exp = get_synonym_expander()
-    print(f"同义词表: {exp.get_stats()}")
-    print(f"扩展['电力', '工程']: {exp.expand(['电力', '工程'])}")
-    print(f"扩展['造价', '预算']: {exp.expand(['造价', '预算'])}")
-    print(f"匹配度: {exp.match_score(['电力', '工程'], '/技术/电气工程/施工'):.2f}")

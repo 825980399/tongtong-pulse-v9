@@ -553,18 +553,14 @@ EVOLUTION_ROADMAP = {
 
 # ========== 自测 ==========
 if __name__ == "__main__":
-    print("=== OscillonField 振荡场预备架构 自测 ===\n")
 
     # 1. 验证抽象基类
-    print("1. OscillonField 抽象基类")
     try:
         field = OscillonField("test")
-        print("   ❌ 应抛出 TypeError（不能实例化抽象类）")
-    except TypeError:
-        print("   ✅ 抽象类保护正常")
+    except TypeError as _e265:
+        silent_exc(_e265, where="nucleus/field/OscillonField.py::__main__.abstract_guard", level="debug")
 
     # 2. 共振计算验证
-    print("\n2. 共振强度计算")
     # 需要子类来测试，创建一个最小实现
     class TestField(OscillonField):
         def propagate(self, signal):
@@ -579,60 +575,41 @@ if __name__ == "__main__":
 
     # 完美匹配（同频率）
     r1 = field.calculate_resonance(10.0, 10.0, coupling_strength=1.0)
-    print(f"   同频率共振: {r1:.4f} (期望 ≈1.0)")
     assert r1 > 0.99, f"同频率共振应接近1.0，实际{r1}"
-    print("   ✅ 同频率共振正确")
 
     # 频率差一半
     r2 = field.calculate_resonance(10.0, 5.0, coupling_strength=1.0)
-    print(f"   频率差一半: {r2:.4f} (期望 ~0.2)")
     assert 0.15 < r2 < 0.25, f"频率差一半共振应在0.2附近，实际{r2}"
-    print("   ✅ 频率差共振正确")
 
     # 耦合强度衰减
     r3 = field.calculate_resonance(10.0, 10.0, coupling_strength=0.5)
-    print(f"   半耦合同频: {r3:.4f} (期望 =0.5)")
     assert abs(r3 - 0.5) < 0.01, f"半耦合应=0.5，实际{r3}"
-    print("   ✅ 耦合强度正确")
 
     # 3. 频率-相位锁定
-    print("\n3. 频率-相位锁定")
     lock = FrequencyPhaseLock(lock_threshold=0.1)
 
     # 同频率应锁定
     locked = lock.try_lock("organ_A", 42.0, 0.0, "organ_B", 42.0, 3.14)
-    print(f"   同频率锁定: {locked} (期望 True)")
     assert locked, "同频率应锁定"
-    print("   ✅ 同频率锁定正确")
 
     # 获取锁定配对
     partner = lock.get_locked_partner("organ_A")
-    print(f"   A的配对: {partner} (期望 organ_B)")
     assert partner == "organ_B"
-    print("   ✅ 配对查询正确")
 
     # 频率差超过阈值不应锁定
     lock2 = FrequencyPhaseLock(lock_threshold=0.1)
     locked2 = lock2.try_lock("organ_C", 10.0, 0.0, "organ_D", 20.0, 0.0)
-    print(f"   大频率差锁定: {locked2} (期望 False)")
     assert not locked2, "频率差50%不应锁定"
-    print("   ✅ 大频率差不锁定正确")
 
     # 4. 节点注册
-    print("\n4. 节点注册")
     field.register_node("心脏", [1.0, 2.0, 5.0])
     field.register_node("肺", [0.5, 1.5, 3.0])
-    print(f"   注册节点数: {len(field._nodes)} (期望 2)")
     assert len(field._nodes) == 2
-    print("   ✅ 节点注册正确")
 
     field.unregister_node("肺")
-    print(f"   移除后节点数: {len(field._nodes)} (期望 1)")
     assert len(field._nodes) == 1
-    print("   ✅ 节点移除正确")
 
     # 5. 能量→场强度映射
-    print("\n5. 能量→场强度映射")
     test_cases = [
         (0.9, 1.0, "高能量全功率"),
         (0.6, 0.8, "正常工作中"),
