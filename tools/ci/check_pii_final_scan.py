@@ -126,6 +126,53 @@ def _changed_files_in_push(args) -> set:
     return set()
 
 
+_BATCH_CHUNK = 200
+
+
+def _iter_head_blob_texts(names, chunk=_BATCH_CHUNK):
+    """单进程批量读 HEAD blob 内容（替代每文件一次 git cat-file 子进程）。
+
+    判据与原逐文件实现完全一致（同 blob、同按行切分），仅把 1.3 万次子进程
+    spawn 合并为 ceil(n/chunk) 次 `git cat-file --batch`；在 Windows 上由
+    十余分钟降到秒级。产出 (name, text)；缺失/非 blob 对象跳过。
+    """
+    for i in range(0, len(names), chunk):
+        part = names[i:i + chunk]
+        payload = "".join(f"HEAD:{n}\n" for n in part).encode("utf-8")
+        try:
+            p = subprocess.run(["git", "cat-file", "--batch"], cwd=ROOT,
+                               input=payload, capture_output=True, timeout=180)
+        except Exception as _e181:
+            silent_exc(_e181, where="tools/ci/check_pii_final_scan.py::_iter_head_blob_texts",
+                       level="debug")
+            continue
+        if p.returncode != 0:
+            continue
+        out, pos, k = p.stdout, 0, 0
+        while pos < len(out) and k < len(part):
+            nl = out.find(b"\n", pos)
+            if nl < 0:
+                break
+            header = out[pos:nl].decode("utf-8", "replace")
+            pos = nl + 1
+            fields = header.split(" ")
+            if len(fields) < 3 or fields[1] != "blob":
+                k += 1
+                continue
+            try:
+                size = int(fields[2])
+            except ValueError as _e182:
+                # `git cat-file --batch` 头里 size 字段异常 ⇒ 该对象按缺失处理
+                silent_exc(_e182, where="tools/ci/check_pii_final_scan.py::_iter_head_blob_texts.size",
+                           level="debug")
+                k += 1
+                continue
+            body = out[pos:pos + size]
+            pos += size + 1
+            yield part[k], body.decode("utf-8", "replace")
+            k += 1
+
+
 def tier_s2(args) -> int:
     """S2：扫 HEAD blob 内容，按「本次变更 / 历史存量」分档（路灯裁定选项2）。"""
     try:
@@ -157,22 +204,16 @@ def tier_s2(args) -> int:
     new_pkg_hits = 0   # 本次变更 × 进包 ⇒ 阻断
     new_int_hits = 0   # 本次变更 × 不进包 ⇒ 仅报告
     old_hits = 0       # 历史存量 ⇒ 仅报告
-    for name in names:
-        try:
-            blob = _run_git(["cat-file", "-p", f"HEAD:{name}"], timeout=60)
-        except Exception as _e180:
-            silent_exc(_e180, where="tools/ci/check_pii_final_scan.py::tier_s2.161", level="debug")
-            continue
-        if blob.returncode != 0:
-            continue
+    pats = ep.all_pii_patterns()   # ★只取一次：原实现写在每行循环内 ⇒ 每行一次 JSON 读盘，5,495 文件扫十余分钟
+    for name, text in _iter_head_blob_texts(names):
         is_changed = name in changed
         # 该文件是否会进入发布包（复用导出器同一判据，保证与 S1 同口径）
         # 判不了就按「进包」从严（fail-closed）
         in_pkg = True
         with contextlib.suppress(Exception):
             in_pkg = not ep.should_skip(name)
-        for ln, line in enumerate(blob.stdout.split("\n"), 1):
-            for pname, pat in ep.all_pii_patterns():
+        for ln, line in enumerate(text.split("\n"), 1):
+            for pname, pat in pats:
                 m = pat.search(line)
                 if not m:
                     continue
