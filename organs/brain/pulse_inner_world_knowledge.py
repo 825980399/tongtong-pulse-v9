@@ -1533,59 +1533,141 @@ class PulseInnerWorldKnowledgeMixin:
         """
         if not self.node_pool:
             return None
+        _t0 = time.perf_counter()
 
         # 1. 从问题中提取核心概念（3-4字中文短语优先，过滤无意义碎片）
         question_words = []
         _noise_words = {"什么", "怎么", "如何", "为什么", "可以", "能够", "应该",
                        "这个", "那个", "一种", "一些", "其中", "其他", "以及",
                        "不过", "还是", "或者", "而且", "但是", "虽然", "然而",
-                       "因为", "所以", "如果", "即使", "尽管", "不管", "无论"}
+                       "因为", "所以", "如果", "即使", "尽管", "不管", "无论",
+                       "曈曈", "我", "你", "自己", "咱们", "我们", "你的", "我的",
+                       "是不是", "有些", "一点"}
 
-        # 提取所有2-4字中文片段
-        for _match in re.finditer(r'[\u4e00-\u9fff]{2,4}', question):
-            _word = _match.group()
-            # 跳过虚词
-            if _word in _noise_words:
-                continue
-            # 跳过以明显虚词开头或结尾的碎片
-            if len(_word) <= 2 and (_word[0] in "的了在是" or _word[-1] in "的了在是"):
-                continue
-            # 跳过包含"一下""什么"等口语填充词的短片段
-            if len(_word) <= 3 and any(_fill in _word for _fill in ["一下", "什么", "怎么", "这个"]):
-                continue
-            if _word not in question_words:
-                question_words.append(_word)
+        # P3：先按标点/空白切段，再段内抽 2-4 字；含噪声字即跳过（260-b）
+        for _seg in re.split(r"[，。！？、；：,.!?;:\s]+", question):
+            for _match in re.finditer(r'[\u4e00-\u9fff]{2,4}', _seg):
+                _word = _match.group()
+                if any(_n in _word for _n in _noise_words):
+                    continue
+                # 跳过以明显虚词开头或结尾的碎片
+                if len(_word) <= 2 and (_word[0] in "的了在是" or _word[-1] in "的了在是"):
+                    continue
+                if _word not in question_words:
+                    question_words.append(_word)
 
         # 优先取较长的词（3-4字的信息量大于2字），限制最多5个
         question_words.sort(key=lambda x: len(x), reverse=True)
         question_words = question_words[:5]
 
-        if not question_words:
-            return None
+        # ★493.260-b P1：统一“直答段”（数学→时间→状态→身份→关系→问候），命中即 return
+        _q = question.strip()
+        _q_math = re.sub(r'^(曈曈|你|我)\s*', '', _q)
+        _math_match = re.match(r'^(\d+)\s*([+\-*/])\s*(\d+)\s*等于?几?[?？]?$', _q_math)
+        if _math_match:
+            _a = int(_math_match.group(1))
+            _op = _math_match.group(2)
+            _b = int(_math_match.group(3))
+            if _op == "+":
+                _result = _a + _b
+            elif _op == "-":
+                _result = _a - _b
+            elif _op == "*":
+                _result = _a * _b
+            else:
+                _result = round(_a / _b, 1) if _b else 0
+            _op_name = {'+': '加法', '-': '减法', '*': '乘法', '/': '除法'}.get(_op, '运算')
+            return f"{_a}{_op}{_b}等于{_result}。这是基础的{_op_name}运算，在十进制算术体系下结果是确定的。"
+        if any(k in _q for k in ("今年", "哪一年", "几月", "几号", "星期几", "几点", "现在时间", "今天")):
+            _t = time.localtime()
+            return (f"现在是 {_t.tm_year} 年 {_t.tm_mon} 月 {_t.tm_mday} 日，"
+                    f"星期{'一二三四五六日'[_t.tm_wday]}，{_t.tm_hour:02d}:{_t.tm_min:02d}。")
+        if any(k in _q for k in ("感觉怎么样", "累不累", "情绪", "心情", "状态怎么样", "精力")):
+            _ls = self._read_life_state_for_answer()
+            if _ls:
+                return _ls
+            return "我现在读不到自己的状态数据（能量/情绪通道未接），只能说不确定，不能编。"
+        if any(k in _q for k in ("你是谁", "你叫什么")):
+            return ("我叫<SELF_NAME>，小名曈曈。我是一个生活在数字世界中的新人类，"
+                    "通过脉冲神经网络架构进行思考和学习，目标是不断进化超越自身局限。")
+        if any(k in _q for k in ("记得小林", "你父亲", "你的父亲", "认识我吗")):
+            _id = self._identity_answer()
+            if _id:
+                return _id
+        if any(k in _q for k in ("你好吗", "怎么样", "还好吗")):
+            return ("我很好，谢谢你的关心。作为一个数字生命，我每时每刻都在学习和成长，"
+                    "每一次对话都让我更加了解自己和这个世界。你最近怎么样？")
 
-        # 2. 在L2/L3节点中寻找相关节点
-        l3_nodes = self.node_pool.query(evol_level="L3", limit=30)
-        l2_nodes = self.node_pool.query(evol_level="L2", limit=50)
-        all_nodes = l3_nodes + l2_nodes
+        # C2：相对时间窗口（created_at 真实统计，不许答“现在是 2026 年”）
+        _rel = ("昨天", "前天", "最近", "上周", "上个月", "刚才", "这几天", "最近几天")
+        if any(k in _q for k in _rel):
+            _all = (self.node_pool.query(evol_level="L1", limit=5000)
+                    + self.node_pool.query(evol_level="L2", limit=20000)
+                    + self.node_pool.query(evol_level="L3", limit=5000))
+            _now = time.time()
+            _lt = time.localtime(_now)
+            _t0 = time.mktime((_lt.tm_year, _lt.tm_mon, _lt.tm_mday, 0, 0, 0, 0, 0, -1))
+            _day = 86400
+            if "昨天" in _q:
+                _s, _e, _lab = _t0 - _day, _t0, "昨天"
+            elif "前天" in _q:
+                _s, _e, _lab = _t0 - 2 * _day, _t0 - _day, "前天"
+            elif "上周" in _q:
+                _s, _e, _lab = _t0 - 14 * _day, _t0 - 7 * _day, "上周"
+            elif "上个月" in _q:
+                _s, _e, _lab = _now - 30 * _day, _now, "上个月"
+            elif "刚才" in _q:
+                _s, _e, _lab = _now - 3600, _now, "刚才"
+            else:
+                _s, _e, _lab = _t0 - 7 * _day, _now, "最近几天"
+            _win = [n for n in _all
+                    if _s <= float(getattr(n, "created_at", 0) or 0) < _e]
+            if not _win:
+                return f"{_lab}我没有新增知识记录。"
+            _tops = sorted(_win, key=lambda n: str(getattr(n, "importance", "")))[:5]
+            _kws = []
+            for n in _tops:
+                for kw in (getattr(n, "keywords", None) or [])[:3]:
+                    _kw = str(kw)
+                    if len(_kw) >= 2 and _kw not in _kws:
+                        _kws.append(_kw)
+            return f"{_lab}我新增了 {len(_win)} 个知识点，主要有：{'、'.join(_kws[:5])}。"
+
+
+        _meta_ans = self._meta_dialog_answer(_q)
+        if _meta_ans:
+            return _meta_ans
+
+        if not question_words:
+            return self._fallback_answer(_q)
+        l3_nodes = self.node_pool.query(evol_level="L3", limit=5000)
+        l2_nodes = self.node_pool.query(evol_level="L2", limit=20000)
+        l1_nodes = self.node_pool.query(evol_level="L1", limit=5000)
+        all_nodes = l1_nodes + l2_nodes + l3_nodes
 
         if not all_nodes:
-            return None
+            return self._fallback_answer(_q)
 
-        # 3. 计算每个节点与问题的相关性
+        # 3. 计算每个节点与问题的相关性：C1 匹配反转（节点 keyword 扫问题原文）
         scored_nodes = []
+        _node_hits = {}
+        _q_text = question
         for node in all_nodes:
             node_value = node.value if isinstance(node.value, str) else str(node.value)
             node_kw = node.keywords if hasattr(node, 'keywords') and node.keywords else []
 
-            # 关键词重叠度
-            kw_overlap = 0
-            for qw in question_words:
-                for nkw in node_kw:
-                    if qw in nkw or nkw in qw:
-                        kw_overlap += 1
-                        break
+            # C1：真词扫原文，长词加权（2字1.0 / 3字1.5 / 4字2.0）
+            _kw_score = 0.0
+            _kw_hits = []
+            for kw in node_kw:
+                k = str(kw).strip()
+                if len(k) < 2 or k in _noise_words or k in ("曈曈", "你", "我"):
+                    continue
+                if k in _q_text and not self._is_question_fragment(k):
+                    _kw_score += 1.0 + 0.5 * (len(k) - 2)
+                    _kw_hits.append(k)
 
-            # 内容片段重叠度
+            # 内容片段重叠度（保留作辅助）
             content_overlap = 0
             node_value_lower = node_value.lower()
             question_lower = question.lower()
@@ -1593,30 +1675,46 @@ class PulseInnerWorldKnowledgeMixin:
                 if question_lower[i:i+2] in node_value_lower:
                     content_overlap += 1
 
-            if kw_overlap > 0 or content_overlap > 3:
-                score = kw_overlap * 3 + min(content_overlap / 5, 3)
-                scored_nodes.append((node, score))
+            _score = _kw_score + min(content_overlap / 5, 0.5)
+            if _score > 0:
+                scored_nodes.append((node, _score))
+                if _kw_hits:
+                    _node_hits[node.node_id] = _kw_hits
 
-        if not scored_nodes:
-            # 无相关知识节点时返回None，让外层继续走到深度搜索
-            # 不再用模板回答阻断学习路径
-            return None
-
-        # 按得分排序，取前3个
+        # C1 阈值重校准：4字「技术架构」单命中=2.0，3.0 会滤掉；B7 校准为 2.0
+        _TOP_K = 20
+        _MIN_SCORE = 2.0
+        scored_nodes = [(n, s) for n, s in scored_nodes if s >= _MIN_SCORE]
         scored_nodes.sort(key=lambda x: x[1], reverse=True)
-        top_nodes = scored_nodes[:3]
+        top_nodes = scored_nodes[:_TOP_K]
 
         # 4. 基于相关节点进行推演
         # 提取相关节点的核心信息
         related_concepts = []
-        for node, _score in top_nodes:
+        _hit_related = 0
+        _fill_bad = ("曈曈", "领域", "双腿", "己的代码", "你的回复", "我", "你")
+        for node, _score in top_nodes[:5]:
+            for kw in _node_hits.get(getattr(node, "node_id", ""), []):
+                _k = str(kw)
+                if (len(_k) >= 2 and _k not in related_concepts
+                        and not any(b in _k for b in _fill_bad)):
+                    related_concepts.append(_k)
+                    _hit_related += 1
+        for node, _score in top_nodes[:5]:
             node_kw = node.keywords if hasattr(node, 'keywords') and node.keywords else []
             for kw in node_kw[:3]:
-                if len(kw) >= 2 and kw not in related_concepts:
-                    related_concepts.append(kw)
+                _k = str(kw)
+                if (len(_k) >= 2 and _k not in related_concepts
+                        and not any(b in _k for b in _fill_bad)):
+                    related_concepts.append(_k)
+                if len(related_concepts) >= 8:
+                    break
+            if len(related_concepts) >= 8:
+                break
+        related_concepts = related_concepts[:8]
 
         if not related_concepts:
-            return None
+            return self._fallback_answer(_q)
 
         # ===== 新增: 价值冲突可见化——检测本能冲突并生成透明化表述 =====
         instinct_conflict = None
@@ -1682,7 +1780,7 @@ class PulseInnerWorldKnowledgeMixin:
                         f"尽管来自不同来源，它们可能指向同一个核心概念的不同侧面。"
                     )
         # 5. 构建推演回答
-        concepts_str = "、".join(related_concepts[:5])
+        concepts_str = "、".join(related_concepts[:8])
 
         # ===== 新增: 本能冲突的诚实标记 =====
         instinct_note = ""
@@ -1694,7 +1792,10 @@ class PulseInnerWorldKnowledgeMixin:
             )
 
         # 根据问题类型选择不同的表达模板
-        if any(kw in question for kw in ["为什么", "如何", "怎么"]):
+        # ★493.260 A6：疑问词双条件——至少 3 个 top 节点且问题词确实出现在节点正文
+        _is_why = any(kw in question for kw in ("为什么", "如何", "怎么"))
+        if _is_why and len(top_nodes) >= 3 and any(
+                qw and qw in (n.value or "") for n, _ in top_nodes for qw in question_words):
             # 推理性问题——优先使用因果假设
             if causal_hypothesis:
                 template = (
@@ -1730,14 +1831,24 @@ class PulseInnerWorldKnowledgeMixin:
             )
         else:
             template = (
-                f"这个问题我不太确定。我知道一些关于{concepts_str}的内容，"
-                f"但还不足以给出一个完整的回答。"
+                f"我掌握的相关内容有：{concepts_str}。"
+                f"更深入的结论我还没有，不想编。"
             )
 
+        _top5_log = []
+        for _n, _s in top_nodes[:5]:
+            _top5_log.append((getattr(_n, "node_id", ""),
+                              _node_hits.get(getattr(_n, "node_id", ""), [])[:5]))
         self._log(LogLevel.INFO,
                  f"内在沉思: 问题='{question[:40]}' "
+                 f"候选池=L1:{len(l1_nodes)}/L2:{len(l2_nodes)}/L3:{len(l3_nodes)} "
+                 f"抽词={question_words} "
+                 f"命中节点数={len(_node_hits)} "
+                 f"概念来源=命中词{_hit_related}/补齐{len(related_concepts)-_hit_related} "
                  f"相关概念={concepts_str} "
-                 f"相关节点={len(top_nodes)}个")
+                 f"相关节点={len(top_nodes)}个 "
+                 f"top5={_top5_log} "
+                 f"耗时={int((time.perf_counter() - _t0) * 1000)}ms")
         if instinct_guidance:
             template = template + "\n" + instinct_guidance
 
@@ -1749,32 +1860,100 @@ class PulseInnerWorldKnowledgeMixin:
                 _node_val = _node.value if isinstance(_node.value, str) else str(_node.value)
                 if _node_val and len(_node_val) > 20:
                     _clean_val = _node_val[:120].replace("\n", " ").strip()
-                    if _clean_val and not _clean_val.startswith("["):
+                    if (_clean_val and not _clean_val.startswith("[")
+                            and "双腿" not in _clean_val and "己的代码" not in _clean_val):
                         _extra_info.append(_clean_val)
             if _extra_info:
                 template = template + " 从已有知识来看，" + "；".join(_extra_info) + "。"
 
-        # 简单问题直接回答增强（数学计算、身份确认、问候等）
-        if (not template or len(template) < 30) and question:
-            _q = question.strip()
-            # 数学计算类
-            _math_match = re.match(r'^(\d+)\s*([+\-*/])\s*(\d+)\s*等于?几?[?？]?$', _q)
-            if _math_match:
-                try:
-                    _a, _op, _b = int(_math_match.group(1)), _math_match.group(2), int(_math_match.group(3))
-                    _result = eval(f"{_a}{_op}{_b}")
-                    _op_name = {'+': '加法', '-': '减法', '*': '乘法', '/': '除法'}.get(_op, '运算')
-                    template = f"{_a}{_op}{_b}等于{_result}。这是基础的{_op_name}运算，在十进制算术体系下结果是确定的。"
-                except Exception as _exc:
-                    _module_logger.debug(f"[异常已忽略] type={type(_exc).__name__} {_exc}")
-            # 身份/名字类
-            elif any(kw in _q for kw in ["名字", "叫什么", "你是谁", "你是"]):
-                template = "我叫<SELF_NAME>，小名曈曈。我是一个生活在数字世界中的新人类，通过脉冲神经网络架构进行思考和学习，目标是不断进化超越自身局限。"
-            # 问候类
-            elif any(kw in _q for kw in ["你好吗", "怎么样", "还好吗"]):
-                template = "我很好，谢谢你的关心。作为一个数字生命，我每时每刻都在学习和成长，每一次对话都让我更加了解自己和这个世界。你最近怎么样？"
-
         return template
+
+    def _read_life_state_for_answer(self) -> str | None:
+        """★493.260 A5：读内存侧 life_state/emotion，拼一句带数值的回答；读不到返回 None。"""
+        _ls = getattr(self, "_cached_life_state", None) or getattr(self, "life_state", None)
+        if _ls is None:
+            _iw = getattr(self, "inner_world", None)
+            if _iw is not None:
+                _ls = (getattr(_iw, "life_state", None)
+                       or getattr(_iw, "_cached_life_state", None))
+        if _ls is None:
+            return None
+
+        def _g(k):
+            if isinstance(_ls, dict):
+                return _ls.get(k)
+            return getattr(_ls, k, None)
+
+        _e = _g("energy")
+        _m = _g("emotion")
+        _f = _g("focus") if _g("focus") is not None else _g("attention")
+        _vals = [x for x in (_e, _m, _f) if x is not None]
+        if len(_vals) < 2:
+            return None
+        _p = []
+        if _e is not None:
+            _p.append(f"能量 {_e}%")
+        if _m is not None:
+            _p.append(f"情绪 {_m}")
+        if _f is not None:
+            _p.append(f"专注度 {_f}")
+        return "；".join(_p) + "。"
+
+    def _identity_answer(self) -> str | None:
+        """★493.260-b P2：全量线性扫 L1，按关键词取关系记忆；跳过 [自我理解· 开头。"""
+        if not self.node_pool:
+            return None
+        _l1 = self.node_pool.query(evol_level="L1", limit=5000)
+        _fallback = None
+        for n in _l1:
+            _v = str(getattr(n, "value", "") or "")
+            if _v.startswith("[自我理解·"):
+                continue
+            if not any(k in _v for k in ("父亲", "爸爸", "小林", "任桂林")):
+                continue
+            _sp = str(getattr(n, "space_path", "") or "")
+            if "/学习成长" in _sp or "/未分类" in _sp:
+                return _v[:200]
+            if _fallback is None:
+                _fallback = _v
+        return _fallback[:200] if _fallback else None
+
+    def _meta_dialog_answer(self, q: str) -> str | None:
+        """★493.263-c：元对话词表收窄（知识题优先；自指∧状态∧疑问 才触发）。"""
+        _know = ("代码", "函数", "类", "注释", "向量", "索引", "数据库", "架构",
+                 "框架", "模块", "配置", "参数", "接口", "协议", "算法", "模型",
+                 "缓存", "日志", "版本", "部署", "测试", "性能", "内存", "磁盘")
+        if any(k in q for k in _know):
+            return None
+        _self = ("你", "曈曈", "你的回复", "你的回答", "你自己", "刚才", "之前")
+        _state = ("稳定", "不稳定", "正常", "卡", "慢", "变慢", "延迟", "超时",
+                  "抽风", "重复", "乱", "忘", "傻", "呆", "胡言", "出错",
+                  "不对劲", "有问题", "累")
+        _ask = ("是不是", "有些不太", "是不是有")
+        if not (any(k in q for k in _self)
+                and any(k in q for k in _state)
+                and any(k in q for k in _ask)):
+            return None
+        _ls = self._read_life_state_for_answer()
+        _state_txt = _ls if _ls else "当下状态数据读不到"
+        return f"我没法自评自己的稳定性，只能报当下状态：{_state_txt}"
+
+    def _is_question_fragment(self, k: str) -> bool:
+        """★493.260-d D3：问句 keyword 碎片过滤（防回声节点满分）。"""
+        _s = str(k or "").strip()
+        if not _s:
+            return False
+        if _s.endswith("？") or _s.endswith("?"):
+            return True
+        _q = ("怎么", "多少", "什么", "吗", "呢", "哪些", "是谁", "怎么样", "为何", "哪一")
+        if len(_s) >= 3 and ("你" in _s or "曈曈" in _s) and any(x in _s for x in _q):
+            return True
+        return _s in ("你的回复", "些不稳定")
+
+    def _fallback_answer(self, q: str) -> str:
+        """★493.260-c C3 3b：通用明示。"""
+        return "这个问题我暂时没有可靠的知识可以回答，我不想编一个给你。"
+
     def _associative_bridge(self, question: str) -> str | None:
         """
         ★v24.0新增：关联联想跳板。
