@@ -93,6 +93,26 @@ def _m418_safe_pn_on() -> bool:
         return True
 
 
+def _clip_at_sentence(s, n):
+    """在 s[:n] 内回退到最后一个句末标点（含）；回退过短则硬切。"""
+    if not s:
+        return s
+    if len(s) <= n:
+        return s
+    head = s[:n]
+    cut = -1
+    for ch in "。！？；":
+        i = head.rfind(ch)
+        if i > cut:
+            cut = i
+    if cut >= 0:
+        keep = cut + 1
+        # 保护：回退后不得短于 30 字，且不得少于原窗口一半
+        if keep >= 30 and keep >= n * 0.5:
+            return head[:keep]
+    return head
+
+
 class PulseLiver(BasePulseOrgan):
     """
     肝 —— 知识自我优化器官（共享记忆版 · v9.5 分层脉冲版）
@@ -1523,7 +1543,7 @@ class PulseLiver(BasePulseOrgan):
                 if any(mk in str(cv)[:30] for mk in ["相关知识汇总", "核心智慧结晶", "复盘认知"]):
                     continue
                 if cv and len(cv) > 30:
-                    _bs = cv[:150]
+                    _bs = _clip_at_sentence(cv, 150)
                     break
             if _bs:
                 # ★493.229A：回退路径同样剥模板
@@ -1565,7 +1585,7 @@ class PulseLiver(BasePulseOrgan):
 
             _summary = "；".join(_top)
             if len(_summary) > 240:
-                _summary = _summary[:240]
+                _summary = _clip_at_sentence(_summary, 240)
             # ★493.223C：L2 摘要不再追加「由N条」
             _result = _summary
             # 4) 压缩质量日志
@@ -3978,7 +3998,7 @@ class PulseLiver(BasePulseOrgan):
                     source_organ=self.organ_name,
                     event_type=KnowledgeEvent.RAW,
                     payload={
-                        "content": f"知识矛盾: {pair['node_a_value'][:50]} vs {pair['node_b_value'][:50]}",
+                        "content": f"知识矛盾: {_clip_at_sentence(pair['node_a_value'], 50)} vs {_clip_at_sentence(pair['node_b_value'], 50)}",
                         "source_organ": self.organ_name,
                         "trigger_reason": "contradiction_detection",
                         "node_a_id": pair["node_a_id"],

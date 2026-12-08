@@ -293,7 +293,7 @@ class PulseStomach(BasePulseOrgan):
             payload_data = payload.get("text", payload.get("content", ""))
             return self._on_digest_knowledge({
                 "content": payload_data,
-                "source_organ": payload.get("source_file", "文件消化器"),
+                "source_organ": payload.get("source_organ") or payload.get("source_file", "文件消化器"),
                 "trigger_reason": "file_digest",
             })
         elif event_type == HormonesEvent.EMOTION_DETECTED:

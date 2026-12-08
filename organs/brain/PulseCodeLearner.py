@@ -1278,9 +1278,10 @@ class PulseCodeLearner(BasePulseOrgan):
 
                 # 知识节点内容：结构化描述
                 if _has_doc and _doc:
+                    _doc_clean = _doc.rstrip("。．.").rstrip() if _doc else _doc
                     knowledge_content = (
                         f"[自我理解·{organ_name}.{method_name}] "
-                        f"功能: {_doc}。"
+                        f"功能: {_doc_clean}。"
                         f"参数: {_args}。"
                         f"内部调用: {', '.join(_called_methods[:5]) if _called_methods else '无'}。"
                     )
