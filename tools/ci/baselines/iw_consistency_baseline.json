@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "b3fabb672a8d33d891300d16d07f2101072f033b",
- "observed_at": "2026-12-08T23:04:43",
+ "anchor_sha": "ad443d98dbc7624f5e41ca786afd53ba46c9cb53",
+ "observed_at": "2026-12-08T23:08:51",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -13,7 +13,7 @@
     "try": 275,
     "except": 275,
     "except_pass": 0,
-    "if": 1949,
+    "if": 1950,
     "for": 307,
     "while": 1,
     "return": 931,
@@ -21,8 +21,8 @@
     "await": 0,
     "emit_calls": 106,
     "methods": 410,
-    "lines": 19637,
-    "ast_sha256_12": "b413d6570d43"
+    "lines": 19640,
+    "ast_sha256_12": "bca2a5494866"
    },
    "priority_hist": {
     "2": 4,
@@ -121,6 +121,6 @@
    "event_hist": {}
   }
  },
- "delta_reason": "493.267 重新锚定：直答前置（数学/时间/状态/身份/关系/问候/相对时间）下沉到 _on_inference_request；元对话前置下沉到 _simple_logical_reason；qica_knowledge 统一 263-c 概念模板并跳过表达增强；身份关系优先 L1/L2「静默·心声」；问候分支收窄。",
+ "delta_reason": "493.267 重新锚定：直答前置（数学/时间/状态/身份/关系/问候/相对时间）下沉到 _on_inference_request；元对话前置下沉到 _simple_logical_reason；qica_knowledge 广度题/空结果统一 263-c 概念模板并跳过表达增强；身份关系优先 L1/L2「静默·心声」；问候分支收窄。",
  "expected_delta": {}
 }
