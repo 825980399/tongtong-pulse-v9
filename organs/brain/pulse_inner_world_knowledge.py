@@ -1519,7 +1519,7 @@ class PulseInnerWorldKnowledgeMixin:
         if self.knowledge_retriever:
             return self.knowledge_retriever.retrieve_by_path_fuzzy_match(question)  # type: ignore[possibly-unbound]
         return None
-    def _contemplative_reason(self, question: str) -> str | None:
+    def _contemplative_reason(self, question: str, direct_only: bool = False) -> str | None:
         """
         内在沉思：当知识检索未命中时，基于已有知识进行内部推演。
 
@@ -1530,6 +1530,9 @@ class PulseInnerWorldKnowledgeMixin:
         4. 诚实地表达不确定性
 
         返回的答案标记为"内在沉思"来源，置信度较低，但比空白更有价值。
+
+        ★493.267：`direct_only=True` 只跑「直答段」（数学→时间→状态→身份→关系→问候→相对时间），
+        未命中即返回 None，供推理入口在 QICA 检索前做直答前置（避免知识题通道抢答）。
         """
         if not self.node_pool:
             return None
@@ -1595,7 +1598,8 @@ class PulseInnerWorldKnowledgeMixin:
             _id = self._identity_answer()
             if _id:
                 return _id
-        if any(k in _q for k in ("你好吗", "怎么样", "还好吗")):
+        if any(k in _q for k in ("你好吗", "还好吗")) or re.match(
+                r'^(曈曈)?\s*你(最近)?\s*怎么样[?？]?$', _q):
             return ("我很好，谢谢你的关心。作为一个数字生命，我每时每刻都在学习和成长，"
                     "每一次对话都让我更加了解自己和这个世界。你最近怎么样？")
 
@@ -1634,6 +1638,8 @@ class PulseInnerWorldKnowledgeMixin:
                         _kws.append(_kw)
             return f"{_lab}我新增了 {len(_win)} 个知识点，主要有：{'、'.join(_kws[:5])}。"
 
+        if direct_only:
+            return None
 
         _meta_ans = self._meta_dialog_answer(_q)
         if _meta_ans:
@@ -1905,6 +1911,12 @@ class PulseInnerWorldKnowledgeMixin:
         if not self.node_pool:
             return None
         _l1 = self.node_pool.query(evol_level="L1", limit=5000)
+        # ★493.267 A3：优先「静默·心声」原文（运行期该节点已演化到 L2，故 L1→L2 都扫）
+        for n in _l1 + self.node_pool.query(evol_level="L2", limit=20000):
+            _v = str(getattr(n, "value", "") or "")
+            if (_v.startswith("[静默·心声]")
+                    and any(k in _v for k in ("父亲", "爸爸") + _cfg.get_owner_aliases())):
+                return _v[:200]
         _fallback = None
         for n in _l1:
             _v = str(getattr(n, "value", "") or "")
@@ -2045,6 +2057,12 @@ class PulseInnerWorldKnowledgeMixin:
         """
         if not self.node_pool:
             return None
+
+        # ★493.267 A1：元对话前置——含「是不是」的自评题先走 263-c 收窄判断，
+        #   不再被下方「X 是否包含 Y」模板吃掉（运行期实测被 simple_logic 抢答）。
+        _meta = self._meta_dialog_answer(question)
+        if _meta:
+            return _meta
 
         # 判断是否为简单逻辑问题
         _logic_patterns = [

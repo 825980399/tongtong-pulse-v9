@@ -491,7 +491,9 @@ class WebChatHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/' or self.path == '/index.html':
             self._serve_html()
-        elif self.path == '/replies':
+        elif self.path.startswith('/replies'):
+            # ★493.267 A4：前缀匹配，保留 `_serve_replies` 内的 `?since=N` 解析
+            #   （480 刀17 加 since 时用严格相等，带 query 永远 404）。
             # ★480 刀8（台账 S2）：`/replies` 此前**完全没有**同源校验 ——
             #   `_check_origin` 只挂在 `do_POST` 上。于是 DNS rebinding
             #   （evil.com 解析到 127.0.0.1，浏览器带 Host: evil.com 发请求）

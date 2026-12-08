@@ -1186,6 +1186,7 @@ class PulseInnerWorld(
 
     def _ir_qica_knowledge_retrieve(self, ctx: "PulseInnerWorld.InferenceContext", _qica_paths):
         _knowledge_result = None
+        _knowledge_node = None
         # ★第161批 刀8（T-内在世界检索万能复用-1）：路径目录浏览接入语义相关性判据。
         #   根因：原实现只判 len(_val)>30 + 非内部节点 ⇒ 纯目录浏览，
         #   不同问题若 QICA 建议路径相同即返回**同一批节点**（题2/题15 同批）。
@@ -1262,6 +1263,7 @@ class PulseInnerWorld(
                         if not _k89_accept(_val, _node, _path, "L3"):
                             continue
                         _knowledge_result = _val
+                        _knowledge_node = _node
                         self._log(LogLevel.INFO, f"QICA路径检索: 路径={_path}, 命中节点")  # type: ignore[possibly-unbound]
                         break
                 if _knowledge_result:
@@ -1277,6 +1279,7 @@ class PulseInnerWorld(
                         if not _k89_accept(_val, _node, _path, "L2"):
                             continue
                         _knowledge_result = _val
+                        _knowledge_node = _node
                         self._log(LogLevel.INFO, f"QICA路径检索(L2): 路径={_path}, 命中节点")  # type: ignore[possibly-unbound]
                         break
                 if _knowledge_result:
@@ -1357,6 +1360,41 @@ class PulseInnerWorld(
                                  duration=time.time() - ctx._reasoning_start_time,
                                  complexity=ctx._question_complexity,
                                  tuning_hint="QICA建议知识检索")
+            # ★493.267 A2：qica_knowledge 统一走 263-c 概念模板（与 _contemplative_reason 同文案）。
+            #   概念优先取本次真正命中问题文本的 keyword（跨层扫描），不足再补 keywords[:3]。
+            _bad = ("曈曈", "领域", "双腿", "你的回复")
+            _hit = []
+            for _lv, _lim in (("L3", 5000), ("L2", 20000), ("L1", 5000)):
+                for _n in (self.node_pool.query(evol_level=_lv, limit=_lim)
+                           if self.node_pool else []):
+                    for _k in (getattr(_n, "keywords", None) or []):
+                        _k = str(_k)
+                        if (len(_k) >= 2 and _k in ctx.question
+                                and not self._is_question_fragment(_k)
+                                and not (len(_k) == 2 and (
+                                    _k[0] in "你我他她它"
+                                    or _k in ("么样", "多少", "什么", "怎么", "是不")))
+                                and not any(b in _k for b in _bad) and _k not in _hit):
+                            _hit.append(_k)
+                    if len(_hit) >= 8:
+                        break
+                if len(_hit) >= 8:
+                    break
+            _hit.sort(key=lambda k: (-len(k), ctx.question.index(k)))
+            _breadth = any(k in ctx.question for k in (
+                "了解多少", "知道多少", "掌握多少", "了解什么", "知道什么", "了解哪些"))
+            _kws = _hit[:5]
+            for _k in (getattr(_knowledge_node, "keywords", None) or [])[:3]:
+                _k = str(_k)
+                if (len(_k) >= 2 and _k not in _kws
+                        and not any(b in _k for b in _bad)):
+                    _kws.append(_k)
+            if _breadth or not _knowledge_result:
+                _concepts = _kws[:5] or ["相关知识"]
+                _knowledge_result = (f"我掌握的相关内容有：{'、'.join(_concepts)}。"
+                                     f"更深入的结论我还没有，不想编。")
+                self._log(LogLevel.INFO,
+                          f"QICA知识模板: 概念={'、'.join(_concepts)} 来源=命中词")
             _final = self._enhance_answer(
                 answer=_knowledge_result, question=ctx.question, method="qica_knowledge",
                 complexity=ctx._question_complexity, empathetic_note=ctx.empathetic_note,
@@ -2524,6 +2562,29 @@ class PulseInnerWorld(
         _detector_result = self._ir_run_detectors(_ctx)
         if _detector_result is not None:
             return _detector_result
+        # ★493.267 A3：直答前置——时间/状态/身份/关系/相对时间题不再被 qica_knowledge 抢答
+        _direct = self._contemplative_reason(_ctx.question, direct_only=True)
+        if _direct:
+            self._log(LogLevel.INFO,
+                      f"直答前置命中: '{_ctx.question[:40]}' method=direct_answer")
+            self._inference_count += 1
+            self._cache_inference(_ctx.question, _direct, _ctx.user_name)
+            self._trace_inference(_ctx.question, _direct, "direct_answer", 0.9, _ctx.user_name,
+                                  duration=time.time() - _ctx._reasoning_start_time,
+                                  complexity=_ctx._question_complexity,
+                                  tuning_hint="直答前置")
+            _final = self._enhance_answer(
+                answer=_direct, question=_ctx.question, method="direct_answer",
+                complexity=_ctx._question_complexity, empathetic_note=_ctx.empathetic_note,
+                memory_context=_ctx._memory_context
+            )
+            self._emit(InferenceEvent.RESULT, {
+                "question": _ctx.question, "answer": _final,
+                "method": "direct_answer", "confidence": 0.9, "user_name": _ctx.user_name,
+                "correlation_id": _ctx.correlation_id,
+                "strategy_applied": _ctx.payload.get("strategy_context", {}),
+            }, priority=7, layer="L2")
+            return {"status": "direct_answer", "answer": _final}
         _qica = self._ir_dispatch_qica_method(_ctx)
         if _qica is not None:
             return _qica
@@ -14544,6 +14605,8 @@ class PulseInnerWorld(
             "long_term_evolution", "health_check", "meta_cognitive_report",
             "code_call_chain",
             "multi_branch_deep_think",  # ★v22.0新增：多方向延展推理
+            "qica_knowledge",  # ★493.267 A2：知识检索直出，跳过表达增强（防自省尾巴）
+            "direct_answer",   # ★493.267 A3：直答前置，跳过表达增强
         ]
         for _prefix in _pure_methods_prefix:
             if method.startswith(_prefix):
