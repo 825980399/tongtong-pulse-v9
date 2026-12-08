@@ -290,6 +290,8 @@ class PulseStomach(BasePulseOrgan):
         if event_type == DigestEvent.KNOWLEDGE:
             return self._on_digest_knowledge(payload)
         elif event_type == KnowledgeEvent.RAW:
+            if payload.get("trigger_reason") == "contradiction_detection":
+                return {"status": "skipped", "reason": "contradiction_payload_not_stored"}
             payload_data = payload.get("text", payload.get("content", ""))
             return self._on_digest_knowledge({
                 "content": payload_data,
