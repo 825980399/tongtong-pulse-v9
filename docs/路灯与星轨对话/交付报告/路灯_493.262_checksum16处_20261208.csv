@@ -1,0 +1,18 @@
+﻿file,line,function,field,status
+nucleus/mnemosyne/PulseNodePool.py,972,get,value,已补 _update_checksum
+nucleus/mnemosyne/PulseNodePool.py,1809,_m70_batch_materialize,value,已补
+nucleus/mnemosyne/PulseNodePool.py,1837,_m70_batch_materialize,value,已补
+nucleus/mnemosyne/PulseNodePool.py,2324,upgrade_node_level,evol_level,已补
+nucleus/mnemosyne/PulseNodePool.py,2376,purge_obsolete,evol_level,已补
+nucleus/mnemosyne/PulseNodePool.py,2377,purge_obsolete,importance,已补
+nucleus/mnemosyne/PulseNodePool.py,4226,_m70_materialize_lazy_node,value,已补
+nucleus/mnemosyne/PulseNodePool.py,4252,_m70_materialize_lazy_node,value,已补
+nucleus/mnemosyne/PulseSnapshot.py,2997,_m70_apply_hot_cold_load,value(blank),已补
+nucleus/mnemosyne/PulseSnapshot.py,3112,_materialize_lazy_node,value,已补
+nucleus/mnemosyne/PulseSnapshot.py,3133,_materialize_lazy_node,value,已补
+organs/body/PulseLiver.py,925,_consolidate_knowledge,importance,已补
+organs/body/PulseLiver.py,1369,_compress_l1_to_l2,importance,已补
+organs/body/PulseLiver.py,3793,_fuse_group,importance,已补
+organs/body/PulseKidney.py,241,_on_purge_check,evol_level/importance,已补
+organs/body/PulseKidney.py,317,_on_purge_check,evol_level/importance,已补
+nucleus/mnemosyne/PulseNode.py,486,from_dict,version,误报：from_dict 从快照恢复 checksum，不重算
