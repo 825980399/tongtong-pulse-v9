@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "6ec3fc03baf21c53260993d4042ffcb455e5cdfe",
- "observed_at": "2026-12-06T23:57:47",
+ "anchor_sha": "30138d1984ecd5fbd6469cb57c19387ec5d376f7",
+ "observed_at": "2026-12-08T21:28:22",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -22,7 +22,7 @@
     "emit_calls": 105,
     "methods": 410,
     "lines": 19577,
-    "ast_sha256_12": "8aa4d77e484d"
+    "ast_sha256_12": "edbf2c5e89e7"
    },
    "priority_hist": {
     "2": 4,
@@ -49,7 +49,7 @@
     "emit_calls": 5,
     "methods": 14,
     "lines": 1160,
-    "ast_sha256_12": "0763188277c7"
+    "ast_sha256_12": "5e677b84f461"
    },
    "priority_hist": {
     "2": 1,
@@ -72,26 +72,26 @@
     "emit_calls": 0,
     "methods": 28,
     "lines": 655,
-    "ast_sha256_12": "0f383c58936c"
+    "ast_sha256_12": "8ee107b7b0e1"
    },
    "priority_hist": {},
    "event_hist": {}
   },
   "organs/brain/pulse_inner_world_knowledge.py": {
    "metrics": {
-    "try": 28,
-    "except": 28,
+    "try": 27,
+    "except": 27,
     "except_pass": 0,
-    "if": 325,
-    "for": 60,
+    "if": 362,
+    "for": 66,
     "while": 0,
-    "return": 127,
+    "return": 152,
     "raise": 0,
     "await": 0,
     "emit_calls": 2,
-    "methods": 30,
-    "lines": 2654,
-    "ast_sha256_12": "0c60222c591f"
+    "methods": 36,
+    "lines": 2833,
+    "ast_sha256_12": "c77c6ea07648"
    },
    "priority_hist": {
     "4": 1,
@@ -113,7 +113,7 @@
     "emit_calls": 1,
     "methods": 42,
     "lines": 2182,
-    "ast_sha256_12": "0a53df155865"
+    "ast_sha256_12": "1f6e96e17dad"
    },
    "priority_hist": {
     "2": 1
@@ -121,6 +121,6 @@
    "event_hist": {}
   }
  },
- "delta_reason": "2026-12-06 重新锚定：历史累计（11-28 至 493.236 前）已吸收进本基准，expected_delta 清零，作为新起点。",
+ "delta_reason": "493.263 重新锚定：吸收 260-b/c/d 与 263-c 对 pulse_inner_world_knowledge.py 的受控增量（try/except 各 -1、if +37、for +6、return +25、methods +6；260 系直答段/时间窗/概念取词与 263-c 元对话词表收窄），expected_delta 清零，作为新起点。",
  "expected_delta": {}
 }
