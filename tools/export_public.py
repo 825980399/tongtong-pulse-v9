@@ -111,6 +111,12 @@ EXCLUDE_PATH_PREFIXES: tuple[str, ...] = (
     ".git/",
     ".workbuddy/",
     ".rebuilt_131/",
+    # ★493.261：星轨内部批次契约/定值表（含曈曈知识节点原文，可能带属主真名）。
+    #   性质同 docs/分析报告、docs/台账——内部运行台账，不进公开包。
+    "tools/xingrui/contracts/",
+    # ★493.261：`temp/` 与 `tmp/` 同性质（一次性脚本/中间产物），此前只排了 tmp，
+    #   temp/r4c_control.py 因含本机绝对路径被 PII 门拦下而暴露该缺口。
+    "temp/",
 )
 
 #: 排除的路径通配（fnmatch 风格，正斜杠 / 匹配相对路径）
@@ -253,9 +259,12 @@ EXCLUDE_DOC_DIRS: frozenset[str] = frozenset({
 #: 属主专属真名/昵称/真实路径片段严禁写入源码，必须走 _load_owner_pii_patterns()
 #: 从脱敏配置读取（环境变量 / 本地 .owner_pii.json）。详见 Dxxx-1。
 STATIC_PII_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("手机号", re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")),
+    # ★493.261 修复：纯数字串前后若紧邻十六进制字符（0-9a-fA-F），说明它落在
+    #   node_id / sha16 / 哈希 token 内部（如 `node:16130769751a3379`、
+    #   `13205628807eeae9`），是误报——真手机号两侧不会紧跟十六进制字母。
+    ("手机号", re.compile(r"(?<![0-9a-fA-F])1[3-9]\d{9}(?![0-9a-fA-F])")),
     ("邮箱", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")),
-    ("身份证", re.compile(r"(?<!\d)\d{17}[\dXx](?!\d)")),
+    ("身份证", re.compile(r"(?<![0-9a-fA-F])\d{17}[\dXx](?![0-9a-fA-F])")),
     ("API Key 赋值", re.compile(
         r"(?i)\b(api[_-]?key|secret|token|password|passwd)\s*[:=]\s*[\"']"
         r"(?!<|$|your|<YOUR|\.\.\.)[A-Za-z0-9_\-]{16,}[\"']")),
