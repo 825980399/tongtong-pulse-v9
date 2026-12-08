@@ -1,0 +1,7 @@
+﻿面,时点,sem悬空,linked悬空,合计,口径
+主库,删前,0,0,0,parquet 三分区全量
+主库,删后,0,0,0,parquet 三分区全量
+冷盘,删前,0,0,0,cold/*.parquet 全量（sem 先 json.loads）
+冷盘,删后,0,0,0,cold/*.parquet 全量（sem 先 json.loads）
+快照,删前,0,0,0,pulse_l1_snapshot.json nodes[]
+快照,删后,0,0,0,pulse_l1_snapshot.json nodes[]
