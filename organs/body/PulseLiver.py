@@ -323,7 +323,7 @@ class PulseLiver(BasePulseOrgan):
         try:
             if self.node_pool is not None:
                 _node = PulseNode(
-                    value=str(_content)[:500],
+                    value=_clip_at_sentence(str(_content), 500),
                     keywords=_keywords,
                     source_organ=self.organ_name,
                     evol_level=PulseNode.EVOL_L1,

@@ -950,7 +950,8 @@ class PulseCodeLearner(BasePulseOrgan):
                                 _safe_title = re.sub(r'[#*:<>"|?/\\]', '', _section_title)[:30]
                                 # 取章节正文
                                 _section_body = _lines[1].strip() if len(_lines) > 1 else ""
-                                _section_summary = _section_body[:500]
+                                from organs.body.PulseLiver import _clip_at_sentence
+                                _section_summary = _clip_at_sentence(_section_body, 500)
                                 if len(_section_summary) < 20:
                                     continue  # 跳过内容过短的章节
 
