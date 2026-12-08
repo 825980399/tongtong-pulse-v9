@@ -1,0 +1,15 @@
+﻿file,line,function,const,unit,risk,family,sample_node_ids
+organs/body/PulseLiver.py,1568,_build_l2_summary (def:1511),_summary[:240]  (前置守卫 :1567 if len>240),"字符(str切片,码点级)",高：切在句中/括号内，246 实证 322 条 240 族全部尾悬括号,240 (322条),node:ede3f14e1767ed05 node:e4f3da9eebe8a08c node:ac18c06e8e51670f
+organs/body/PulseLiver.py,1526,_build_l2_summary._truncate_fallback (def:1518),cv[:150],字符,中：150 切片+strip_template_compat 剥尾产生 125-150 长尾,150 (11条),node:5df5a4d45c02d915 node:8d1408be644cd43a node:e5458b877201b870
+organs/body/PulseLiver.py,1533,_build_l2_summary._truncate_fallback (def:1518),str(v)[:120]  (后拼 f'{_fb}...'),字符,低：120+3=123，无精确对应族,无直接族(120+3),
+organs/body/PulseLiver.py,3981,_detect_contradictions (def:3869),"f""知识矛盾: {pair['node_a_value'][:50]} vs {pair['node_b_value'][:50]}""  => 6+50+4+50=110",字符,高：双侧 [:50] 切在 token/括号中间；经 Stomach RAW 分支(:293-298)落 L1，source_organ 被缺省覆盖为 文件消化器,110 (13条),node:95ea064603cd5ef4 node:9800983d00402824 node:070b3fab32dae3bd
+organs/brain/PulseInnerWorld.py,12751,矛盾检测脉冲(InnerWorld),"f""知识矛盾: 「{val_a[:40]}...」vs「{val_b[:40]}...」""",字符,低：约95字上限，未观测对应族,无(对照项),
+organs/brain/pulse_inner_world_knowledge.py,1835,知识引导选取,best_node.get_value_str(150) (PulseNode.py:904 切片),字符,低：内在世界展示用,150 候选(内在世界),
+organs/brain/PulseInnerWorld.py,18035,InnerWorld,get_value_str(100),字符,低,无100族,
+organs/identity/PulseSelfAwareness.py,513,自我认知共享记忆,content[:150],字符,低,"150 候选(自我认知,无K1)",
+nucleus/mnemosyne/experience_pool.py,415,经验压缩,_compressed[:150],字符,低,无(经验池),
+nucleus/reasoning/PatchManager.py,6036,补丁摘要,(_p.get('diff_summary') or '').strip()[:110],字符,无：补丁 diff 摘要，organ 不符 → 排除,排除(110非此源),
+organs/body/PulseLiver.py,306,absorb(digest.knowledge),str(_content)[:500],字符,低,无(500上限),
+organs/motor/PulseFileDigester.py,347,_handle_text_file,"content[:self.MAX_TEXT_SIZE]  (文件读取上限,非110)",字符,无：文件级上限,排除(FileDigester 无110切片),
+organs/brain/PulseCodeLearner.py,1282,方法理解知识模板,"f""功能: {_doc}。"" + f""参数: {_args}。""  => _doc 以。结尾即产生 。。参数:",拼接(非截断),"生成侧债：1,479 条 。。参数: 的源头(与肝240不同源，见 Q6)",Q6·重复标点,
+organs/brain/PulseCodeLearner.py,1286,方法理解知识模板(无doc分支),"f""功能: (待大模型分析)。"" + f""参数: {_args}。""",拼接(非截断),同上,Q6·重复标点,
