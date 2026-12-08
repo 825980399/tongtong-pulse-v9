@@ -1,0 +1,40 @@
+﻿node_id,len,档,a_len,b_len,a_src,b_src,双侧可溯,被引用边数,段数(分号),tail30
+node:9876027d30fc06c4,240,240段,50,180,node:56d736ce8b28fc87,,0,24,3,de] 功能: ★第81批 T2：节点池 serve 边界的
+node:883af20be87b847a,240,240段,50,180,node:4cdca9a01873c852,,0,14,5,： 关联1(共同关键词；知识矛盾: 深度探索: 我计划集中加
+node:3f6ba92ac4c844e2,240,240段,50,180,node:e4556ed6b3aed631,node:d198def214d000df,1,29,4,种子记忆存在关键词关联： 关联1(共同关键词: 代码学习、曈
+node:1218fa5d420ccb50,240,240段,50,180,node:8f1ece21e9064ce8,node:32d325d05494f391,1,4,3,ard 中枢——全部；知识矛盾: 代码片段: def _de
+node:03a1122dd6597896,240,240段,50,180,node:4ca9cf1eeb53fda0,node:c1c4b996c066668f,1,1,4,阅读来填补这个空白；深度探索: 自我优化: vs 深度探索:
+node:958c5ea42f4e8438,222,221-228段,50,162,,,0,0,3,roller.m364_timeout_stats] 功能；
+node:4994adaf61c783b6,171,110-220,50,111,node:7116983b62d655e0,,0,41,2,料和实践来建立扎实的认知] 自我 反思 需要 资料 实践 -
+node:3028aff0504b4fbc,838,>240,50,778,node:c96f8171f840f1cf,node:6f6bb0e8b07706e0,1,126,14, 如何评价游戏仙剑奇侠传1 知乎的各位朋友大家好，感谢知乎的
+node:b8bb6b1b59965164,222,221-228段,50,162,node:208ae3b02c642b83,node:9e3e34839ac96d7a,1,4,3,._is_opinion_statement] 功能: (；
+node:48d8d818d402699e,221,221-228段,50,161,node:208ae3b02c642b83,node:9e3e34839ac96d7a,1,1,3,d._get_emotion_intensity] 功能:；
+node:d3bcf8326b1a2d34,221,221-228段,50,161,node:208ae3b02c642b83,node:9e3e34839ac96d7a,1,0,3,d._get_emotion_intensity] 功能:；
+node:6a135196d1dff25b,222,221-228段,50,162,node:dd9a311b3110494a,node:208ae3b02c642b83,1,0,3,._validate_derivation] 功能: 验证；
+node:db2bcedf41a34bce,222,221-228段,50,162,node:208ae3b02c642b83,node:d437c2111a88aa45,1,1,3,._record_verification] 功能: 记录；
+node:a6a2d857a333e3d3,222,221-228段,50,162,node:31800d4402fdcde3,node:208ae3b02c642b83,1,1,3,._validate_derivation] 功能: 验证；
+node:75b9c49fbc5ba279,221,221-228段,50,161,node:208ae3b02c642b83,node:e0f35b2314eb9f4a,1,1,3,d._get_emotion_intensity] 功能:；
+node:ed3d59fadb5684f7,222,221-228段,50,162,node:208ae3b02c642b83,node:a69af69c6677f7cc,1,0,3,._validate_derivation] 功能: 验证；
+node:60f55f3bbfba2773,221,221-228段,50,161,node:208ae3b02c642b83,node:fbe7c8854c9322bd,1,3,3,._trigger_shutdown] 功能: (待大模型；
+node:af28f55d22bcf622,222,221-228段,50,162,node:208ae3b02c642b83,node:d437c2111a88aa45,1,3,3,._validate_derivation] 功能: 验证；
+node:00f70f9f91850941,221,221-228段,50,161,node:208ae3b02c642b83,node:fbe7c8854c9322bd,1,4,3,._is_opinion_statement] 功能: (；
+node:dc57cd07e6347918,221,221-228段,50,161,node:208ae3b02c642b83,node:efe7a8dbf2145b68,1,4,3,d._get_emotion_intensity] 功能:；
+node:e54fe1beccfe7dc7,220,221-228段,50,160,node:90b96457386b71eb,,0,0,3,eBloodVessel是框架中属于body系统的仿生器官；
+node:69da30578b3f37a4,221,221-228段,50,161,node:d0105984a3f2674a,node:76cc9f161ac1dbef,1,0,3,TITUTION·一、人格核心五层金字塔] 顶层：终极驱力；
+node:767870c16f90934d,222,221-228段,50,162,node:d0105984a3f2674a,node:f7472de828823a19,1,0,3,._trigger_autonomous_derivati；
+node:3eba054bba92635b,216,110-220,50,156,node:90b96457386b71eb,node:2041f0c1138265ea,1,0,3,池中筛选最相关节点并强化其知识，同时根据信任分调整加分策略；
+node:630c3edda39a735c,222,221-228段,50,162,node:82f3ebe2f957c025,,0,10,4,"维度：在人际关系中表示职务晋升（如""被提升为发言人""）；在；"
+node:82f3ebe2f957c025,222,221-228段,50,162,node:630c3edda39a735c,,0,22,3,】以下知识与种子记忆存在关键词关联： 关联1(共同关键词:；
+node:4cdca9a01873c852,240,240段,50,180,node:23ce2c8a18b8ed99,node:883af20be87b847a,1,0,5,"在则返回None', '初始化多个可能被引用的变量，确保变量"
+node:60049eb51087c654,240,240段,6,224,,node:bd0f5d19d7f2f26b,0,12,5,nerWorld._detect_branch_expand
+node:4d013aa6c8e6e7dc,221,221-228段,50,161,node:838b7ba925544825,,0,44,3,分析、共同… 【关联发现】以下知识与种子记忆存在关键词关联：
+node:24e1a76044e8a358,221,221-228段,49,162,node:0a757a2381443e88,node:6efcaa701b646b57,1,22,6,认知维度的演化并生成描述性文本；关键步骤: 1. 根据 L；
+node:f11a5dabb68536f2,240,240段,50,180,node:0711897bf9a94640,node:c045fc882daab7be,1,30,5,看”；深度探索: 长期；知识矛盾: 【种子记忆】[核心智慧]
+node:e1f19fd394bff3cb,149,110-220,50,89,node:5d513fa43c38086c,node:7d35063dd5de391d,1,7,3,，共包含63个方法；入口方法（对外接口）：无明确入口（孤立）
+node:ab03da06204a16ca,228,221-228段,50,168,node:2d3bbbdd148b49ce,node:a65365eff3cc027b,1,5,3,品功能结构的架构，设计产品模块、模块交互、功能层级和 用户旅
+node:dd49f3381c61e180,162,110-220,50,102,node:07ecbdb1748e42d0,node:9291fe97adfe925c,1,13,5,troller._wrapper] 功能: (待大模型分析)
+node:a814b99788f10941,195,110-220,50,135,node:2d3bbbdd148b49ce,node:a65365eff3cc027b,1,3,4,P1-2修复：统一判断是否为纯推理输出，替代各处硬编码列表；
+node:3da23dc2ab7ee0a8,181,110-220,49,122,node:2288919fd844844e,node:3b692c00c18e86f6,1,30,3,14个知识点中，发现「依赖、降级、进化」是共同涉及的核心概念
+node:fbd529e12f740d1c,240,240段,50,179,node:bb37f41b3e62f219,,0,2,3,「_cancel_timer、代码学习」原理可以应用到「… 
+node:3538b58dfcd29688,240,240段,50,180,node:2b31210c63e8e152,,0,12,5,关联1(共同关键词:；知识矛盾: 深度探索: 自我优化: 长
+node:af2f90147a7657f3,186,110-220,50,126,node:3028aff0504b4fbc,,0,1,3,exclusive] 功能: 优先级60：冲突信号独占拦截；
