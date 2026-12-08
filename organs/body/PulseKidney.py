@@ -240,6 +240,8 @@ class PulseKidney(BasePulseOrgan):
                 if _trust < 30.0 and _age_hours > 6.0:
                     node.evol_level = "L1"
                     node.importance = "C"
+                    if hasattr(node, "_update_checksum"):
+                        node._update_checksum()
                     # ★P1-2修复：同步分层索引
                     self._kal.upgrade_node_level(node.node_id, "L1")
                     downgraded_count += 1
@@ -316,6 +318,8 @@ class PulseKidney(BasePulseOrgan):
         for node in nodes_to_downgrade:
             node.evol_level = "L1"
             node.importance = "C"
+            if hasattr(node, "_update_checksum"):
+                node._update_checksum()
             # ★P1-2修复：同步分层索引
             self._kal.upgrade_node_level(node.node_id, "L1")
             downgraded_count += 1

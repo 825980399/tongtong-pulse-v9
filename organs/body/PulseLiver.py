@@ -924,6 +924,8 @@ class PulseLiver(BasePulseOrgan):
                 old_imp = node.importance
                 node.importance = PulseNode.IMPORTANCE_A
                 node.abstraction = min(1.0, node.abstraction + 0.05)
+                if hasattr(node, "_update_checksum"):
+                    node._update_checksum()
                 consolidated += 1
                 self._log(LogLevel.DEBUG,
                          f"知识巩固: {str(node.value)[:40]}... 重要性 {old_imp}→A "
@@ -1368,6 +1370,8 @@ class PulseLiver(BasePulseOrgan):
                     for node in l1_nodes:
                         node.importance = PulseNode.IMPORTANCE_C
                         node.abstraction = max(0.0, node.abstraction - 0.1)
+                        if hasattr(node, "_update_checksum"):
+                            node._update_checksum()
                     self._log(LogLevel.INFO,
                              f"跨路径压缩完成: {total_l1}条 L1→L2 (总量触发)")
                     # ★主线第17批 T3/P2-63：旁路事件（只发布，不改变任何现有逻辑）
@@ -3793,6 +3797,8 @@ class PulseLiver(BasePulseOrgan):
                 node.importance = PulseNode.IMPORTANCE_C
                 node.abstraction = max(0.1, node.abstraction - 0.15)
                 node.activation_count = 0  # 重置激活计数，防止_consolidate_knowledge重新提升
+                if hasattr(node, "_update_checksum"):
+                    node._update_checksum()
 
             # 日志中标注过滤情况
             if len(quality_nodes) < len(nodes):

@@ -2995,6 +2995,8 @@ class PulseSnapshot:
                         _n._m70_blanked = True
                     if hasattr(_n, "value"):
                         _n.value = ""
+                        if hasattr(_n, "_update_checksum"):
+                            _n._update_checksum()
                     if hasattr(_n, "linked_nodes"):
                         _n.linked_nodes = []
                     try:
@@ -3112,6 +3114,8 @@ class PulseSnapshot:
                     node.value = _keep["value"]
                 except Exception as e:
                     silent_exc(e, where="nucleus.mnemosyne.PulseSnapshot::_materialize_lazy_node L1782", level="debug")
+                if hasattr(node, "_update_checksum"):
+                    node._update_checksum()
             if "linked_nodes" in _keep:
                 try:
                     node.linked_nodes = _keep["linked_nodes"]
@@ -3133,6 +3137,8 @@ class PulseSnapshot:
                         node.value = getattr(_rn, "value", node.value)
                     except Exception as e:
                         silent_exc(e, where="nucleus.mnemosyne.PulseSnapshot::_materialize_lazy_node L1803", level="debug")
+                    if hasattr(node, "_update_checksum"):
+                        node._update_checksum()
                     try:
                         node.linked_nodes = getattr(_rn, "linked_nodes", node.linked_nodes)
                     except Exception as e:

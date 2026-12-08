@@ -972,6 +972,8 @@ class PulseNodePool(SilentLogMixin):
                                 node.value = _keep["value"]
                             except Exception as e:
                                 silent_exc(e, where="nucleus.mnemosyne.PulseNodePool::get L717", level="debug")
+                            if hasattr(node, "_update_checksum"):
+                                node._update_checksum()
                         if "linked_nodes" in _keep:
                             try:
                                 node.linked_nodes = _keep["linked_nodes"]
@@ -1809,6 +1811,8 @@ class PulseNodePool(SilentLogMixin):
                         _n.value = _keep["value"]
                     except Exception as e:
                         silent_exc(e, where="nucleus.mnemosyne.PulseNodePool::_m70_batch_materialize L1335", level="debug")
+                    if hasattr(_n, "_update_checksum"):
+                        _n._update_checksum()
                 if "linked_nodes" in _keep:
                     try:
                         _n.linked_nodes = _keep["linked_nodes"]
@@ -1837,6 +1841,8 @@ class PulseNodePool(SilentLogMixin):
                         _n.value = getattr(_rn, "value", _n.value)
                     except Exception as e:
                         silent_exc(e, where="nucleus.mnemosyne.PulseNodePool::_m70_batch_materialize L1363", level="debug")
+                    if hasattr(_n, "_update_checksum"):
+                        _n._update_checksum()
                     try:
                         _n.linked_nodes = getattr(_rn, "linked_nodes", _n.linked_nodes)
                     except Exception as e:
@@ -2322,6 +2328,8 @@ class PulseNodePool(SilentLogMixin):
 
             # 更新节点的演化层级
             node.evol_level = new_level
+            if hasattr(node, "_update_checksum"):
+                node._update_checksum()
 
             # ★P1-2核心修复：同步迁移分层索引
             if old_level in self._level_index:
@@ -2376,6 +2384,8 @@ class PulseNodePool(SilentLogMixin):
                     node.evol_level = PulseNode.EVOL_L1
                     node.importance = PulseNode.IMPORTANCE_C
                     node.abstraction = max(0.0, node.abstraction - 0.2)
+                    if hasattr(node, "_update_checksum"):
+                        node._update_checksum()
                     # 更新分层索引：从L2迁移到L1
                     if "L2" in self._level_index:
                         self._level_index["L2"].discard(node_id)
@@ -4226,6 +4236,8 @@ class PulseNodePool(SilentLogMixin):
                     node.value = _keep["value"]
                 except Exception as e:
                     silent_exc(e, where="nucleus.mnemosyne.PulseNodePool::_m70_materialize_lazy_node L2849", level="debug")
+                if hasattr(node, "_update_checksum"):
+                    node._update_checksum()
             if "linked_nodes" in _keep:
                 try:
                     node.linked_nodes = _keep["linked_nodes"]
@@ -4252,6 +4264,8 @@ class PulseNodePool(SilentLogMixin):
                         node.value = getattr(_rn, "value", node.value)
                     except Exception as e:
                         silent_exc(e, where="nucleus.mnemosyne.PulseNodePool::_m70_materialize_lazy_node L2874", level="debug")
+                    if hasattr(node, "_update_checksum"):
+                        node._update_checksum()
                     try:
                         node.linked_nodes = getattr(_rn, "linked_nodes", node.linked_nodes)
                     except Exception as e:
