@@ -1646,8 +1646,8 @@ class PulseLiver(BasePulseOrgan):
                                 _new_samples.append(_cv[:60])
 
                         existing_value = str(existing.value) if existing.value else ""
-                        if _new_samples and len(existing_value) < 800:
-                            # 不超过800字时，取一条最有信息量的新片段加入
+                        if _new_samples and len(existing_value) < 300:
+                            # 不超过300字时，取一条最有信息量的新片段加入（493.257；值到 300 冻结，账照走）
                             _best_new = max(_new_samples, key=len) if _new_samples else ""
                             if _best_new and _best_new[:30] not in existing_value[:200]:
                                 existing.value = existing_value.rstrip() + "；" + _best_new
