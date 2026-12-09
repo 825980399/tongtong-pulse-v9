@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "de224af8306191efd2b65cbfb0ac965df4e1d9ce",
- "observed_at": "2026-12-09T17:09:18",
+ "anchor_sha": "9e84cfcb071c12daf86e1804d0fc642f4be70117",
+ "observed_at": "2026-12-09T20:17:31",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -13,16 +13,16 @@
     "try": 293,
     "except": 293,
     "except_pass": 0,
-    "if": 2047,
-    "for": 332,
+    "if": 2051,
+    "for": 334,
     "while": 2,
-    "return": 994,
+    "return": 996,
     "raise": 0,
     "await": 0,
     "emit_calls": 109,
-    "methods": 434,
-    "lines": 20365,
-    "ast_sha256_12": "88fb81926ccd"
+    "methods": 435,
+    "lines": 20389,
+    "ast_sha256_12": "3813d0787180"
    },
    "priority_hist": {
     "2": 4,
@@ -121,6 +121,6 @@
    "event_hist": {}
   }
  },
- "delta_reason": "493.272 重新锚定：A3 brief 质量改看「我的初步理解」≥40；weak_match 措辞；A5 回退；A6 肝外脑来源标记；Mouth 超时保真答案。",
+ "delta_reason": "493.273 重新锚定：状态查询接回 meta_cognitive_report（含融合覆盖守卫与状态问法进 meta 检测器）；归纳结论去硬编码（仅统计共性词）；[internal] 剥标保正文（两处共用 _m273_strip_internal_marker）。",
  "expected_delta": {}
 }
