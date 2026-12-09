@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "ad443d98dbc7624f5e41ca786afd53ba46c9cb53",
- "observed_at": "2026-12-08T23:08:51",
+ "anchor_sha": "b0195c053e532d69180607d47306c102d92ea654",
+ "observed_at": "2026-12-09T08:02:15",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -10,19 +10,19 @@
  "files": {
   "organs/brain/PulseInnerWorld.py": {
    "metrics": {
-    "try": 275,
-    "except": 275,
+    "try": 278,
+    "except": 278,
     "except_pass": 0,
-    "if": 1950,
-    "for": 307,
-    "while": 1,
-    "return": 931,
+    "if": 1979,
+    "for": 311,
+    "while": 2,
+    "return": 950,
     "raise": 0,
     "await": 0,
-    "emit_calls": 106,
-    "methods": 410,
-    "lines": 19640,
-    "ast_sha256_12": "bca2a5494866"
+    "emit_calls": 107,
+    "methods": 415,
+    "lines": 19829,
+    "ast_sha256_12": "de01056d6f2f"
    },
    "priority_hist": {
     "2": 4,
@@ -30,7 +30,7 @@
     "4": 10,
     "5": 21,
     "6": 7,
-    "7": 29,
+    "7": 30,
     "8": 6
    },
    "event_hist": {}
@@ -82,16 +82,16 @@
     "try": 27,
     "except": 27,
     "except_pass": 0,
-    "if": 365,
-    "for": 67,
+    "if": 371,
+    "for": 68,
     "while": 0,
-    "return": 155,
+    "return": 156,
     "raise": 0,
     "await": 0,
     "emit_calls": 2,
     "methods": 36,
-    "lines": 2852,
-    "ast_sha256_12": "40f12f88b913"
+    "lines": 2868,
+    "ast_sha256_12": "b042be6fbce0"
    },
    "priority_hist": {
     "4": 1,
@@ -121,6 +121,6 @@
    "event_hist": {}
   }
  },
- "delta_reason": "493.267 重新锚定：直答前置（数学/时间/状态/身份/关系/问候/相对时间）下沉到 _on_inference_request；元对话前置下沉到 _simple_logical_reason；qica_knowledge 广度题/空结果统一 263-c 概念模板并跳过表达增强；身份关系优先 L1/L2「静默·心声」；问候分支收窄。",
+ "delta_reason": "493.268 重新锚定：出口统一剥壳 _sanitize_answer（内部标记/自省尾巴/占位符/分词碎片）挂在 _emit 与 _on_inference_request 收口；元对话前置到 QICA 分发前；_is_answerable_value 代码型 value 拒答（含 cortex self_index fastpath）；_is_clean_concept 词性硬化；相对时间题改给 3 条可读摘要。",
  "expected_delta": {}
 }
