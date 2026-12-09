@@ -89,6 +89,43 @@ def test_weak_suffix_wording():
     assert "是不是你问的" not in PulseInnerWorld._M271_WEAK_SUFFIX
 
 
+def test_d3_structured_external_source():
+    from organs.body.PulseLiver import PulseLiver
+    cases = [
+        ({"source_organ": "PulseLung"}, True), ({"source_organ": "肺"}, True),
+        ({"source": "llm"}, True), ({"provider": "doubao"}, True),
+        ({"source_organ": "self_model"}, False), ({"channel": "model_router"}, False),
+        ({"source_organ": "代码学习", "source": "llm"}, False),
+        ({"source_organ": "代码学习"}, False),
+    ]
+    for payload, expect in cases:
+        assert PulseLiver._m272_is_external_source(payload) is expect, payload
+
+
+def test_d1_sweep_once_and_throttle():
+    from organs.motor.PulseMouth import PulseMouth
+    pm = PulseMouth.__new__(PulseMouth)
+    pm._log = lambda *a, **k: None
+    out = []
+    pm._emit = lambda event, payload=None, **k: out.append(payload)
+    pm._m272_progress_cids = {"c1": 0.0}
+    pm._m272_sweep_timeouts(now=100.0)
+    assert len(out) == 1 and out[0]["source"] == "watchdog_progress" and out[0]["is_progress"]
+    assert pm._m272_progress_cids == {}
+    pm._m272_sweep_timeouts(now=101.0)
+    assert len(out) == 1
+
+
+def test_d2_answer_dedupe_window():
+    from organs.motor.PulseMouth import PulseMouth
+    pm = PulseMouth.__new__(PulseMouth)
+    pm._log = lambda *a, **k: None
+    assert not pm._m272_answer_dup("c1", now=100.0)
+    assert pm._m272_answer_dup("c1", now=110.0)
+    assert not pm._m272_answer_dup("c1", now=161.0)
+    assert not pm._m272_answer_dup("c2", now=161.0)
+
+
 def test_liver_external_source():
     from organs.body.PulseLiver import PulseLiver
     assert PulseLiver._m272_is_external_source({"source_organ": "PulseLung"})

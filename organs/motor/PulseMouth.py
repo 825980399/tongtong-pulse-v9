@@ -289,6 +289,73 @@ class PulseMouth(BasePulseOrgan):
         }
     # ========== 事件处理 ==========
 
+    _M272_TTL = 25.0
+    _M272_ANSWER_TTL = 60.0
+    _M272_PROGRESS_THROTTLE = 60.0
+    _M272_PROGRESS_TEXT = "刚才那条我还没算完，算出来我再说"
+
+    def _m272_emit_progress(self, cid: str, user_name: str = "用户") -> None:
+        """272b D1：进度事件（source=watchdog_progress，is_progress=True）。"""
+        try:
+            self._emit(MouthEvent.REPLY, {
+                "content": self._M272_PROGRESS_TEXT,
+                "source": "watchdog_progress",
+                "is_progress": True,
+                "user_name": user_name,
+                "correlation_id": cid,
+            }, priority=5, layer="L1")
+            self._log(LogLevel.INFO,
+                      f"[272b] 超时久未回补进度 cid={str(cid)[:16]}")
+        except Exception as _e:
+            from nucleus._silent_except import silent_exc
+            silent_exc(_e, where="PulseMouth._m272_emit_progress", level="debug")
+
+    def _m272_sweep_timeouts(self, user_name: str = "用户", now: float | None = None) -> list:
+        """272b D1：惰性扫描 >25s 未补发的 cid；同 cid 只补一次。"""
+        _now = time.time() if now is None else float(now)
+        _out = []
+        _map = self.__dict__.get("_m272_progress_cids")
+        if isinstance(_map, dict):
+            for _cid, _ts in list(_map.items()):
+                try:
+                    _old = _now - float(_ts) > self._M272_TTL
+                except Exception as _e272s:
+                    from nucleus._silent_except import silent_exc
+                    silent_exc(_e272s, where="PulseMouth._m272_sweep_timeouts", level="debug")
+                    _old = True
+                if _old:
+                    _map.pop(_cid, None)
+                    self._m272_emit_progress(str(_cid), user_name)
+                    _out.append(str(_cid))
+        _last_ts = float(self.__dict__.get("_m272_last_timeout_ts", 0) or 0)
+        _last_prog = float(self.__dict__.get("_m272_last_progress_ts", 0) or 0)
+        if (_last_ts and _now - _last_ts > self._M272_TTL
+                and _now - _last_prog > self._M272_PROGRESS_THROTTLE):
+            self._m272_emit_progress("", user_name)
+            self._m272_last_progress_ts = _now
+            _out.append("")
+        return _out
+
+    def _m272_answer_dup(self, cid: str, is_progress: bool = False,
+                         now: float | None = None) -> bool:
+        """272b D2：同 cid 60s 内只发一条真答案；进度事件不占位。"""
+        if is_progress or not cid:
+            return False
+        _now = time.time() if now is None else float(now)
+        _m = self.__dict__.get("_m272_answered_cids")
+        if not isinstance(_m, dict):
+            _m = {}
+            self._m272_answered_cids = _m
+        _key = str(cid)
+        _ts = _m.get(_key)
+        if _ts is not None and _now - float(_ts) < self._M272_ANSWER_TTL:
+            return True
+        _m[_key] = _now
+        if len(_m) > 200:
+            for _k in sorted(_m, key=lambda x: float(_m.get(x, 0)))[:len(_m) - 200]:
+                _m.pop(_k, None)
+        return False
+
     def _on_speak(self, payload: dict) -> dict[str, Any]:
         """收到大脑皮层组织好的完整回复内容，过滤后输出"""
         content = payload.get("content", "")
@@ -298,6 +365,9 @@ class PulseMouth(BasePulseOrgan):
 
         if not content:
             return {"status": "skipped", "reason": "空内容"}
+
+        # ★272b D1：入口惰性扫描 >25s 未补发的超时 cid（不新增订阅、不 sleep）
+        self._m272_sweep_timeouts(user_name)
 
         # ★对话/内在彻底隔离（嘴巴侧最终兜底闸门）：任何发射方显式标记为
         # 「内在自主（is_inner_autonomous）」或「后台学习（is_background_learning）」的
@@ -337,6 +407,8 @@ class PulseMouth(BasePulseOrgan):
                                     "is_progress": True}
                         if correlation_id:
                             _m272_map[str(correlation_id)] = time.time()
+                        else:
+                            self._m272_last_timeout_ts = time.time()
                         self._log(LogLevel.INFO,
                                   f"[272] 超时只发进度、不占答案位 cid="
                                   f"{str(correlation_id)[:16]}")
@@ -362,6 +434,12 @@ class PulseMouth(BasePulseOrgan):
             from nucleus._silent_except import silent_exc
             silent_exc(_e_m4925, where="PulseMouth::_on_speak 492.5-7",
                        level="debug")
+
+        # ★272b D2：同 cid 60s 内真答案只发一条（进度事件不占位）
+        if self._m272_answer_dup(correlation_id, bool(payload.get("is_progress"))):
+            self._log(LogLevel.INFO,
+                      f"[272b] 同 cid 真答案去重: cid={str(correlation_id)[:16]}")
+            return {"status": "suppressed", "reason": "m272_answer_dup"}
 
         # 人格过滤（嘴巴唯一保留的处理逻辑）
         reply_text = self._filter_personality(content)

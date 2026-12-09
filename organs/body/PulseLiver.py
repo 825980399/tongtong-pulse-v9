@@ -347,11 +347,25 @@ class PulseLiver(BasePulseOrgan):
 
     @staticmethod
     def _m272_is_external_source(payload: dict) -> bool:
-        """272 刀2：按现有字段判外脑来源（subagent/肺/llm），不新增猜测。"""
-        _txt = " ".join(str(payload.get(k, "") or "") for k in (
-            "source_organ", "source", "origin", "source_type", "channel",
-            "provider", "model_source")).lower()
-        return any(_x in _txt for _x in ("subagent", "lung", "肺", "llm", "大模型", "model"))
+        """272b D3：结构化白名单；判自产优先，去掉模糊 `model`。"""
+        if not isinstance(payload, dict):
+            return False
+        _org = str(payload.get("source_organ", "") or "")
+        _origin = str(payload.get("origin", "") or "")
+        _source = str(payload.get("source", "") or "")
+        _stype = str(payload.get("source_type", "") or "")
+        _provider = str(payload.get("provider", "") or "").lower()
+        if _org in {"代码学习", "肝", "潜意识", "控制器", "成长"} or _origin in {"self", "自产"}:
+            return False
+        if _org in {"肺", "PulseLung"}:
+            return True
+        if _source in {"subagent", "llm", "lung", "外部参考"}:
+            return True
+        if _stype in {"llm", "subagent", "external", "lung"} or _origin in {"llm", "subagent", "external", "lung"}:
+            return True
+        if any(_p in _provider for _p in ("doubao", "qwen", "gpt", "deepseek", "ark", "百炼", "火")):
+            return True
+        return False
 
     #: ★493.39 刀2：自产内容特征标记（曈曈自我强化产物）。
     _M49339_SELF_MARKERS = ("【种子记忆】", "自我理解")
