@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "3f288ef78b35ecc97a5113ee9fdc1089fc1e81e5",
- "observed_at": "2026-12-09T13:31:08",
+ "anchor_sha": "4890c16f65704fe6c815a215469b0c4bb14eafbb",
+ "observed_at": "2026-12-09T13:43:55",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -13,7 +13,7 @@
     "try": 286,
     "except": 286,
     "except_pass": 0,
-    "if": 2030,
+    "if": 2031,
     "for": 326,
     "while": 2,
     "return": 982,
@@ -21,8 +21,8 @@
     "await": 0,
     "emit_calls": 108,
     "methods": 429,
-    "lines": 20194,
-    "ast_sha256_12": "ad06422d2dfb"
+    "lines": 20199,
+    "ast_sha256_12": "e77e61c45172"
    },
    "priority_hist": {
     "2": 4,
@@ -121,6 +121,6 @@
    "event_hist": {}
   }
  },
- "delta_reason": "493.269b 二次锚定：经验晋升状态改存 trigger_reason（state/use/origin），避免 episode 归一化丢字段；其余同严格门锚定。",
+ "delta_reason": "493.269b 三次锚定：缺口桥接日志按经验写入门真实结果输出（写入被拒时明确保持待学）。",
  "expected_delta": {}
 }
