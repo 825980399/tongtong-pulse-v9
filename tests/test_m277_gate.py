@@ -40,6 +40,38 @@ def test_d1_content_gate():
         assert added is should_add, (text, added, should_add)
 
 
+def test_e1_question_default_reject():
+    lv = _liver()
+    for text in ("脉冲是什么", "你是曈曈吗", "你记得我吗", "明天会下雨吗"):
+        before = len(lv._kal.nodes)
+        lv._on_digest_knowledge({"content": text, "source_organ": "代码学习"})
+        assert len(lv._kal.nodes) == before, text
+
+
+def test_e1_statement_whitelist():
+    lv = _liver()
+    for text in ("脉冲是节律信号，用来切分对话",
+                 "PulseNode 是知识节点的数据结构",
+                 "这个模块是由三层池组成的"):
+        before = len(lv._kal.nodes)
+        lv._on_digest_knowledge({"content": text, "source_organ": "代码学习"})
+        assert len(lv._kal.nodes) == before + 1, text
+
+
+def test_e2_short_answer_kept():
+    iw = PulseInnerWorld.__new__(PulseInnerWorld)
+    iw._log = lambda *a, **k: None
+    out = iw._m271_rewrite_external("我没有情感，但我会记住你。脉冲是节律信号。")
+    assert "脉冲是节律信号" in out
+    assert "这段我记不住" not in out
+
+
+def test_e2_empty_fallback():
+    iw = PulseInnerWorld.__new__(PulseInnerWorld)
+    iw._log = lambda *a, **k: None
+    assert iw._m271_rewrite_external("我没有情感。") == "这段我记不住，等我学到再说。"
+
+
 def test_d2_numbered_title_stripped():
     iw = PulseInnerWorld.__new__(PulseInnerWorld)
     iw._log = lambda *a, **k: None

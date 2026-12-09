@@ -305,10 +305,13 @@ class PulseLiver(BasePulseOrgan):
             return
         # ★493.277 D1：肝吸收入口三内容门（问句/纯标题/自身输出前缀）
         _m277_c = str(_content).strip()
-        _m277_g1 = (_m277_c.endswith(("？", "?"))
-                    or (_m277_c.endswith(("吗", "呢", "么"))
-                        and not any(_w in _m277_c for _w in
-                                    ("是", "为", "表示", "指", "意味", "属于", "包含", "即"))))
+        # ★493.277b E1：默认拒 + 陈述白名单（「是」不再单独豁免）
+        _m277_q = _m277_c.rstrip(" \u3000\t")
+        _m277_is_question = _m277_q.endswith(("？", "?", "吗", "呢", "么"))
+        _m277_stmt = bool(re.search(
+            r"是[^。！？\n]{0,20}(?:一种|一类|指|由|属于|分为|包括|用来|用于)", _m277_c)
+        ) or ("是指" in _m277_c)
+        _m277_g1 = _m277_is_question and not _m277_stmt
         _m277_g2 = bool(re.fullmatch(r"\[[^\]\n]{0,60}\]", _m277_c))
         _m277_g3 = _m277_c.startswith(("我了解到，[", "我了解到：",
                                        "我对自己也有了更深的认识"))

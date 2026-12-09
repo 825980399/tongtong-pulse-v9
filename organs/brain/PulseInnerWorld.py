@@ -3557,7 +3557,7 @@ class PulseInnerWorld(
         _s = self._sanitize_answer(_s).strip()
         if _s and _s[-1] not in "。！？":
             _s += "。"
-        if len(_s) < 10:
+        if len(_s) < 6 or not re.search(r"[\u4e00-\u9fff]", _s):
             return "这段我记不住，等我学到再说。"
         return _s
 
