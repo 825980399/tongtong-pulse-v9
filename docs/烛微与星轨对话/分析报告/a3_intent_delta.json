@@ -1,0 +1,42 @@
+{
+ "口径": "从 phase18 遥测与日志中提取 QICA 融合 margin（top1_path_score - top2_path_score）",
+ "数据源": {
+  "phase18_snapshot_20261209.json": "qica_channel 21 条，字段仅 contributions/top_intent/top_score/ts",
+  "logs/pulse*.log*": "grep 'margin=' 命中 0 行"
+ },
+ "可获得的字段": [
+  "top_intent",
+  "top_score",
+  "contributions",
+  "ts"
+ ],
+ "缺失字段": [
+  "margin",
+  "second_path",
+  "second_score",
+  "need_explore"
+ ],
+ "结论": "现有遥测不记录 margin ⇒ 无法基于样本估计 ambiguous 触发比例；需先在 fuse() 返回与遥测中补 margin 字段",
+ "已知锚点": {
+  "fuse() 定义": "nucleus/qica/IntentChannels.py:950-1046",
+  "margin 计算": "IntentChannels.py:991-992（top_score - second_score）",
+  "margin 阈值": "config.py:440 QICA_FUSION_MARGIN = 0.1",
+  "当前语义": "margin 只用于 need_explore（预取 top2），不改变 top1 标签 ⇒ 0.017 差值仍胜者全取",
+  "样本": {
+   "top_intent": "状态查询",
+   "top_score": 0.444,
+   "备注": "任务书所述 0.444 vs 0.427 与遥测中 0.444 一致"
+  }
+ },
+ "最小改法": {
+  "文件": "nucleus/qica/IntentChannels.py",
+  "改动": "fuse() 返回体增加 second_path/second_score/margin（字段已存在，仅需透传到遥测）；telemetry 记录 qica_channel 时带上 margin 与 need_explore",
+  "新增字段": [
+   "margin",
+   "need_explore"
+  ],
+  "下游": "PulseCortex strategy_context 可据此选择并联两链（不改变现有 top1 行为）"
+ },
+ "ambiguous_触发比例": null,
+ "取不准说明": "无 margin 样本，无法给数字；若用 top_score 近似会与 0.017 差值语境不符，属编造，故不给。"
+}
