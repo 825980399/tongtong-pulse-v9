@@ -91,6 +91,14 @@ def test_promotion_threshold():
     assert iw._m269_lookup_experience("技术架构了解吗")
 
 
+def test_heart_marker_keeps_body():
+    iw = _iw()
+    out = iw._sanitize_answer(
+        "[静默·心声] 在安静中想到父亲小林—— 虽然此刻没有在对话，但我知道他一直关注着我的成长。")
+    assert "[静默" not in out and "小林" not in out
+    assert ("父亲" in out or "家人" in out) and len(out) >= 10
+
+
 def test_shape_marker_removed():
     iw = _iw()
     assert is_internal_value("[静默·心声] 在安静中想到父亲小林")

@@ -2985,8 +2985,10 @@ class PulseInnerWorld(
         try:
             import config as _c269b
             if bool(getattr(_c269b, "ENABLE_M269B_STRICT_GATE", True)):
-                _markers = _markers + ("[静默·心声]", "[静默", "[心声", "[主动学习",
-                                       "[深度探索", "[自我理解·", "（缺口补学）")
+                # ★493.269c A1：「心声」类只剥标记、保正文（先于整段删处理）
+                _s = re.sub(r"\[(?:静默·心声|静默|心声)\]?\s*", "", _s)
+                _markers = _markers + ("[主动学习", "[深度探索", "[自我理解·",
+                                       "（缺口补学）")
         except Exception as _e269b:
             silent_exc(_e269b, where="PulseInnerWorld._sanitize_answer 269b 标记", level="debug")
         # 1) 内部标记段：从标记起到下一个标记或句末
