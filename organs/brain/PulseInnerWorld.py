@@ -1010,13 +1010,17 @@ class PulseInnerWorld(
                 ) if self.node_pool else []
                 if _nodes:
                     _val = str(_nodes[0].value) if _nodes[0].value else ""
-                    if _val and len(_val) > 20:
+                    if (_val and len(_val) > 20
+                            and self._is_answerable_value(_val)):
                         _path_knowledge = _val[:200]  # type: ignore[possibly-unbound]
                         self._log(LogLevel.INFO, f"QICA路径优先检索: 路径={_path}, 命中={len(_nodes)}个节点")  # type: ignore[possibly-unbound]
                         break
             knowledge_answer = _path_knowledge or self._knowledge_retrieve(ctx.question)  # type: ignore[possibly-unbound]
         else:
             knowledge_answer = self._knowledge_retrieve(ctx.question)
+        if knowledge_answer and not self._is_answerable_value(knowledge_answer):
+            self._log(LogLevel.INFO, "知识答案命中代码型 value，拒答降级")
+            knowledge_answer = None
         if knowledge_answer:
             # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
             self._inference_count += 1
@@ -1258,7 +1262,8 @@ class PulseInnerWorld(
                 if _l3_nodes:
                     for _node in _l3_nodes:
                         _val = self._clean_node_value(str(_node.value)) if _node.value else ""
-                        if not _val or len(_val) <= 30 or self._is_internal_knowledge_node(_val):
+                        if not _val or len(_val) <= 30 or self._is_internal_knowledge_node(_val) \
+                                or not self._is_answerable_value(_val):
                             continue
                         if not _k89_accept(_val, _node, _path, "L3"):
                             continue
@@ -1274,7 +1279,8 @@ class PulseInnerWorld(
                     for _node in _l2_nodes:
                         _val = self._clean_node_value(str(_node.value)) if _node.value else ""
                         # ★质量修复B2：L2 路径与 L3 路径统一调用内部节点过滤器（修复仅查4前缀导致的漏检）
-                        if not _val or len(_val) <= 30 or self._is_internal_knowledge_node(_val):
+                        if not _val or len(_val) <= 30 or self._is_internal_knowledge_node(_val) \
+                                or not self._is_answerable_value(_val):
                             continue
                         if not _k89_accept(_val, _node, _path, "L2"):
                             continue
@@ -1369,11 +1375,7 @@ class PulseInnerWorld(
                            if self.node_pool else []):
                     for _k in (getattr(_n, "keywords", None) or []):
                         _k = str(_k)
-                        if (len(_k) >= 2 and _k in ctx.question
-                                and not self._is_question_fragment(_k)
-                                and not (len(_k) == 2 and (
-                                    _k[0] in "你我他她它"
-                                    or _k in ("么样", "多少", "什么", "怎么", "是不")))
+                        if (_k in ctx.question and self._is_clean_concept(_k)
                                 and not any(b in _k for b in _bad) and _k not in _hit):
                             _hit.append(_k)
                     if len(_hit) >= 8:
@@ -1386,7 +1388,7 @@ class PulseInnerWorld(
             _kws = _hit[:5]
             for _k in (getattr(_knowledge_node, "keywords", None) or [])[:3]:
                 _k = str(_k)
-                if (len(_k) >= 2 and _k not in _kws
+                if (self._is_clean_concept(_k) and _k not in _kws
                         and not any(b in _k for b in _bad)):
                     _kws.append(_k)
             if _breadth or not _knowledge_result:
@@ -1919,6 +1921,9 @@ class PulseInnerWorld(
             # 快速通道：仅知识检索，不经过复杂推理
             self._log(LogLevel.DEBUG, f"思考纪律·快速通道: '{ctx.question[:40]}'")
             _knowledge_result = self._knowledge_retrieve(ctx.question)
+            if _knowledge_result and not self._is_answerable_value(_knowledge_result):
+                self._log(LogLevel.INFO, "思考纪律·快速通道命中代码型 value，拒答降级")
+                _knowledge_result = None
             if _knowledge_result:
                 # v20.0新增：追加L3智慧节点的策略指导
                 _wisdom = self._get_wisdom_guidance(ctx.question)
@@ -1950,6 +1955,9 @@ class PulseInnerWorld(
         if _pipeline_depth in ("standard", "quick"):
             # 标准通道：理解→检索→表达（快速通道降级也走此路径）
             _knowledge_result = self._knowledge_retrieve(ctx.question)
+            if _knowledge_result and not self._is_answerable_value(_knowledge_result):
+                self._log(LogLevel.INFO, "思考纪律·标准通道命中代码型 value，拒答降级")
+                _knowledge_result = None
             if _knowledge_result:
                 # v20.0新增：追加L3智慧节点的策略指导
                 _wisdom = self._get_wisdom_guidance(ctx.question)
@@ -2551,7 +2559,12 @@ class PulseInnerWorld(
         # ★493.88 刀3（E2-B）：**唯一收口**——假设拼完再做自反驳。
         #   不挂到各检测器 return（十几条路径必漏）；开关 False 时逐字原样返回。
         _result = self._m456_attach_hypotheses(_result, _ctx)
-        return self._m49388_self_refute(_result, _ctx)
+        _result = self._m49388_self_refute(_result, _ctx)
+        # ★493.268 A1：返回口同样剥壳（部分调用方取 return 而非 emit payload）
+        if isinstance(_result, dict) and isinstance(_result.get("answer"), str):
+            _result = dict(_result)
+            _result["answer"] = self._sanitize_answer(_result["answer"])
+        return _result
 
     def _m456_request_core(self, _ctx, payload: dict) -> dict[str, Any]:
         """★456刀1：``_on_inference_request`` 的**原样**主体（拆分只为统一收口）。"""
@@ -2565,6 +2578,30 @@ class PulseInnerWorld(
         _detector_result = self._ir_run_detectors(_ctx)
         if _detector_result is not None:
             return _detector_result
+        # ★493.268 A2：元对话前置到 QICA 分发之前（运行期真实 QICA 会把自评题判成
+        #   deep_think/identity，必须在这里截住；与直答前置并列，互不覆盖）。
+        _meta = self._meta_dialog_answer(_ctx.question)
+        if _meta:
+            self._log(LogLevel.INFO,
+                      f"元对话前置命中: '{_ctx.question[:40]}' method=meta_dialog")
+            self._inference_count += 1
+            self._cache_inference(_ctx.question, _meta, _ctx.user_name)
+            self._trace_inference(_ctx.question, _meta, "meta_dialog", 0.9, _ctx.user_name,
+                                  duration=time.time() - _ctx._reasoning_start_time,
+                                  complexity=_ctx._question_complexity,
+                                  tuning_hint="元对话前置")
+            _final = self._enhance_answer(
+                answer=_meta, question=_ctx.question, method="meta_dialog",
+                complexity=_ctx._question_complexity, empathetic_note=_ctx.empathetic_note,
+                memory_context=_ctx._memory_context
+            )
+            self._emit(InferenceEvent.RESULT, {
+                "question": _ctx.question, "answer": _final,
+                "method": "meta_dialog", "confidence": 0.9, "user_name": _ctx.user_name,
+                "correlation_id": _ctx.correlation_id,
+                "strategy_applied": _ctx.payload.get("strategy_context", {}),
+            }, priority=7, layer="L2")
+            return {"status": "meta_dialog", "answer": _final}
         # ★493.267 A3：直答前置——时间/状态/身份/关系/相对时间题不再被 qica_knowledge 抢答
         _direct = self._contemplative_reason(_ctx.question, direct_only=True)
         if _direct:
@@ -2830,6 +2867,12 @@ class PulseInnerWorld(
         后续要把某条路径精确化只改那条路径，不必改判定表。
         """
         if event_type == InferenceEvent.RESULT and isinstance(payload, dict):
+            _m268_ans = payload.get("answer")
+            if isinstance(_m268_ans, str):
+                _m268_clean = self._sanitize_answer(_m268_ans)
+                if _m268_clean != _m268_ans:
+                    payload = dict(payload)
+                    payload["answer"] = _m268_clean
             try:
                 from nucleus.processing_type import annotate_payload
                 annotate_payload(payload)
@@ -2837,6 +2880,147 @@ class PulseInnerWorld(
                 silent_exc(_m345_e, where="PulseInnerWorld._emit 345刀3 标注", level="debug")
         return super()._emit(event_type, payload, target_organ=target_organ,
                              priority=priority, ttl_ns=ttl_ns, layer=layer)
+
+    # ========== ★493.268：答案出口统一剥壳（运行期 7/9 FAIL 的正面修复） ==========
+    _M268_MARKERS = ("【种子记忆】", "【种子记忆·", "【关联发现】", "【虚构梦境", "【自我理解·", "[internal]")
+    _M268_SELF_TAILS = ("我刚刚经历了一次重启", "刚才的我曾经感受过", "我的内心在说")
+    _M268_FRAG_WORDS = ("了解", "多少", "什么", "怎么样", "么样", "都", "要", "是不",
+                        "段代码", "有代码", "架构了解")
+    _M268_FUNC_CHARS = "的了在是和与及或而但因为所以如果就也都很更最把被让从向为以于之其这那我你他她它"
+    _M268_POSSEG = None
+
+    @classmethod
+    def _m268_posseg(cls):
+        if cls._M268_POSSEG is None:
+            try:
+                import jieba.posseg as _ps
+                cls._M268_POSSEG = _ps
+            except Exception as _e:
+                silent_exc(_e, where="PulseInnerWorld._m268_posseg", level="debug")
+                cls._M268_POSSEG = False
+        return cls._M268_POSSEG
+
+    @classmethod
+    def _is_clean_concept(cls, k: str) -> bool:
+        """A4：概念只收 len>=3、jieba 词性∈{n,nz,vn,nr}、无功能词的完整名词。"""
+        _k = str(k or "").strip()
+        if len(_k) < 3:
+            return False
+        if any(w in _k for w in ("了解", "多少", "什么", "怎么样", "都", "要", "是不")):
+            return False
+        _ps = cls._m268_posseg()
+        if not _ps:
+            return True
+        try:
+            _flags = [f for _, f in _ps.cut(_k)]
+            return bool(_flags) and all(f in ("n", "nz", "vn", "nr") for f in _flags)
+        except Exception as _e:
+            silent_exc(_e, where="PulseInnerWorld._is_clean_concept", level="debug")
+            return True
+
+    @staticmethod
+    def _is_answerable_value(v: str) -> bool:
+        """A3：代码型/内部型 value 不得作为知识答案。"""
+        _v = str(v or "").strip()
+        if not _v:
+            return False
+        if _v.startswith("【") or _v.startswith("[internal]"):
+            return False
+        if any(x in _v for x in ("data/", ".json", "self_index", "event_ledger",
+                                 "_ir_", "def ", "class ", "node:",
+                                 "功能:", "参数:", "内部调用:", "代码片段:",
+                                 "self.", "return ", "import ")):
+            return False
+        if len(_v) < 8 and not any(ch in _v for ch in "，。！？；：、"):
+            return False
+        return True
+
+    @classmethod
+    def _m268_is_fragment(cls, tok: str) -> bool:
+        _t = str(tok or "").strip(" 。！？；：，、\n\t")
+        if not (2 <= len(_t) <= 5):
+            return False
+        if any(w in _t for w in cls._M268_FRAG_WORDS):
+            return True
+        if _t and (_t[0] in cls._M268_FUNC_CHARS or _t[-1] in cls._M268_FUNC_CHARS):
+            return True
+        return False
+
+    def _sanitize_answer(self, text: str) -> str:
+        """A1：统一剥壳——内部标记段 / 自省尾巴 / 占位符 / 分词碎片。"""
+        if not isinstance(text, str) or not text:
+            return text
+        _s = text
+        # 1) 内部标记段：从标记起到下一个标记或句末
+        while True:
+            _pos = [(_s.find(_m), _m) for _m in self._M268_MARKERS if _s.find(_m) >= 0]
+            if not _pos:
+                break
+            _start = min(p for p, _ in _pos)
+            _next = [_s.find(_m, _start + 1) for _m in self._M268_MARKERS
+                     if _s.find(_m, _start + 1) >= 0]
+            _limit = min(_next) if _next else len(_s)
+            if _s[_start:_start + 10] == "[internal]":
+                # [internal] 是多句代码块：删到下一个标记或文本末尾
+                _end = _limit
+            else:
+                _sent = re.search(r"[。！？；\n]", _s[_start:_limit])
+                _end = _start + _sent.end() if _sent else _limit
+            if _end <= _start:
+                break
+            _s = _s[:_start] + _s[_end:]
+        # 2) 自省尾巴：从该句起截断
+        for _tail in self._M268_SELF_TAILS:
+            _i = _s.find(_tail)
+            if _i >= 0:
+                _cut = max(_s.rfind(ch, 0, _i) for ch in "。！？；\n") + 1
+                _s = _s[:_cut]
+        # 3) 占位符：owner/self 替换，未知 TTP/尖括号删除（禁止原样输出）
+        try:
+            import config as _c268
+            _aliases = list(_c268.get_owner_aliases())
+            _owner = _aliases[0] if _aliases else ""
+            _s = _s.replace("<OWNER>", _owner).replace("<CREATOR>", _owner)
+            _s = _c268.render_placeholders(_s)
+        except Exception as _e:
+            silent_exc(_e, where="PulseInnerWorld._sanitize_answer 占位符", level="debug")
+        _s = re.sub(r"<TTP_[A-Z0-9_]+>", "", _s)
+        _s = re.sub(r"<[A-Z_]{2,32}>", "", _s)
+        # 4) 分词碎片：先删已知碎片（后面紧跟标点），再处理「、」列表项
+        _s = re.sub(r"(?:架构了解|有代码都|段代码怎|么样|是不|多少)(?=[、。！？；]|$)", "", _s)
+        _parts = _s.split("、")
+        _prefix = ""
+        if _parts:
+            _m = re.match(r"^(.*?[：:])(.*)$", _parts[0])
+            if _m:
+                _prefix, _parts[0] = _m.group(1), _m.group(2)
+        _kept = [p for p in _parts if p and not self._m268_is_fragment(p)]
+        _s = _prefix + "、".join(_kept)
+        # 去重复模板：只保留第一处「我掌握的相关内容有：…。」
+        _tpl = "我掌握的相关内容有："
+        _tpl_pos = [m.start() for m in re.finditer(re.escape(_tpl), _s)]
+        if len(_tpl_pos) > 1:
+            for _pos in reversed(_tpl_pos[1:]):
+                _start = _s.rfind("。", 0, _pos) + 1
+                _end = _s.find("。", _pos)
+                _end = _end + 1 if _end >= 0 else len(_s)
+                _s = _s[:_start] + _s[_end:]
+        # 收尾清理
+        _s = re.sub(r"[ \t]+", " ", _s)
+        _s = re.sub(r"([。！？；，])\1+", r"\1", _s)
+        # 去连续重复句（同一句连说两遍）
+        _sents = [x for x in _s.split("。")]
+        _dedup = []
+        for _x in _sents:
+            if not _dedup or _x.strip() != _dedup[-1].strip():
+                _dedup.append(_x)
+        _s = "。".join(_dedup)
+        for _empty in ("（）", "()", "“”", '""', "（ ）"):
+            _s = _s.replace(_empty, "")
+        _s = _s.strip(" \n\t，、；")
+        if not _s:
+            return "这个问题我还需要再想想，暂时给不出确定的答案。"
+        return _s
 
     # ========== 推理检测器方法群（原 _on_inference_request C 段；第147批九刀拆分后由 _ir_run_detectors 调度） ==========
 
@@ -6916,7 +7100,8 @@ class PulseInnerWorld(
                     _reject_stats[_reject] = _reject_stats.get(_reject, 0) + 1
                     continue
             if self._is_relevant(question, target_val, target.keywords or []):
-                related_values.append(f"[internal]关联知识：{target_val[:200]}")
+                if target_val and self._is_answerable_value(target_val):
+                    related_values.append(f"[internal]关联知识：{target_val[:200]}")
                 if len(related_values) >= 2:
                     break
 
@@ -14610,6 +14795,7 @@ class PulseInnerWorld(
             "multi_branch_deep_think",  # ★v22.0新增：多方向延展推理
             "qica_knowledge",  # ★493.267 A2：知识检索直出，跳过表达增强（防自省尾巴）
             "direct_answer",   # ★493.267 A3：直答前置，跳过表达增强
+            "meta_dialog",     # ★493.268 A2：元对话前置，跳过表达增强
         ]
         for _prefix in _pure_methods_prefix:
             if method.startswith(_prefix):

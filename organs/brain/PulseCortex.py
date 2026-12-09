@@ -1019,7 +1019,16 @@ class PulseCortex(BasePulseOrgan):
                             source_path="cortex",
                             is_synthetic=_m49333_is_synthetic,
                             answer_source=_gray_src)
-                    if (_fp_on or _hit) and _explain.get("answer"):
+                    _m268_fp_ans = str(_explain.get("answer") or "")
+                    _m268_fp_ok = True
+                    if _m268_fp_ans:
+                        try:
+                            # ★493.268 A3：代码型/内部型 value 禁作知识答案
+                            from organs.brain.PulseInnerWorld import PulseInnerWorld as _PIW268
+                            _m268_fp_ok = _PIW268._is_answerable_value(_m268_fp_ans)
+                        except Exception as _e268:
+                            self._log_ignored_exception(_e268, "493.268 fastpath answerable")
+                    if (_fp_on or _hit) and _m268_fp_ans and _m268_fp_ok:
                         self._emit(MouthEvent.SPEAK, {
                             "content": _explain["answer"],
                             "source": "cortex",
@@ -1156,8 +1165,16 @@ class PulseCortex(BasePulseOrgan):
                 from nucleus.self_index.fastpath import (
                     self_query_fastpath_explain as _m4939_explain)
                 _ex = _m4939_explain(content)
-                if _ex.get("answer"):
-                    return {"content": "[本地索引·实时] " + str(_ex["answer"]),
+                _m268_ex_ans = str(_ex.get("answer") or "")
+                _m268_ex_ok = True
+                if _m268_ex_ans:
+                    try:
+                        from organs.brain.PulseInnerWorld import PulseInnerWorld as _PIW268
+                        _m268_ex_ok = _PIW268._is_answerable_value(_m268_ex_ans)
+                    except Exception as _e268:
+                        self._log_ignored_exception(_e268, "493.268 self_index answerable")
+                if _m268_ex_ans and _m268_ex_ok:
+                    return {"content": "[本地索引·实时] " + _m268_ex_ans,
                             "reasoning_path": "self_index",
                             "status": "self_index_local", "organ": _organ}
         return None

@@ -1629,6 +1629,18 @@ class PulseInnerWorldKnowledgeMixin:
                     if _s <= float(getattr(n, "created_at", 0) or 0) < _e]
             if not _win:
                 return f"{_lab}我没有新增知识记录。"
+            # ★493.268 A3：优先给 3 条人类可读摘要，代码型 value 不作答
+            _summaries = []
+            for n in _win:
+                _v = str(getattr(n, "value", "") or "")
+                if len(_v) >= 8 and self._is_answerable_value(_v):
+                    _one = _v.replace("\n", " ").strip()[:40]
+                    if _one not in _summaries:
+                        _summaries.append(_one)
+                if len(_summaries) >= 3:
+                    break
+            if _summaries:
+                return f"{_lab}我新增了 {len(_win)} 个知识点，主要有：{'；'.join(_summaries)}。"
             _tops = sorted(_win, key=lambda n: str(getattr(n, "importance", "")))[:5]
             _kws = []
             for n in _tops:
@@ -1703,7 +1715,7 @@ class PulseInnerWorldKnowledgeMixin:
         for node, _score in top_nodes[:5]:
             for kw in _node_hits.get(getattr(node, "node_id", ""), []):
                 _k = str(kw)
-                if (len(_k) >= 2 and _k not in related_concepts
+                if (self._is_clean_concept(_k) and _k not in related_concepts
                         and not any(b in _k for b in _fill_bad)):
                     related_concepts.append(_k)
                     _hit_related += 1
@@ -1711,7 +1723,7 @@ class PulseInnerWorldKnowledgeMixin:
             node_kw = node.keywords if hasattr(node, 'keywords') and node.keywords else []
             for kw in node_kw[:3]:
                 _k = str(kw)
-                if (len(_k) >= 2 and _k not in related_concepts
+                if (self._is_clean_concept(_k) and _k not in related_concepts
                         and not any(b in _k for b in _fill_bad)):
                     related_concepts.append(_k)
                 if len(related_concepts) >= 8:
@@ -1914,12 +1926,16 @@ class PulseInnerWorldKnowledgeMixin:
         # ★493.267 A3：优先「静默·心声」原文（运行期该节点已演化到 L2，故 L1→L2 都扫）
         for n in _l1 + self.node_pool.query(evol_level="L2", limit=20000):
             _v = str(getattr(n, "value", "") or "")
+            if not self._is_answerable_value(_v):
+                continue
             if (_v.startswith("[静默·心声]")
                     and any(k in _v for k in ("父亲", "爸爸") + _cfg.get_owner_aliases())):
                 return _v[:200]
         _fallback = None
         for n in _l1:
             _v = str(getattr(n, "value", "") or "")
+            if not self._is_answerable_value(_v):
+                continue
             if _v.startswith("[自我理解·"):
                 continue
             if not any(k in _v for k in ("父亲", "爸爸") + _cfg.get_owner_aliases()):
