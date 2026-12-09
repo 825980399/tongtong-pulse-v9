@@ -322,10 +322,36 @@ class PulseMouth(BasePulseOrgan):
                 if not isinstance(_tset, set):
                     _tset = set()
                     self._m4925_timed_out_cids = _tset
+                _m272_keep = bool(getattr(_cfg_m4925, "ENABLE_M272_WATCHDOG_KEEP_ANSWER", True))
                 if str(source) == "cortex_watchdog" and \
                         str(payload.get("reasoning_path", "")) == "delegate_timeout":
+                    if _m272_keep:
+                        # ★272 刀5：超时只发进度事件，不占答案位；真答案随后正常补发
+                        _m272_map = self.__dict__.get("_m272_progress_cids")
+                        if not isinstance(_m272_map, dict):
+                            _m272_map = {}
+                            self._m272_progress_cids = _m272_map
+                        if correlation_id and str(correlation_id) in _m272_map:
+                            return {"status": "suppressed",
+                                    "reason": "watchdog_progress_dup",
+                                    "is_progress": True}
+                        if correlation_id:
+                            _m272_map[str(correlation_id)] = time.time()
+                        self._log(LogLevel.INFO,
+                                  f"[272] 超时只发进度、不占答案位 cid="
+                                  f"{str(correlation_id)[:16]}")
+                        return {"status": "suppressed",
+                                "reason": "watchdog_progress_only",
+                                "is_progress": True}
                     if correlation_id:
                         _tset.add(str(correlation_id))
+                elif _m272_keep and correlation_id and \
+                        str(correlation_id) in self.__dict__.get("_m272_progress_cids", {}):
+                    _m272_w = time.time() - float(
+                        self._m272_progress_cids.pop(str(correlation_id), time.time()))
+                    self._log(LogLevel.INFO,
+                              f"[272] 超时后补发真答案 cid={str(correlation_id)[:16]} "
+                              f"waited={_m272_w:.1f}s")
                 elif correlation_id and str(correlation_id) in _tset:
                     self._log(LogLevel.DEBUG,
                               f"[492.5-7] 超时兜底已吐过，丢弃同 cid 后续输出: "

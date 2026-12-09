@@ -480,6 +480,8 @@ class PulseStomach(BasePulseOrgan):
         #   1-2 分钟一次 ⇒ 真跑会半天烧光 1M 日闸。
         #   ⇒ 结论：子代理缺的是「调用它的人」，不是「开关」。本点保持 dry_run 为 True，
         #   待真实业务调用点出现后另行通电。不要再把这里改成 None。
+        # 本点为观测探针（dry_run 硬写）；不得因 is_dialogue 放行，见 243 裁决与 272 验收。
+        # 272 刀1：271 的对话放行分支已回退，禁止恢复。
         try:
             from nucleus.reasoning.subagent_runner import run_subagent
             _sa_res = run_subagent({"prompt": (content or "")[:200]}, dry_run=True)

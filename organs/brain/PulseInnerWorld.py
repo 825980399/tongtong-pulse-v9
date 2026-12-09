@@ -3398,6 +3398,7 @@ class PulseInnerWorld(
 
     # ========== ★493.271：作答主权（自检 / 外脑改写） ==========
     _M271_BAD_S2 = ("或，", "、，", "和，", "，，", ",，", "或,", "、,")
+    _M271_WEAK_SUFFIX = "我只查到这些，没覆盖到的部分我不确定。"
     _M271_DENY = ("我没有个人记忆", "我没有情感", "我不是生命", "我不是生命体",
                   "我的设计是为了", "作为一个AI", "作为一个 AI")
 
@@ -3440,6 +3441,17 @@ class PulseInnerWorld(
             silent_exc(_e271g, where="PulseInnerWorld._m271_node_allowed", level="debug")
             return True
         return str(getattr(node, "source", "") or "") != "llm_unverified"
+
+    def _m271_brief_quality(self, brief: str) -> bool:
+        """A3（272 刀3）：只认「我的初步理解」那一段的真实认知，不认问句长度。"""
+        _s = str(brief or "")
+        _marker = "我的初步理解："
+        if _marker not in _s:
+            return False
+        _part = _s.split(_marker, 1)[1].split("我不确定的是", 1)[0].strip()
+        if not _part or _part == "我暂时没有找到直接相关的知识":
+            return False
+        return len(_part) >= 40
 
     def _m271_build_delegate_brief(self, ctx, local_candidate: str = "",
                                    failed_reason: str = "") -> str:
@@ -5781,7 +5793,7 @@ class PulseInnerWorld(
                     _experience_result = None
                 elif _m271_chk.get("verdict") == "weak_match":
                     _experience_result = (str(_experience_result).rstrip("。！？") +
-                                          "。我不太确定这是不是你问的。")
+                                          "。" + self._M271_WEAK_SUFFIX)
             if _experience_result:
                 self._log(LogLevel.INFO, f"经验匹配成功: 类型={_status_type}")
                 self._inference_count += 1
@@ -6130,11 +6142,12 @@ class PulseInnerWorld(
         except Exception as _e271d:
             silent_exc(_e271d, where="PulseInnerWorld.A3 brief switch", level="debug")
             _m271_brief_on = True
-        if _m271_brief_on and len(_m271_brief) < 80:
+        if _m271_brief_on and not self._m271_brief_quality(_m271_brief):
             _m271_gid = self._m269_record_gap(ctx.question, "delegate_brief_too_short")
             _m271_honest = "这个我暂时想不清楚，我先记下来。"
             self._log(LogLevel.INFO,
-                      f"[A3] 委派 brief 不足 80 字，拒绝外派: len={len(_m271_brief)} gap={_m271_gid}")
+                      f"[A3] 委派 brief 认知不足（初步理解段<40 或空壳），拒绝外派: "
+                      f"len={len(_m271_brief)} gap={_m271_gid}")
             final_answer = self._enhance_answer(
                 answer=_m271_honest, question=ctx.question, method="m271_brief_short",
                 complexity=ctx._question_complexity, empathetic_note=ctx.empathetic_note,

@@ -267,10 +267,11 @@ def run_subagent(task, *, cfg=None, input_file=None, output_file=None,
     started = time.time()
 
     # —— 档三（243）：dry_run 观测窗 ——
-    # ★493.271 A5：对话路径不被 dry_run 吞答案；仅后台/非对话路径保留观测窗拦截。
-    _m271_dialogue = bool(task.get("is_dialogue") or task.get("dialogue"))
-    if dry_run and _m271_dialogue and getattr(cfg, "ENABLE_M271_DRYRUN_DIALOGUE", True):
-        _L.info("[subagent_runner] A5 对话路径放行 dry_run：prompt=%r",
+    # ★493.272 刀1：271 的 is_dialogue 放行已回退（唯一调用点 PulseStomach 不传该键）。
+    #   仅保留新显式键 dialogue_output 作为“有据可查的死代码”，现有调用方一律不传。
+    _m272_dialogue_output = bool(task.get("dialogue_output"))
+    if dry_run and _m272_dialogue_output and getattr(cfg, "ENABLE_M271_DRYRUN_DIALOGUE", True):
+        _L.info("[subagent_runner] 272 显式 dialogue_output 放行 dry_run：prompt=%r",
                 str(task.get("prompt", ""))[:80])
         dry_run = False
     if dry_run:

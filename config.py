@@ -10459,3 +10459,6 @@ ENABLE_M271_DELEGATE_BRIEF = True     # A3 委派三段式 + ≥80 字硬下限
 ENABLE_M271_REWRITE = True            # A4 外脑答案曈曈化
 ENABLE_M271_DRYRUN_DIALOGUE = True    # A5 对话路径不被 dry_run 拦截
 ENABLE_M271_LLM_SOURCE_GATE = True    # A6 llm_unverified 不进 direct/qica 检索
+
+# ==================== ★493.272 输出层保真答案 ====================
+ENABLE_M272_WATCHDOG_KEEP_ANSWER = True   # True=超时只发进度、真答案到达后补发；False=回 492.5-7

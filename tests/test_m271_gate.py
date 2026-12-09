@@ -72,6 +72,61 @@ def test_llm_unverified_excluded():
     assert iw._m271_node_allowed(n2)
 
 
+def test_brief_quality_empty_shell():
+    iw = _iw()
+    for n in (13, 20, 25):
+        b = (f"问句原文：{'问' * n}\n我的初步理解：我暂时没有找到直接相关的知识\n"
+             f"我不确定的是：我不确定这个回答是否完整覆盖了你的问题")
+        assert not iw._m271_brief_quality(b)
+    real = ("问句原文：你对技术架构了解多少\n我的初步理解：" + "技术架构是系统各部分的组合方式与边界划分，" * 2 +
+            "\n我不确定的是：我不确定是否覆盖全部细节")
+    assert iw._m271_brief_quality(real)
+
+
+def test_weak_suffix_wording():
+    assert "我只查到" in PulseInnerWorld._M271_WEAK_SUFFIX
+    assert "我不确定" in PulseInnerWorld._M271_WEAK_SUFFIX
+    assert "是不是你问的" not in PulseInnerWorld._M271_WEAK_SUFFIX
+
+
+def test_liver_external_source():
+    from organs.body.PulseLiver import PulseLiver
+    assert PulseLiver._m272_is_external_source({"source_organ": "PulseLung"})
+    assert PulseLiver._m272_is_external_source({"source": "subagent"})
+    assert not PulseLiver._m272_is_external_source({"source_organ": "代码学习"})
+
+
+def test_liver_external_marking_and_gate():
+    from organs.body.PulseLiver import PulseLiver
+    class _Kal:
+        def __init__(self): self.nodes = []
+        def add_node(self, n): self.nodes.append(n)
+    liver = PulseLiver.__new__(PulseLiver)
+    liver.organ_name = "肝"
+    liver._log = lambda *a, **k: None
+    liver.node_pool = object()
+    liver._kal = _Kal()
+    liver._m380_digest_seen = lambda *a, **k: False
+    liver._on_digest_knowledge({"content": "外部参考：技术架构是系统组合方式。",
+                                "source_organ": "PulseLung"})
+    assert liver._kal.nodes
+    n = liver._kal.nodes[-1]
+    assert n.source == "llm_unverified" and str(n.space_path) == "/外部参考/"
+    iw = _iw()
+    assert not iw._m271_node_allowed(n)
+
+
+def test_mouth_timeout_progress_only():
+    from organs.motor.PulseMouth import PulseMouth
+    pm = PulseMouth.__new__(PulseMouth)
+    pm._log = lambda *a, **k: None
+    r = pm._on_speak({"content": "超时话术", "source": "cortex_watchdog",
+                      "reasoning_path": "delegate_timeout", "correlation_id": "c1"})
+    assert r["reason"] == "watchdog_progress_only"
+    assert r.get("is_progress") is True
+    assert "c1" in pm._m272_progress_cids
+
+
 def test_rewrite_passes_self_check():
     iw = _iw()
     out = iw._m271_rewrite_external("作为一个数字生命体，我没有个人记忆。技术架构是系统各部分的组合方式。")

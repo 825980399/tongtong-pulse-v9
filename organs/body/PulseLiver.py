@@ -320,6 +320,9 @@ class PulseLiver(BasePulseOrgan):
         _keywords = [Event.DIGEST_KNOWLEDGE, _src_organ or "代码学习"]
         if _self_origin:
             _keywords.append("origin=self")
+        # ★493.272 刀2：外脑来源（subagent/肺/llm）落 /外部参考/ + source=llm_unverified
+        _m272_ext = self._m272_is_external_source(payload or {})
+        _m272_path = "/外部参考/" if _m272_ext else "/自我理解/消化知识"
         try:
             if self.node_pool is not None:
                 _node = PulseNode(
@@ -327,14 +330,28 @@ class PulseLiver(BasePulseOrgan):
                     keywords=_keywords,
                     source_organ=self.organ_name,
                     evol_level=PulseNode.EVOL_L1,
-                    space_path="/自我理解/消化知识",
+                    space_path=_m272_path,
                 )
+                if _m272_ext:
+                    _node.source = "llm_unverified"
+                    _node.promotion_count = 0
+                    self._log(LogLevel.INFO,
+                              f"[272刀2] 外脑内容落 /外部参考/ source=llm_unverified "
+                              f"src={_src_organ or '-'}")
                 self._kal.add_node(_node)
                 if _self_origin:
                     self._m49339_audit_self_origin(str(_content), _src_organ, _node)
         except Exception as _e:
             self._log(LogLevel.DEBUG,
                       f"[第98批T-98b] 知识沉淀失败(已忽略): {type(_e).__name__}: {_e}")
+
+    @staticmethod
+    def _m272_is_external_source(payload: dict) -> bool:
+        """272 刀2：按现有字段判外脑来源（subagent/肺/llm），不新增猜测。"""
+        _txt = " ".join(str(payload.get(k, "") or "") for k in (
+            "source_organ", "source", "origin", "source_type", "channel",
+            "provider", "model_source")).lower()
+        return any(_x in _txt for _x in ("subagent", "lung", "肺", "llm", "大模型", "model"))
 
     #: ★493.39 刀2：自产内容特征标记（曈曈自我强化产物）。
     _M49339_SELF_MARKERS = ("【种子记忆】", "自我理解")
