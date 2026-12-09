@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "25f322927548eea6f3e578daf51bdb5aa7182259",
- "observed_at": "2026-12-09T08:48:27",
+ "anchor_sha": "b1ef053e78137a41d4f483cc99be26ecb2561a6a",
+ "observed_at": "2026-12-09T13:17:03",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -10,19 +10,19 @@
  "files": {
   "organs/brain/PulseInnerWorld.py": {
    "metrics": {
-    "try": 281,
-    "except": 281,
+    "try": 286,
+    "except": 286,
     "except_pass": 0,
-    "if": 2004,
-    "for": 321,
+    "if": 2031,
+    "for": 326,
     "while": 2,
-    "return": 965,
+    "return": 980,
     "raise": 0,
     "await": 0,
     "emit_calls": 108,
-    "methods": 424,
-    "lines": 20012,
-    "ast_sha256_12": "b3e180cc303f"
+    "methods": 427,
+    "lines": 20187,
+    "ast_sha256_12": "3a2e550f166c"
    },
    "priority_hist": {
     "2": 4,
@@ -121,6 +121,6 @@
    "event_hist": {}
   }
  },
- "delta_reason": "493.269 补充：缺口桥接过滤问句回声、优先 human_read 可答节点，并加入 2 字词项匹配；其余同 269 学习闭环锚定。",
+ "delta_reason": "493.269b 重新锚定：缺口桥接阈值 2/实体黑名单/三项打分；经验写入门五类排除与候选态；复读晋升制/同问不复读/实体键；[静默·心声] 等形态收口与真名出口替换；ENABLE_M269B_STRICT_GATE 开关。",
  "expected_delta": {}
 }
