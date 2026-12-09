@@ -7248,20 +7248,53 @@ class SelfInspector(SilentLogMixin):
                 _cache = {}
                 self._m284_ast_cache = _cache
             _key = (_p, _mtime)
-            _tree = _cache.get(_key)
-            if _tree is None:
+            _cached = _cache.get(_key)
+            if isinstance(_cached, tuple) and len(_cached) == 2:
+                _tree, _index = _cached
+            else:
                 with open(_p, "r", encoding="utf-8", errors="replace") as _fh:
-                    _tree = ast.parse(_fh.read(), filename=_p)
-                _cache[_key] = _tree
+                    _src = _fh.read()
+                # ★284b B2：大文件跳过 ast.parse（>200KB 只为语法校验却占 300ms）；
+                #   行索引本身已覆盖 def/装饰器，签名/语义不变。
+                _tree = ast.parse(_src, filename=_p) if len(_src) < 200_000 else None
+                # ★493.284b B2/B3：扁平区间索引（start 含装饰器行）。
+                #   只扫源码行（几百个 def），不 ast.walk 10 万节点；首调 <400ms。
+                _lines = _src.splitlines()
+                _index = []
+                _deco_line, _deco_indent = 0, -1
+                for _i, _txt in enumerate(_lines, 1):
+                    _stripped = _txt.strip()
+                    if not _stripped:
+                        continue
+                    _ind = len(_txt) - len(_txt.lstrip())
+                    if _stripped.startswith("@"):
+                        if _deco_line == 0 or _deco_indent != _ind:
+                            _deco_line, _deco_indent = _i, _ind
+                        continue
+                    _m = re.match(r"^(\s*)(?:async\s+)?def\s+(\w+)", _txt)
+                    if not _m:
+                        _deco_line = 0
+                        continue
+                    _start = _deco_line if (_deco_line and _deco_indent == _ind) else _i
+                    _deco_line = 0
+                    _end = len(_lines)
+                    for _j in range(_i, len(_lines)):
+                        _l2 = _lines[_j]
+                        if not _l2.strip():
+                            continue
+                        if (len(_l2) - len(_l2.lstrip())) <= _ind:
+                            _end = _j
+                            break
+                    _index.append((_start, _end, _m.group(2)))
+                _index.sort(key=lambda t: (t[0], -t[1]))
+                _cache[_key] = (_tree, _index)
                 if len(_cache) > 32:
                     for _k in list(_cache)[:len(_cache) - 32]:
                         _cache.pop(_k, None)
-            _best, _best_line = "", -1
-            for _node in ast.walk(_tree):
-                if isinstance(_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    _end = getattr(_node, "end_lineno", None) or getattr(_node, "lineno", 0)
-                    if _node.lineno <= _ln <= _end and _node.lineno >= _best_line:
-                        _best, _best_line = _node.name, _node.lineno
+            _best, _best_start = "", -1
+            for _start, _end, _name in _index:
+                if _start <= _ln <= _end and _start >= _best_start:
+                    _best, _best_start = _name, _start
             return _best
         except Exception as _e284:
             try:

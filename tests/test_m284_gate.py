@@ -28,6 +28,33 @@ def test_method_at_line():
     assert ins.method_at_line("organs/body/PulseLiver.py", 999999) == ""
 
 
+def test_b2_interval_index_fast_second_call():
+    import time
+    ins = _executor()._self_inspector
+    t0 = time.time(); r1 = ins.method_at_line("organs/brain/PulseInnerWorld.py", 20000); d1 = time.time() - t0
+    t0 = time.time(); r2 = ins.method_at_line("organs/brain/PulseInnerWorld.py", 20000); d2 = time.time() - t0
+    assert r1 == r2
+    assert d1 < 0.4
+    assert d2 < 0.005
+
+
+def test_b3_decorator_line():
+    import tempfile
+    ins = _executor()._self_inspector
+    fd, p = tempfile.mkstemp(suffix=".py")
+    os.close(fd)
+    try:
+        with open(p, "w", encoding="utf-8") as f:
+            f.write("""class A:
+    @property
+    def p(self):
+        return 1
+""")
+        assert ins.method_at_line(p, 2) == "p"
+    finally:
+        os.unlink(p)
+
+
 def test_d1_gate_and_d3_enrich():
     ex = _executor()
     issues = []

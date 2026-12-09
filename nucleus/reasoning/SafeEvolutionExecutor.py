@@ -3429,8 +3429,9 @@ class SafeEvolutionExecutor:
         对每个问题：先判断本地规则能否修复，再调大模型获取修复建议做对比，
         把对比结果（含 api_better 标记与大模型建议）记录到验证学习枢纽，沉淀为可复用规则。
         """
-        # ★493.284 D2：双口径计数（必须在 gate 前初始化）
-        _m284_found_total = 0
+        # ★493.284 D2 / 284-b B1：found 必须等于调用方传入条数（过滤前）
+        _m284_found_raw = len(issues) if isinstance(issues, list) else 0
+        _m284_found_total = _m284_found_raw
         _m284_eligible_found = 0
 
         # ★第251批 刀3 N4熔断：补丁积压≥40即熔断，避免空转算力
@@ -3512,7 +3513,7 @@ class SafeEvolutionExecutor:
                             _i, "定位层", known=f"file={_fp}",
                             unknown="organ/method 均为空，取不到方法体",
                             why="上游 issue 不带 method，且路径无法推断 organ；无 AST 反查",
-                            next="D3 method_at_line 覆盖（路灯）/ 转人工单")
+                            next_step="D3 method_at_line 覆盖（路灯）/ 转人工单")
                         continue
                     # 能推断 organ → 回填便于下游定位/日志（不写 _file，避免统计失真）
                     _i["organ"] = _inf
@@ -3532,7 +3533,7 @@ class SafeEvolutionExecutor:
                     "[问题过滤] organ/method 空且无法推断，跳过 %d 个问题（%d 组）：%s",
                     len(_skipped_om_detail), _om_groups, _om_txt)
             issues = _kept
-        _m284_found_total = len(issues) if isinstance(issues, list) else 0
+        _m284_found_total = _m284_found_raw
         if isinstance(issues, list):
             issues, _m284_non_code, _m284_groups = self._m284_gate_issues(
                 issues, self_inspector)
@@ -3906,7 +3907,7 @@ class SafeEvolutionExecutor:
                             known=f"file={_loc_label} line={_issue.get('line')}",
                             unknown="方法体为空，只能退到文件/ERROR 消息",
                             why="get_method_body 未命中；method 为空或 AST 提取失败",
-                            next="D3 method_at_line 覆盖（路灯）/ 转人工单")
+                            next_step="D3 method_at_line 覆盖（路灯）/ 转人工单")
                         _module_logger.debug(
                             f"[修复蒸馏] 方法体为空 → 改用文件/ERROR消息作为对比输入: "
                             f"type={_type}, organ={_organ}, method={_method}, "
@@ -4340,7 +4341,7 @@ class SafeEvolutionExecutor:
                     _issue, "判据层", known=f"type={_type} file={_file or _resolved_file}",
                     unknown="本地规则表无此类型，只能转 LLM",
                     why="B2/B3 判据未覆盖该类型（不是模型能力问题）",
-                    next="285 收窄 B2/B3 判据（星轨/烛微）")
+                    next_step="285 收窄 B2/B3 判据（星轨/烛微）")
                 _bump_reason(f"本地无规则·转LLM({_type})")
                 # ★493.98 刀18：记「LLM 尝试」
                 try:
@@ -4529,6 +4530,7 @@ class SafeEvolutionExecutor:
             "repaired": _repaired,
             # ★493.284 D2：双口径（可修分母）
             "found": _m284_found_total,
+            "filtered_out": _filtered_out,
             "eligible_found": _m284_eligible_found,
             "pass_rate": ((_repaired / _m284_eligible_found)
                           if _m284_eligible_found else 0.0),
