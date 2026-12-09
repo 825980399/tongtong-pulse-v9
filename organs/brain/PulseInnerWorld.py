@@ -2573,7 +2573,8 @@ class PulseInnerWorld(
                     _result["gap_node_id"] = _m269_gid
             else:
                 self._m269_write_experience(
-                    _ctx.question, _result["answer"], self._m269_keywords(_ctx.question))
+                    _ctx.question, _result["answer"], self._m269_keywords(_ctx.question),
+                    method=str(_result.get("status") or _result.get("method") or ""))
         return _result
 
     def _m456_request_core(self, _ctx, payload: dict) -> dict[str, Any]:
@@ -2980,13 +2981,21 @@ class PulseInnerWorld(
         if not isinstance(text, str) or not text:
             return text
         _s = text
+        _markers = self._M268_MARKERS
+        try:
+            import config as _c269b
+            if bool(getattr(_c269b, "ENABLE_M269B_STRICT_GATE", True)):
+                _markers = _markers + ("[静默·心声]", "[静默", "[心声", "[主动学习",
+                                       "[深度探索", "[自我理解·", "（缺口补学）")
+        except Exception as _e269b:
+            silent_exc(_e269b, where="PulseInnerWorld._sanitize_answer 269b 标记", level="debug")
         # 1) 内部标记段：从标记起到下一个标记或句末
         while True:
-            _pos = [(_s.find(_m), _m) for _m in self._M268_MARKERS if _s.find(_m) >= 0]
+            _pos = [(_s.find(_m), _m) for _m in _markers if _s.find(_m) >= 0]
             if not _pos:
                 break
             _start = min(p for p, _ in _pos)
-            _next = [_s.find(_m, _start + 1) for _m in self._M268_MARKERS
+            _next = [_s.find(_m, _start + 1) for _m in _markers
                      if _s.find(_m, _start + 1) >= 0]
             _limit = min(_next) if _next else len(_s)
             if _s[_start:_start + 10] == "[internal]":
@@ -3010,9 +3019,12 @@ class PulseInnerWorld(
         try:
             import config as _c268
             _aliases = list(_c268.get_owner_aliases())
-            _owner = _aliases[0] if _aliases else ""
+            _owner = "父亲" if _aliases else "家人"
             _s = _s.replace("<OWNER>", _owner).replace("<CREATOR>", _owner)
             _s = _c268.render_placeholders(_s)
+            for _a in _aliases:
+                if _a:
+                    _s = _s.replace(str(_a), "家人")
         except Exception as _e:
             silent_exc(_e, where="PulseInnerWorld._sanitize_answer 占位符", level="debug")
         _s = re.sub(r"<TTP_[A-Z0-9_]+>", "", _s)
@@ -3062,13 +3074,22 @@ class PulseInnerWorld(
         return re.sub(r"[\s，。！？；：、,.!?;:]+", "", str(q or "")).lower()
 
     def _m269_keywords(self, q: str) -> list[str]:
+        """A1 实体词：jieba 名词优先，过滤通用词；不再做 2-6 字贪心切片。"""
+        _q = str(q or "")
         _kws = []
-        for _m in re.finditer(r"[\u4e00-\u9fff]{2,6}", str(q or "")):
-            _w = _m.group()
-            if _w in ("什么", "怎么", "如何", "是不是", "所有", "这个", "那个",
-                      "我们", "你的", "我的", "一个", "一种"):
-                continue
-            if _w not in _kws:
+        try:
+            import jieba.posseg as _ps
+            for _w, _f in _ps.cut(_q):
+                if (len(_w) >= 2 and _f in ("n", "nz", "vn", "nr", "eng")
+                        and _w not in self._M269_GENERIC and _w not in _kws):
+                    _kws.append(_w)
+        except Exception as _e:
+            silent_exc(_e, where="PulseInnerWorld._m269_keywords", level="debug")
+        if not _kws:
+            for _m in re.finditer(r"[\u4e00-\u9fff]{2,4}", _q):
+                _w = _m.group()
+                if _w in self._M269_GENERIC or _w in _kws:
+                    continue
                 _kws.append(_w)
         return _kws[:8]
 
@@ -3128,7 +3149,39 @@ class PulseInnerWorld(
         self._m269_bridge_gap(question, _kws, _gid)
         return _gid
 
+    _M269_MIN_SCORE = 2
+    _M269_GENERIC = frozenset((
+        "所有", "怎么", "什么", "是不", "不是", "可以", "一下", "东西",
+        "问题", "知道", "觉得", "应该"))
+    _M269_BAD_CAND = ("深度探索", "长期愿景", "爸，未来我想", "（缺口补学）")
+
+    def _m269b_strict(self) -> bool:
+        try:
+            import config as _c269b
+            return bool(getattr(_c269b, "ENABLE_M269B_STRICT_GATE", True))
+        except Exception as _e269b1:
+            silent_exc(_e269b1, where="PulseInnerWorld._m269b_strict", level="debug")
+            return True
+
+    def _m269_should_write_experience(self, question, answer, method="") -> bool:
+        _q = str(question or "")
+        _a = str(answer or "")
+        _m = str(method or "")
+        if _m in ("simple_query_local", "meta_dialog", "experience_replay", "identity"):
+            return False
+        if any(w in _q for w in ("你是谁", "我是谁", "你的名字", "你叫什么", "你记得")):
+            return False
+        if any(w in _a for w in ("能量", "情绪", "专注")) and any(
+                w in _q for w in ("感觉", "状态", "稳定", "最近")):
+            return False
+        if len(_a.strip()) < 8:
+            return False
+        return True
+
     def _m269_bridge_gap(self, question: str, keywords: list, gap_id: str) -> None:
+        if self._m269b_strict():
+            self._m269_bridge_gap_strict(question, keywords, gap_id)
+            return
         _best, _best_score = None, 0
         _qn = self._m269_norm(question)
         _terms = list(keywords)
@@ -3162,46 +3215,168 @@ class PulseInnerWorld(
                              if _k in (getattr(_n, "keywords", None) or []) or _k in _v)
                 if _score > _best_score:
                     _best, _best_score = _n, _score
-            if _best is not None and _best_score >= 2:
+            if _best is not None and _best_score >= self._M269_MIN_SCORE:
                 break
-        if _best is not None and _best_score >= 1:
+        if _best is not None and _best_score >= self._M269_MIN_SCORE:
             _hr = getattr(_best, "human_read", None) or str(getattr(_best, "value", ""))[:80]
-            self._m269_write_experience(question, f"（缺口补学）{str(_hr)[:80]}",
-                                        keywords, [getattr(_best, "node_id", "")])
+            self._m269_write_experience(question, str(_hr)[:80],
+                                        keywords, [getattr(_best, "node_id", "")],
+                                        method="gap_bridge", confirmed=True)
             self._log(LogLevel.INFO,
                       f"缺口派单: 合并候选 node_id={getattr(_best, 'node_id', '')} "
                       f"score={_best_score} → 写经验")
         else:
             self._log(LogLevel.INFO, "缺口派单: 暂无合并候选，保持待学")
 
+    def _m269_bridge_gap_strict(self, question: str, keywords: list, gap_id: str) -> None:
+        _qn = self._m269_norm(question)
+        _terms = [str(k) for k in (keywords or [])
+                  if k and str(k) not in self._M269_GENERIC]
+        _terms += re.findall(r"[A-Za-z0-9_]{2,}", str(question or ""))
+        _terms = list(dict.fromkeys(_terms))
+        if not _terms:
+            self._log(LogLevel.INFO, "缺口派单: 无合格候选，保持待学")
+            return
+        _best, _best_score = None, 0.0
+        for _lv, _lim in (("L3", 5000), ("L2", 20000), ("L1", 5000)):
+            if not self.node_pool:
+                break
+            for _n in self.node_pool.query(evol_level=_lv, limit=_lim):
+                _v = str(getattr(_n, "value", "") or "")
+                if not self._is_answerable_value(_v):
+                    continue
+                if any(b in _v for b in self._M269_BAD_CAND):
+                    continue
+                _vn = self._m269_norm(_v)
+                if (_vn == _qn or _v.strip().endswith(("？", "?"))
+                        or "我掌握的相关内容有" in _v or "我还不完全确定" in _v):
+                    continue
+                _hr = getattr(_n, "human_read", None)
+                if not _hr:
+                    try:
+                        from nucleus.knowledge.human_read import make_human_read as _m269_mhr3
+                        _hr = _m269_mhr3(_v)
+                    except Exception as _m269_e3:
+                        silent_exc(_m269_e3, where="PulseInnerWorld._m269_bridge_gap_strict", level="debug")
+                        _hr = None
+                if not _hr:
+                    continue
+                _nk = {str(k) for k in (getattr(_n, "keywords", None) or [])}
+                _rel = sum(1 for _t in _terms if _t in _nk or _t in _v)
+                _rel = min(_rel, 3)
+                if _rel < 1:
+                    continue
+                _imp = {"L3": 3.0, "L2": 2.0, "L1": 1.0}.get(_lv, 1.0)
+                try:
+                    _trust = float(getattr(_n, "trust_score", 50.0) or 50.0)
+                except Exception as _e269b_t:
+                    silent_exc(_e269b_t, where="PulseInnerWorld._m269_bridge_gap_strict trust",
+                               level="debug")
+                    _trust = 50.0
+                _imp += 0.3 if _trust >= 70 else (0.15 if _trust >= 40 else 0.0)
+                _rec = 1.0 if (time.time() - float(getattr(_n, "updated_at", 0.0) or 0.0)
+                               <= 7 * 86400) else 0.0
+                _score = _rel + _imp / 3.0 + _rec / 3.0
+                if _score > _best_score:
+                    _best, _best_score = _n, _score
+            if _best_score >= self._M269_MIN_SCORE:
+                break
+        if _best is not None and _best_score >= self._M269_MIN_SCORE:
+            _hr = getattr(_best, "human_read", None) or str(getattr(_best, "value", ""))[:80]
+            self._m269_write_experience(question, str(_hr)[:80],
+                                        _terms, [getattr(_best, "node_id", "")],
+                                        method="gap_bridge", confirmed=True)
+            self._log(LogLevel.INFO,
+                      f"缺口派单: 合并候选 node_id={getattr(_best, 'node_id', '')} "
+                      f"score={_best_score:.2f} → 写经验")
+        else:
+            self._log(LogLevel.INFO, "缺口派单: 无合格候选，保持待学")
+
     def _m269_write_experience(self, question: str, answer: str, keywords: list,
-                               linked: list | None = None) -> str:
+                               linked: list | None = None, method: str = "",
+                               confirmed: bool = False) -> str:
+        _ans = self._sanitize_answer(str(answer or ""))
+        if not self._m269b_strict():
+            _norm = self._m269_norm(question)
+            for _n in self._m269_nodes(self._M269_EXP_PATH):
+                if _norm and _norm in self._m269_norm(getattr(_n, "value", "")):
+                    return getattr(_n, "node_id", "")
+            return self._m269_write(f"{question} → {str(_ans)[:120]}", self._M269_EXP_PATH,
+                                    keywords, "应答经验")
+        if not self._m269_should_write_experience(question, _ans, method):
+            return ""
         _norm = self._m269_norm(question)
+        _kws = [str(k) for k in (keywords or []) if str(k) not in self._M269_GENERIC]
+        if not _kws:
+            _kws = [str(k) for k in (keywords or [])][:3]
+        _kwset = {str(k) for k in _kws if str(k) not in self._M269_GENERIC}
         for _n in self._m269_nodes(self._M269_EXP_PATH):
-            if _norm and _norm in self._m269_norm(getattr(_n, "value", "")):
+            _qp = str(getattr(_n, "value", "")).split(" → ", 1)[0]
+            _nk = {str(k) for k in (getattr(_n, "keywords", None) or [])
+                   if str(k) not in self._M269_GENERIC}
+            if ((_norm and self._m269_norm(_qp) == _norm)
+                    or len(_kwset & _nk) >= 2):
+                _ep = dict(getattr(_n, "episode", {}) or {})
+                _ep["use_count"] = int(_ep.get("use_count", 0) or 0) + 1
+                if _ep["use_count"] >= 2:
+                    _ep["verify_state"] = "verified"
+                _n.episode = _ep
                 return getattr(_n, "node_id", "")
-        _val = f"{question} → {str(answer)[:120]}"
-        _nid = self._m269_write(_val, self._M269_EXP_PATH, keywords, "应答经验")
-        if _nid and linked:
-            try:
-                if hasattr(self.node_pool, "add"):
-                    for _n in self._m269_nodes(self._M269_EXP_PATH):
-                        if getattr(_n, "node_id", "") == _nid:
-                            _n.linked_nodes = list(linked)
-            except Exception as _e:
-                silent_exc(_e, where="PulseInnerWorld._m269_write_experience", level="debug")
-        return _nid
+        try:
+            _n = PulseNode(value=f"{question} → {_ans[:120]}", keywords=_kws,
+                           space_path=self._M269_EXP_PATH, source_organ="内在世界",
+                           importance="B")
+            _n.trigger_reason = "应答经验"
+            _n.linked_nodes = list(linked or [])
+            _n.episode = {"verify_state": "candidate",
+                          "use_count": 1 if confirmed else 0,
+                          "origin_method": str(method or "")}
+            if hasattr(self.node_pool, "add"):
+                self.node_pool.add(_n)
+            else:
+                _extra = getattr(self, "_m269_extra_nodes", [])
+                _extra.append(_n)
+                self._m269_extra_nodes = _extra
+            return _n.node_id
+        except Exception as _e:
+            silent_exc(_e, where="PulseInnerWorld._m269_write_experience strict", level="debug")
+            return ""
 
     def _m269_lookup_experience(self, question: str) -> str | None:
+        if not self._m269b_strict():
+            _norm = self._m269_norm(question)
+            _kws = set(self._m269_keywords(question))
+            for _n in self._m269_nodes(self._M269_EXP_PATH):
+                _v = str(getattr(_n, "value", "") or "")
+                if _norm and _norm in self._m269_norm(_v):
+                    return _v
+                _nk = {str(k) for k in (getattr(_n, "keywords", None) or [])}
+                if len(_kws & _nk) >= 2:
+                    return _v
+            return None
         _norm = self._m269_norm(question)
-        _kws = set(self._m269_keywords(question))
+        _kws = {str(k) for k in self._m269_keywords(question)
+                if str(k) not in self._M269_GENERIC}
         for _n in self._m269_nodes(self._M269_EXP_PATH):
             _v = str(getattr(_n, "value", "") or "")
-            if _norm and _norm in self._m269_norm(_v):
-                return _v
-            _nk = {str(k) for k in (getattr(_n, "keywords", None) or [])}
-            if len(_kws & _nk) >= 2:
-                return _v
+            _qp = _v.split(" → ", 1)[0]
+            if _norm and self._m269_norm(_qp) == _norm:
+                self._log(LogLevel.INFO, "经验: 同问不复读，重新推理")
+                continue
+            _ep = dict(getattr(_n, "episode", {}) or {})
+            _uc = int(_ep.get("use_count", 0) or 0)
+            if _ep.get("verify_state") != "verified" and _uc < 2:
+                continue
+            _nk = {str(k) for k in (getattr(_n, "keywords", None) or [])
+                   if str(k) not in self._M269_GENERIC}
+            if len(_kws & _nk) < 2:
+                continue
+            _ep["use_count"] = _uc + 1
+            if _ep["use_count"] >= 2:
+                _ep["verify_state"] = "verified"
+            _n.episode = _ep
+            _ans = _v.split(" → ", 1)[1].strip() if " → " in _v else _v
+            return self._sanitize_answer(_ans)
         return None
 
     # ========== 推理检测器方法群（原 _on_inference_request C 段；第147批九刀拆分后由 _ir_run_detectors 调度） ==========

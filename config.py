@@ -10447,3 +10447,7 @@ P0_DISCRIMINATOR_MODEL_PATH = ""          # 空=默认 data/models/p0_quality_di
 
 # ==================== ★493.245 内存归因文件触发面 ====================
 ENABLE_M245_MEM_PROBE_REQUEST = True    # data/mem_probe_request.json → m365 同进程采样（只读+改名）
+
+# ==================== ★493.269b 学习闭环严格门 ====================
+# False 时回 269 行为（可回滚）；True 时缺口桥接阈值 2/实体黑名单/经验晋升制生效。
+ENABLE_M269B_STRICT_GATE = True

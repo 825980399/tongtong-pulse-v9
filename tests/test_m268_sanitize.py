@@ -39,8 +39,9 @@ def test_placeholder_rendered_or_removed():
     assert "曈曈" in out
     assert "<" not in out and ">" not in out
     aliases = config.get_owner_aliases()
-    if aliases:
-        assert aliases[0] in out
+    for _a in aliases:
+        if _a:
+            assert _a not in out  # 269b：真名不得出现在出口
 
 
 def test_fragment_tokens_dropped():

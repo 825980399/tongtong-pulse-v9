@@ -7,10 +7,24 @@ from __future__ import annotations
 
 import re
 
+from nucleus._silent_except import silent_exc
+
 _CAMEL = re.compile(r"[A-Z][a-z]+[A-Z][a-zA-Z]*")
 _BAD_MARKERS = ("·自动生成", "说明书", "是框架中", "是框架的")
 _BAD_PATHS = ("data/", "data\\", ".json", "self_index", "event_ledger",
               "_ir_", "def ", "class ", "node:")
+# ★493.269b A4：与 _sanitize_answer 同一套形态标记（严格门关闭时回 269 行为）
+_M269B_MARKERS = ("[静默·心声]", "[静默", "[心声", "[主动学习", "[深度探索",
+                  "[自我理解·", "（缺口补学）")
+
+
+def _m269b_on() -> bool:
+    try:
+        import config as _cfg
+        return bool(getattr(_cfg, "ENABLE_M269B_STRICT_GATE", True))
+    except Exception as _e:
+        silent_exc(_e, where="human_read._m269b_on", level="debug")
+        return True
 _HAN = re.compile(r"[\u4e00-\u9fff]")
 
 
@@ -20,6 +34,8 @@ def is_internal_value(value) -> bool:
     if not s:
         return True
     if s.startswith("[") or s.startswith("【"):
+        return True
+    if _m269b_on() and any(m in s for m in _M269B_MARKERS):
         return True
     if any(m in s for m in _BAD_MARKERS):
         return True

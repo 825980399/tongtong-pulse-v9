@@ -50,7 +50,12 @@ def test_gap_dedupe_and_experience():
     assert g1 and g1 == g2
     assert sum(1 for n in iw.node_pool.nodes
                if n.space_path == "/学习缺口") == 1
-    eid = iw._m269_write_experience("测试经验问题", "这是答案摘要", ["测试", "经验"])
+    eid = iw._m269_write_experience("测试经验问题", "这是答案摘要内容", ["测试", "经验"],
+                                    method="contemplation")
     assert eid
-    hit = iw._m269_lookup_experience("测试经验问题")
-    assert hit and "这是答案摘要" in hit
+    iw._m269_write_experience("测试经验问题", "这是答案摘要内容", ["测试", "经验"],
+                              method="contemplation")
+    iw._m269_write_experience("测试经验问题", "这是答案摘要内容", ["测试", "经验"],
+                              method="contemplation")
+    hit = iw._m269_lookup_experience("测试经验内容")
+    assert hit and "这是答案摘要内容" in hit
