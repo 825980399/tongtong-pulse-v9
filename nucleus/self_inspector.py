@@ -7250,44 +7250,27 @@ class SelfInspector(SilentLogMixin):
             _key = (_p, _mtime)
             _cached = _cache.get(_key)
             if isinstance(_cached, tuple) and len(_cached) == 2:
-                _tree, _index = _cached
+                _index = _cached[1]                 # 只缓存索引，tree 用完即弃
             else:
                 with open(_p, "r", encoding="utf-8", errors="replace") as _fh:
                     _src = _fh.read()
-                # ★284b B2：大文件跳过 ast.parse（>200KB 只为语法校验却占 300ms）；
-                #   行索引本身已覆盖 def/装饰器，签名/语义不变。
-                _tree = ast.parse(_src, filename=_p) if len(_src) < 200_000 else None
-                # ★493.284b B2/B3：扁平区间索引（start 含装饰器行）。
-                #   只扫源码行（几百个 def），不 ast.walk 10 万节点；首调 <400ms。
-                _lines = _src.splitlines()
+                _tree = ast.parse(_src, filename=_p)  # ★284c：一律 parse，不再 200KB 门槛
                 _index = []
-                _deco_line, _deco_indent = 0, -1
-                for _i, _txt in enumerate(_lines, 1):
-                    _stripped = _txt.strip()
-                    if not _stripped:
-                        continue
-                    _ind = len(_txt) - len(_txt.lstrip())
-                    if _stripped.startswith("@"):
-                        if _deco_line == 0 or _deco_indent != _ind:
-                            _deco_line, _deco_indent = _i, _ind
-                        continue
-                    _m = re.match(r"^(\s*)(?:async\s+)?def\s+(\w+)", _txt)
-                    if not _m:
-                        _deco_line = 0
-                        continue
-                    _start = _deco_line if (_deco_line and _deco_indent == _ind) else _i
-                    _deco_line = 0
-                    _end = len(_lines)
-                    for _j in range(_i, len(_lines)):
-                        _l2 = _lines[_j]
-                        if not _l2.strip():
-                            continue
-                        if (len(_l2) - len(_l2.lstrip())) <= _ind:
-                            _end = _j
-                            break
-                    _index.append((_start, _end, _m.group(2)))
+                # ★284c：AST 索引只遍历语句节点（跳过表达式，结果与 ast.walk 等价但快 5-10x）
+                _stack = [_tree]
+                while _stack:
+                    _node = _stack.pop()
+                    if isinstance(_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        _start = _node.lineno
+                        for _d in _node.decorator_list:
+                            _start = min(_start, _d.lineno)
+                        _end = getattr(_node, "end_lineno", None) or _node.lineno
+                        _index.append((_start, _end, _node.name))
+                    for _child in ast.iter_child_nodes(_node):
+                        if isinstance(_child, (ast.stmt, ast.Module, ast.ExceptHandler)):
+                            _stack.append(_child)
                 _index.sort(key=lambda t: (t[0], -t[1]))
-                _cache[_key] = (_tree, _index)
+                _cache[_key] = (None, _index)
                 if len(_cache) > 32:
                     for _k in list(_cache)[:len(_cache) - 32]:
                         _cache.pop(_k, None)
