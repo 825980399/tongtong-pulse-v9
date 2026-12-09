@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "b1ef053e78137a41d4f483cc99be26ecb2561a6a",
- "observed_at": "2026-12-09T13:17:03",
+ "anchor_sha": "3f288ef78b35ecc97a5113ee9fdc1089fc1e81e5",
+ "observed_at": "2026-12-09T13:31:08",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -13,16 +13,16 @@
     "try": 286,
     "except": 286,
     "except_pass": 0,
-    "if": 2031,
+    "if": 2030,
     "for": 326,
     "while": 2,
-    "return": 980,
+    "return": 982,
     "raise": 0,
     "await": 0,
     "emit_calls": 108,
-    "methods": 427,
-    "lines": 20187,
-    "ast_sha256_12": "3a2e550f166c"
+    "methods": 429,
+    "lines": 20194,
+    "ast_sha256_12": "ad06422d2dfb"
    },
    "priority_hist": {
     "2": 4,
@@ -121,6 +121,6 @@
    "event_hist": {}
   }
  },
- "delta_reason": "493.269b 重新锚定：缺口桥接阈值 2/实体黑名单/三项打分；经验写入门五类排除与候选态；复读晋升制/同问不复读/实体键；[静默·心声] 等形态收口与真名出口替换；ENABLE_M269B_STRICT_GATE 开关。",
+ "delta_reason": "493.269b 二次锚定：经验晋升状态改存 trigger_reason（state/use/origin），避免 episode 归一化丢字段；其余同严格门锚定。",
  "expected_delta": {}
 }
