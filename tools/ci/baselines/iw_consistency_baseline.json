@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "c3c615825bf3bbec666430b7f4ef9149ca4dc435",
- "observed_at": "2026-12-09T08:37:17",
+ "anchor_sha": "25f322927548eea6f3e578daf51bdb5aa7182259",
+ "observed_at": "2026-12-09T08:48:27",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -10,19 +10,19 @@
  "files": {
   "organs/brain/PulseInnerWorld.py": {
    "metrics": {
-    "try": 280,
-    "except": 280,
+    "try": 281,
+    "except": 281,
     "except_pass": 0,
-    "if": 2000,
-    "for": 320,
+    "if": 2004,
+    "for": 321,
     "while": 2,
     "return": 965,
     "raise": 0,
     "await": 0,
     "emit_calls": 108,
     "methods": 424,
-    "lines": 19991,
-    "ast_sha256_12": "bf5ca664c344"
+    "lines": 20012,
+    "ast_sha256_12": "b3e180cc303f"
    },
    "priority_hist": {
     "2": 4,
@@ -121,6 +121,6 @@
    "event_hist": {}
   }
  },
- "delta_reason": "493.269 重新锚定：human_read 形态判定/生成入 PulseNode（不参与 checksum）；出口剥壳增加 [..·自动生成] 段清除；相对时间题改 human_read 摘要；元对话/直答前置后新增经验回放、缺口记账（/学习缺口）与应答经验（/经验/应答）；代码型 value 拒答。",
+ "delta_reason": "493.269 补充：缺口桥接过滤问句回声、优先 human_read 可答节点，并加入 2 字词项匹配；其余同 269 学习闭环锚定。",
  "expected_delta": {}
 }
