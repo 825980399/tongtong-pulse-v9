@@ -457,7 +457,7 @@ class QICA(BasePulseOrgan):
             "系统命令": {"method": "rule_reason", "paths": ["/自我/状态"]},
             "一般对话": {"method": "knowledge_retrieve", "paths": ["/知识"]},
             # ★v23.0新增：状态查询类意图——由QICA直接路由，减轻内在世界检测器负担
-            "状态查询": {"method": "rule_reason", "paths": ["/自我/状态"]},
+            "状态查询": {"method": "meta_cognitive_report", "paths": ["/自我/状态"]},
             "健康检查": {"method": "health_check", "paths": ["/自我/状态"]},
             "元认知报告": {"method": "meta_cognitive_report", "paths": ["/自我/状态", "/自我/架构"]},
             # [243批] 子代理(subagent) 通电槽位：与 IntentChannels 同步登记，避免落入 knowledge_retrieve 残差桶
@@ -631,6 +631,13 @@ class QICA(BasePulseOrgan):
         三条路径共享同一份 linguistic_refine_intent 规则（单一事实来源）。
         规则仅改写当前意图落在可混淆/兜底集合的样本，绝不覆盖已明确分类的意图。
         """
+        # ★493.273 A：状态查询接回真实执行体（融合路径会覆盖 _intent_to_method）
+        if str(anchor.get("task_type") or "") == "状态查询":
+            anchor["suggested_method"] = "meta_cognitive_report"
+            anchor["knowledge_paths"] = self._resolve_knowledge_paths(
+                "状态查询", ["/自我/状态"], raw_input=anchor.get("raw_input", ""))
+            anchor["refined_by"] = "m273_status_query"
+            return anchor
         # ★493.269 A5：技术词锁——技术词命中即判技术推理，不允许被情感/问候覆盖
         _m269_tech = ("代码", "函数", "注释", "架构", "接口", "算法", "模型",
                       "报错", "性能", "内存", "日志", "配置", "测试", "向量", "索引")

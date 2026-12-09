@@ -25,7 +25,8 @@ def test_multiple_marker_segments():
 
 def test_internal_block_removed():
     out = _iw()._sanitize_answer("[internal]关联知识：功能: x。参数: y。")
-    assert "[internal]" not in out and "参数: y" not in out
+    # ★493.273 C：剥标保正文（不再整条丢弃）
+    assert "[internal]" not in out and "参数: y" in out
 
 
 def test_self_tail_cut():

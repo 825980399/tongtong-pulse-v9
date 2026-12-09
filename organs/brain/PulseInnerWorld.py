@@ -2979,11 +2979,30 @@ class PulseInnerWorld(
             return True
         return False
 
+    def _m273_strip_internal_marker(self, text: str) -> str:
+        """493.273 C：剥 [internal] 标记保正文；纯代码块（无中文）整条丢弃。
+
+        两处净化（_sanitize_answer / _sanitize_internal_content）共用本函数。
+        """
+        if not isinstance(text, str) or "[internal]" not in text:
+            return text
+        _parts = text.split("[internal]")
+        _out = [_parts[0]]
+        for _seg in _parts[1:]:
+            _body = str(_seg)
+            if (not re.search(r"[\u4e00-\u9fff]", _body)
+                    and any(_x in _body for _x in ("def ", "class ", "return", "{", "}"))):
+                continue
+            _out.append(_body)
+        return "".join(_out)
+
     def _sanitize_answer(self, text: str) -> str:
         """A1：统一剥壳——内部标记段 / 自省尾巴 / 占位符 / 分词碎片。"""
         if not isinstance(text, str) or not text:
             return text
         _s = text
+        # ★493.273 C：先剥 [internal] 标记保正文（纯代码段丢弃）
+        _s = self._m273_strip_internal_marker(_s)
         _markers = self._M268_MARKERS
         try:
             import config as _c269b
@@ -5343,6 +5362,8 @@ class PulseInnerWorld(
             "你的推理质量", "你的学习进展", "你的资源使用",
             "自检", "自我评估", "自我报告", "运行报告",
             "元认知报告", "五维度评估",
+            # ★493.273 A：状态查询接入 meta_cognitive_report 真实执行体
+            "你最近运行得怎么样", "你运行得怎么样", "你状态怎么样",
         ]
         _is_meta_question = any(_p in ctx.question for _p in _meta_patterns)
 
@@ -9575,6 +9596,13 @@ class PulseInnerWorld(
         _word_counts = Counter(_all_words)  # type: ignore[possibly-unbound]
         # 找出在≥2个样本中出现的词
         _common = [w for w, c in _word_counts.items() if c >= 2 and len(w) >= 2]
+        # ★493.273 B：2–4 字切片可能跨词，补一次 2 字重叠共现（仍是统计，不是写死）
+        if not _common:
+            _bi = []
+            for _s in _samples:
+                _bi.extend(_s[_i:_i + 2] for _i in range(max(0, len(_s) - 1)))
+            _bc = Counter(_bi)
+            _common = [w for w, c in _bc.items() if c >= 2 and len(w) == 2][:5]
 
         # 构建归纳结论
         _parts = []
@@ -9592,16 +9620,10 @@ class PulseInnerWorld(
             _parts.append(f"高频共性概念：{'、'.join(_common[:5])}")
             _parts.append("")
 
-        _parts.append("归纳结论：")
-        _parts.append(
-            "  所有样本的共同指向是——当系统在知识层面取得实质性进展"
-            "（如推导、验证、修正、归纳）时，会伴随产生正面的自我认知体验"
-            "（如满足、顿悟、成长感）。"
-        )
-        _parts.append(
-            "  核心机制：'认知突破→自我确认→正面情绪'。"
-            "认知突破是前提，自我确认是中介，正面情绪是结果。"
-        )
+        # ★493.273 B：去掉写死的“归纳结论”，只报统计出的共性词
+        if _common:
+            _parts.append(f"共性词：{'、'.join(_common[:5])}")
+            _parts.append("这些共性是统计出来的，它们背后的机制我不敢替你下结论。")
 
         return "\n".join(_parts)
     def _derive_self_mind_theory(self, question: str) -> str | None:
@@ -15466,7 +15488,7 @@ class PulseInnerWorld(
         # ★第160批 上A 刀4（票2·4.1 治本 + 4.2 兜底）：内部片段整条丢弃。
         # [internal] 标记片段（融合/归纳/代码自学习产物）整条丢弃到行尾
         # （覆盖多句内部值，置顶剥离保证不裸露）。
-        answer = _re_s.sub(r'\[internal\].*', '', answer)
+        answer = self._m273_strip_internal_marker(answer)
         if _dialog_level == "literal":
             # 兼容历史未打标内部前缀：整段剥离到句末（沿安全边界，不按长度判定）
             answer = _re_s.sub(
@@ -15479,7 +15501,7 @@ class PulseInnerWorld(
             answer = _re_s.sub(r'\[归纳升华\].*?(?=[。！？]|$)', '', answer)  # [归纳升华]
             answer = _re_s.sub(r'\[BLUEPRINT_CONSTITUTION\].*?(?=[。！？]|$)', '', answer)  # [BLUEPRINT_CONSTITUTION]
             answer = _re_s.sub(r'深层原理：.*?(?=[。！？]|$)', '', answer)  # 深层原理：
-            answer = _re_s.sub(r'直接知识：.*?(?=[。！？]|$)', '', answer)  # 直接知识：
+            # 493.273 C：直接知识前缀在短答案判定后再剥（避免把 7 字真答硬清空）
             answer = _re_s.sub(r'由\d+条(?:相关知识归纳|认知融合而成).*?(?=[。！？]|$)', '', answer)  # 组装痕迹
             answer = _re_s.sub(r'（由\d+条相关知识归纳）', '', answer)  # 组装痕迹（括号内）
             answer = _re_s.sub(r'这是我第一次醒来.*?(?=[。！？]|$)', '', answer)  # 碎片
@@ -15536,6 +15558,8 @@ class PulseInnerWorld(
             else:
                 self._log(LogLevel.DEBUG,
                          f"短答案保留({len(answer)}字): {answer[:20]}")
+        # ★493.273 C：只剥「直接知识：」前缀，不再整删
+        answer = _re_s.sub(r'直接知识：', '', answer)
         return answer
 
     def _generate_feynman_explanation(self, question: str, answer: str) -> str | None:
