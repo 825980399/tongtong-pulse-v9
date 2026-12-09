@@ -3163,6 +3163,17 @@ class PulseInnerWorld(
             silent_exc(_e269b1, where="PulseInnerWorld._m269b_strict", level="debug")
             return True
 
+    def _m269_exp_meta(self, node) -> dict:
+        _tr = str(getattr(node, "trigger_reason", "") or "")
+        _m = re.search(r"state=(\w+);use=(\d+);origin=([^;|]*)", _tr)
+        if _m:
+            return {"verify_state": _m.group(1), "use_count": int(_m.group(2)),
+                    "origin_method": _m.group(3)}
+        return {"verify_state": "candidate", "use_count": 0, "origin_method": ""}
+
+    def _m269_set_exp_meta(self, node, state: str, use: int, origin: str) -> None:
+        node.trigger_reason = f"应答经验|state={state};use={int(use)};origin={origin or ''}"
+
     def _m269_should_write_experience(self, question, answer, method="") -> bool:
         _q = str(question or "")
         _a = str(answer or "")
@@ -3316,11 +3327,10 @@ class PulseInnerWorld(
                    if str(k) not in self._M269_GENERIC}
             if ((_norm and self._m269_norm(_qp) == _norm)
                     or len(_kwset & _nk) >= 2):
-                _ep = dict(getattr(_n, "episode", {}) or {})
+                _ep = self._m269_exp_meta(_n)
                 _ep["use_count"] = int(_ep.get("use_count", 0) or 0) + 1
-                if _ep["use_count"] >= 2:
-                    _ep["verify_state"] = "verified"
-                _n.episode = _ep
+                _state = "verified" if _ep["use_count"] >= 2 else _ep.get("verify_state", "candidate")
+                self._m269_set_exp_meta(_n, _state, _ep["use_count"], _ep.get("origin_method", ""))
                 return getattr(_n, "node_id", "")
         try:
             _n = PulseNode(value=f"{question} → {_ans[:120]}", keywords=_kws,
@@ -3328,9 +3338,7 @@ class PulseInnerWorld(
                            importance="B")
             _n.trigger_reason = "应答经验"
             _n.linked_nodes = list(linked or [])
-            _n.episode = {"verify_state": "candidate",
-                          "use_count": 1 if confirmed else 0,
-                          "origin_method": str(method or "")}
+            self._m269_set_exp_meta(_n, "candidate", 1 if confirmed else 0, str(method or ""))
             if hasattr(self.node_pool, "add"):
                 self.node_pool.add(_n)
             else:
@@ -3363,7 +3371,7 @@ class PulseInnerWorld(
             if _norm and self._m269_norm(_qp) == _norm:
                 self._log(LogLevel.INFO, "经验: 同问不复读，重新推理")
                 continue
-            _ep = dict(getattr(_n, "episode", {}) or {})
+            _ep = self._m269_exp_meta(_n)
             _uc = int(_ep.get("use_count", 0) or 0)
             if _ep.get("verify_state") != "verified" and _uc < 2:
                 continue
@@ -3372,9 +3380,8 @@ class PulseInnerWorld(
             if len(_kws & _nk) < 2:
                 continue
             _ep["use_count"] = _uc + 1
-            if _ep["use_count"] >= 2:
-                _ep["verify_state"] = "verified"
-            _n.episode = _ep
+            _state = "verified" if _ep["use_count"] >= 2 else _ep.get("verify_state", "candidate")
+            self._m269_set_exp_meta(_n, _state, _ep["use_count"], _ep.get("origin_method", ""))
             _ans = _v.split(" → ", 1)[1].strip() if " → " in _v else _v
             return self._sanitize_answer(_ans)
         return None

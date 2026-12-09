@@ -74,7 +74,7 @@ def test_same_question_no_replay():
     iw = _iw()
     n = _node("技术架构是什么 → 技术架构是系统的组合方式", "L1")
     n.space_path = "/经验/应答"
-    n.episode = {"verify_state": "verified", "use_count": 2, "origin_method": "contemplation"}
+    iw._m269_set_exp_meta(n, "verified", 2, "contemplation")
     iw.node_pool.nodes.append(n)
     assert iw._m269_lookup_experience("技术架构是什么") is None
     assert iw._m269_lookup_experience("技术架构了解吗")
@@ -84,10 +84,10 @@ def test_promotion_threshold():
     iw = _iw()
     n = _node("技术架构是什么 → 技术架构是系统的组合方式", "L1")
     n.space_path = "/经验/应答"
-    n.episode = {"verify_state": "candidate", "use_count": 1, "origin_method": "contemplation"}
+    iw._m269_set_exp_meta(n, "candidate", 1, "contemplation")
     iw.node_pool.nodes.append(n)
     assert iw._m269_lookup_experience("技术架构了解吗") is None
-    n.episode["use_count"] = 2
+    iw._m269_set_exp_meta(n, "verified", 2, "contemplation")
     assert iw._m269_lookup_experience("技术架构了解吗")
 
 
