@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "a428086b512a851f059dcccffb1f3ee485cc15d4",
- "observed_at": "2026-12-09T20:46:00",
+ "anchor_sha": "c4eee5a0651517662fcd04eb8b61ad20f93381b5",
+ "observed_at": "2026-12-09T21:19:53",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -13,7 +13,7 @@
     "try": 293,
     "except": 293,
     "except_pass": 0,
-    "if": 2055,
+    "if": 2056,
     "for": 334,
     "while": 2,
     "return": 1001,
@@ -21,8 +21,8 @@
     "await": 0,
     "emit_calls": 109,
     "methods": 436,
-    "lines": 20409,
-    "ast_sha256_12": "5c1e967b15e1"
+    "lines": 20422,
+    "ast_sha256_12": "9a1b9c4ce262"
    },
    "priority_hist": {
     "2": 4,
@@ -121,6 +121,6 @@
    "event_hist": {}
   }
  },
- "delta_reason": "493.273b 重新锚定：[internal] 二级剥字段名 + 三级残留整丢；short-answer 判定移到剥标后。",
+ "delta_reason": "493.277 重新锚定：肝吸收三内容门（问句/纯标题/自身输出前缀）、编号标题方括号剥、残句连接词清理。",
  "expected_delta": {}
 }
