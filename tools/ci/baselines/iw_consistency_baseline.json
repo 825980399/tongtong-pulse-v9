@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "4890c16f65704fe6c815a215469b0c4bb14eafbb",
- "observed_at": "2026-12-09T13:43:55",
+ "anchor_sha": "0129c5af9c360a2b6103e355f0ced4acc3e4e11b",
+ "observed_at": "2026-12-09T16:41:19",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -10,25 +10,25 @@
  "files": {
   "organs/brain/PulseInnerWorld.py": {
    "metrics": {
-    "try": 286,
-    "except": 286,
+    "try": 293,
+    "except": 293,
     "except_pass": 0,
-    "if": 2031,
-    "for": 326,
+    "if": 2045,
+    "for": 332,
     "while": 2,
-    "return": 982,
+    "return": 991,
     "raise": 0,
     "await": 0,
-    "emit_calls": 108,
-    "methods": 429,
-    "lines": 20199,
-    "ast_sha256_12": "e77e61c45172"
+    "emit_calls": 109,
+    "methods": 433,
+    "lines": 20352,
+    "ast_sha256_12": "347f08cb2c77"
    },
    "priority_hist": {
     "2": 4,
     "3": 25,
     "4": 10,
-    "5": 21,
+    "5": 22,
     "6": 7,
     "7": 31,
     "8": 6
@@ -63,7 +63,7 @@
     "try": 7,
     "except": 7,
     "except_pass": 0,
-    "if": 95,
+    "if": 97,
     "for": 1,
     "while": 0,
     "return": 49,
@@ -71,8 +71,8 @@
     "await": 0,
     "emit_calls": 0,
     "methods": 28,
-    "lines": 655,
-    "ast_sha256_12": "8ee107b7b0e1"
+    "lines": 661,
+    "ast_sha256_12": "d5fa99f90739"
    },
    "priority_hist": {},
    "event_hist": {}
@@ -121,6 +121,6 @@
    "event_hist": {}
   }
  },
- "delta_reason": "493.269b 三次锚定：缺口桥接日志按经验写入门真实结果输出（写入被拒时明确保持待学）。",
+ "delta_reason": "493.271 重新锚定：A1 经验命中先跑 8 算子+A2 自检；A3 三段式委派 brief≥80；A4 外脑改写；A5 dry_run 对话放行；A6 llm_unverified 检索排除。",
  "expected_delta": {}
 }
