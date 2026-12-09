@@ -3536,11 +3536,21 @@ class PulseInnerWorld(
         _s = _s.replace("曈曈它", "我")
         _sent = re.split(r"(?<=[。！？])", _s)
         _keep = []
+        _prev_deleted = False
         for _x in _sent:
             if any(d in _x for d in self._M271_DENY):
+                _prev_deleted = True
+                continue
+            # ★493.277 D3：前句被删且本句以连接词开头 ⇒ 一并丢（避免断头句）
+            if _prev_deleted and re.match(
+                    r"^\s*(?:因此|所以|不过|但|而且|然而|换句话说|也就是说)", _x):
+                _prev_deleted = True
                 continue
             _keep.append(_x)
+            _prev_deleted = False
         _s = "".join(_keep)
+        # ★493.277 D3：无从判定前句时，剥掉句首残留连接词
+        _s = re.sub(r"^\s*(?:因此|所以|不过|但|而且|然而|换句话说|也就是说)[，,、]?\s*", "", _s)
         _s = re.sub(r"^(?:以下是|下面是)[^。：:\n]{0,40}[：:]\s*", "", _s)
         _s = re.sub(r"(?:^|[。！？])\s*(?:首先|其次|最后)[，,、]?\s*", "", _s)
         _s = _s.replace("希望以上回答对你有帮助", "").replace("希望对你有所帮助", "")
@@ -15545,6 +15555,9 @@ class PulseInnerWorld(
         answer = _re_s.sub(
             r'\[(?:器官|大脑|小脑|肺|胃|心|心脏|肝|肾|脾|胆|眼睛|耳朵|皮肤|胸腺|'
             r'双腿|双脚|骨架|免疫系统)\].*?(?=[。！？]|$)', '', answer)
+        # ★493.277 D2：编号标题方括号（[二十三、…]）整段剥
+        answer = _re_s.sub(
+            r'\[[一二三四五六七八九十百\d]{1,4}[、.．][^\]\n]{0,60}\]', '', answer)
 
         # ★第83批 T-b1：_regex_removed 必须在「标点归一化 / 首尾 strip」**之前**计算。
         #   旧位置在 strip 之后，导致 answer.strip(' 。！？，、') 剥掉尾句号造成的长度变化

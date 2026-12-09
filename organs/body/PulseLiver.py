@@ -303,6 +303,20 @@ class PulseLiver(BasePulseOrgan):
         _content = (payload or {}).get("content")
         if not _content:
             return
+        # ★493.277 D1：肝吸收入口三内容门（问句/纯标题/自身输出前缀）
+        _m277_c = str(_content).strip()
+        _m277_g1 = (_m277_c.endswith(("？", "?"))
+                    or (_m277_c.endswith(("吗", "呢", "么"))
+                        and not any(_w in _m277_c for _w in
+                                    ("是", "为", "表示", "指", "意味", "属于", "包含", "即"))))
+        _m277_g2 = bool(re.fullmatch(r"\[[^\]\n]{0,60}\]", _m277_c))
+        _m277_g3 = _m277_c.startswith(("我了解到，[", "我了解到：",
+                                       "我对自己也有了更深的认识"))
+        if _m277_g1 or _m277_g2 or _m277_g3:
+            _m277_reason = "G1" if _m277_g1 else ("G2" if _m277_g2 else "G3")
+            self._log(LogLevel.DEBUG,
+                      f"[277 D1] 拒绝入库 reason={_m277_reason} content={_m277_c[:40]}")
+            return
         # ★380刀3（T-380-肝吸收去重）：同一正文（sha256 相同）只吸收一次。
         #   改前**根本没有去重**（全文件无 dedup/sha256/hashlib 任何痕迹）——
         #   票面说"去重 key 未生效"偏轻了：真相是从未存在过。实测同一正文一日进肝 70 次。
