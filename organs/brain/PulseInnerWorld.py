@@ -3294,12 +3294,17 @@ class PulseInnerWorld(
                 break
         if _best is not None and _best_score >= self._M269_MIN_SCORE:
             _hr = getattr(_best, "human_read", None) or str(getattr(_best, "value", ""))[:80]
-            self._m269_write_experience(question, str(_hr)[:80],
-                                        _terms, [getattr(_best, "node_id", "")],
-                                        method="gap_bridge", confirmed=True)
-            self._log(LogLevel.INFO,
-                      f"缺口派单: 合并候选 node_id={getattr(_best, 'node_id', '')} "
-                      f"score={_best_score:.2f} → 写经验")
+            _eid = self._m269_write_experience(question, str(_hr)[:80],
+                                              _terms, [getattr(_best, "node_id", "")],
+                                              method="gap_bridge", confirmed=True)
+            if _eid:
+                self._log(LogLevel.INFO,
+                          f"缺口派单: 合并候选 node_id={getattr(_best, 'node_id', '')} "
+                          f"score={_best_score:.2f} → 写经验 {_eid}")
+            else:
+                self._log(LogLevel.INFO,
+                          f"缺口派单: 候选 node_id={getattr(_best, 'node_id', '')} "
+                          f"被经验写入门拒绝，保持待学")
         else:
             self._log(LogLevel.INFO, "缺口派单: 无合格候选，保持待学")
 
