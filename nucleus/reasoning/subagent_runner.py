@@ -267,8 +267,12 @@ def run_subagent(task, *, cfg=None, input_file=None, output_file=None,
     started = time.time()
 
     # —— 档三（243）：dry_run 观测窗 ——
-    # 调用方上线但开关不翻：撞 dry_run 即计数日志（需求真实性质检），
-    # 不真起、不触硬条款闸（真起保护仅在 dry_run=False 时生效）。
+    # ★493.271 A5：对话路径不被 dry_run 吞答案；仅后台/非对话路径保留观测窗拦截。
+    _m271_dialogue = bool(task.get("is_dialogue") or task.get("dialogue"))
+    if dry_run and _m271_dialogue and getattr(cfg, "ENABLE_M271_DRYRUN_DIALOGUE", True):
+        _L.info("[subagent_runner] A5 对话路径放行 dry_run：prompt=%r",
+                str(task.get("prompt", ""))[:80])
+        dry_run = False
     if dry_run:
         with _DRY_RUN_LOCK:
             _hits = _bump_dry_run_hits()

@@ -2432,7 +2432,8 @@ class PulseCortex(BasePulseOrgan):
                 # ★第237批 刀1：补救分发成功（未被去重抑制）→ 记入待发回执账本
                 self._receipt_ledger_record(correlation_id, ctx.get("content", ""))
                 # ★458 刀1 A：补救委派同样登记（补救是最容易超时的一条路）
-                self._m458_note_delegate(correlation_id, ctx.get("content", ""),
+                self._m458_note_delegate(correlation_id,
+                                         ctx.get("delegate_prompt") or ctx.get("content", ""),
                                          "remediation",
                                          is_dialogue=not _is_inner_autonomous,
                                          user_name=user_name)
@@ -2708,7 +2709,8 @@ class PulseCortex(BasePulseOrgan):
                 return {"status": "suppressed_duplicate_select_model",
                         "correlation_id": correlation_id}
             # ★458 刀1 A：委派登记必须在发射**之前**（肺可能先于本函数返回）
-            self._m458_note_delegate(correlation_id, ctx.get("content", ""), method,
+            self._m458_note_delegate(correlation_id,
+                                     ctx.get("delegate_prompt") or ctx.get("content", ""), method,
                                      is_dialogue=not _is_inner_autonomous,
                                      user_name=user_name)
             self._emit(LungEvent.SELECT_MODEL, {

@@ -10451,3 +10451,11 @@ ENABLE_M245_MEM_PROBE_REQUEST = True    # data/mem_probe_request.json → m365 �
 # ==================== ★493.269b 学习闭环严格门 ====================
 # False 时回 269 行为（可回滚）；True 时缺口桥接阈值 2/实体黑名单/经验晋升制生效。
 ENABLE_M269B_STRICT_GATE = True
+
+# ==================== ★493.271 作答主权第一刀 ====================
+ENABLE_M271_SELF_ANSWER = True        # A1 经验命中先走推理算子，不再命中即外派
+ENABLE_M271_SELF_CHECK = True         # A2 四项自检
+ENABLE_M271_DELEGATE_BRIEF = True     # A3 委派三段式 + ≥80 字硬下限
+ENABLE_M271_REWRITE = True            # A4 外脑答案曈曈化
+ENABLE_M271_DRYRUN_DIALOGUE = True    # A5 对话路径不被 dry_run 拦截
+ENABLE_M271_LLM_SOURCE_GATE = True    # A6 llm_unverified 不进 direct/qica 检索

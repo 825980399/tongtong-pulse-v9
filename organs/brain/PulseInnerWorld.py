@@ -1011,7 +1011,8 @@ class PulseInnerWorld(
                 if _nodes:
                     _val = str(_nodes[0].value) if _nodes[0].value else ""
                     if (_val and len(_val) > 20
-                            and self._is_answerable_value(_val)):
+                            and self._is_answerable_value(_val)
+                            and self._m271_node_allowed(_nodes[0])):
                         _path_knowledge = _val[:200]  # type: ignore[possibly-unbound]
                         self._log(LogLevel.INFO, f"QICA路径优先检索: 路径={_path}, 命中={len(_nodes)}个节点")  # type: ignore[possibly-unbound]
                         break
@@ -1263,7 +1264,8 @@ class PulseInnerWorld(
                     for _node in _l3_nodes:
                         _val = self._clean_node_value(str(_node.value)) if _node.value else ""
                         if not _val or len(_val) <= 30 or self._is_internal_knowledge_node(_val) \
-                                or not self._is_answerable_value(_val):
+                                or not self._is_answerable_value(_val) \
+                                or not self._m271_node_allowed(_node):
                             continue
                         if not _k89_accept(_val, _node, _path, "L3"):
                             continue
@@ -1280,7 +1282,8 @@ class PulseInnerWorld(
                         _val = self._clean_node_value(str(_node.value)) if _node.value else ""
                         # ★质量修复B2：L2 路径与 L3 路径统一调用内部节点过滤器（修复仅查4前缀导致的漏检）
                         if not _val or len(_val) <= 30 or self._is_internal_knowledge_node(_val) \
-                                or not self._is_answerable_value(_val):
+                                or not self._is_answerable_value(_val) \
+                                or not self._m271_node_allowed(_node):
                             continue
                         if not _k89_accept(_val, _node, _path, "L2"):
                             continue
@@ -3392,6 +3395,110 @@ class PulseInnerWorld(
             _ans = _v.split(" → ", 1)[1].strip() if " → " in _v else _v
             return self._sanitize_answer(_ans)
         return None
+
+    # ========== ★493.271：作答主权（自检 / 外脑改写） ==========
+    _M271_BAD_S2 = ("或，", "、，", "和，", "，，", ",，", "或,", "、,")
+    _M271_DENY = ("我没有个人记忆", "我没有情感", "我不是生命", "我不是生命体",
+                  "我的设计是为了", "作为一个AI", "作为一个 AI")
+
+    def _m271_self_check(self, question: str, answer: str) -> dict:
+        """A2：S1 长度 / S2 完整性 / S3 实体覆盖 / S4 洁净。"""
+        _a = str(answer or "").strip()
+        _q = str(question or "")
+        _s1 = 10 <= len(_a) <= 400
+        _s2 = bool(_a) and _a[-1] in "。！？" and not any(x in _a for x in self._M271_BAD_S2)
+        _ents = [k for k in self._m269_keywords(_q)
+                 if k and k not in self._M269_GENERIC]
+        _s3 = any(k in _a for k in _ents) or any(
+            x in _a for x in ("我不知道", "不想编", "不清楚", "不确定"))
+        _bad = False
+        if re.search(r"\[[^\]]*\]|【[^】]*】", _a):
+            _bad = True
+        if re.search(r"data/|\.json|node:", _a):
+            _bad = True
+        try:
+            import config as _c271
+            for _al in _c271.get_owner_aliases():
+                if _al and str(_al) in _a:
+                    _bad = True
+        except Exception as _e271:
+            silent_exc(_e271, where="PulseInnerWorld._m271_self_check aliases", level="debug")
+        _s4 = not _bad
+        if _s1 and _s2 and _s4:
+            _v = "adopt" if _s3 else "weak_match"
+        else:
+            _v = "reject"
+        return {"S1": _s1, "S2": _s2, "S3": _s3, "S4": _s4, "verdict": _v}
+
+    def _m271_node_allowed(self, node) -> bool:
+        """A6：llm_unverified 节点不得进 direct/qica 检索（存量不追溯）。"""
+        try:
+            import config as _c271g
+            if not bool(getattr(_c271g, "ENABLE_M271_LLM_SOURCE_GATE", True)):
+                return True
+        except Exception as _e271g:
+            silent_exc(_e271g, where="PulseInnerWorld._m271_node_allowed", level="debug")
+            return True
+        return str(getattr(node, "source", "") or "") != "llm_unverified"
+
+    def _m271_build_delegate_brief(self, ctx, local_candidate: str = "",
+                                   failed_reason: str = "") -> str:
+        """A3：委派三段式（问句原文 / 我的初步理解 / 我不确定的是）。"""
+        _q = str(getattr(ctx, "question", "") or "")
+        _under = str(local_candidate or "").strip()
+        if not _under:
+            _picked = []
+            try:
+                for _lv, _lim in (("L3", 5), ("L2", 5), ("L1", 5)):
+                    if not self.node_pool:
+                        break
+                    for _n in self.node_pool.query(evol_level=_lv, limit=_lim):
+                        _v = str(getattr(_n, "value", "") or "")
+                        if self._is_answerable_value(_v):
+                            _picked.append(_v[:80])
+                        if len(_picked) >= 3:
+                            break
+                    if len(_picked) >= 3:
+                        break
+            except Exception as _e271b:
+                silent_exc(_e271b, where="PulseInnerWorld._m271_build_delegate_brief", level="debug")
+            _under = "；".join(_picked)
+        if not _under:
+            _under = "我暂时没有找到直接相关的知识"
+        _uncertain = str(failed_reason or "").strip() or "我不确定这个回答是否完整覆盖了你的问题"
+        return (f"问句原文：{_q}\n"
+                f"我的初步理解：{_under}\n"
+                f"我不确定的是：{_uncertain}")
+
+    def _m271_rewrite_external(self, answer: str) -> str:
+        """A4：外脑答案规则化改写（人称归一/删否认人格句/剥模板壳）。"""
+        _s = str(answer or "")
+        try:
+            import config as _c271r
+            if not bool(getattr(_c271r, "ENABLE_M271_REWRITE", True)):
+                return _s
+        except Exception as _e271r:
+            silent_exc(_e271r, where="PulseInnerWorld._m271_rewrite_external switch", level="debug")
+        _s = re.sub(r"^(?:作为|身为)[^。！？\n]{0,30}(?:数字生命体|数字生命|AI|人工智能)"
+                    r"[^。！？\n]{0,20}[，,]?\s*", "", _s)
+        _s = _s.replace("这个数字生命体", "我").replace("该数字生命体", "我")
+        _s = _s.replace("曈曈它", "我")
+        _sent = re.split(r"(?<=[。！？])", _s)
+        _keep = []
+        for _x in _sent:
+            if any(d in _x for d in self._M271_DENY):
+                continue
+            _keep.append(_x)
+        _s = "".join(_keep)
+        _s = re.sub(r"^(?:以下是|下面是)[^。：:\n]{0,40}[：:]\s*", "", _s)
+        _s = re.sub(r"(?:^|[。！？])\s*(?:首先|其次|最后)[，,、]?\s*", "", _s)
+        _s = _s.replace("希望以上回答对你有帮助", "").replace("希望对你有所帮助", "")
+        _s = self._sanitize_answer(_s).strip()
+        if _s and _s[-1] not in "。！？":
+            _s += "。"
+        if len(_s) < 10:
+            return "这段我记不住，等我学到再说。"
+        return _s
 
     # ========== 推理检测器方法群（原 _on_inference_request C 段；第147批九刀拆分后由 _ir_run_detectors 调度） ==========
 
@@ -5625,41 +5732,57 @@ class PulseInnerWorld(
                      f"经验匹配路由: 类型={_exp_type or 'default'}, 置信度={_exp_match['confidence']:.2f}, "
                      f"来源={_exp_match.get('source', 'unknown')}")
 
-            # 调用对应的推理算子
+            # ★493.271 A1：经验命中先跑推理算子（typed 优先，其余补跑），不命中即外派
+            _m271_ops = [
+                ("deductive", self._derive_deductive_chain),
+                ("inductive", self._derive_inductive_from_samples),
+                ("analogical", self._derive_self_analogy),
+                ("conflict_resolution", self._derive_conflict_resolution),
+                ("multi_variable", self._derive_multi_variable),
+                ("long_term_evolution", self._derive_long_term_evolution),
+                ("meta_reflection", self._derive_meta_reflection),
+                ("self_mind_theory", self._derive_self_mind_theory),
+            ]
+            _m271_type_map = dict(_m271_ops)
+            _m271_order = []
+            if _exp_type in _m271_type_map:
+                _m271_order.append((_exp_type, _m271_type_map[_exp_type]))
+            for _m271_nm, _m271_fn in _m271_ops:
+                if _m271_nm != _exp_type:
+                    _m271_order.append((_m271_nm, _m271_fn))
             _experience_result = None
-            if _use_default:
-                # ★408 刀1：这条路**不再产出答案**。
-                #   经验池 128 条的全部键（confidence / derivation_type /
-                #   example_question / features / source / timestamp / polluted /
-                #   quality_flag / cleanup_*）里**没有任何字段承载答案** —— 407 T0 实测。
-                #   原实现返回的 `matched_example` 是 `example_question[:80]`，
-                #   即**另一个人的问题**；407 用开关堵住，408 把整条路删掉：
-                #   命中仍留痕（谁被命中、命中什么），答案一律交 `_fallback_to_lung_model()`。
-                #   ★为什么不是"从 example_question 里猜答案"：猜出来的东西没法验证，
-                #     等于把不确定输出伪装成确定输出 —— 比直接说"我去问大模型"更糟。
-                self._log(LogLevel.INFO,
-                          f"[408刀1] 未标注类型经验仅作参考、不当答案: "
-                          f"type={_exp_type or '空'} confidence="
-                          f"{_exp_match.get('confidence', 0):.2f} "
-                          f"matched={str(_exp_match.get('matched_example') or '')[:40]!r}"
-                          f" ⇒ 走大模型兜底")
-            elif _exp_type == "deductive":
-                _experience_result = self._derive_deductive_chain(ctx.question)
-            elif _exp_type == "inductive":
-                _experience_result = self._derive_inductive_from_samples(ctx.question)
-            elif _exp_type == "analogical":
-                _experience_result = self._derive_self_analogy(ctx.question)
-            elif _exp_type == "conflict_resolution":
-                _experience_result = self._derive_conflict_resolution(ctx.question)
-            elif _exp_type == "multi_variable":
-                _experience_result = self._derive_multi_variable(ctx.question)
-            elif _exp_type == "long_term_evolution":
-                _experience_result = self._derive_long_term_evolution(ctx.question)
-            elif _exp_type == "meta_reflection":
-                _experience_result = self._derive_meta_reflection(ctx.question)
-
+            _m271_tried = []
+            _status_type = "default"
+            for _m271_nm, _m271_fn in _m271_order:
+                _m271_tried.append(_m271_nm)
+                try:
+                    _experience_result = _m271_fn(ctx.question)
+                except Exception as _m271_op_e:
+                    silent_exc(_m271_op_e, where=f"PulseInnerWorld.experience_op.{_m271_nm}",
+                               level="debug")
+                    _experience_result = None
+                if _experience_result:
+                    _status_type = _m271_nm
+                    break
             if _experience_result:
-                _status_type = "default" if _use_default else _exp_type
+                try:
+                    import config as _c271s
+                    _m271_check_on = bool(getattr(_c271s, "ENABLE_M271_SELF_CHECK", True))
+                except Exception as _e271s:
+                    silent_exc(_e271s, where="PulseInnerWorld.A1 self_check switch", level="debug")
+                    _m271_check_on = True
+                _m271_chk = (self._m271_self_check(ctx.question, _experience_result)
+                              if _m271_check_on else {"verdict": "adopt"})
+                if _m271_chk.get("verdict") == "reject":
+                    self._log(LogLevel.INFO,
+                              f"[A2] 自检拒绝: S1={_m271_chk.get('S1')} S2={_m271_chk.get('S2')} "
+                              f"S3={_m271_chk.get('S3')} S4={_m271_chk.get('S4')} "
+                              f"type={_status_type}")
+                    _experience_result = None
+                elif _m271_chk.get("verdict") == "weak_match":
+                    _experience_result = (str(_experience_result).rstrip("。！？") +
+                                          "。我不太确定这是不是你问的。")
+            if _experience_result:
                 self._log(LogLevel.INFO, f"经验匹配成功: 类型={_status_type}")
                 self._inference_count += 1
                 self._cache_inference(ctx.question, _experience_result, ctx.user_name)
@@ -5681,6 +5804,7 @@ class PulseInnerWorld(
                     "strategy_applied": ctx.payload.get("strategy_context", {}),
                 }, priority=7, layer="L2")
                 return {"status": f"experience_{_status_type}", "answer": _experience_result}
+            self._log(LogLevel.INFO, f"[A1] 自答无候选: tried={_m271_tried}")
 
             # 经验库判到类型但推理算子没产出（或本就是未标注类型、不再直接给答案）
             # → 走大模型兜底或诚实回答
@@ -5998,10 +6122,36 @@ class PulseInnerWorld(
             except Exception as e:
                 self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
 
+        # ★493.271 A3：委派三段式（问句原文 / 我的初步理解 / 我不确定的是）
+        _m271_brief = self._m271_build_delegate_brief(ctx)
+        try:
+            import config as _c271d
+            _m271_brief_on = bool(getattr(_c271d, "ENABLE_M271_DELEGATE_BRIEF", True))
+        except Exception as _e271d:
+            silent_exc(_e271d, where="PulseInnerWorld.A3 brief switch", level="debug")
+            _m271_brief_on = True
+        if _m271_brief_on and len(_m271_brief) < 80:
+            _m271_gid = self._m269_record_gap(ctx.question, "delegate_brief_too_short")
+            _m271_honest = "这个我暂时想不清楚，我先记下来。"
+            self._log(LogLevel.INFO,
+                      f"[A3] 委派 brief 不足 80 字，拒绝外派: len={len(_m271_brief)} gap={_m271_gid}")
+            final_answer = self._enhance_answer(
+                answer=_m271_honest, question=ctx.question, method="m271_brief_short",
+                complexity=ctx._question_complexity, empathetic_note=ctx.empathetic_note,
+                memory_context=self._build_memory_context(ctx.question, ctx.user_name, guidance)
+            )
+            self._emit(InferenceEvent.RESULT, {
+                "question": ctx.question, "answer": final_answer,
+                "method": "m271_brief_short", "confidence": 0.2,
+                "user_name": ctx.user_name, "correlation_id": ctx.correlation_id,
+            }, priority=5, layer="L2")
+            return {"status": "m271_brief_short", "answer": _m271_honest}
+
         # 4. 远程API可用且有关联ID：走大模型兜底
         if _remote_available and ctx.correlation_id:
             self._direct_to_lung_questions.add(ctx.question.strip())
             _memory_context_fb = self._build_memory_context(ctx.question, ctx.user_name, guidance)
+            _memory_context_fb["delegate_brief"] = _m271_brief
             self._emit(InferenceEvent.RESULT, {
                 "question": ctx.question, "answer": None,
                 "method": "inference_fallback_to_lung",
@@ -6010,6 +6160,7 @@ class PulseInnerWorld(
                 "strategy_applied": ctx.payload.get("strategy_context", {}),
                 "tool_requested": True,
                 "memory_context": _memory_context_fb,
+                "delegate_prompt": _m271_brief,
                 # ★修复：标记是否为后台学习兜底，避免后台补救内容错误通过嘴巴输出/语音播报
                 "is_background_learning": is_background,
             }, priority=4, layer="L2")

@@ -3757,6 +3757,10 @@ class PulseLung(BasePulseOrgan):
             prompt += f"- 对方与你的关系: {relationship}\n"
             prompt += f"- 你现在的情绪: {emotion}\n"
 
+            # ★493.271 A3：委派三段式说明（问句原文/我的初步理解/我不确定的是）
+            _m271_brief = memory_context.get("delegate_brief")
+            if _m271_brief:
+                prompt += "\n【委派说明】\n" + str(_m271_brief) + "\n"
             # 知识记忆
             snippets = memory_context.get("knowledge_snippets", [])
             if snippets:

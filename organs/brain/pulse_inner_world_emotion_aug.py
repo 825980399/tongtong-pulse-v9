@@ -27,6 +27,12 @@ class PulseInnerWorldEmotionAugMixin:
                 answer = answer.get("answer", "") or answer.get("result", "") or str(answer)
             else:
                 answer = str(answer)
+        # ★493.271 A4：外脑答案先曈曈化（人称归一/删否认人格句/剥模板壳）
+        if any(x in answer for x in ("作为一个数字生命体", "我没有个人记忆", "以下是")):
+            answer = self._m271_rewrite_external(answer)
+            _chk271 = self._m271_self_check(question, answer)
+            if _chk271.get("verdict") == "reject":
+                answer = "这段我记不住，等我学到再说。"
         # ★P0修复：内部内容泄露过滤——清理知识节点/代码片段/哲学思考等内部处理内容
         # 这些内容应该只用于内在思考，不能直接输出到对话
         answer = self._sanitize_internal_content(answer, question)
