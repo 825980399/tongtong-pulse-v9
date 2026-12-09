@@ -2979,8 +2979,26 @@ class PulseInnerWorld(
             return True
         return False
 
+    _M273_FIELD_PREFIX = re.compile(r"^\s*(?:关联知识|直接知识|归纳升华)[：:]\s*")
+    _M273_RESIDUAL = ("[归纳升华]", "[数据流·", "[设计文档·",
+                      "[BLUEPRINT_CONSTITUTION]", "[深度搜索·")
+
+    def _m273_has_internal_residual(self, body: str) -> bool:
+        """493.273b D1 级3：剥完字段名仍含内部特征 ⇒ 整段丢。"""
+        _b = str(body or "")
+        if any(_x in _b for _x in self._M273_RESIDUAL):
+            return True
+        if re.search(r"(?:入口方法|叶子方法)[：:]|内部调用|已理解\d+个", _b):
+            return True
+        if any(_x in _b for _x in ("功能:", "参数:", "代码片段:", "内部")):
+            return True
+        if (not re.search(r"[\u4e00-\u9fff]", _b)
+                and any(_x in _b for _x in ("def ", "class ", "return", "{", "}"))):
+            return True
+        return False
+
     def _m273_strip_internal_marker(self, text: str) -> str:
-        """493.273 C：剥 [internal] 标记保正文；纯代码块（无中文）整条丢弃。
+        """493.273b C：剥 [internal] 壳 → 剥字段名 → 残留内部特征整段丢。
 
         两处净化（_sanitize_answer / _sanitize_internal_content）共用本函数。
         """
@@ -2990,8 +3008,10 @@ class PulseInnerWorld(
         _out = [_parts[0]]
         for _seg in _parts[1:]:
             _body = str(_seg)
-            if (not re.search(r"[\u4e00-\u9fff]", _body)
-                    and any(_x in _body for _x in ("def ", "class ", "return", "{", "}"))):
+            # 级2：只剥紧跟的字段名，正文留下
+            _body = self._M273_FIELD_PREFIX.sub("", _body, count=1)
+            # 级3：残留内部特征 ⇒ 整段丢（优先级高于级2的保留）
+            if self._m273_has_internal_residual(_body):
                 continue
             _out.append(_body)
         return "".join(_out)
@@ -15467,9 +15487,8 @@ class PulseInnerWorld(
                 answer, log=lambda _m: self._log(LogLevel.DEBUG, _m))
         except Exception as _ph_e:
             silent_exc(_ph_e, where="PulseInnerWorld::_sanitize_internal_content 占位符净化", level="debug")
-        # ★S6：记录进入正则清洗前的长度，用于判断过滤器是否真的删掉了东西
-        _before_regex = answer
-
+        # ★S6：记录进入正则清洗前的长度（272b: 移到 [internal] 剥标之后，
+        #   只统计“内部正则”删了多少，不把纯字段名剥除算作短答案硬清空）
         # ★第160批 上A 刀4（票2·4.5 灰度开关 DIALOG_SANITIZE_LEVEL）
         #   literal(默认)=启用扩展字面量清洗（[internal] 整条丢弃 +
         #   关联知识整段剥离 + 标点归一）；structured=关闭扩展清洗
@@ -15489,6 +15508,7 @@ class PulseInnerWorld(
         # [internal] 标记片段（融合/归纳/代码自学习产物）整条丢弃到行尾
         # （覆盖多句内部值，置顶剥离保证不裸露）。
         answer = self._m273_strip_internal_marker(answer)
+        _before_regex = answer
         if _dialog_level == "literal":
             # 兼容历史未打标内部前缀：整段剥离到句末（沿安全边界，不按长度判定）
             answer = _re_s.sub(

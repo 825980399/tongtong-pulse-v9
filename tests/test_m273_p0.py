@@ -37,7 +37,7 @@ def test_b_inductive_no_hardcoded_conclusion():
 def test_c_internal_strip_keep_body():
     iw = _iw()
     a = iw._sanitize_answer("[internal]关联知识：脉冲是节律信号，用来切分对话")
-    assert a == "关联知识：脉冲是节律信号，用来切分对话"
+    assert a == "脉冲是节律信号，用来切分对话"
     b = iw._sanitize_answer("[internal]def foo():\n    return 1")
     assert "def " not in b and "return" not in b
     c = iw._sanitize_internal_content("直接知识：脉冲是节律信号")
@@ -45,4 +45,4 @@ def test_c_internal_strip_keep_body():
     d = iw._sanitize_internal_content("技术架构分四层，感知层负责输入")
     assert "技术架构分四层" in d
     e = iw._sanitize_answer("[internal]关联知识：xxx。正常答案在后")
-    assert e == "关联知识：xxx。正常答案在后"
+    assert e == "xxx。正常答案在后"
