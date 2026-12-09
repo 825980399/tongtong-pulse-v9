@@ -176,6 +176,11 @@ class PulseMotivationCycle(BasePulseOrgan):
         - 低置信度（<0.4）→ 负向体验（挫败压力）
         - 中等置信度 → 中性体验（仅记录，低奖赏）
         """
+        # ★493.272c C3：伪事件隔离——arb_rejected / is_meta 不记体验、不动压力
+        if (payload.get("is_meta")
+                or str(payload.get("status") or "") == "arb_rejected"
+                or str(payload.get("reason") or "") == "arb_rejected"):
+            return {"status": "ignored_meta"}
         if not self.experience_pool:
             return {"status": "skipped", "reason": "体验池不可用"}
 

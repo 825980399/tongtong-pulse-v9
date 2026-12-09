@@ -126,17 +126,44 @@ def test_d2_answer_dedupe_window():
     assert not pm._m272_answer_dup("c2", now=161.0)
 
 
-def test_d4_speak_waits_not_rejected():
+def test_c2_speak_bypass_immediate_and_initiative_rejected():
     import time
     from organs.motor.PulseMouth import PulseMouth
+    from nucleus.const import ChatEvent, MouthEvent
     pm = PulseMouth.__new__(PulseMouth)
-    logs = []
-    pm._log = lambda level, msg, *a, **k: logs.append(str(msg))
-    ok1, _ = pm._m49386_arbitrate("MouthEvent.SPEAK", "test")
+    pm._log = lambda *a, **k: None
+    pm._on_speak = lambda payload: {"status": "replied"}
+    pm._on_initiative = lambda payload: {"status": "initiative"}
+    t0 = time.time()
+    assert pm.on_pulse({"event_type": MouthEvent.SPEAK, "payload": {}})["status"] == "replied"
+    t1 = time.time()
     time.sleep(0.3)
-    ok2, _ = pm._m49386_arbitrate("MouthEvent.SPEAK", "test")
-    assert ok1 and ok2
-    assert any("等待后放行" in x for x in logs)
+    t2 = time.time()
+    assert pm.on_pulse({"event_type": MouthEvent.SPEAK, "payload": {}})["status"] == "replied"
+    t3 = time.time()
+    assert t1 - t0 < 0.3 and t3 - t2 < 0.3
+    pm._m49386_speak_active_until = time.time() + 2
+    assert pm.on_pulse({"event_type": ChatEvent.INITIATIVE, "payload": {}}) is None
+
+
+def test_c1_sweep_excludes_current_cid():
+    from organs.motor.PulseMouth import PulseMouth
+    pm = PulseMouth.__new__(PulseMouth)
+    pm._log = lambda *a, **k: None
+    out = []
+    pm._emit = lambda event, payload=None, **k: out.append(payload)
+    pm._m272_progress_cids = {"c1": 0.0, "c2": 0.0}
+    pm._m272_sweep_timeouts(now=100.0, exclude_cid="c1")
+    assert len(out) == 1 and out[0]["correlation_id"] == "c2"
+    assert "c1" in pm._m272_progress_cids and "c2" not in pm._m272_progress_cids
+
+
+def test_c3_meta_ignored_by_motivation():
+    from organs.core.PulseMotivationCycle import PulseMotivationCycle
+    mc = PulseMotivationCycle.__new__(PulseMotivationCycle)
+    mc.experience_pool = None
+    assert mc._on_inference_result({"is_meta": True, "status": "arb_rejected"})["status"] == "ignored_meta"
+    assert mc._on_inference_result({"question": "q", "answer": "a"})["status"] == "skipped"
 
 
 def test_d4_arb_rejected_notify():

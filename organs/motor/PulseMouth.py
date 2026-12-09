@@ -147,6 +147,17 @@ class PulseMouth(BasePulseOrgan):
             _sleep_for = 0.0
             with _lk:
                 _now = _t86.time()
+                if source != "MouthEvent.SPEAK" and _now < float(
+                        getattr(self, "_m49386_speak_active_until", 0) or 0):
+                    _reason = "被 MouthEvent.SPEAK（pri=10）占用中，主动表达让路"
+                    _audit.append({"ts": round(_now, 3), "source": source,
+                                   "priority": _pri, "allowed": False,
+                                   "winner": "MouthEvent.SPEAK", "reason": _reason,
+                                   "caller": caller, "waited": round(_waited, 2)})
+                    del _audit[:-50]
+                    _stats["reject"] += 1
+                    self._m49386_maybe_report(_now)
+                    return False, _reason
                 _cur = getattr(self, "_m49386_cur_holder", None) or {}
                 _cur_pri = int(_cur.get("priority") or 0)
                 _cur_until = float(_cur.get("until") or 0.0)
@@ -213,7 +224,7 @@ class PulseMouth(BasePulseOrgan):
         _last_ts = float(_st.get("last_log", 0) or 0)
         if (_n - _last_n >= 20) or (_now - _last_ts >= 60 and _n > _last_n):
             self._log(LogLevel.INFO,
-                      f"[493.86] arb speak=允许{int(_st.get('allow', 0))} "
+                      f"[493.86] arb initiative=允许{int(_st.get('allow', 0))} "
                       f"拒{int(_st.get('reject', 0))} 抢占{int(_st.get('preempt', 0))}")
             _st["last_n"] = _n
             _st["last_log"] = _now
@@ -236,6 +247,8 @@ class PulseMouth(BasePulseOrgan):
                 "correlation_id": _cid,
                 "user_name": str(payload.get("user_name", "用户") or "用户"),
                 "source": "mouth_arb",
+                "is_meta": True,
+                "experience_counted": False,
             }, priority=7, layer="L2")
             self._log(LogLevel.WARNING,
                       f"[493.86] arb_rejected 回传皮层 cid={_cid[:16]}")
@@ -248,11 +261,9 @@ class PulseMouth(BasePulseOrgan):
         payload = pulse.get("payload", {})
 
         if event_type == MouthEvent.SPEAK:
-            _ok86, _why86 = self._m49386_arbitrate("MouthEvent.SPEAK", "on_pulse")
-            if not _ok86:
-                self._log(LogLevel.WARNING, f"[493.86 仲裁] SPEAK 被拒：{_why86}")
-                self._m272b_notify_arb_rejected(payload, _why86)
-                return None
+            # ★272c C2 路线 a：用户答案必达，不参与互斥仲裁；只置 SPEAK 活跃窗
+            #   供 INITIATIVE 让路；同 cid 双发由 D2 去重兜住。
+            self._m49386_speak_active_until = time.time() + 2.0
             return self._on_speak(payload)
         elif event_type == ChatEvent.INITIATIVE:
             _ok86, _why86 = self._m49386_arbitrate("ChatEvent.INITIATIVE", "on_pulse")
@@ -385,13 +396,16 @@ class PulseMouth(BasePulseOrgan):
             from nucleus._silent_except import silent_exc
             silent_exc(_e, where="PulseMouth._m272_emit_progress", level="debug")
 
-    def _m272_sweep_timeouts(self, user_name: str = "用户", now: float | None = None) -> list:
-        """272b D1：惰性扫描 >25s 未补发的 cid；同 cid 只补一次。"""
+    def _m272_sweep_timeouts(self, user_name: str = "用户", now: float | None = None,
+                             exclude_cid: str | None = None) -> list:
+        """272b D1 / 272c C1：惰性扫描 >25s 未补发的 cid；跳过当前 cid（不 pop）。"""
         _now = time.time() if now is None else float(now)
         _out = []
         _map = self.__dict__.get("_m272_progress_cids")
         if isinstance(_map, dict):
             for _cid, _ts in list(_map.items()):
+                if exclude_cid is not None and str(_cid) == str(exclude_cid):
+                    continue
                 try:
                     _old = _now - float(_ts) > self._M272_TTL
                 except Exception as _e272s:
@@ -441,8 +455,8 @@ class PulseMouth(BasePulseOrgan):
         if not content:
             return {"status": "skipped", "reason": "空内容"}
 
-        # ★272b D1：入口惰性扫描 >25s 未补发的超时 cid（不新增订阅、不 sleep）
-        self._m272_sweep_timeouts(user_name)
+        # ★272b D1 / 272c C1：入口惰性扫描；跳过当前 cid，留给 492.5-7 补发日志
+        self._m272_sweep_timeouts(user_name, exclude_cid=correlation_id)
 
         # ★对话/内在彻底隔离（嘴巴侧最终兜底闸门）：任何发射方显式标记为
         # 「内在自主（is_inner_autonomous）」或「后台学习（is_background_learning）」的
