@@ -24,13 +24,11 @@ if _ROOT not in sys.path:
 import config
 
 _SIX = {
-    "ark-seed-evolving-new": "ARK_API_KEY_NEW",
-    "qianfan-ernie51": "QIANFAN_API_KEY",
-    "scnet-tokenplan": "SCNET_API_KEY",
     "tokenhub-glm53": "TOKENHUB_API_KEY",
     "volcengine-doubao-lite": "ARK_API_KEY_NEW",
     "volcengine-doubao-pro": "ARK_API_KEY_NEW",
 }
+_OFFLINE = ("ark-seed-evolving-new", "qianfan-ernie51", "scnet-tokenplan")
 _LITERAL_PREFIX = ("sk-", "ark-", "bce-")
 
 
@@ -83,8 +81,11 @@ class TestM493152ChannelContract(unittest.TestCase):
         self.assertEqual(_hits, [], f"发现明文 key 字面量: {[h[:12] for h in _hits]}")
 
     # ---------- 刀2 ----------
-    def test_05_pool_size_28(self):
-        self.assertEqual(len(config.REMOTE_API_CHANNELS["default_channels"]), 28)
+    def test_05_pool_size_25(self):
+        self.assertEqual(len(config.REMOTE_API_CHANNELS["default_channels"]), 25)
+        _c = _ch()
+        for _n in _OFFLINE:
+            self.assertNotIn(_n, _c, f"已下线渠道仍在池中: {_n}")
 
     def test_06_free_chain_first_is_bailian(self):
         """按 config 现算：enabled 且非付费的渠道里，priority 最小者。"""
@@ -93,15 +94,29 @@ class TestM493152ChannelContract(unittest.TestCase):
                  if c.get("enabled") is True and c.get("name") not in _paid]
         _free.sort(key=lambda c: (int(c.get("priority", 999)), str(c.get("name"))))
         self.assertTrue(_free, "免费链为空")
-        self.assertEqual(_free[0]["name"], "bailian-qwen36-flash",
+        self.assertEqual(_free[0]["name"], "zhipu-47-flash",
                          f"免费首条应为 bailian-qwen36-flash，实际 {_free[0]['name']}")
 
-    def test_07_zhipu47_disabled_and_paid_unchanged(self):
+    def test_07_zhipu47_revived_and_paid_narrowed(self):
         _c = _ch()
-        self.assertIs(_c["zhipu-47-flash"]["enabled"], False)
-        self.assertEqual(set(config.PAID_CHANNELS),
-                         {"deepseek", "scnet-tokenplan"},
-                         "天翼不进付费集合；本批不碰 PAID_CHANNELS")
+        self.assertIs(_c["zhipu-47-flash"]["enabled"], True)
+        self.assertEqual(set(config.PAID_CHANNELS), {"deepseek"})
+        self.assertIs(_c["bailian-qwen38-flash"]["enabled"], False)
+
+    def test_08_tokenhub_five(self):
+        _c = _ch()
+        _want = {"tokenhub-glm53": "deepseek-v4-pro",
+                 "tokenhub-dsv41-flash": "deepseek-v4.1-flash",
+                 "tokenhub-hy4-flash": "hy4-flash",
+                 "tokenhub-minimax-m4": "minimax-m4",
+                 "tokenhub-kimi-k3": "kimi-k3"}
+        for _n, _m in _want.items():
+            self.assertIn(_n, _c)
+            self.assertEqual(_c[_n]["model"], _m)
+            self.assertEqual(int(_c[_n]["priority"]), 12)
+            self.assertEqual(str(_c[_n]["api_key"]),
+                             os.environ.get("TOKENHUB_API_KEY")
+                             or os.environ.get("TENCENT_TOKENHUB_API_KEY", ""))
 
 
 if __name__ == "__main__":

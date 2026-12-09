@@ -1520,7 +1520,7 @@ REMOTE_API_CONFIG = {
 #     但"付费渠道名"以本处为**唯一来源**，将来新增付费渠道只改这一行。
 # ★493.72 刀8：scnet-tokenplan 是 sk- 通用按量 key（付费），必须计入付费名单，
 #   否则 daily_tokens 会把它误记成 free_tokens，付费/免费占比失真。
-PAID_CHANNELS = frozenset({"deepseek", "scnet-tokenplan"})
+PAID_CHANNELS = frozenset({"deepseek"})
 
 # 每日付费 tokens 告警阈值（tokens/日）。超阈值只 WARNING **不拦截** ——
 #   本批目的是"先看得见"（判断免费额度够不够用），熔断仍由 evolution_budget 按金额管，
@@ -1633,31 +1633,7 @@ REMOTE_API_CHANNELS = {
         #   ★api_key 一律环境变量；缺失时兜底空串**不报错**（未配不等于启动失败）。
         #   ★帝知风险：环境变量未设时这三条会 401，实际可用仍是
         #     zhipu(p4) + deepseek(p8) + 本地 Ollama 兜底。不会比改前更差（改前 10 条火山也是全失败）。
-        {
-            # ★487批（2026-11-10）：星轨新加的火山方舟协作计划新模型（主力·永久免费协作渠道）。
-            #   model=ep-20261110031549-h59hv，priority=1 与 zhipu 同档（最高），
-            #   列于 zhipu 之前 ⇒ 并列时稳定排序优先选它，作为协作计划主力渠道。
-            #   api_key 用专用协作密钥 ARK_API_KEY_NEW（与历史 ARK_API_KEY 区分开），
-            #   并兜底读取 ARK_API_KEY（用户实际加载的密钥名）。
-            "name": "ark-seed-evolving-new",
-            "model": "ep-20261110031549-h59hv",
-            "quota_type": "permanent_free",
-            "quota_limit": 1000000,
-            "api_url": "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
-            # ★493.34 刀6（2026-11-14）：API Key 从硬编码改回环境变量（安全）。
-            #   读 ARK_API_KEY_NEW；不再兜底明文（任务书要求 config 无硬编码 Key）。
-            "api_key": os.environ.get("ARK_API_KEY_NEW", ""),
-            "priority": 1,
-            # ★493.77 刀1（烛微 493.76 实测）：SetLimitExceeded 额度耗尽（模型暂停），
-            #   降级保留：enabled=False + 4 个只读标记；恢复额度后改 enabled=True 即可。
-            "enabled": False,
-            "channel_status": "invalid",
-            "invalid_since": "2026-11-20",
-            "invalid_reason": "火山方舟协作计划底层 doubao-seed-evolving 额度耗尽（SetLimitExceeded，模型暂停）",
-            "invalid_evidence": "HTTP 429 SetLimitExceeded",
-            "adapter": "openai_compatible",
-            "max_concurrent": 4,
-        },
+        # ★493.285ch 删除：HTTP 429 SetLimitExceeded（火山协作计划额度尽），2026-12-10
         {
             "name": "zhipu-47-flash",
             "model": "glm-4.7-flash",
@@ -1667,11 +1643,7 @@ REMOTE_API_CHANNELS = {
             "priority": 1,
             # ★493.77 刀1：glm-4.7-flash 长期 429（1302 账户速率 + 1305 模型过载），
             #   实测成功率 4.1%，降级保留（不改 name/model/priority/api_url/api_key）。
-            "enabled": False,
-            "channel_status": "invalid",
-            "invalid_since": "2026-11-20",
-            "invalid_reason": "glm-4.7-flash 长期 HTTP 429（1302 账户速率 + 1305 模型过载），实测成功率 4.1%",
-            "invalid_evidence": "HTTP 429 code=1305",
+            "enabled": True,
             "adapter": "openai_compatible",
             "max_concurrent": 1,   # 免费渠道实测并发约 1
         },
@@ -1713,6 +1685,7 @@ REMOTE_API_CHANNELS = {
             "max_concurrent": 1,
         },
         {
+            # ⚠️ 百炼：免费额度耗尽后自动转按量计费；调用前须确认控制台“免费额度用完即停”已开启（2026-12-10 核对）
             # ★466批（2026-11-06 小林裁决）：百炼渠道从2个扩到7个，全用独立免费额度
             #   原qwen-plus额度耗尽403，替换为qwen3.8-flash（同档位升级版）。
             # ★476批（2026-11-08 路灯）：qwen3.8-flash 免费额度于 2026-11-07 20:40 实测耗尽
@@ -1737,6 +1710,7 @@ REMOTE_API_CHANNELS = {
             "max_concurrent": 4,
         },
         {
+            # ⚠️ 百炼：免费额度耗尽后自动转按量计费；调用前须确认控制台“免费额度用完即停”已开启（2026-12-10 核对）
             # ★466批新增：DeepSeek V4.1 Flash（百炼上的deepseek flash版）
             # ★478批（2026-11-08 用户实查控制台）：`deepseek-v4.1-flash` 免费额度已耗尽
             #   （控制台已无该条目）⇒ 换同族**带日期别名** `deepseek-v4.1-flash-1017`
@@ -1779,6 +1753,7 @@ REMOTE_API_CHANNELS = {
             "max_concurrent": 4,
         },
         {
+            # ⚠️ 百炼：免费额度耗尽后自动转按量计费；调用前须确认控制台“免费额度用完即停”已开启（2026-12-10 核对）
             # ★466批新增：GLM-5.3（百炼上的智谱最新模型）
             # ★478批（2026-11-08）：`glm-5.3` 免费额度已耗尽 ⇒ 换 `glm-5.2`（剩 1M，
             #   同智谱族、能力档接近；glm-5/5.1 也满额，留作后续备选）。渠道名保留。
@@ -1797,23 +1772,9 @@ REMOTE_API_CHANNELS = {
             "adapter": "openai_compatible",
             "max_concurrent": 2,
         },
+        # ★493.285ch 删除：403 Free quota exhausted（百炼额度耗尽），2026-12-10
         {
-            # ★466批：原bailian-qwen-max剩880K，替换为qwen3.7-plus（中等能力主力档）
-            # ★478批（2026-11-08）：`qwen3.7-plus` 免费额度已耗尽 ⇒ 换同族**带日期别名**
-            #   `qwen3.7-plus-2026-05-26`（剩 1M/共 1M）。渠道名/priority 全部保留。
-            "name": "bailian-qwen37-plus",
-            "model": "qwen3.7-plus-2026-05-26",
-            "quota_type": "monthly_free",
-            "quota_limit": 1000000,
-            "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
-            "api_key": os.environ.get("DASHSCOPE_API_KEY", ""),
-            "priority": 6,
-            # ★487批（2026-11-10）：额度已耗尽，关闭。
-            "enabled": False,
-            "adapter": "openai_compatible",
-            "max_concurrent": 2,
-        },
-        {
+            # ⚠️ 百炼：免费额度耗尽后自动转按量计费；调用前须确认控制台“免费额度用完即停”已开启（2026-12-10 核对）
             # ★466批新增：Kimi K3（长文本理解强）
             "name": "bailian-kimi-k3",
             "model": "kimi-k3",
@@ -1827,6 +1788,7 @@ REMOTE_API_CHANNELS = {
             "max_concurrent": 2,
         },
         {
+            # ⚠️ 百炼：免费额度耗尽后自动转按量计费；调用前须确认控制台“免费额度用完即停”已开启（2026-12-10 核对）
             # ★466批新增：DeepSeek V4 Pro（推理能力最强档）
             # ★478批（2026-11-08）：`deepseek-v4-pro` 免费额度已耗尽 ⇒ 换同族**带日期别名**
             #   `deepseek-v4-pro-0813`（剩 1M/共 1M）。渠道名/priority 全部保留。
@@ -1834,7 +1796,7 @@ REMOTE_API_CHANNELS = {
             "name": "bailian-deepseek-v4-pro",
             # ★493.33 刀5（2026-11-14）：原 deepseek-v4-pro-0813 免费额度 0/1M 已失效（403）。
             #   换为百炼满额 qwen-max（剩 880K/1M，免费档）。渠道名/priority 保留。
-            # ★493.71 刀5（2026-11-19 小林裁决）：qwen-max 也耗尽 → 换百炼满额 qwen4-max（1M/1M）。
+    # ★493.285ch 纠偏：本渠道实际 model 是 qwen3.5-flash-2026-02-23；qwen4-max 于 2026-12-10 复核「无免费额度且未开用完即停」，不可新增（200=按量计费）。
             #   额度恢复后改回："model": "qwen-max",
             "model": "qwen3.5-flash-2026-02-23",
             "quota_type": "monthly_free",
@@ -1847,6 +1809,7 @@ REMOTE_API_CHANNELS = {
             "max_concurrent": 1,
         },
         {
+            # ⚠️ 百炼：免费额度耗尽后自动转按量计费；调用前须确认控制台“免费额度用完即停”已开启（2026-12-10 核对）
             # ★466批新增：Qwen3.8 Max（综合能力最强档）
             "name": "bailian-qwen38-max",
             "model": "qwen3.8-max-0902",
@@ -1860,6 +1823,7 @@ REMOTE_API_CHANNELS = {
             "max_concurrent": 1,
         },
         {
+            # ⚠️ 百炼：免费额度耗尽后自动转按量计费；调用前须确认控制台“免费额度用完即停”已开启（2026-12-10 核对）
             # ★487批（2026-11-10）：新增 3 个满额百炼渠道，补回被关闭的 5 个耗尽渠道的能力档。
             #   api_url/api_key 与既有百炼渠道一致；仅 model 不同。priority 沿用任务书给定值。
             "name": "bailian-qwen36-flash",
@@ -1877,6 +1841,7 @@ REMOTE_API_CHANNELS = {
             "max_concurrent": 4,
         },
         {
+            # ⚠️ 百炼：免费额度耗尽后自动转按量计费；调用前须确认控制台“免费额度用完即停”已开启（2026-12-10 核对）
             "name": "bailian-qwen35-flash",
             # ★493.33 刀5（2026-11-14）：原 qwen3.5-flash 免费额度 0/1M 已失效（403）。
             #   换为百炼满额 qwen3.5-plus-2026-02-15（剩 1M/共 1M，免费档）。渠道名/priority 保留。
@@ -1894,6 +1859,7 @@ REMOTE_API_CHANNELS = {
             "max_concurrent": 4,
         },
         {
+            # ⚠️ 百炼：免费额度耗尽后自动转按量计费；调用前须确认控制台“免费额度用完即停”已开启（2026-12-10 核对）
             "name": "bailian-kimi-k31-pro",
             "model": "kimi-k3.1-pro",
             "quota_type": "monthly_free",
@@ -1905,31 +1871,7 @@ REMOTE_API_CHANNELS = {
             "adapter": "openai_compatible",
             "max_concurrent": 4,
         },
-        {
-            # ★352追补项1（2026-10-23 小林裁决）：Qwen2-7B 已下架禁用（403），
-            #   改用 zai-org/GLM-5.3-Flash —— 星轨实测调通，0.23 元/M tokens 低价档
-            #   （新用户积分抵扣，积分用完前 ≈ 免费）。
-            #   ★渠道名 `siliconflow-qwen2-7b` 沿用不改：渠道名是**标识**、model 才是实际模型；
-            #     改名会牵动测试断言与运维台账（铁律141：改名先 grep）。
-            "name": "siliconflow-qwen2-7b",
-            "model": "zai-org/GLM-5.3-Flash",
-            "quota_limit": -1,  # 硅基流动：积分抵扣期视为免费（平台限速内）
-            "api_url": "https://api.siliconflow.cn/v1/chat/completions",
-            "api_key": os.environ.get("SILICONFLOW_API_KEY", ""),
-            # ★478批（2026-11-08 重启实测）：HTTP 402 "account balance is insufficient"
-            #   ⇒ 账户余额耗尽。渠道降级保留（enabled=False + priority=99 垫底），
-            #   槽位 priority=5 让给已恢复的魔搭。充值后 enabled 改回 True、
-            #   priority 改回 5 即恢复，其余字段无需动。
-            "priority": 99,
-            "enabled": False,
-            "channel_status": "invalid",
-            "invalid_since": "2026-11-08",
-            "invalid_reason": "HTTP 402 账户余额不足（account balance is insufficient）",
-            "invalid_evidence": "HTTP 402 {\"code\":30001,\"message\":"
-                                "\"Sorry, your account balance is insufficient\"}",
-            "adapter": "openai_compatible",
-            "max_concurrent": 2,   # 免费模型有平台限速，不适合高并发
-        },
+        # ★493.285ch 删除：402 account balance is insufficient（账户级拦截），2026-12-10
         {
             "name": "zhipu",
             "model": "glm-4-flash",  # 智谱永久免费模型，2000万token额度，第2优先级
@@ -1944,37 +1886,8 @@ REMOTE_API_CHANNELS = {
             "adapter": "openai_compatible",
             "max_concurrent": 1,   # 智谱免费渠道，实测并发能力约 1
         },
-        {
-            # ★493.33 刀8（2026-11-14）：新增智谱 GLM-4.7（500万token 赠送包，
-            #   2026-12-20 到期）。质量高于 glm-4-flash，额度有限 ⇒ 排在
-            #   glm-4-flash(p8) 之前（p7）优先用。复用 ZHIPU_API_KEY；
-            #   host 与既有 zhipu/glm-4-flash 同，ssrf 已纳管。
-            "name": "zhipu-glm-47",
-            "model": "glm-4.7",
-            "quota_type": "monthly_free",
-            "quota_limit": 5000000,
-            "api_url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
-            "api_key": os.environ.get("ZHIPU_API_KEY", ""),
-            "priority": 7,
-            "enabled": True,
-            "adapter": "openai_compatible",
-            "max_concurrent": 1,
-        },
-        {
-            # ★493.33 刀8（2026-11-14）：新增智谱 GLM-4.5-Air（约1200万token 赠送包，
-            #   2026-12-10 到期）。排在 glm-4-flash(p8) 之后（p9）：glm-4-flash 永久免费
-            #   做主力，本渠道做补充兜底。复用 ZHIPU_API_KEY。
-            "name": "zhipu-glm-45-air",
-            "model": "glm-4.5-air",
-            "quota_type": "monthly_free",
-            "quota_limit": 12000000,
-            "api_url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
-            "api_key": os.environ.get("ZHIPU_API_KEY", ""),
-            "priority": 9,
-            "enabled": True,
-            "adapter": "openai_compatible",
-            "max_concurrent": 1,
-        },
+        # ★493.285ch 删除：1113 余额不足或无可用资源包，2026-12-10
+        # ★493.285ch 删除：1113（1200 万包耗尽，12-10 到期），2026-12-10
         {
             # ★352追补项4（2026-10-23 小林裁决）：新增魔搭（ModelScope）免费源。
             #   排序裁决：魔搭排在硅基之后、DeepSeek 付费之前（priority 7）。
@@ -2031,23 +1944,7 @@ REMOTE_API_CHANNELS = {
             "adapter": "openai_compatible",
             "max_concurrent": 2,
         },
-        {
-            # ★478批新增：百度千帆 v2（OpenAI 兼容）。2026-11-08 真机探针实测：
-            #   GET /v2/models 26 个可调模型；ernie-5.1 / glm-5.2 chat 均 200 "OK"。
-            #   注意：本账号**没开通** ernie-speed-8k（永久免费那档），所以选已开通的
-            #   ernie-5.1。priority 12 = 排在付费兜底 deepseek(11) 之后，仅作末位备援。
-            "name": "qianfan-ernie51",
-            "model": "ernie-5.1",
-            "quota_type": "dynamic",
-            "quota_limit": -1,
-            "api_url": "https://qianfan.baidubce.com/v2/chat/completions",
-            "api_key": os.environ.get("QIANFAN_API_KEY", ""),
-            # priority 11：排在付费官方 deepseek(13) 之前（先烧已有额度，再烧现金）
-            "priority": 11,
-            "enabled": True,
-            "adapter": "openai_compatible",
-            "max_concurrent": 2,
-        },
+        # ★493.285ch 删除：403 account_overdue（百度账号欠费），2026-12-10
         {
             # ★479批新增：腾讯云 TokenHub（OpenAI 兼容，一把 key 通吃 32 个模型）。
             #   2026-11-08 真机批量探测（tmp/_probe_tokenhub_all.py，125 个候选中逐个 1-token 试）：
@@ -2057,7 +1954,7 @@ REMOTE_API_CHANNELS = {
             #   ★鉴权坑：key 必须用 TokenHub 控制台的 sk- Key，不是腾讯云 CAM SecretId/SecretKey；
             #   环境变量两个名字都认（老机器上可能是 TENCENT_TOKENHUB_API_KEY）。
             "name": "tokenhub-glm53",
-            "model": "glm-5.3",
+            "model": "deepseek-v4-pro",
             "quota_type": "dynamic",
             "quota_limit": -1,
             "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
@@ -2068,6 +1965,62 @@ REMOTE_API_CHANNELS = {
             "enabled": True,
             "adapter": "openai_compatible",
             "max_concurrent": 2,
+        },
+        {
+            # 额度 1M/60RPM，有效期 2027-10-23（控制台 2026-12-10 核对，未开通按量计费）
+            "name": "tokenhub-dsv41-flash",
+            "model": "deepseek-v4.1-flash",
+            "quota_type": "dynamic",
+            "quota_limit": -1,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 12,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 1,
+        },
+        {
+            # 额度 10M/300RPM，有效期 2027-10-23（控制台 2026-12-10 核对，未开通按量计费）
+            "name": "tokenhub-hy4-flash",
+            "model": "hy4-flash",
+            "quota_type": "dynamic",
+            "quota_limit": -1,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 12,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 2,
+        },
+        {
+            # 额度 10M/600RPM，有效期 2027-10-23（控制台 2026-12-10 核对，未开通按量计费）
+            "name": "tokenhub-minimax-m4",
+            "model": "minimax-m4",
+            "quota_type": "dynamic",
+            "quota_limit": -1,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 12,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 4,
+        },
+        {
+            # 额度 1M/60RPM，有效期 2027-10-23（控制台 2026-12-10 核对，未开通按量计费）
+            "name": "tokenhub-kimi-k3",
+            "model": "kimi-k3",
+            "quota_type": "dynamic",
+            "quota_limit": -1,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 12,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 1,
         },
         # ── ★478/479：待启用模板（HUNYUAN_API_KEY 未设，暂不激活）。
         #    混元的 OpenAI 兼容接口要的是 TokenHub 的 sk- Key（不是 CAM SecretId/SecretKey），
@@ -2117,7 +2070,7 @@ REMOTE_API_CHANNELS = {
         },
         {
             "name": "deepseek",
-            "model": "deepseek-v4-flash",  # 官方API，收费但便宜，最后兜底
+            "model": "deepseek-flash",  # 官方API，收费但便宜，最后兜底
             "quota_limit": -1,  # ★第32批 T6：-1 = 不限量（收费兜底）
             "api_url": "https://api.deepseek.com/v1/chat/completions",
             "api_key": os.environ.get("DEEPSEEK_API_KEY", ""),
@@ -2130,24 +2083,7 @@ REMOTE_API_CHANNELS = {
             "adapter": "openai_compatible",
             "max_concurrent": 10,  # DeepSeek 付费渠道，给更大初始并发
         },
-        {
-            # ★493.71（2026-11-19 小林裁决）：新增 SCNet（超算互联网）TokenPlan 渠道，
-            #   补百炼免费额度耗尽后的 API 来源。api.scnet.cn OpenAI 兼容。
-            # ⚠️ 风险1：本 key 为 sk- 开头（SCNet 通用按量 key），非 sk-tp-（TokenPlan 套餐 key），
-            #   可能走按量扣费而非套餐 Credits —— 已在任务书告知小林。
-            # ⚠️ 计费：`sk-` 通用按量 key **合法可用于后台调用**（无「禁后台自动化」限制），
-            #   但走**按量扣费**、不占 TokenPlan 套餐 Credits —— 已计入 PAID_CHANNELS。
-            "name": "scnet-tokenplan",
-            "model": "Qwen4-Max",   # SCNet 模型广场确有此模型；如报 model_not_found，备选 DeepSeek-V4-Pro-0813 / GLM-5.3
-            "quota_type": "dynamic",
-            "quota_limit": -1,
-            "api_url": "https://api.scnet.cn/api/llm/v1",
-            "api_key": os.environ.get("SCNET_API_KEY", ""),   # 铁律：不硬编码 key，走环境变量
-            "priority": 13,          # ★493.72 刀8：与 deepseek 并列付费兜底最后（所有免费渠道 < 13）
-            "enabled": True,
-            "adapter": "openai_compatible",
-            "max_concurrent": 2,
-        },
+        # ★493.285ch 删除：401 用户未登录（key 失效，且属付费），2026-12-10
         {
             # ★493.151（2026-11-29 小林提供）：天翼星辰 Xing4.1-Preview，中国电信官方 OpenAI 兼容。
             #   ★小林确认 11 亿免费额度 ⇒ 按免费渠道接入，priority=9 免费档（不进 PAID_CHANNELS）。
