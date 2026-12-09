@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "0129c5af9c360a2b6103e355f0ced4acc3e4e11b",
- "observed_at": "2026-12-09T16:41:19",
+ "anchor_sha": "de224af8306191efd2b65cbfb0ac965df4e1d9ce",
+ "observed_at": "2026-12-09T17:09:18",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -13,16 +13,16 @@
     "try": 293,
     "except": 293,
     "except_pass": 0,
-    "if": 2045,
+    "if": 2047,
     "for": 332,
     "while": 2,
-    "return": 991,
+    "return": 994,
     "raise": 0,
     "await": 0,
     "emit_calls": 109,
-    "methods": 433,
-    "lines": 20352,
-    "ast_sha256_12": "347f08cb2c77"
+    "methods": 434,
+    "lines": 20365,
+    "ast_sha256_12": "88fb81926ccd"
    },
    "priority_hist": {
     "2": 4,
@@ -121,6 +121,6 @@
    "event_hist": {}
   }
  },
- "delta_reason": "493.271 重新锚定：A1 经验命中先跑 8 算子+A2 自检；A3 三段式委派 brief≥80；A4 外脑改写；A5 dry_run 对话放行；A6 llm_unverified 检索排除。",
+ "delta_reason": "493.272 重新锚定：A3 brief 质量改看「我的初步理解」≥40；weak_match 措辞；A5 回退；A6 肝外脑来源标记；Mouth 超时保真答案。",
  "expected_delta": {}
 }
