@@ -7229,6 +7229,48 @@ class SelfInspector(SilentLogMixin):
         return _issues
 
 
+    def method_at_line(self, file_path: str, line: int) -> str:
+        """493.284 D3：返回包含该行的最内层函数/方法名；找不到返回 ""。纯读、ast 缓存。"""
+        try:
+            _p = str(file_path or "").strip()
+            _ln = int(line or 0)
+            if not _p or _ln <= 0:
+                return ""
+            if not os.path.isabs(_p):
+                _root = self._project_root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                _p = os.path.join(_root, _p)
+            _p = os.path.normpath(_p)
+            if not os.path.isfile(_p):
+                return ""
+            _mtime = os.path.getmtime(_p)
+            _cache = getattr(self, "_m284_ast_cache", None)
+            if not isinstance(_cache, dict):
+                _cache = {}
+                self._m284_ast_cache = _cache
+            _key = (_p, _mtime)
+            _tree = _cache.get(_key)
+            if _tree is None:
+                with open(_p, "r", encoding="utf-8", errors="replace") as _fh:
+                    _tree = ast.parse(_fh.read(), filename=_p)
+                _cache[_key] = _tree
+                if len(_cache) > 32:
+                    for _k in list(_cache)[:len(_cache) - 32]:
+                        _cache.pop(_k, None)
+            _best, _best_line = "", -1
+            for _node in ast.walk(_tree):
+                if isinstance(_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    _end = getattr(_node, "end_lineno", None) or getattr(_node, "lineno", 0)
+                    if _node.lineno <= _ln <= _end and _node.lineno >= _best_line:
+                        _best, _best_line = _node.name, _node.lineno
+            return _best
+        except Exception as _e284:
+            try:
+                _module_logger.debug("[284 D3] method_at_line 失败: %s: %s",
+                                     type(_e284).__name__, _e284)
+            except Exception:
+                silent_exc(_e284, where="SelfInspector.method_at_line", level="debug")
+            return ""
+
     def impact_scope(self, target: str, *, kind: str = "auto", depth: int = 1) -> dict[str, Any]:
         """493.279：符号影响面（定义/调用/被调/测试/配置/文档/活账）。
 

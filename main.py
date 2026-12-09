@@ -3465,9 +3465,17 @@ class PulseFramework:
                                 #   skip_reasons 里，必须分开说，不能再混为一谈。
                                 _skip_reasons = (_result.get('skip_reasons', {})
                                                  or {})
+                                # ★493.284 D2：双口径（可修 X / 发现 Y）
+                                _m284_eligible = int(_result.get(
+                                    'eligible_found', _issue_count) or 0)
+                                _m284_found = int(_result.get(
+                                    'found', _issue_count) or 0)
+                                _m284_rate = ((_repaired / _m284_eligible)
+                                              if _m284_eligible else 0.0)
                                 _log_line = (f"[自主进化] 修复完成: "
-                                             f"{_repaired}/{_issue_count}个, "
-                                             f"通过率={_result.get('pass_rate', 0):.0%}, "
+                                             f"{_repaired}/{_m284_eligible}个"
+                                             f"（可修{_m284_eligible} / 发现{_m284_found}），"
+                                             f"通过率={_m284_rate:.0%}（可修口径），"
                                              f"处理{_result.get('processed', 0)}个")
                                 if _skipped:
                                     _log_line += (f"（{_skipped}个因缺少organ/method"

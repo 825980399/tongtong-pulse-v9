@@ -3336,6 +3336,92 @@ class SafeEvolutionExecutor:
         except Exception as _e:
             _module_logger.debug(f"[进化健康] 日志异常已忽略: {type(_e).__name__}: {_e}")
 
+    # ========== ★493.284：生成侧 gate / 方法定位 / 放弃诊断 ==========
+    def _m284_bump_skip(self, blocked_at: str, item_type: str, count: int = 1) -> None:
+        _st = getattr(self, "_m284_skip_stats", None)
+        if not isinstance(_st, dict):
+            _st = {"by_layer": {}, "by_type": {}}
+            self._m284_skip_stats = _st
+        _st["by_layer"][blocked_at] = int(_st["by_layer"].get(blocked_at, 0)) + int(count)
+        _st["by_type"][str(item_type or "?")] = int(
+            _st["by_type"].get(str(item_type or "?"), 0)) + int(count)
+
+    def _m284_skip_report(self, issue: dict, blocked_at: str, known: str,
+                          unknown: str, why: str, next_step: str) -> dict:
+        """D4：统一放弃诊断出口（五要素，缺一不可）。"""
+        _issue = issue if isinstance(issue, dict) else {}
+        _type = str(_issue.get("type") or "?")
+        _file = str(_issue.get("file") or _issue.get("file_path") or _issue.get("path") or "")
+        _line = _issue.get("line")
+        self._m284_bump_skip(blocked_at, _type)
+        _rec = {"type": _type, "file": _file, "line": _line,
+                "blocked_at": blocked_at, "known": known, "unknown": unknown,
+                "why": why, "next": next_step}
+        _module_logger.info(
+            "[284 D4] 放弃: blocked_at=%s type=%s file=%s line=%s | "
+            "known=%s | unknown=%s | why=%s | next=%s",
+            blocked_at, _type, _file, _line, known, unknown, why, next_step)
+        return _rec
+
+    def _m284_skip_dump(self) -> None:
+        _st = getattr(self, "_m284_skip_stats", None) or {"by_layer": {}, "by_type": {}}
+        _by = _st.get("by_layer", {})
+        _txt = " / ".join(f"{k}{int(_by.get(k, 0))}" for k in
+                          ("定位层", "判据层", "执行层", "验证层"))
+        _ty = "，".join(f"{k} {v}" for k, v in sorted(
+            _st.get("by_type", {}).items(), key=lambda kv: -kv[1])[:12])
+        _module_logger.info("[284 D4] 放弃分布: %s（按类型: %s）", _txt, _ty or "无")
+        self._m284_skip_stats = {"by_layer": {}, "by_type": {}}
+
+    def _m284_method_at_line(self, file_path: str, line, inspector=None) -> str:
+        try:
+            _ins = inspector or getattr(self, "_self_inspector", None)
+            if _ins is None:
+                from nucleus.self_inspector import SelfInspector
+                _ins = SelfInspector.__new__(SelfInspector)
+                _ins._project_root = self._project_root
+                _ins._excluded_dirs = ["__pycache__", ".git", "logs", "data",
+                                       "models", "backups", "tmp"]
+            return _ins.method_at_line(file_path, int(line or 0))
+        except Exception as _e284m:
+            silent_exc(_e284m, where="SafeEvolutionExecutor._m284_method_at_line",
+                       level="debug")
+            return ""
+
+    def _m284_gate_issues(self, issues, inspector=None):
+        """D1：business_* 等非代码可修类型不进 LLM 池；D3：补 method。"""
+        _kept = []
+        _non = 0
+        _groups: dict = {}
+        for _i in (issues or []):
+            if not isinstance(_i, dict):
+                _kept.append(_i)
+                continue
+            _t = str(_i.get("type") or "")
+            if not m49398_is_code_fixable(_t):
+                _non += 1
+                _f = str(_i.get("file") or _i.get("file_path") or _i.get("path") or "")
+                _groups[(_f, _t)] = _groups.get((_f, _t), 0) + 1
+                self._m284_bump_skip("判据层", _t)
+                continue
+            if (not str(_i.get("method") or "").strip()
+                    and str(_i.get("file") or _i.get("file_path") or _i.get("path") or "")
+                    and _i.get("line")):
+                _m = self._m284_method_at_line(
+                    str(_i.get("file") or _i.get("file_path") or _i.get("path")),
+                    _i.get("line"), inspector)
+                if _m:
+                    _i["method"] = _m
+            _kept.append(_i)
+        if _non:
+            _gtxt = " / ".join(f"{t}×{c}(blocked_at=判据层,next=285收窄判据)"
+                               for (f, t), c in sorted(_groups.items(),
+                                                       key=lambda kv: -kv[1]))
+            _module_logger.warning(
+                "[284 D1] 非代码可修·告警 %d 条（%s），不进 LLM 池；%s",
+                _non, _gtxt, "分组见上")
+        return _kept, _non, _groups
+
     def repair_with_distillation(self, issues: list[dict[str, Any]], self_inspector=None,
                                  scene: str | None = None) -> dict[str, Any]:
         """
@@ -3343,6 +3429,10 @@ class SafeEvolutionExecutor:
         对每个问题：先判断本地规则能否修复，再调大模型获取修复建议做对比，
         把对比结果（含 api_better 标记与大模型建议）记录到验证学习枢纽，沉淀为可复用规则。
         """
+        # ★493.284 D2：双口径计数（必须在 gate 前初始化）
+        _m284_found_total = 0
+        _m284_eligible_found = 0
+
         # ★第251批 刀3 N4熔断：补丁积压≥40即熔断，避免空转算力
         #   （进化健康度归零轮——5,225次LLM调用换0修复；积压高时再调LLM=纯空转）
         try:
@@ -3403,6 +3493,13 @@ class SafeEvolutionExecutor:
                 # ★主线第60批 T5：organ/method 均为空且无法从路径推断 → 跳过（不消耗名额）
                 _om_organ = (_i.get("organ") or "").strip()
                 _om_method = (_i.get("method") or "").strip()
+                # ★493.284 D3：有 file+line、无 method ⇒ 行级反查方法名
+                if (not _om_method and _fp and _i.get("line")):
+                    _m284_m = self._m284_method_at_line(
+                        _fp, _i.get("line"), self_inspector)
+                    if _m284_m:
+                        _i["method"] = _m284_m
+                        _om_method = _m284_m
                 if not _om_organ and not _om_method:
                     _module_logger.debug(
                         f"[代码片段] organ和method均为空，无法定位: {_fp}")
@@ -3411,6 +3508,11 @@ class SafeEvolutionExecutor:
                         _skipped_empty_om += 1
                         _skipped_om_detail.append(
                             (_fp, str(_i.get("type", "") or "?")))
+                        self._m284_skip_report(
+                            _i, "定位层", known=f"file={_fp}",
+                            unknown="organ/method 均为空，取不到方法体",
+                            why="上游 issue 不带 method，且路径无法推断 organ；无 AST 反查",
+                            next="D3 method_at_line 覆盖（路灯）/ 转人工单")
                         continue
                     # 能推断 organ → 回填便于下游定位/日志（不写 _file，避免统计失真）
                     _i["organ"] = _inf
@@ -3430,6 +3532,13 @@ class SafeEvolutionExecutor:
                     "[问题过滤] organ/method 空且无法推断，跳过 %d 个问题（%d 组）：%s",
                     len(_skipped_om_detail), _om_groups, _om_txt)
             issues = _kept
+        _m284_found_total = len(issues) if isinstance(issues, list) else 0
+        if isinstance(issues, list):
+            issues, _m284_non_code, _m284_groups = self._m284_gate_issues(
+                issues, self_inspector)
+        else:
+            _m284_non_code, _m284_groups = 0, {}
+        _m284_eligible_found = len(issues) if isinstance(issues, list) else 0
         from nucleus.mnemosyne.verification_learning_hub import (
             get_verification_learning_hub,
         )
@@ -3792,6 +3901,12 @@ class SafeEvolutionExecutor:
                         if _m88_mat_on:
                             _m88_src = _m88_src or "error_message"
                             _snippet_source = _m88_src
+                        self._m284_skip_report(
+                            _issue, "执行层",
+                            known=f"file={_loc_label} line={_issue.get('line')}",
+                            unknown="方法体为空，只能退到文件/ERROR 消息",
+                            why="get_method_body 未命中；method 为空或 AST 提取失败",
+                            next="D3 method_at_line 覆盖（路灯）/ 转人工单")
                         _module_logger.debug(
                             f"[修复蒸馏] 方法体为空 → 改用文件/ERROR消息作为对比输入: "
                             f"type={_type}, organ={_organ}, method={_method}, "
@@ -4221,6 +4336,11 @@ class SafeEvolutionExecutor:
                 #   现拆为两类，让日志自己说清楚：
                 #     高危·安全拦截(X)   = 故意不修，防线在工作，属健康信号
                 #     本地无规则·转LLM(X) = 设计如此，本地只做高置信度文本替换
+                self._m284_skip_report(
+                    _issue, "判据层", known=f"type={_type} file={_file or _resolved_file}",
+                    unknown="本地规则表无此类型，只能转 LLM",
+                    why="B2/B3 判据未覆盖该类型（不是模型能力问题）",
+                    next="285 收窄 B2/B3 判据（星轨/烛微）")
                 _bump_reason(f"本地无规则·转LLM({_type})")
                 # ★493.98 刀18：记「LLM 尝试」
                 try:
@@ -4372,7 +4492,7 @@ class SafeEvolutionExecutor:
                 _m84_round_extra.update(_m84_ledger)
             record_evolution_round(
                 len(_sorted_issues[:_process_count]), _repaired, _m84_round_extra,
-                eligible_found=_local_fixable)   # ★493.141 刀2：透传，不再退化成 found
+                eligible_found=_m284_eligible_found)   # ★493.284 D2：可修口径
         except Exception as e:
             _module_logger.debug(f"修复率埋点异常已忽略: {type(e).__name__}: {e}")
         # ★463 刀3：逐层漏斗一次落盘，下一轮不必再从 10MB×5 滚动日志里拼
@@ -4396,7 +4516,7 @@ class SafeEvolutionExecutor:
                 "local_generated": _local_patched,     # :3471
                 "local_verified": _local_verified,     # :3472
                 "submitted_to_approval": _repaired,    # :4302 = _local_submitted + _submitted
-                "eligible_found": _local_fixable,      # 与本轮 local_eligible 同口径
+                "eligible_found": _m284_eligible_found,  # ★493.284 D2：可修口径
                 # ★493.159 刀2：LLM 两段计数进漏斗（note() 的字段表 493.98 刀17 已支持）
                 "llm_attempted": int(m49398_llm_stats().get("attempted", 0)),
                 "llm_verified": int(m49398_llm_stats().get("verified", 0)),
@@ -4404,9 +4524,15 @@ class SafeEvolutionExecutor:
         except Exception as _e:
             silent_exc(_e, where="SafeEvolutionExecutor::463 漏斗留痕",
                        level="debug")
+        self._m284_skip_dump()
         return {
             "repaired": _repaired,
-            "pass_rate": (_repaired / _total_in) if _total_in else 0.0,
+            # ★493.284 D2：双口径（可修分母）
+            "found": _m284_found_total,
+            "eligible_found": _m284_eligible_found,
+            "pass_rate": ((_repaired / _m284_eligible_found)
+                          if _m284_eligible_found else 0.0),
+            "found_pass_rate": (_repaired / _total_in) if _total_in else 0.0,
             "processed": len(_sorted_issues[:_process_count]),
             # 只含真正拿不到代码片段的数量；其余原因见 skip_reasons
             "skipped_no_snippet": _skipped_no_snippet,
