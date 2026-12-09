@@ -1,0 +1,58 @@
+{
+ "batch": "493.270",
+ "backup": "data/knowledge/parquet_t270_20261209_150717",
+ "backup_md5": {
+  "evol_level=L1": "b03b5aa1fd92ff0587377be9b93f7da2",
+  "evol_level=L2": "c602fef3ec8bd0db1ecfdd1608d3d8b5",
+  "evol_level=L3": "c38db3881f545f555ce1e21350946047"
+ },
+ "prod_md5_after": {
+  "evol_level=L1": "da9b966cde9e80bfc3cc8006c0d37f26",
+  "evol_level=L2": "159648eaa091736257ed46391bb49341",
+  "evol_level=L3": "7322508bfb1c17679ec3599ddb2fa83a"
+ },
+ "before": {
+  "levels": {
+   "L1": 2605,
+   "L2": 10655,
+   "L3": 1037
+  },
+  "total": 14297,
+  "sem_dead": 608,
+  "link_dead": 334,
+  "dead_targets": 25,
+  "touched_sources": 463,
+  "fingerprint": "c4686e7d345ecb79414d49e8c5fb2c0a"
+ },
+ "after": {
+  "levels": {
+   "L1": 2605,
+   "L2": 10655,
+   "L3": 1037
+  },
+  "total": 14297,
+  "sem_dead": 0,
+  "link_dead": 0,
+  "dead_targets": 0,
+  "fingerprint": "c4686e7d345ecb79414d49e8c5fb2c0a"
+ },
+ "removed": {
+  "sem": 608,
+  "link": 334,
+  "total": 942
+ },
+ "memory_load": {
+  "count": 14297,
+  "seconds": 3.363,
+  "sem_dead": 0,
+  "link_dead": 0
+ },
+ "verification": {
+  "node_count_same": true,
+  "fingerprint_same": true,
+  "edge_diffs": 0,
+  "all_field_diffs": 0,
+  "sample_100_diffs": 0,
+  "schema_ok": true
+ }
+}
