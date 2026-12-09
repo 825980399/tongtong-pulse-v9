@@ -3130,6 +3130,13 @@ class PulseInnerWorld(
 
     def _m269_bridge_gap(self, question: str, keywords: list, gap_id: str) -> None:
         _best, _best_score = None, 0
+        _qn = self._m269_norm(question)
+        _terms = list(keywords)
+        _qraw = str(question or "")
+        for _i in range(len(_qraw) - 1):
+            _two = _qraw[_i:_i + 2]
+            if all("\u4e00" <= _c <= "\u9fff" for _c in _two) and _two not in _terms:
+                _terms.append(_two)
         for _lv, _lim in (("L3", 5000), ("L2", 20000), ("L1", 5000)):
             if not self.node_pool:
                 break
@@ -3137,7 +3144,21 @@ class PulseInnerWorld(
                 _v = str(getattr(_n, "value", "") or "")
                 if not self._is_answerable_value(_v):
                     continue
-                _score = sum(1 for _k in keywords
+                _vn = self._m269_norm(_v)
+                if (_vn == _qn or _v.strip().endswith(("？", "?"))
+                        or "我掌握的相关内容有" in _v or "我还不完全确定" in _v):
+                    continue
+                _hr = getattr(_n, "human_read", None)
+                if not _hr:
+                    try:
+                        from nucleus.knowledge.human_read import make_human_read as _m269_mhr2
+                        _hr = _m269_mhr2(_v)
+                    except Exception as _m269_e2:
+                        silent_exc(_m269_e2, where="PulseInnerWorld._m269_bridge_gap", level="debug")
+                        _hr = None
+                if not _hr:
+                    continue
+                _score = sum(1 for _k in _terms
                              if _k in (getattr(_n, "keywords", None) or []) or _k in _v)
                 if _score > _best_score:
                     _best, _best_score = _n, _score
