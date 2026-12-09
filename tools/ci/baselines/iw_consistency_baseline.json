@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "9e84cfcb071c12daf86e1804d0fc642f4be70117",
- "observed_at": "2026-12-09T20:17:31",
+ "anchor_sha": "a428086b512a851f059dcccffb1f3ee485cc15d4",
+ "observed_at": "2026-12-09T20:46:00",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -13,16 +13,16 @@
     "try": 293,
     "except": 293,
     "except_pass": 0,
-    "if": 2051,
+    "if": 2055,
     "for": 334,
     "while": 2,
-    "return": 996,
+    "return": 1001,
     "raise": 0,
     "await": 0,
     "emit_calls": 109,
-    "methods": 435,
-    "lines": 20389,
-    "ast_sha256_12": "3813d0787180"
+    "methods": 436,
+    "lines": 20409,
+    "ast_sha256_12": "5c1e967b15e1"
    },
    "priority_hist": {
     "2": 4,
@@ -121,6 +121,6 @@
    "event_hist": {}
   }
  },
- "delta_reason": "493.273 重新锚定：状态查询接回 meta_cognitive_report（含融合覆盖守卫与状态问法进 meta 检测器）；归纳结论去硬编码（仅统计共性词）；[internal] 剥标保正文（两处共用 _m273_strip_internal_marker）。",
+ "delta_reason": "493.273b 重新锚定：[internal] 二级剥字段名 + 三级残留整丢；short-answer 判定移到剥标后。",
  "expected_delta": {}
 }
