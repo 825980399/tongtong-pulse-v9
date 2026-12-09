@@ -631,6 +631,24 @@ class QICA(BasePulseOrgan):
         三条路径共享同一份 linguistic_refine_intent 规则（单一事实来源）。
         规则仅改写当前意图落在可混淆/兜底集合的样本，绝不覆盖已明确分类的意图。
         """
+        # ★493.269 A5：技术词锁——技术词命中即判技术推理，不允许被情感/问候覆盖
+        _m269_tech = ("代码", "函数", "注释", "架构", "接口", "算法", "模型",
+                      "报错", "性能", "内存", "日志", "配置", "测试", "向量", "索引")
+        _m269_hit = [w for w in _m269_tech if w in text]
+        if _m269_hit:
+            _mi = self._intent_to_method.get(
+                "技术推理", {"method": "cognitive_compute",
+                            "paths": ["/技术/架构", "/技术/编程"]})
+            anchor["task_type"] = "技术推理"
+            anchor["channel"] = "deep"
+            anchor["suggested_method"] = _mi.get("method", "cognitive_compute")
+            anchor["knowledge_paths"] = self._resolve_knowledge_paths(
+                "技术推理", _mi.get("paths", ["/技术/架构", "/技术/编程"]), raw_input=text)
+            anchor["refined_by"] = "m269_tech_lock"
+            anchor["refined"] = True
+            self._log(LogLevel.INFO,
+                      f"[493.269][技术词锁] 命中={_m269_hit[:4]} → 技术推理")
+            return anchor
         cur = anchor.get("task_type", "")
         try:
             from nucleus.qica.IntentChannels import (

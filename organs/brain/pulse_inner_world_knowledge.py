@@ -1633,10 +1633,18 @@ class PulseInnerWorldKnowledgeMixin:
             _summaries = []
             for n in _win:
                 _v = str(getattr(n, "value", "") or "")
-                if len(_v) >= 8 and self._is_answerable_value(_v):
-                    _one = _v.replace("\n", " ").strip()[:40]
-                    if _one not in _summaries:
-                        _summaries.append(_one)
+                if not self._is_answerable_value(_v):
+                    continue
+                _hr = getattr(n, "human_read", None)
+                if not _hr:
+                    try:
+                        from nucleus.knowledge.human_read import make_human_read as _m269_mhr
+                        _hr = _m269_mhr(_v)
+                    except Exception as _m269_e:
+                        silent_exc(_m269_e, where="_contemplative_reason.human_read", level="debug")
+                        _hr = None
+                if _hr and _hr not in _summaries:
+                    _summaries.append(_hr[:60])
                 if len(_summaries) >= 3:
                     break
             if _summaries:

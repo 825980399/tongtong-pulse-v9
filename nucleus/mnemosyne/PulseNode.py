@@ -140,6 +140,13 @@ class PulseNode:
             self.node_id = self._generate_id(value, source_organ)
         self.value = value
         self.keywords = keywords or []
+        # ★493.269 A1：新写入即生成一句人话（内部/代码型 → None）；恢复路径保留原字段
+        try:
+            from nucleus.knowledge.human_read import make_human_read as _m269_hr
+            self.human_read = None if _restore else _m269_hr(value)
+        except Exception as _m269_e:
+            silent_exc(_m269_e, where="PulseNode.__init__.human_read", level="debug")
+            self.human_read = None
 
         # ===== 演化分级 =====
         self.evol_level = evol_level          # L1/L2/L3
@@ -406,6 +413,8 @@ class PulseNode:
             "last_conflict_at": getattr(self, "last_conflict_at", 0.0),
             # ★第181批 刀4：情景标签持久化（向前兼容：旧快照无此键 → None）
             "episode": getattr(self, "episode", None),
+            # ★493.269 A1：人话摘要（不参与 checksum；旧快照缺失 → None）
+            "human_read": getattr(self, "human_read", None),
         }
 
     @classmethod
@@ -491,6 +500,7 @@ class PulseNode:
         node.instinct_active_times = data.get("instinct_active_times", 0)
         node.instinct_last_use = data.get("instinct_last_use", 0.0)
         node.ephemeral = data.get("ephemeral", False)
+        node.human_read = data.get("human_read")  # ★493.269 A1：旧快照缺失 → None
         node.view_mode = data.get("view_mode", "OUTER_VIEW")
         node.source_count = int(data.get("source_count", 0) or 0)
         node.template_version = str(data.get("template_version", "") or "")

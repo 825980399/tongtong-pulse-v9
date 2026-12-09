@@ -2564,6 +2564,16 @@ class PulseInnerWorld(
         if isinstance(_result, dict) and isinstance(_result.get("answer"), str):
             _result = dict(_result)
             _result["answer"] = self._sanitize_answer(_result["answer"])
+            # ★493.269 A2：答不出 → 记缺口 + 诚实回话；A4：答得出 → 写应答经验
+            if self._m269_is_no_answer(_result["answer"]):
+                _m269_gid = self._m269_record_gap(
+                    _ctx.question, str(_result.get("status") or "no_answer"))
+                _result["answer"] = "这个我现在确实没有，已经记成待学；等我学到再回答你。"
+                if _m269_gid:
+                    _result["gap_node_id"] = _m269_gid
+            else:
+                self._m269_write_experience(
+                    _ctx.question, _result["answer"], self._m269_keywords(_ctx.question))
         return _result
 
     def _m456_request_core(self, _ctx, payload: dict) -> dict[str, Any]:
@@ -2572,6 +2582,25 @@ class PulseInnerWorld(
         #   `_ir_dispatch_qica_method` 里时，被 `_detect_experience_route`
         #   → `_fallback_to_lung_model` 短路掉，上线至今 0 条记录。
         self._m456_intent_shadow(_ctx)
+        # ★493.269 A4：经验命中优先（相似问直接答，前缀「我记得上次说过——」）
+        _m269_exp = self._m269_lookup_experience(_ctx.question)
+        if _m269_exp:
+            _m269_ans = _m269_exp.split("→", 1)[1].strip() if "→" in _m269_exp else _m269_exp
+            _m269_final = "我记得上次说过——" + _m269_ans
+            self._log(LogLevel.INFO,
+                      f"应答经验命中: '{_ctx.question[:30]}' method=experience_replay")
+            self._trace_inference(_ctx.question, _m269_final, "experience_replay", 0.85,
+                                  _ctx.user_name,
+                                  duration=time.time() - _ctx._reasoning_start_time,
+                                  complexity=_ctx._question_complexity,
+                                  tuning_hint="应答经验")
+            self._emit(InferenceEvent.RESULT, {
+                "question": _ctx.question, "answer": _m269_final,
+                "method": "experience_replay", "confidence": 0.85, "user_name": _ctx.user_name,
+                "correlation_id": _ctx.correlation_id,
+                "strategy_applied": _ctx.payload.get("strategy_context", {}),
+            }, priority=7, layer="L2")
+            return {"status": "experience_replay", "answer": _m269_final}
         _explicit = self._ir_try_explicit_search(_ctx)
         if _explicit is not None:
             return _explicit
@@ -2975,6 +3004,8 @@ class PulseInnerWorld(
             if _i >= 0:
                 _cut = max(_s.rfind(ch, 0, _i) for ch in "。！？；\n") + 1
                 _s = _s[:_cut]
+        # 2.5) A1 形态判定：内部工具标签段（[…]·自动生成/说明书）整段删除
+        _s = re.sub(r"\[[^\]]*(?:·自动生成|说明书)[^\]]*\][^；。]*[；。]?", "", _s)
         # 3) 占位符：owner/self 替换，未知 TTP/尖括号删除（禁止原样输出）
         try:
             import config as _c268
@@ -3021,6 +3052,136 @@ class PulseInnerWorld(
         if not _s:
             return "这个问题我还需要再想想，暂时给不出确定的答案。"
         return _s
+
+    # ========== ★493.269：学习闭环（缺口记账 / 应答经验） ==========
+    _M269_GAP_PATH = "/学习缺口"
+    _M269_EXP_PATH = "/经验/应答"
+    _M269_GAP_TTL = 86400
+
+    def _m269_norm(self, q: str) -> str:
+        return re.sub(r"[\s，。！？；：、,.!?;:]+", "", str(q or "")).lower()
+
+    def _m269_keywords(self, q: str) -> list[str]:
+        _kws = []
+        for _m in re.finditer(r"[\u4e00-\u9fff]{2,6}", str(q or "")):
+            _w = _m.group()
+            if _w in ("什么", "怎么", "如何", "是不是", "所有", "这个", "那个",
+                      "我们", "你的", "我的", "一个", "一种"):
+                continue
+            if _w not in _kws:
+                _kws.append(_w)
+        return _kws[:8]
+
+    def _m269_nodes(self, path: str) -> list:
+        _out = []
+        for _lv, _lim in (("L1", 5000), ("L2", 20000), ("L3", 5000)):
+            if not self.node_pool:
+                break
+            for _n in self.node_pool.query(evol_level=_lv, limit=_lim):
+                if str(getattr(_n, "space_path", "") or "").startswith(path):
+                    _out.append(_n)
+        return _out
+
+    def _m269_write(self, value: str, path: str, keywords: list, trigger: str):
+        try:
+            _n = PulseNode(value=value, keywords=list(keywords or []), space_path=path,
+                           source_organ="内在世界", importance="B")
+            _n.trigger_reason = trigger
+            if hasattr(self.node_pool, "add"):
+                self.node_pool.add(_n)
+            else:
+                _extra = getattr(self, "_m269_extra_nodes", [])
+                _extra.append(_n)
+                self._m269_extra_nodes = _extra
+            return _n.node_id
+        except Exception as _e:
+            silent_exc(_e, where="PulseInnerWorld._m269_write", level="debug")
+            return ""
+
+    def _m269_is_no_answer(self, ans) -> bool:
+        _s = str(ans or "").strip()
+        return (not _s) or any(x in _s for x in (
+            "这个问题我还需要再想想", "暂时给不出确定的答案",
+            "没有可靠的知识可以回答", "我不想编一个给你"))
+
+    def _m269_record_gap(self, question: str, reason: str) -> str:
+        _norm = self._m269_norm(question)
+        _now = time.time()
+        _seen = getattr(self, "_m269_gap_seen", {})
+        if _norm in _seen and _now - _seen[_norm][0] < self._M269_GAP_TTL:
+            self._log(LogLevel.INFO, f"缺口派单: 已派过(24h去重) 问句='{question[:30]}'")
+            return _seen[_norm][1]
+        for _n in self._m269_nodes(self._M269_GAP_PATH):
+            if self._m269_norm(getattr(_n, "value", "")) == _norm:
+                _seen[_norm] = (_now, getattr(_n, "node_id", ""))
+                self._m269_gap_seen = _seen
+                self._log(LogLevel.INFO,
+                          f"缺口派单: 已存在不重复 node_id={getattr(_n, 'node_id', '')}")
+                return getattr(_n, "node_id", "")
+        _kws = self._m269_keywords(question)
+        _gid = self._m269_write(question, self._M269_GAP_PATH, _kws,
+                                f"缺口派单: {reason}")
+        _seen[_norm] = (_now, _gid)
+        self._m269_gap_seen = _seen
+        self._log(LogLevel.INFO,
+                  f"缺口派单: 新缺口 node_id={_gid} 问句='{question[:30]}' 原因={reason}")
+        self._m269_bridge_gap(question, _kws, _gid)
+        return _gid
+
+    def _m269_bridge_gap(self, question: str, keywords: list, gap_id: str) -> None:
+        _best, _best_score = None, 0
+        for _lv, _lim in (("L3", 5000), ("L2", 20000), ("L1", 5000)):
+            if not self.node_pool:
+                break
+            for _n in self.node_pool.query(evol_level=_lv, limit=_lim):
+                _v = str(getattr(_n, "value", "") or "")
+                if not self._is_answerable_value(_v):
+                    continue
+                _score = sum(1 for _k in keywords
+                             if _k in (getattr(_n, "keywords", None) or []) or _k in _v)
+                if _score > _best_score:
+                    _best, _best_score = _n, _score
+            if _best is not None and _best_score >= 2:
+                break
+        if _best is not None and _best_score >= 1:
+            _hr = getattr(_best, "human_read", None) or str(getattr(_best, "value", ""))[:80]
+            self._m269_write_experience(question, f"（缺口补学）{str(_hr)[:80]}",
+                                        keywords, [getattr(_best, "node_id", "")])
+            self._log(LogLevel.INFO,
+                      f"缺口派单: 合并候选 node_id={getattr(_best, 'node_id', '')} "
+                      f"score={_best_score} → 写经验")
+        else:
+            self._log(LogLevel.INFO, "缺口派单: 暂无合并候选，保持待学")
+
+    def _m269_write_experience(self, question: str, answer: str, keywords: list,
+                               linked: list | None = None) -> str:
+        _norm = self._m269_norm(question)
+        for _n in self._m269_nodes(self._M269_EXP_PATH):
+            if _norm and _norm in self._m269_norm(getattr(_n, "value", "")):
+                return getattr(_n, "node_id", "")
+        _val = f"{question} → {str(answer)[:120]}"
+        _nid = self._m269_write(_val, self._M269_EXP_PATH, keywords, "应答经验")
+        if _nid and linked:
+            try:
+                if hasattr(self.node_pool, "add"):
+                    for _n in self._m269_nodes(self._M269_EXP_PATH):
+                        if getattr(_n, "node_id", "") == _nid:
+                            _n.linked_nodes = list(linked)
+            except Exception as _e:
+                silent_exc(_e, where="PulseInnerWorld._m269_write_experience", level="debug")
+        return _nid
+
+    def _m269_lookup_experience(self, question: str) -> str | None:
+        _norm = self._m269_norm(question)
+        _kws = set(self._m269_keywords(question))
+        for _n in self._m269_nodes(self._M269_EXP_PATH):
+            _v = str(getattr(_n, "value", "") or "")
+            if _norm and _norm in self._m269_norm(_v):
+                return _v
+            _nk = {str(k) for k in (getattr(_n, "keywords", None) or [])}
+            if len(_kws & _nk) >= 2:
+                return _v
+        return None
 
     # ========== 推理检测器方法群（原 _on_inference_request C 段；第147批九刀拆分后由 _ir_run_detectors 调度） ==========
 
@@ -14796,6 +14957,7 @@ class PulseInnerWorld(
             "qica_knowledge",  # ★493.267 A2：知识检索直出，跳过表达增强（防自省尾巴）
             "direct_answer",   # ★493.267 A3：直答前置，跳过表达增强
             "meta_dialog",     # ★493.268 A2：元对话前置，跳过表达增强
+            "experience_replay",  # ★493.269 A4：经验直答，跳过表达增强
         ]
         for _prefix in _pure_methods_prefix:
             if method.startswith(_prefix):
