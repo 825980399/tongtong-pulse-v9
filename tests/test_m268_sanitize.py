@@ -7,7 +7,9 @@ from organs.brain.PulseInnerWorld import PulseInnerWorld
 
 
 def _iw():
-    return PulseInnerWorld.__new__(PulseInnerWorld)
+    iw = PulseInnerWorld.__new__(PulseInnerWorld)
+    iw._log = lambda *a, **k: None
+    return iw
 
 
 def test_markers_removed():
@@ -60,3 +62,9 @@ def test_clean_answer_untouched():
 def test_empty_unchanged():
     assert _iw()._sanitize_answer("") == ""
     assert _iw()._sanitize_answer(None) is None
+
+
+def test_m279_shared_internal_strip():
+    """493.279：与 _sanitize_answer 共用的 [internal] 剥标路径。"""
+    out = _iw()._sanitize_internal_content("[internal]关联知识：脉冲是节律信号。")
+    assert out.strip() == "脉冲是节律信号"

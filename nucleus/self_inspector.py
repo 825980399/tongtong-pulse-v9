@@ -7229,6 +7229,204 @@ class SelfInspector(SilentLogMixin):
         return _issues
 
 
+    def impact_scope(self, target: str, *, kind: str = "auto", depth: int = 1) -> dict[str, Any]:
+        """493.279：符号影响面（定义/调用/被调/测试/配置/文档/活账）。
+
+        纯读：不写文件、不改状态、不起线程；单节失败不影响其他节。
+        bytes 预筛：只对命中 target 的文件解码/取行号，保证 <3s。
+        """
+        _EMPTY = {"definition": [], "callers": [], "callees": [], "tests": [],
+                  "configs": [], "docs": [], "ledger": [],
+                  "summary": f"[279 impact] target={target} 定义=0 调用=0 测试=0 配置=0 文档=0 活账=0"}
+        try:
+            _t = str(target or "").strip()
+            if not _t:
+                return dict(_EMPTY)
+            _root = self._project_root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            _excl = set(self._excluded_dirs) | {"_archive", "99_历史归档"}
+            _kind = str(kind or "auto")
+            _file_only = ""
+            _line_hint = 0
+            if _kind == "auto":
+                if _t.endswith(".py"):
+                    _kind, _file_only = "file", _t
+                elif ":" in _t:
+                    _p, _ln = _t.rsplit(":", 1)
+                    if _ln.isdigit() and _p.endswith(".py"):
+                        _kind, _file_only, _line_hint = "point", _p, int(_ln)
+                    else:
+                        _kind = "symbol"
+                else:
+                    _kind = "symbol"
+            if _kind == "file":
+                _file_only = _t
+            if _kind == "point":
+                _file_only = _file_only or _t.rsplit(":", 1)[0]
+            _name = (os.path.splitext(os.path.basename(_file_only))[0]
+                     if _kind in ("file", "point") and _file_only else _t)
+            _name_b = _name.encode("utf-8", "replace")
+            _def_re = re.compile(r"^\s*(?:async\s+)?(?:class|def)\s+" + re.escape(_name) + r"\b")
+            _call_re = re.compile(r"\b" + re.escape(_name) + r"\s*\(")
+            _target_norm = (os.path.normpath(os.path.join(_root, _file_only))
+                            if _file_only else "")
+            _defs, _callers, _tests = [], [], []
+            _def_lines = set()
+            _py_files = [p for p in self._m279_walk(_root, _excl | {"docs"})
+                         if p.endswith(".py")]
+            for _f in _py_files:
+                _rel = os.path.relpath(_f, _root).replace("\\", "/")
+                _is_target = bool(_target_norm) and os.path.normpath(_f) == _target_norm
+                try:
+                    with open(_f, "rb") as _fh:
+                        _data = _fh.read()
+                except Exception as _re279:
+                    silent_exc(_re279, where="SelfInspector.impact_scope read", level="debug")
+                    continue
+                if not _is_target and _name_b not in _data:
+                    continue
+                _text = _data.decode("utf-8", "replace")
+                _lines = _text.splitlines()
+                if not _target_norm or _is_target:
+                    for _i, _ln in enumerate(_lines, 1):
+                        if _def_re.match(_ln):
+                            _k = "class" if re.match(r"^\s*(?:async\s+)?class\s", _ln) else "def"
+                            _defs.append({"file": _rel, "line": _i, "kind": _k})
+                            _def_lines.add((_rel, _i))
+                if _rel.startswith("tests/"):
+                    if _call_re.search(_text):
+                        _tests.append(_rel)
+                    continue
+                for _i, _ln in enumerate(_lines, 1):
+                    if (_rel, _i) in _def_lines:
+                        continue
+                    if _call_re.search(_ln):
+                        _callers.append({"file": _rel, "line": _i, "snippet": _ln.strip()[:120]})
+            _defs = _defs[:200]
+            _callers = _callers[:40]
+            _tests = sorted(set(_tests))
+            _callees = []
+            if _defs:
+                _d0 = _defs[0]
+                _f0 = os.path.join(_root, _d0["file"])
+                try:
+                    with open(_f0, "r", encoding="utf-8", errors="replace") as _fh0:
+                        _l0 = _fh0.readlines()
+                    _start = max(0, int(_d0["line"]) - 1)
+                    _indent = len(_l0[_start]) - len(_l0[_start].lstrip())
+                    _body = []
+                    for _ln in _l0[_start + 1:]:
+                        if _ln.strip() and (len(_ln) - len(_ln.lstrip())) <= _indent:
+                            break
+                        _body.append(_ln)
+                    _callees = self._m279_parse_callees(_body)
+                except Exception as _ce:
+                    silent_exc(_ce, where="SelfInspector.impact_scope callees", level="debug")
+            _configs = []
+            _main = re.sub(r"^_+", "", _name)
+            _main = re.sub(r"_(?:m|v)\d+.*$", "", _main)
+            _cfg_path = os.path.join(_root, "config.py")
+            if _main and os.path.isfile(_cfg_path):
+                try:
+                    with open(_cfg_path, "r", encoding="utf-8", errors="replace") as _cf:
+                        for _i, _ln in enumerate(_cf, 1):
+                            if _main in _ln:
+                                _configs.append({"line": _i, "text": _ln.strip()[:160]})
+                                if len(_configs) >= 20:
+                                    break
+                except Exception as _cfe:
+                    silent_exc(_cfe, where="SelfInspector.impact_scope configs", level="debug")
+            _docs = []
+            _docs_root = os.path.join(_root, "docs")
+            if os.path.isdir(_docs_root):
+                for _fp in self._m279_walk(_docs_root, _excl):
+                    if not _fp.endswith(".md"):
+                        continue
+                    try:
+                        with open(_fp, "rb") as _df:
+                            if _name_b not in _df.read():
+                                continue
+                        _docs.append({"path": os.path.relpath(_fp, _root).replace("\\", "/"),
+                                      "mtime": os.path.getmtime(_fp)})
+                    except Exception as _de279:
+                        silent_exc(_de279, where="SelfInspector.impact_scope docs", level="debug")
+                        continue
+            _docs.sort(key=lambda x: x.get("mtime", 0), reverse=True)
+            _docs = _docs[:5]
+            _ledger = []
+            _lg_root = os.path.join(_root, "docs", "01_活跃路线图")
+            if os.path.isdir(_lg_root):
+                for _fn in sorted(os.listdir(_lg_root)):
+                    if not (_fn.startswith("当前债务总账") and _fn.endswith(".md")):
+                        continue
+                    _fp = os.path.join(_lg_root, _fn)
+                    try:
+                        with open(_fp, "r", encoding="utf-8", errors="replace") as _lf:
+                            for _i, _ln in enumerate(_lf, 1):
+                                if _name in _ln:
+                                    _ledger.append({"file": os.path.relpath(_fp, _root).replace("\\", "/"),
+                                                    "line": _i, "text": _ln.strip()[:160]})
+                    except Exception as _le279:
+                        silent_exc(_le279, where="SelfInspector.impact_scope ledger", level="debug")
+                        continue
+            _summary = (f"[279 impact] target={_t} 定义={len(_defs)} 调用={len(_callers)} "
+                        f"测试={len(_tests)} 配置={len(_configs)} 文档={len(_docs)} 活账={len(_ledger)}")
+            try:
+                _module_logger.info(_summary)
+            except Exception as _lge279:
+                silent_exc(_lge279, where="SelfInspector.impact_scope log", level="debug")
+            return {"definition": _defs, "callers": _callers, "callees": _callees,
+                    "tests": _tests, "configs": _configs, "docs": _docs,
+                    "ledger": _ledger, "summary": _summary}
+        except Exception as _e279:
+            silent_exc(_e279, where="SelfInspector.impact_scope", level="debug")
+            return {}
+
+    def _m279_walk(self, root: str, excl: set) -> list[str]:
+        """279：scandir 迭代（不跟符号链接）；比 os.walk 在 Windows 快一个量级。"""
+        _out = []
+        _stack = [root]
+        while _stack:
+            _d = _stack.pop()
+            try:
+                with os.scandir(_d) as _it:
+                    for _e in _it:
+                        try:
+                            _is_dir = _e.is_dir(follow_symlinks=False)
+                        except OSError as _se279d:
+                            silent_exc(_se279d, where="SelfInspector._m279_walk.is_dir", level="debug")
+                            continue
+                        if _is_dir:
+                            if (_e.name in excl or _e.name in
+                                    ("历史备份归档", "archive", "_归档", "99_历史归档")
+                                    or _e.name.startswith(".bak")):
+                                continue
+                            _stack.append(_e.path)
+                        else:
+                            try:
+                                if _e.is_file(follow_symlinks=False):
+                                    _out.append(_e.path)
+                            except OSError as _se279f:
+                                silent_exc(_se279f, where="SelfInspector._m279_walk.is_file", level="debug")
+                                continue
+            except OSError as _we279:
+                silent_exc(_we279, where="SelfInspector._m279_walk", level="debug")
+                continue
+        return _out
+
+    def _m279_parse_callees(self, body_lines: list[str]) -> list[dict[str, Any]]:
+        """279：定义体里的 self.x( / mod.x( 计数。"""
+        _c: dict[str, int] = {}
+        for _ln in body_lines:
+            for _m in re.finditer(r"self\.(\w+)\s*\(", _ln):
+                _c[_m.group(1)] = _c.get(_m.group(1), 0) + 1
+            for _m in re.finditer(r"\b(\w+)\.(\w+)\s*\(", _ln):
+                _k = f"{_m.group(1)}.{_m.group(2)}"
+                _c[_k] = _c.get(_k, 0) + 1
+        return [{"name": k, "count": v}
+                for k, v in sorted(_c.items(), key=lambda x: -x[1])[:30]]
+
+
+
 # 注：threading 已提升至文件顶部导入（__init__ 需要用到锁），此处不再重复导入。
 
 _self_inspector: SelfInspector | None = None
