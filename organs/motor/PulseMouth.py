@@ -120,15 +120,13 @@ class PulseMouth(BasePulseOrgan):
     }
 
     def _m49386_arbitrate(self, source: str, caller: str = "") -> tuple[bool, str]:
-        """★493.86 刀3：发言仲裁（互斥 + 优先级抢占 + 审计）。
+        """★493.86 刀3 / 493.272b D4：发言仲裁（SPEAK 排队等待，拒后回传）。
 
-        返回 `(allowed, reason)`。**不改变既有 TTS 冷却**——本仲裁只决定
-        「是否进入 `_on_speak`/`_on_initiative`」，进不进得到 TTS 仍由原
-        `_tts_cooldown_until` 决定。
+        返回 `(allowed, reason)`；SPEAK 遇占用最多等 2s，超时才拒；INITIATIVE
+        仍可被高优先级抢占/拒绝。被拒由 on_pulse 回传 `arb_rejected`。
         """
         import time as _t86
         _pri = int(self._M49386_SPEAK_PRIORITY.get(str(source), 1))
-        _now = _t86.time()
         _lk = getattr(self, "_m49386_arb_lock", None)
         if _lk is None:
             import threading as _th86
@@ -138,36 +136,112 @@ class PulseMouth(BasePulseOrgan):
         if _audit is None:
             _audit = []
             self._m49386_arb_audit = _audit
-        with _lk:
-            _cur = getattr(self, "_m49386_cur_holder", None) or {}
-            _cur_pri = int(_cur.get("priority") or 0)
-            _cur_until = float(_cur.get("until") or 0.0)
-            _busy = bool(_cur) and _now < _cur_until
-            if _busy and _pri <= _cur_pri:
-                _reason = (f"被 {_cur.get('source')}（pri={_cur_pri}）占用中，"
-                           f"本请求 pri={_pri} 不抢占")
-                _audit.append({"ts": round(_now, 3), "source": source,
-                               "priority": _pri, "allowed": False,
-                               "winner": _cur.get("source"),
-                               "reason": _reason, "caller": caller})
-                del _audit[:-50]
-                return False, _reason
-            _preempted = _cur.get("source") if (_busy and _pri > _cur_pri) else None
-            self._m49386_cur_holder = {
-                "source": source, "priority": _pri, "since": _now,
-                "until": _now + 2.0,
-            }
-            _audit.append({"ts": round(_now, 3), "source": source,
-                           "priority": _pri, "allowed": True,
-                           "preempted": _preempted, "caller": caller})
-            del _audit[:-50]
-            return True, "granted" + (f"（抢占 {_preempted}）" if _preempted else "")
+        _stats = getattr(self, "_m49386_arb_stats", None)
+        if not isinstance(_stats, dict):
+            _stats = {"allow": 0, "reject": 0, "preempt": 0,
+                      "last_log": _t86.time(), "last_n": 0}
+            self._m49386_arb_stats = _stats
+        _waited = 0.0
+        _deadline = _t86.time() + 2.0
+        while True:
+            _sleep_for = 0.0
+            with _lk:
+                _now = _t86.time()
+                _cur = getattr(self, "_m49386_cur_holder", None) or {}
+                _cur_pri = int(_cur.get("priority") or 0)
+                _cur_until = float(_cur.get("until") or 0.0)
+                _busy = bool(_cur) and _now < _cur_until
+                if not _busy or _pri > _cur_pri:
+                    _preempted = _cur.get("source") if (_busy and _pri > _cur_pri) else None
+                    self._m49386_cur_holder = {
+                        "source": source, "priority": _pri, "since": _now,
+                        "until": _now + 2.0,
+                    }
+                    _audit.append({"ts": round(_now, 3), "source": source,
+                                   "priority": _pri, "allowed": True,
+                                   "preempted": _preempted, "caller": caller,
+                                   "waited": round(_waited, 2)})
+                    del _audit[:-50]
+                    _stats["allow"] += 1
+                    if _preempted:
+                        _stats["preempt"] += 1
+                    self._m49386_maybe_report(_now)
+                    if _waited > 0:
+                        self._log(LogLevel.INFO,
+                                  f"[493.86 仲裁] SPEAK 等待后放行 waited={_waited:.2f}s")
+                    return True, "granted" + (f"（抢占 {_preempted}）" if _preempted else "")
+                if source == "MouthEvent.SPEAK":
+                    _remain = min(max(0.0, _cur_until - _now),
+                                  max(0.0, _deadline - _now))
+                    if _remain > 0.01:
+                        _sleep_for = _remain
+                    else:
+                        _reason = (f"被 {_cur.get('source')}（pri={_cur_pri}）占用超 2s，"
+                                   f"本请求 pri={_pri} 不抢占")
+                        _audit.append({"ts": round(_now, 3), "source": source,
+                                       "priority": _pri, "allowed": False,
+                                       "winner": _cur.get("source"), "reason": _reason,
+                                       "caller": caller, "waited": round(_waited, 2)})
+                        del _audit[:-50]
+                        _stats["reject"] += 1
+                        self._m49386_maybe_report(_now)
+                        return False, _reason
+                else:
+                    _reason = (f"被 {_cur.get('source')}（pri={_cur_pri}）占用中，"
+                               f"本请求 pri={_pri} 不抢占")
+                    _audit.append({"ts": round(_now, 3), "source": source,
+                                   "priority": _pri, "allowed": False,
+                                   "winner": _cur.get("source"), "reason": _reason,
+                                   "caller": caller, "waited": round(_waited, 2)})
+                    del _audit[:-50]
+                    _stats["reject"] += 1
+                    self._m49386_maybe_report(_now)
+                    return False, _reason
+            if _sleep_for > 0:
+                _t86.sleep(_sleep_for)
+                _waited += _sleep_for
+
+    def _m49386_maybe_report(self, now: float | None = None) -> None:
+        """D4 R3：每 20 次仲裁或 60s 打一条聚合 INFO。"""
+        import time as _t86
+        _now = _t86.time() if now is None else float(now)
+        _st = self.__dict__.get("_m49386_arb_stats")
+        if not isinstance(_st, dict):
+            return
+        _n = int(_st.get("allow", 0)) + int(_st.get("reject", 0)) + int(_st.get("preempt", 0))
+        _last_n = int(_st.get("last_n", 0) or 0)
+        _last_ts = float(_st.get("last_log", 0) or 0)
+        if (_n - _last_n >= 20) or (_now - _last_ts >= 60 and _n > _last_n):
+            self._log(LogLevel.INFO,
+                      f"[493.86] arb speak=允许{int(_st.get('allow', 0))} "
+                      f"拒{int(_st.get('reject', 0))} 抢占{int(_st.get('preempt', 0))}")
+            _st["last_n"] = _n
+            _st["last_log"] = _now
 
     def _m49386_arb_report(self) -> dict:
         """★493.86 刀3：仲裁审计快照（谁赢了/谁被拒，可追溯）。"""
         _audit = list(getattr(self, "_m49386_arb_audit", []) or [])
         return {"total": len(_audit), "recent": _audit[-20:],
                 "rejected": sum(1 for _r in _audit if not _r.get("allowed"))}
+
+    def _m272b_notify_arb_rejected(self, payload: dict, why: str) -> None:
+        """D4 R2：仲裁拒绝回传皮层，按 arb_rejected 结算，不等 12s 超时。"""
+        try:
+            from nucleus.const import InferenceEvent
+            _cid = str(payload.get("correlation_id", "") or "")
+            self._emit(InferenceEvent.RESULT, {
+                "question": str(payload.get("content", "") or "")[:200],
+                "answer": None, "method": "arb_rejected",
+                "status": "arb_rejected", "reason": "arb_rejected",
+                "correlation_id": _cid,
+                "user_name": str(payload.get("user_name", "用户") or "用户"),
+                "source": "mouth_arb",
+            }, priority=7, layer="L2")
+            self._log(LogLevel.WARNING,
+                      f"[493.86] arb_rejected 回传皮层 cid={_cid[:16]}")
+        except Exception as _e:
+            from nucleus._silent_except import silent_exc
+            silent_exc(_e, where="PulseMouth._m272b_notify_arb_rejected", level="debug")
 
     def on_pulse(self, pulse: dict[str, Any]) -> dict[str, Any] | None:
         event_type = pulse.get("event_type", "")
@@ -176,7 +250,8 @@ class PulseMouth(BasePulseOrgan):
         if event_type == MouthEvent.SPEAK:
             _ok86, _why86 = self._m49386_arbitrate("MouthEvent.SPEAK", "on_pulse")
             if not _ok86:
-                self._log(LogLevel.DEBUG, f"[493.86 仲裁] SPEAK 被拒：{_why86}")
+                self._log(LogLevel.WARNING, f"[493.86 仲裁] SPEAK 被拒：{_why86}")
+                self._m272b_notify_arb_rejected(payload, _why86)
                 return None
             return self._on_speak(payload)
         elif event_type == ChatEvent.INITIATIVE:

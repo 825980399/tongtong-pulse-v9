@@ -126,6 +126,40 @@ def test_d2_answer_dedupe_window():
     assert not pm._m272_answer_dup("c2", now=161.0)
 
 
+def test_d4_speak_waits_not_rejected():
+    import time
+    from organs.motor.PulseMouth import PulseMouth
+    pm = PulseMouth.__new__(PulseMouth)
+    logs = []
+    pm._log = lambda level, msg, *a, **k: logs.append(str(msg))
+    ok1, _ = pm._m49386_arbitrate("MouthEvent.SPEAK", "test")
+    time.sleep(0.3)
+    ok2, _ = pm._m49386_arbitrate("MouthEvent.SPEAK", "test")
+    assert ok1 and ok2
+    assert any("等待后放行" in x for x in logs)
+
+
+def test_d4_arb_rejected_notify():
+    from organs.motor.PulseMouth import PulseMouth
+    pm = PulseMouth.__new__(PulseMouth)
+    pm._log = lambda *a, **k: None
+    out = []
+    pm._emit = lambda event, payload=None, **k: out.append(payload or {})
+    pm._m272b_notify_arb_rejected({"content": "问题", "correlation_id": "c9"}, "busy")
+    assert out and out[-1]["status"] == "arb_rejected" and out[-1]["source"] == "mouth_arb"
+
+
+def test_d4_arb_summary_after_20():
+    from organs.motor.PulseMouth import PulseMouth
+    pm = PulseMouth.__new__(PulseMouth)
+    logs = []
+    pm._log = lambda level, msg, *a, **k: logs.append(str(msg))
+    pm._m49386_arbitrate("MouthEvent.SPEAK", "holder")
+    for _ in range(20):
+        pm._m49386_arbitrate("ChatEvent.INITIATIVE", "test")
+    assert any("[493.86] arb" in x for x in logs)
+
+
 def test_liver_external_source():
     from organs.body.PulseLiver import PulseLiver
     assert PulseLiver._m272_is_external_source({"source_organ": "PulseLung"})

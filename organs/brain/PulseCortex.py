@@ -191,6 +191,7 @@ class PulseCortex(BasePulseOrgan):
         self._delegate_pending: dict[str, dict[str, Any]] = {}
         self._delegate_stats: dict[str, int] = {
             "registered": 0, "settled_reply": 0, "timeout": 0, "suppressed": 0,
+            "settled_arb_rejected": 0,
         }
         # ★第237批 刀3：待发回执账本（B3 肺应答回传布线·账本+回执两钩方案）
         #   key = correlation_id；value = (question, ts)；补救分发成功时入账，
@@ -1516,6 +1517,9 @@ class PulseCortex(BasePulseOrgan):
                 return False
             if reason == "reply":
                 self._delegate_stats["settled_reply"] += 1
+            elif reason == "arb_rejected":
+                self._delegate_stats["settled_arb_rejected"] = int(
+                    self._delegate_stats.get("settled_arb_rejected", 0)) + 1
             return True
         except Exception as e:
             silent_exc(e, where="organs.brain.PulseCortex::_m458_settle_delegate",
@@ -1890,6 +1894,15 @@ class PulseCortex(BasePulseOrgan):
         """收到内在世界的推理结果（L2认知思考层），路由到嘴巴输出"""
         correlation_id = payload.get("correlation_id", "")
         self._m487_dialog_trace("inference_result", "L2", "recv", correlation_id)
+        # ★493.272b D4 R2：嘴巴仲裁拒绝 → 立即按 arb_rejected 结算委派账本
+        if (str(payload.get("status") or "") == "arb_rejected"
+                or str(payload.get("reason") or "") == "arb_rejected"):
+            _settled = self._m458_settle_delegate(correlation_id, reason="arb_rejected")
+            self._log(LogLevel.WARNING,
+                      f"[493.86] arb_rejected 结算: cid={str(correlation_id)[:16]} "
+                      f"settled={_settled}")
+            return {"status": "arb_rejected_acked",
+                    "correlation_id": correlation_id}
         # ★主线第17批 T2/P2-63：旁路事件的耗时计数起点（仅计时，不参与逻辑）
         _tap_t0 = time.perf_counter()
         # ★P1 清理超时输出锁（超过基础超时自动释放，防止永久阻塞）
