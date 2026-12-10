@@ -3026,6 +3026,18 @@ class PulseInnerWorld(
         """A1：统一剥壳——内部标记段 / 自省尾巴 / 占位符 / 分词碎片。"""
         if not isinstance(text, str) or not text:
             return text
+        # ★493.295 刀1：短答案白名单（并入原 internal 的短答案保留判据）——
+        #   问候/短事实（「在吗」「你好」）不含任何内部标记时原样返回，
+        #   否则会被碎片清理删空后退回兜底话术（273-b 实测的"走哪条路"分歧）。
+        _m295_raw = text.strip(" \n\t。！？，、")
+        _m295_mark_hit = any(
+            _mk in text for _mk in (
+                "【", "[internal]", "[CODE_STYLE]", "[静默", "[设计文档", "### ",
+                "功能:", "参数:", "代码片段:", "内部调用:", "关联知识", "[核心智慧]",
+            )) or any(_t in text for _t in self._M268_SELF_TAILS)
+        if len(_m295_raw) < 10 and not _m295_mark_hit and not any(
+                _ch in text for _ch in "。！？；，、："):
+            return _m295_raw
         _s = text
         # ★493.273 C：先剥 [internal] 标记保正文（纯代码段丢弃）
         _s = self._m273_strip_internal_marker(_s)
@@ -3065,6 +3077,49 @@ class PulseInnerWorld(
                 _s = _s[:_cut]
         # 2.5) A1 形态判定：内部工具标签段（[…]·自动生成/说明书）整段删除
         _s = re.sub(r"\[[^\]]*(?:·自动生成|说明书)[^\]]*\][^；。]*[；。]?", "", _s)
+        # ★493.295 刀1：并入原 _sanitize_internal_content 的全部独有规则（唯一真源化）。
+        #   顺序照原函数：前缀 → 知识/代码字段 → DIALOG 门控扩展 → 哲学/设计文档 → 器官方括号/编号标题。
+        if _s.startswith(("我了解到，", "我了解到:")):
+            _s = _s[len("我了解到，"):].strip()
+            self._log(LogLevel.DEBUG,
+                     f"内部内容过滤: 删除'我了解到'前缀，剩余长度={len(_s)}")
+        _s = re.sub(r"关联知识：\[.*?\].*?(?=[。！？]|$)", "", _s)
+        _s = re.sub(r"\[核心智慧\].*?(?=[。！？]|$)", "", _s)
+        _s = re.sub(r"\[CODE_STYLE\].*?(?=[。！？]|$)", "", _s)
+        _s = re.sub(r"功能: \(待大模型分析\).*?(?=[。！？]|$)", "", _s)
+        _s = re.sub(r"代码片段:.*?(?=[。！？]|$)", "", _s)
+        _s = re.sub(r"内部调用:.*?(?=[。！？]|$)", "", _s)
+        try:
+            import config as _c295dlg
+            _m295_dlg = str(getattr(_c295dlg, "DIALOG_SANITIZE_LEVEL", "literal"))
+        except Exception as _e295dlg:
+            silent_exc(_e295dlg, where="PulseInnerWorld._sanitize_answer 295刀1 DIALOG_SANITIZE_LEVEL",
+                       level="debug")
+            _m295_dlg = "literal"
+        if _m295_dlg == "literal":
+            _s = re.sub(r"(?:入口方法[:：]|叶子方法[:：]|内部调用|已理解).*?(?=[。！？]|$)", "", _s)
+            _s = re.sub(r"种子\d*\(.*?(?=[。！？]|$)", "", _s)
+            _s = re.sub(r"\[深度搜索·.*?(?=[。！？]|$)", "", _s)
+            _s = re.sub(r"\[归纳升华\].*?(?=[。！？]|$)", "", _s)
+            _s = re.sub(r"\[BLUEPRINT_CONSTITUTION\].*?(?=[。！？]|$)", "", _s)
+            _s = re.sub(r"深层原理：.*?(?=[。！？]|$)", "", _s)
+            _s = re.sub(r"由\d+条(?:相关知识归纳|认知融合而成).*?(?=[。！？]|$)", "", _s)
+            _s = re.sub(r"（由\d+条相关知识归纳）", "", _s)
+            _s = re.sub(r"这是我第一次醒来.*?(?=[。！？]|$)", "", _s)
+            _s = re.sub(r"[。！？]\s*[，、]", "。", _s)
+        _s = re.sub(r"参数:.*?(?=[。！？]|$)", "", _s)
+        _s = re.sub(r"我刚刚经历了一次重启——.*?(?=[。！？]|$)", "", _s)
+        _s = re.sub(r"我的内心在说——.*?(?=[。！？]|$)", "", _s)
+        _s = re.sub(r"但我知道，刚才的我曾经感受过.*?(?=[。！？]|$)", "", _s)
+        _s = re.sub(r"我了解到，", "", _s)
+        _s = re.sub(r"我对自己也有了更深的认识——.*?(?=[。！？]|$)", "", _s)
+        _s = re.sub(r"从我的自我认知中，我了解到：.*?(?=[。！？]|$)", "", _s)
+        _s = re.sub(r"\[设计文档·.*?\].*?(?=[。！？]|$)", "", _s)
+        _s = re.sub(r"### .*?(?=[。！？\n]|$)", "", _s)
+        _s = re.sub(
+            r"\[(?:器官|大脑|小脑|肺|胃|心|心脏|肝|肾|脾|胆|眼睛|耳朵|皮肤|胸腺|"
+            r"双腿|双脚|骨架|免疫系统)\].*?(?=[。！？]|$)", "", _s)
+        _s = re.sub(r"\[[一二三四五六七八九十百\d]{1,4}[、.．][^\]\n]{0,60}\]", "", _s)
         # 3) 占位符：owner/self 替换，未知 TTP/尖括号删除（禁止原样输出）
         try:
             import config as _c268
@@ -3098,6 +3153,8 @@ class PulseInnerWorld(
                 _end = _s.find("。", _pos)
                 _end = _end + 1 if _end >= 0 else len(_s)
                 _s = _s[:_start] + _s[_end:]
+        # ★493.295 刀1：原 internal 的「直接知识：」只剥前缀（不整删）
+        _s = re.sub(r"直接知识：", "", _s)
         # 收尾清理
         _s = re.sub(r"[ \t]+", " ", _s)
         _s = re.sub(r"([。！？；，])\1+", r"\1", _s)
@@ -15473,136 +15530,23 @@ class PulseInnerWorld(
         return self._active_search_correlation.pop(search_topic, "")
 
     def _sanitize_internal_content(self, answer: str, question: str = "") -> str:
-        """★P0修复：清理answer中的内部处理内容，防止泄露到对话输出。
-        过滤规则：
-        1. 知识节点原文："关联知识：[...]"、"[核心智慧]..."
-        2. 代码学习内容："[CODE_STYLE]"、"功能: (待大模型分析)"、"代码片段:"、"内部调用:"
-        3. 哲学思考："我刚刚经历了一次重启——"、"我的内心在说——"
-        4. 内部思考前缀："我了解到，"、"我对自己也有了更深的认识——"
-        5. 设计文档标记："[设计文档·"、"### "开头的markdown标题
+        """493.295 刀1：薄包装——统一走唯一真源 `_sanitize_answer`。
+
+        原函数的多套正则已并入 `_sanitize_answer` 的规则序列（唯一真源）；
+        保留原签名与「空值返回 ""」语义，调用方（pulse_inner_world_emotion_aug.py:38/75）
+        无需改签名。`question` 参数保留但未使用。
         """
         if not answer or not isinstance(answer, str):
-            return answer or ""
-        import re as _re_s
-        _original = answer
-        # ★S6辅助标记：本轮是否只做了「我了解到」前缀删除（未发生任何正则清洗）
-        _stripped_prefix = False
-        _before_regex = None
-        # ★v26.0修复：以"我了解到，"开头的回答不一定是内部内容，可能是真正的回答
-        # 只删除前缀，保留后面的内容（之前直接清空导致1+1等简单问题答案被误删）
-        if answer.startswith(("我了解到，", "我了解到:")):
-            _prefix_len = len("我了解到，") if answer.startswith("我了解到，") else len("我了解到:")
-            answer = answer[_prefix_len:].strip()
-            _stripped_prefix = True
-            self._log(LogLevel.DEBUG,
-                     f"内部内容过滤: 删除'我了解到'前缀，剩余长度={len(answer)}")
-        # ★第159批 上B 刀B③：出口占位符净化（L-C 输出兜底）。
-        #   仅对**含方括号占位符字面量**生效（★红线：不按长度/前缀判定，
-        #   防误伤真回答——PollutionTagger 的 len>200 and startswith 组合即因此误伤）；
-        #   剥离后无实质内容 → 降级「未命中相关知识」引导语 + DEBUG 留痕，★不伪造内容。
-        try:
-            from nucleus.knowledge.PlaceholderSanitizer import sanitize_placeholder_text
-            answer = sanitize_placeholder_text(
-                answer, log=lambda _m: self._log(LogLevel.DEBUG, _m))
-        except Exception as _ph_e:
-            silent_exc(_ph_e, where="PulseInnerWorld::_sanitize_internal_content 占位符净化", level="debug")
-        # ★S6：记录进入正则清洗前的长度（272b: 移到 [internal] 剥标之后，
-        #   只统计“内部正则”删了多少，不把纯字段名剥除算作短答案硬清空）
-        # ★第160批 上A 刀4（票2·4.5 灰度开关 DIALOG_SANITIZE_LEVEL）
-        #   literal(默认)=启用扩展字面量清洗（[internal] 整条丢弃 +
-        #   关联知识整段剥离 + 标点归一）；structured=关闭扩展清洗
-        #   （仅保留 [internal] 标记整条丢弃，应急回滚，旧节点未打标
-        #   内部前缀可能重新裸露）。
-        import config as _cfg_dlg4
-        _dialog_level = str(getattr(_cfg_dlg4, "DIALOG_SANITIZE_LEVEL", "literal"))
-        # 1. 清理知识节点原文（从"关联知识："到下一个句号或结尾）
-        answer = _re_s.sub(r'关联知识：\[.*?\].*?(?=[。！？]|$)', '', answer)
-        answer = _re_s.sub(r'\[核心智慧\].*?(?=[。！？]|$)', '', answer)
-        # 2. 清理代码学习内容
-        answer = _re_s.sub(r'\[CODE_STYLE\].*?(?=[。！？]|$)', '', answer)
-        answer = _re_s.sub(r'功能: \(待大模型分析\).*?(?=[。！？]|$)', '', answer)
-        answer = _re_s.sub(r'代码片段:.*?(?=[。！？]|$)', '', answer)
-        answer = _re_s.sub(r'内部调用:.*?(?=[。！？]|$)', '', answer)
-        # ★第160批 上A 刀4（票2·4.1 治本 + 4.2 兜底）：内部片段整条丢弃。
-        # [internal] 标记片段（融合/归纳/代码自学习产物）整条丢弃到行尾
-        # （覆盖多句内部值，置顶剥离保证不裸露）。
-        answer = self._m273_strip_internal_marker(answer)
-        _before_regex = answer
-        if _dialog_level == "literal":
-            # 兼容历史未打标内部前缀：整段剥离到句末（沿安全边界，不按长度判定）
-            answer = _re_s.sub(
-                r'(?:入口方法[:：]|叶子方法[:：]|内部调用|已理解)'
-                r'.*?(?=[。！？]|$)', '', answer)
-            # ★第160批 下上 刀7（T-内在世界输出净化-1）：扩展内部字段前缀/组装痕迹/碎片剥离
-            #   覆盖活体重验题3/6/10 实测裸字段（与 chat_service 出口同一清洗器，受 DIALOG_SANITIZE_LEVEL 门控）
-            answer = _re_s.sub(r'种子\d*\(.*?(?=[。！？]|$)', '', answer)  # 种子N(
-            answer = _re_s.sub(r'\[深度搜索·.*?(?=[。！？]|$)', '', answer)  # [深度搜索·
-            answer = _re_s.sub(r'\[归纳升华\].*?(?=[。！？]|$)', '', answer)  # [归纳升华]
-            answer = _re_s.sub(r'\[BLUEPRINT_CONSTITUTION\].*?(?=[。！？]|$)', '', answer)  # [BLUEPRINT_CONSTITUTION]
-            answer = _re_s.sub(r'深层原理：.*?(?=[。！？]|$)', '', answer)  # 深层原理：
-            # 493.273 C：直接知识前缀在短答案判定后再剥（避免把 7 字真答硬清空）
-            answer = _re_s.sub(r'由\d+条(?:相关知识归纳|认知融合而成).*?(?=[。！？]|$)', '', answer)  # 组装痕迹
-            answer = _re_s.sub(r'（由\d+条相关知识归纳）', '', answer)  # 组装痕迹（括号内）
-            answer = _re_s.sub(r'这是我第一次醒来.*?(?=[。！？]|$)', '', answer)  # 碎片
-            # ★4.4 标点归一：修"规律。，值得"（句末标点后紧跟，、→。）
-            answer = _re_s.sub(r'[。！？]\s*[，、]', '。', answer)
-        answer = _re_s.sub(r'参数:.*?(?=[。！？]|$)', '', answer)
-        # 3. 清理哲学思考
-        answer = _re_s.sub(r'我刚刚经历了一次重启——.*?(?=[。！？]|$)', '', answer)
-        answer = _re_s.sub(r'我的内心在说——.*?(?=[。！？]|$)', '', answer)
-        answer = _re_s.sub(r'但我知道，刚才的我曾经感受过.*?(?=[。！？]|$)', '', answer)
-        # 4. 清理内部思考前缀
-        answer = _re_s.sub(r'我了解到，', '', answer)
-        answer = _re_s.sub(r'我对自己也有了更深的认识——.*?(?=[。！？]|$)', '', answer)
-        answer = _re_s.sub(r'从我的自我认知中，我了解到：.*?(?=[。！？]|$)', '', answer)
-        # 5. 清理设计文档标记
-        answer = _re_s.sub(r'\[设计文档·.*?\].*?(?=[。！？]|$)', '', answer)
-        answer = _re_s.sub(r'### .*?(?=[。！？\n]|$)', '', answer)
-        # 5.1 ★第83批 T-b2：清理器官名方括号标记（[器官]/[大脑]/[肺] ...）。
-        #   实测泄露样本："深层原理：[器官] [器官职责说明书·自动生成] PulseX 是框架内部组件"。
-        #   与"关联知识"同规则：命中即硬删至句末，不放行。
-        answer = _re_s.sub(
-            r'\[(?:器官|大脑|小脑|肺|胃|心|心脏|肝|肾|脾|胆|眼睛|耳朵|皮肤|胸腺|'
-            r'双腿|双脚|骨架|免疫系统)\].*?(?=[。！？]|$)', '', answer)
-        # ★493.277 D2：编号标题方括号（[二十三、…]）整段剥
-        answer = _re_s.sub(
-            r'\[[一二三四五六七八九十百\d]{1,4}[、.．][^\]\n]{0,60}\]', '', answer)
-
-        # ★第83批 T-b1：_regex_removed 必须在「标点归一化 / 首尾 strip」**之前**计算。
-        #   旧位置在 strip 之后，导致 answer.strip(' 。！？，、') 剥掉尾句号造成的长度变化
-        #   被误判为"正则删掉了内部标记词" → 真短答案被硬清空（实测 2026-09-19 19:54:21
-        #   "在吗" 模板命中 "在呢，你说。" 后仍输出兜底话术 "暂时给不出确定的答案"）。
-        #   此处只统计"正则真的删除了内部标记词"，与第82批补强2 的注释意图一致。
-        _regex_removed = (_before_regex is not None
-                          and len(answer) != len(_before_regex))
-
-        # 6. 清理残留的空括号和多余标点
-        answer = _re_s.sub(r'[。！？]{2,}', '。', answer)
-        answer = answer.strip(' 。！？，、')
-        # 如果过滤后内容过短（<10字），说明原答案主要是内部内容，返回兜底回答
-        # ★S6修复：区分「过滤器确实删掉了内部内容」与「答案本来就短」。
-        #   原判据 len(answer)<10 会把短答案（算术/是非/简单事实）误杀——
-        #   它们删完「我了解到，」前缀后本就不足10字，但那是真答案不是内部内容。
-        #   新判据：正则清洗阶段确实删掉了内容 → 原答案主要是内部内容 → 清空（保持原逻辑）；
-        #           只是删了前缀、答案本身就短 → 保留。
-        #   注意：不能用「原答案是否含内部标记词」判定，因为「我了解到，」既是
-        #   要删的前缀（16147行）又是标记词，同一标记用两次会导致短答案仍被清空。
-        # ★第82批 T-d（Dxxx 补强2）：短答案判据收敛。
-        #   旧判据 `_regex_removed or not _stripped_prefix` 会把不以"我了解到，"开头
-        #   的真短答案（问候"你好"/短事实"1+1等于2"/"你是谁"）误清空成兜底话术。
-        #   新判据：仅当"正则真删了内部标记词"才说明原答案混了内部内容 → 硬清空；
-        #   未命中内部标记 → 真短答案一律保留（白名单：问候/短事实/你是谁类）。
-        if len(answer) < 10 and _original:
-            if _regex_removed:
-                self._log(LogLevel.WARNING,
-                         f"内部内容过滤后答案过短({len(answer)}字)，原答案含内部标记词，已硬清空")
-                answer = ""
-            else:
-                self._log(LogLevel.DEBUG,
-                         f"短答案保留({len(answer)}字): {answer[:20]}")
-        # ★493.273 C：只剥「直接知识：」前缀，不再整删
-        answer = _re_s.sub(r'直接知识：', '', answer)
-        return answer
+            return ""
+        _out = self._sanitize_answer(answer)
+        if not isinstance(_out, str):
+            return ""
+        # 保留 internal 的历史「尾部标点裁剪」语义（该差异并入真源会破坏
+        # _sanitize_answer 的句末保留契约）。只在**原输入本身以句末标点结尾**时裁剪，
+        # 避免把兜底话术的句号也削掉、造成两函数输出不一致。
+        if answer.rstrip().endswith(("。", "！", "？", "，", "、")):
+            return _out.strip(" 。！？，、")
+        return _out
 
     def _generate_feynman_explanation(self, question: str, answer: str) -> str | None:
         """
