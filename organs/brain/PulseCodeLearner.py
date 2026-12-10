@@ -1158,6 +1158,14 @@ class PulseCodeLearner(BasePulseOrgan):
             self._log(LogLevel.INFO,
                       f"[493.299] 已理解对齐: {progress.get('understood', 0)}"
                       f"/{progress.get('total_methods', 0)}（pending 真值，重排后）")
+            # ★493.303 刀2：回填之后的有效待学真值（thin 阶段 understood 还为 False，
+            #   所以那条日志的"有效待学"只是当时口径；这里是回填后的真实可学数）
+            _m303_valid_now = sum(
+                1 for _p in progress.get("pending", [])
+                if _p.get("has_doc") and not _p.get("understood")
+                and not _p.get("m292_nodoc"))
+            self._log(LogLevel.INFO,
+                      f"[493.303] 有效待学: {_m303_valid_now} 条（回填后真值，has_doc 且未理解且未标 nodoc）")
 
             if not pending:
                 return
