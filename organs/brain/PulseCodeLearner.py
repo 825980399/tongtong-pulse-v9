@@ -1209,6 +1209,7 @@ class PulseCodeLearner(BasePulseOrgan):
             #   （默认 180s，支持 RUNTIME_PARAMS.code_learn_batch_timeout 热加载）。
             _timeout = getattr(self, '_batch_timeout_seconds', 180)
             _batch_deadline = _batch_t0 + _timeout
+            _m302_nofetch = 0
             for _idx, current in enumerate(_batch):  # type: ignore[possibly-unbound]
                 # v25.1: 批次超时检查
                 if time.time() > _batch_deadline:
@@ -1235,8 +1236,11 @@ class PulseCodeLearner(BasePulseOrgan):
                     continue
 
                 if not method_detail:
-                    current["understood"] = True
-                    progress["understood"] += 1
+                    # ★493.302 刀2：取不到方法体 = 没学到，不许算「已理解」。
+                    #   只打 m292_nodoc 标记（不删条目、不动 total，分母口径与 301 一致），
+                    #   mtime 变化时既有 pop 会救回。
+                    current["m292_nodoc"] = True
+                    _m302_nofetch += 1
                     continue
 
                 # 构建深度知识内容（先用原始数据初始化）
@@ -1502,7 +1506,8 @@ class PulseCodeLearner(BasePulseOrgan):
             _batch_elapsed = (time.time() - _batch_t0) * 1000
             _batch_new = progress["understood"] - _understood_before
             self._log(LogLevel.INFO,
-                     f"代码学习批次完成: 新增理解={_batch_new}个, 耗时={_batch_elapsed:.0f}ms"
+                     f"代码学习批次完成: 新增理解={_batch_new}个, "
+                     f"取不到跳过={_m302_nofetch}个, 耗时={_batch_elapsed:.0f}ms"
                      + (f" [超时跳过{len(_batch)-_idx-1}个]" if time.time() > _batch_deadline else ""))  # type: ignore[possibly-unbound]
 
             # ★288批 刀6：ephemeral 占位条目「不懂存量」每日一条 INFO（量化不懂的方法数，解286刀8源头）
