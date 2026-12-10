@@ -1153,6 +1153,10 @@ class PulseNodePool(SilentLogMixin):
         if _m70_pending_recall is not None and getattr(_m70_pending_recall, "_m70_blanked", False):
             try:
                 self._m70_materialize_lazy_node(_m70_pending_recall)
+                # ★493.298 刀4：召回成功后才清该节点自己身上指向 doomed 的边
+                #   （只清 1 个节点，低频路径；清完由刀2 的 edges_dirty 保证进增量盘）
+                if not getattr(_m70_pending_recall, "_m70_blanked", True):
+                    self._m293_purge_inbound_edges([_m70_pending_recall])
             except Exception as _e:
                 self._log(LogLevel.ERROR,
                           f"[第81批补 T1] get() 冷召回回填失败 node_id="
