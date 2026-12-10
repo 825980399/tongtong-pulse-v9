@@ -1112,12 +1112,11 @@ class PulseCodeLearner(BasePulseOrgan):
                     self._log(LogLevel.INFO,
                              f"代码理解初始化: 共{progress['total_methods']}个方法待理解"
                              + (f"（已理解{progress['understood']}个）" if progress.get('understood') else ""))
+            # ★493.300 刀3：器官覆盖补差——organs/ 的 66 器官若不在 pending，按方法追加（幂等）
+            self._m300_ensure_organ_coverage(progress, code_summary)
             # ★493.299 刀1：pending 非空（恢复来的或重建来的都一样）都按库对齐一次
             #   297 把回填写在重建块里 ⇒ 生产走"快照恢复"分支时永远不执行（实测已理解=0）
             _bk299 = self._m297_backfill_pending_understood(progress)
-            self._log(LogLevel.INFO,
-                      f"[493.299] 已理解对齐: {progress.get('understood', 0)}"
-                      f"/{progress.get('total_methods', 0)}（pending 真值，恢复/重建同源）")
             # 取出待理解的方法
             pending = [p for p in progress.get("pending", [])
                        if not p.get("understood", False) and not p.get("m292_nodoc", False)]
@@ -1149,6 +1148,12 @@ class PulseCodeLearner(BasePulseOrgan):
                 self._log(LogLevel.INFO,
                          f"代码变化检测: {_reactivated_count}个已学习方法因源文件变化重新加入学习队列")
             # ===== v20.0新增结束 =====
+            # ★493.300 刀2：重排之后重算并打对齐日志（299 的对齐在重排前，910 vs 落盘 696）
+            progress["understood"] = sum(
+                1 for _p in progress.get("pending", []) if _p.get("understood"))
+            self._log(LogLevel.INFO,
+                      f"[493.299] 已理解对齐: {progress.get('understood', 0)}"
+                      f"/{progress.get('total_methods', 0)}（pending 真值，重排后）")
 
             if not pending:
                 return
@@ -4454,6 +4459,85 @@ class PulseCodeLearner(BasePulseOrgan):
         self._log(LogLevel.DEBUG, f"调用链联想节点: {organ_name}.{method_short}")
 
     # ========== 统计信息 ==========
+
+    def _m300_ensure_organ_coverage(self, progress, code_summary) -> dict:
+        """493.300 刀3：器官覆盖补差——organs/ 的器官若不在 pending，按方法追加（幂等）。
+
+        病根：历史某次运行时 organs 目录不可见 ⇒ 重建块第一段空转，队列里只有
+        nucleus/base/functions/tools 的模块名，66 个生物器官一个都没进过队列。
+
+        实现选择：`inspector._scan_all_organs()` 取**一次**全量结构（命中 inspector 自带扫描缓存时
+        不重扫），逐器官用其 `methods` 全量列表；拿不到时退回 `get_organ_code_structure(organ)`。
+        **不重建队列**（不清空 pending），只补 append + 同批递增 total_methods。
+        """
+        _t0 = time.time()
+        _added = 0
+        _covered = 0
+        _organs = list((code_summary or {}).keys())
+        try:
+            _pending = progress.get("pending")
+            if _pending is None:
+                _pending = []
+                progress["pending"] = _pending
+            _have = {str(_p.get("organ", "")) for _p in _pending}
+            _pairs = {(str(_p.get("organ", "")), str(_p.get("method", ""))) for _p in _pending}
+            if not _organs:
+                return {"added": 0, "covered": 0, "elapsed_ms": 0.0}
+            _insp = self._get_inspector()
+            _full = None
+            try:
+                _full = _insp._scan_all_organs()
+            except Exception as _e_scan:
+                silent_exc(_e_scan, where="PulseCodeLearner._m300_ensure_organ_coverage[scan]",
+                           level="debug")
+                _full = None
+            _before_total = int(progress.get("total_methods", 0) or 0)
+            for _o in _organs:
+                _info = (_full or {}).get(_o)
+                if not isinstance(_info, dict):
+                    try:
+                        _info = _insp.get_organ_code_structure(_o)
+                    except Exception as _e_one:
+                        silent_exc(_e_one, where="PulseCodeLearner._m300_ensure_organ_coverage[organ]",
+                                   level="debug")
+                        _info = None
+                if not isinstance(_info, dict) or _info.get("error"):
+                    continue
+                _fp = str(_info.get("file_path", "") or "")
+                _mt = 0.0
+                try:
+                    if _fp and os.path.exists(_fp):
+                        _mt = os.path.getmtime(_fp)
+                except OSError as _e_mt:
+                    silent_exc(_e_mt, where="PulseCodeLearner._m300_ensure_organ_coverage[mtime]",
+                               level="debug")
+                for _m in (_info.get("methods") or []):
+                    _mn = str((_m or {}).get("name", "") or "")
+                    if not _mn or (_o, _mn) in _pairs:
+                        continue
+                    _pending.append({
+                        "organ": _o, "method": _mn,
+                        "has_doc": bool((_m or {}).get("doc", "")),
+                        "understood": False, "file_path": _fp, "file_mtime": _mt,
+                    })
+                    _pairs.add((_o, _mn))
+                    _added += 1
+                _have.add(_o)
+            _after_total = _before_total + _added
+            progress["total_methods"] = _after_total
+            _covered = len(set(_organs) & _have)
+            _elapsed = (time.time() - _t0) * 1000.0
+            self._log(LogLevel.INFO,
+                      f"[493.300] 器官覆盖: {_covered}/{len(_organs)}"
+                      f"（pending 器官 {len(_have)} 个，补入 {_added} 条，"
+                      f"total {_before_total}→{_after_total}，pending 实长 {len(_pending)}，"
+                      f"耗时 {_elapsed:.0f}ms）")
+            return {"added": _added, "covered": _covered, "elapsed_ms": _elapsed,
+                    "total_before": _before_total, "total_after": _after_total,
+                    "pending_len": len(_pending)}
+        except Exception as _e:
+            silent_exc(_e, where="PulseCodeLearner._m300_ensure_organ_coverage", level="debug")
+            return {"added": _added, "covered": _covered, "elapsed_ms": (time.time() - _t0) * 1000.0}
 
     def _m297_backfill_pending_understood(self, progress) -> int:
         """493.297 刀1：pending 重建后按库回填 understood（只读库，不写节点）。
