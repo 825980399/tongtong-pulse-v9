@@ -1376,6 +1376,9 @@ class PulseInnerWorld(
             for _lv, _lim in (("L3", 5000), ("L2", 20000), ("L1", 5000)):
                 for _n in (self.node_pool.query(evol_level=_lv, limit=_lim)
                            if self.node_pool else []):
+                    # ★493.292 刀B：占位/代码型节点不参与概念取词（其 keywords 是"自我理解/功能/参数"等元字段）
+                    if not self._is_answerable_value(str(getattr(_n, "value", "") or "")):
+                        continue
                     for _k in (getattr(_n, "keywords", None) or []):
                         _k = str(_k)
                         if (_k in ctx.question and self._is_clean_concept(_k)
@@ -2386,6 +2389,9 @@ class PulseInnerWorld(
                         _hints = []
                         for _h in _hint_results[:3]:
                             _val = _h.get("value", "") or _h.get("content", "")
+                            # ★493.292 刀B：占位/代码型 value 不进大模型上下文
+                            if not self._is_answerable_value(str(_val)):
+                                continue
                             if _val and len(_val) > 10:
                                 _hints.append(_val[:200])
                         if _hints:
@@ -3143,6 +3149,9 @@ class PulseInnerWorld(
             if not self.node_pool:
                 break
             for _n in self.node_pool.query(evol_level=_lv, limit=_lim):
+                # ★493.292 刀B：占位/代码型节点不算「已有知识」（缺口判重只看可答 value）
+                if not self._is_answerable_value(str(getattr(_n, "value", "") or "")):
+                    continue
                 if str(getattr(_n, "space_path", "") or "").startswith(path):
                     _out.append(_n)
         return _out

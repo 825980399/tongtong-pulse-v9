@@ -18,6 +18,19 @@ from typing import Any
 
 from nucleus._silent_except import silent_exc
 
+
+def _m292_is_answerable_value(value: Any) -> bool:
+    """493.292 刀B：复用 PulseInnerWorld 的取回判据（单一事实源，不复制判据表）。
+
+    导入失败时返回 True（保持旧行为，绝不因闸本身出错而吞掉检索结果）。
+    """
+    try:
+        from organs.brain.PulseInnerWorld import PulseInnerWorld as _m292_piw
+        return _m292_piw._is_answerable_value(str(value or ""))
+    except Exception as _e:
+        silent_exc(_e, where="organs.brain.PulseKnowledgeRetriever::_m292_is_answerable_value", level="debug")
+        return True
+
 # 器官中文名 → 类名映射
 ORGAN_ALIAS_MAP = {
     "心脏": "PulseHeart", "心跳": "PulseHeart",
@@ -200,6 +213,9 @@ class PulseKnowledgeRetriever:
                 space_path_prefix=f"/自我/架构/器官/{organ_name}",
                 limit=10,
             )
+            # ★493.292 刀B：占位/代码型 value 的说明书节点不得作为答案
+            organ_handbook_nodes = [n for n in (organ_handbook_nodes or [])
+                                    if _m292_is_answerable_value(getattr(n, "value", ""))]
 
             if organ_handbook_nodes:
                 best_val = self._find_best_handbook(organ_handbook_nodes)
@@ -213,6 +229,9 @@ class PulseKnowledgeRetriever:
                 space_path_prefix=f"/自我理解/代码/{organ_name}",
                 limit=10,
             )
+            # ★493.292 刀B：代码节点摘要也必须过闸，否则会把占位串当器官说明
+            code_nodes = [n for n in (code_nodes or [])
+                          if _m292_is_answerable_value(getattr(n, "value", ""))]
             if code_nodes:
                 code_val = str(code_nodes[0].value) if code_nodes[0].value else ""
                 code_val_clean = self.clean_node_value(code_val)
@@ -291,7 +310,9 @@ class PulseKnowledgeRetriever:
         l3_self = self.node_pool.query(evol_level="L3", space_path_prefix="/自我", limit=20)
         l2_self = self.node_pool.query(evol_level="L2", space_path_prefix="/自我", limit=30)
         l1_self = self.node_pool.query(evol_level="L1", space_path_prefix="/自我/状态", limit=10)
-        all_self_nodes = l3_self + l2_self + l1_self
+        # ★493.292 刀B：取回即过闸——占位/代码型 value 不进自我知识答案
+        all_self_nodes = [n for n in (l3_self + l2_self + l1_self)
+                          if _m292_is_answerable_value(getattr(n, "value", ""))]
 
         if not all_self_nodes:
             return None
@@ -378,10 +399,15 @@ class PulseKnowledgeRetriever:
         l2_nodes = self.node_pool.query(
             evol_level="L2", space_path_prefix=best_path, limit=5,
         )
+        # ★493.292 刀B：占位/代码型 value 不得作为路径模糊匹配答案
+        l2_nodes = [n for n in (l2_nodes or [])
+                    if _m292_is_answerable_value(getattr(n, "value", ""))]
         if not l2_nodes:
             l3_nodes = self.node_pool.query(
                 evol_level="L3", space_path_prefix=best_path, limit=3,
             )
+            l3_nodes = [n for n in (l3_nodes or [])
+                        if _m292_is_answerable_value(getattr(n, "value", ""))]
             if l3_nodes:
                 node = l3_nodes[0]
                 value = node.value if isinstance(node.value, str) else str(node.value)

@@ -1113,12 +1113,14 @@ class PulseCodeLearner(BasePulseOrgan):
                              f"代码理解初始化: 共{progress['total_methods']}个方法待理解"
                              + (f"（已理解{_effective_understood}个）" if _effective_understood > 0 else ""))
             # 取出待理解的方法
-            pending = [p for p in progress.get("pending", []) if not p.get("understood", False)]
+            pending = [p for p in progress.get("pending", [])
+                       if not p.get("understood", False) and not p.get("m292_nodoc", False)]
 
             # ===== v20.0新增：代码变化检测——已完成学习的方法如果源文件被修改，重新加入学习队列 =====
             _reactivated_count = 0
             for _p in progress.get("pending", []):
-                if _p.get("understood", False) and _p.get("file_path"):
+                if ((_p.get("understood", False) or _p.get("m292_nodoc", False))
+                        and _p.get("file_path")):
                     _current_mtime = 0.0
                     try:
                         if os.path.exists(_p["file_path"]):
@@ -1126,13 +1128,18 @@ class PulseCodeLearner(BasePulseOrgan):
                     except Exception as e:
                         self._log(LogLevel.ERROR, f'异常: {e}')
                     if _current_mtime > 0 and _current_mtime != _p.get("file_mtime", 0):
+                        _was_understood = _p.get("understood", False)
                         _p["understood"] = False
+                        # ★493.292 刀A：无 docstring 被跳过的条目，源文件变化后重新排队（可能已补 docstring）
+                        _p.pop("m292_nodoc", None)
                         _p["file_mtime"] = _current_mtime
-                        _reactivated_count += 1
+                        if _was_understood:
+                            _reactivated_count += 1
             if _reactivated_count > 0:
                 progress["understood"] = max(0, progress["understood"] - _reactivated_count)
                 # 重新计算pending
-                pending = [p for p in progress.get("pending", []) if not p.get("understood", False)]
+                pending = [p for p in progress.get("pending", [])
+                           if not p.get("understood", False) and not p.get("m292_nodoc", False)]
                 self._log(LogLevel.INFO,
                          f"代码变化检测: {_reactivated_count}个已学习方法因源文件变化重新加入学习队列")
             # ===== v20.0新增结束 =====
@@ -1295,6 +1302,21 @@ class PulseCodeLearner(BasePulseOrgan):
                         f"代码片段: {_preview}..."
                         f"内部调用: {', '.join(_called_methods[:5]) if _called_methods else '无'}。"
                     )
+                    # ★493.292 刀A：无 docstring 不建节点——占位串只保留构造，不入库、不发脉冲、不写调用图之外任何结构
+                    self._m292_skip_nodoc = getattr(self, "_m292_skip_nodoc", 0) + 1
+                    _m292_samples = getattr(self, "_m292_skip_samples", None)
+                    if _m292_samples is None:
+                        _m292_samples = []
+                        self._m292_skip_samples = _m292_samples
+                    if len(_m292_samples) < 3:
+                        _m292_samples.append(f"{organ_name}.{method_name}")
+                    if self._m292_skip_nodoc == 1 or self._m292_skip_nodoc % 100 == 0:
+                        self._log(LogLevel.INFO,
+                                 f"[493.292] 无docstring跳过建节点: 累计={self._m292_skip_nodoc} "
+                                 f"样例={', '.join(_m292_samples)}")
+                    # 标记已跳过并移出待处理队列（不冒充 understood，进度统计保持真实）
+                    current["m292_nodoc"] = True
+                    continue
 
                 # 【v16.0修复】创建知识节点前去重：检查是否已存在相同方法的知识节点
                 _already_understood = False

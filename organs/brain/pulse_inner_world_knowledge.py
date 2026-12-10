@@ -563,6 +563,9 @@ class PulseInnerWorldKnowledgeMixin:
                         _all_l3 = self.node_pool.query(evol_level="L3", limit=10)
                         _candidates = _all_l3 + _all_l2
                         for _c in _candidates:
+                            # ★493.292 刀B：补充片段过闸，占位/代码型 value 不拼进答案
+                            if not self._is_answerable_value(str(getattr(_c, "value", "") or "")):
+                                continue
                             _c_node_id = _c.node_id if hasattr(_c, 'node_id') else ""
                             _best_node_id = best_node.get("node_id", "")
                             if _c_node_id == _best_node_id:
@@ -716,6 +719,9 @@ class PulseInnerWorldKnowledgeMixin:
         # 第四层：L1兜底检索——L2/L3都未命中时，从最近的L1节点中寻找线索
         if self.node_pool:
             l1_nodes = self.node_pool.query(evol_level="L1", limit=20)
+            # ★493.292 刀B：L1 兜底也过闸，占位/代码型 value 不得作为兜底答案
+            l1_nodes = [n for n in (l1_nodes or [])
+                        if self._is_answerable_value(str(getattr(n, "value", "") or ""))]
             if l1_nodes:
                 question_words = set()
                 for match in re.finditer(r'[\u4e00-\u9fff]{2,4}', question):
@@ -859,6 +865,9 @@ class PulseInnerWorldKnowledgeMixin:
             return None
 
         _l3_nodes = self.node_pool.query(evol_level="L3", limit=30)
+        # ★493.292 刀B：智慧指导取回即过闸
+        _l3_nodes = [n for n in (_l3_nodes or [])
+                     if self._is_answerable_value(str(getattr(n, "value", "") or ""))]
         if not _l3_nodes:
             return None
 

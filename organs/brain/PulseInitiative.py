@@ -28,6 +28,19 @@ from nucleus._silent_except import silent_exc
 from nucleus.const import ChatEvent, Event, HeartEvent, LogLevel, MouthEvent, PersonaEvent
 
 
+def _m292_is_answerable_value(value: Any) -> bool:
+    """493.292 刀B：复用 PulseInnerWorld 的取回判据（单一事实源，不复制判据表）。
+
+    导入失败时返回 True（保持旧行为，绝不因闸本身出错而吞掉分享）。
+    """
+    try:
+        from organs.brain.PulseInnerWorld import PulseInnerWorld as _m292_piw
+        return _m292_piw._is_answerable_value(str(value or ""))
+    except Exception as _e:
+        silent_exc(_e, where="organs.brain.PulseInitiative::_m292_is_answerable_value", level="debug")
+        return True
+
+
 class PulseInitiative(BasePulseOrgan):
     """
     主动交互器官 —— 让曈曈从被动应答走向主动关怀（v9.5 分层脉冲版）
@@ -474,6 +487,9 @@ class PulseInitiative(BasePulseOrgan):
                 # 搜索路径中包含"创新"或触发原因为"灵感"的L1节点
                 l1_nodes = self.node_pool.query(evol_level="L1", limit=50)
                 for node in l1_nodes:
+                    # ★493.292 刀B：占位/代码型 value 不得当"灵感"分享给用户
+                    if not _m292_is_answerable_value(getattr(node, "value", "")):
+                        continue
                     trigger = getattr(node, 'trigger_reason', '')
                     value = str(node.value)[:80] if node.value else ''
                     if 'inspiration' in trigger or 'innovation' in trigger or '灵感涌现' in value or '原创洞察' in value:
@@ -500,6 +516,9 @@ class PulseInitiative(BasePulseOrgan):
                     return random.choice(templates)
             # 从节点池中随机获取L2认知节点
             l2_nodes = self.node_pool.query(evol_level="L2", limit=30)
+            # ★493.292 刀B：占位节点的 keywords（自我理解/功能/参数）会变成"核心概念"，先过闸
+            l2_nodes = [n for n in (l2_nodes or [])
+                        if _m292_is_answerable_value(getattr(n, "value", ""))]
             if not l2_nodes:
                 return None
 

@@ -2723,6 +2723,44 @@ class PulseLiver(BasePulseOrgan):
         _total_core = len(l2_nodes)
         _MAX_ASSOCIATIONS = min(400, max(100, _total_core // 8))
 
+        # ★493.292 刀C：写边前确认目标存在（只在 Liver 侧收口，不动 add_semantic_relation 语义）
+        #   valid = 本轮核心节点 ∪ 节点池已加载节点（含已逐出）；tomb = 墓碑键集合
+        _m292_valid_ids = {n.node_id for n in l2_nodes if getattr(n, "node_id", None)}
+        try:
+            if self.node_pool:
+                _m292_valid_ids |= {
+                    n.node_id for n in self.node_pool.get_all_including_evicted()
+                    if getattr(n, "node_id", None)
+                }
+        except Exception as _m292_e:
+            silent_exc(_m292_e,
+                       where="organs.body.PulseLiver::_build_knowledge_association_graph valid_ids",
+                       level="debug")
+        _m292_tomb = set()
+        try:
+            if self.node_pool and hasattr(self.node_pool, "_m208_load_tombstone"):
+                _m292_tomb = {str(_x) for _x in (self.node_pool._m208_load_tombstone() or ())}
+        except Exception as _m292_e2:
+            silent_exc(_m292_e2,
+                       where="organs.body.PulseLiver::_build_knowledge_association_graph tomb",
+                       level="debug")
+        _m292_edge_skip = 0
+        _m292_edge_skip_missing = 0
+        _m292_edge_skip_tomb = 0
+
+        def _m292_edge_ok(_tgt) -> bool:
+            """写边前自校验：目标必须存在且不是墓碑（不存在/墓碑都跳过并分类计数）。"""
+            nonlocal _m292_edge_skip, _m292_edge_skip_missing, _m292_edge_skip_tomb
+            _t = str(_tgt) if _tgt else ""
+            if _t and _t in _m292_valid_ids and _t not in _m292_tomb:
+                return True
+            _m292_edge_skip += 1
+            if _t and _t in _m292_tomb:
+                _m292_edge_skip_tomb += 1
+            else:
+                _m292_edge_skip_missing += 1
+            return False
+
         # ★v25.0新增：通用词过滤——防止高频通用词造成虚假关联
         _generic_keywords = {
             "基础", "核心", "系统", "框架", "架构", "方法", "功能",
@@ -2787,6 +2825,8 @@ class PulseLiver(BasePulseOrgan):
                     continue
                 _overlap = _kw_a & _kw_b
                 if len(_overlap) >= 3:
+                    if not _m292_edge_ok(_node_b.node_id):
+                        continue
                     if _node_b.node_id not in (_node_a.linked_nodes or []):
                         if not _node_a.linked_nodes:
                             _node_a.linked_nodes = []
@@ -2815,6 +2855,8 @@ class PulseLiver(BasePulseOrgan):
                             continue
                         _shared = _kwa & _kwb
                         if len(_shared) >= 4:
+                            if not _m292_edge_ok(_nb.node_id):
+                                continue
                             if _nb.node_id not in (_na.linked_nodes or []):
                                 if not _na.linked_nodes:
                                     _na.linked_nodes = []
@@ -2849,6 +2891,8 @@ class PulseLiver(BasePulseOrgan):
                         _child_kw = {kw.lower() for kw in (_child.keywords or []) if isinstance(kw, str) and len(kw) >= 2}
                         _overlap = _parent_kw & _child_kw
                         if len(_overlap) >= 2:
+                            if not _m292_edge_ok(_child.node_id):
+                                continue
                             if _child.node_id not in (_parent.linked_nodes or []):
                                 if not _parent.linked_nodes:
                                     _parent.linked_nodes = []
@@ -2892,6 +2936,8 @@ class PulseLiver(BasePulseOrgan):
                 _src_sim = 1.0 if _src_a == _src_b else 0.0
                 _semantic_sim = _kw_overlap * 0.6 + _path_sim * 0.3 + _src_sim * 0.1
                 if _semantic_sim >= 0.65:
+                    if not _m292_edge_ok(_nb.node_id):
+                        continue
                     if _nb.node_id not in (_na.linked_nodes or []):
                         if not _na.linked_nodes:
                             _na.linked_nodes = []
@@ -2966,6 +3012,8 @@ class PulseLiver(BasePulseOrgan):
                     if not _callee_node or _callee_node.node_id == _caller_node.node_id:
                         continue
 
+                    if not _m292_edge_ok(_callee_node.node_id):
+                        continue
                     if _callee_node.node_id not in (_caller_node.linked_nodes or []):
                         if not _caller_node.linked_nodes:
                             _caller_node.linked_nodes = []
@@ -2980,6 +3028,10 @@ class PulseLiver(BasePulseOrgan):
                              f"代码调用关联: 建立{_call_edges_added}条 call_dependency 边")
             except Exception as _e:
                 self._log(LogLevel.DEBUG, f"代码调用关联构建异常: {_e}")
+        # ★493.292 刀C：每轮写边自校验汇总（建=实际新增关联；跳过=目标不存在/墓碑）
+        self._log(LogLevel.INFO,
+                 f"关联图写边自校验: 建={_association_count} 跳过={_m292_edge_skip}"
+                 f"(不存在={_m292_edge_skip_missing}/墓碑={_m292_edge_skip_tomb})")
         if _association_count > 0:
             self._log(LogLevel.INFO,
                      f"知识关联图谱: 建立了{_association_count}条新关联 "
