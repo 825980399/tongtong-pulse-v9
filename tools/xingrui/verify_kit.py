@@ -112,6 +112,85 @@ def cmd_run(script):
     return r.returncode
 
 
+def cmd_branch(pid, keys, expect, limit):
+    """证明「这批改动在生产真的执行了没有」——针对根因二（只验 helper 不验真实分支）。
+
+    输出每个关键词的命中数、首次与末次时间。给了 --expect 且一次都没命中，exit 1。
+    用法：
+      verify_kit.py branch 46088 --keys "493.301,493.300" --expect "新增理解=[1-9]"
+    """
+    if not os.path.isfile(LOG):
+        print("[FAIL] 找不到日志: %s" % LOG)
+        return 2
+    pid_re = re.compile(r"pid=%s(?=\s|$)" % re.escape(str(pid)))
+    ts_re = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})")
+    key_list = [k.strip() for k in keys.split(",") if k.strip()]
+    stat = {k: [] for k in key_list}
+    expect_lines = []
+    exp_re = re.compile(expect) if expect else None
+
+    with open(LOG, "r", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if not pid_re.search(line):
+                continue
+            for k in key_list:
+                if k in line:
+                    m = ts_re.match(line)
+                    stat[k].append((m.group(1) if m else "?", line.rstrip("\n")))
+            if exp_re and exp_re.search(line):
+                expect_lines.append(line.rstrip("\n"))
+
+    print("[branch] pid=%s 关键词=%d 个" % (pid, len(key_list)))
+    miss = []
+    for k in key_list:
+        v = stat[k]
+        if not v:
+            miss.append(k)
+            print("  [MISS] %-22s 0 次 —— 该路径在本进程未执行" % k)
+        else:
+            print("  [HIT ] %-22s %d 次  首=%s  末=%s" % (k, len(v), v[0][0], v[-1][0]))
+            for _ts, ln in v[-limit:]:
+                print("         %s" % ln)
+
+    rc = 0
+    if exp_re:
+        if expect_lines:
+            print("\n  [PASS] --expect 命中 %d 次：" % len(expect_lines))
+            for ln in expect_lines[-limit:]:
+                print("         %s" % ln)
+        else:
+            print("\n  [FAIL] --expect %r 一次都没命中" % expect)
+            rc = 1
+    if miss:
+        print("\n  ⚠ %d 个关键词完全未出现：判 PASS 前必须解释为什么" % len(miss))
+    return rc
+
+
+def cmd_stale(tag):
+    """检查 tmp 副本是否已过期——针对「我拿旧副本当生产」这类错（第 23 条）。
+
+    生产快照在副本之后被改写过，就没有资格用副本去预判生产。
+    """
+    dst = os.path.join(ROOT, "tmp", tag, "snapshot_meta_state.json")
+    if not os.path.isfile(dst):
+        print("[FAIL] 副本不存在: %s（先跑 snapshot --tag %s）" % (dst, tag))
+        return 2
+    if not os.path.isfile(SNAPSHOT):
+        print("[FAIL] 找不到生产快照")
+        return 2
+    src_m = os.path.getmtime(SNAPSHOT)
+    dst_m = os.path.getmtime(dst)
+    fmt = lambda t: time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))
+    print("  生产快照 mtime: %s" % fmt(src_m))
+    print("  我的副本 mtime: %s" % fmt(dst_m))
+    if src_m > dst_m + 1:
+        print("  [STALE] 副本已过期 %.0f 秒 —— 生产在复制之后被改写过" % (src_m - dst_m))
+        print("  => 该副本只能用于逻辑复算，不能用来预判生产会打出什么数")
+        return 1
+    print("  [OK] 副本与生产一致（差值 ≤1s）")
+    return 0
+
+
 def cmd_selfcheck():
     """用已知答案校准尺子：三项都必须 PASS，否则本轮所有统计不可信。"""
     fails = []
@@ -174,6 +253,15 @@ def main():
     s3 = sub.add_parser("run", help="在项目根跑脚本（自动 PYTHONPATH）")
     s3.add_argument("script")
 
+    s4 = sub.add_parser("branch", help="证明改动在生产执行了没有（路径证据）")
+    s4.add_argument("pid")
+    s4.add_argument("--keys", required=True, help="逗号分隔的关键词")
+    s4.add_argument("--expect", default=None, help="期望命中的正则，0 命中则 exit 1")
+    s4.add_argument("--limit", type=int, default=3)
+
+    s5 = sub.add_parser("stale", help="检查 tmp 快照副本是否已过期")
+    s5.add_argument("--tag", required=True)
+
     a = p.parse_args()
     if a.cmd == "selfcheck":
         return cmd_selfcheck()
@@ -183,6 +271,10 @@ def main():
         return cmd_log(a.pid, a.grep, a.limit, a.ignore_case)
     if a.cmd == "run":
         return cmd_run(a.script)
+    if a.cmd == "branch":
+        return cmd_branch(a.pid, a.keys, a.expect, a.limit)
+    if a.cmd == "stale":
+        return cmd_stale(a.tag)
     return 2
 
 
