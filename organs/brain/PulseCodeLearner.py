@@ -4475,10 +4475,12 @@ class PulseCodeLearner(BasePulseOrgan):
                 return 0
             _best = {}
             _order = []
+            _sizes = {}
             for _p in _pending:
                 _key = (str(_p.get("organ", "")), str(_p.get("method", "")))
                 _score = (1 if _p.get("understood") else 0,
                           0 if _p.get("m292_nodoc") else 1)
+                _sizes[_key] = _sizes.get(_key, 0) + 1
                 if _key not in _best:
                     _best[_key] = (_score, _p)
                     _order.append(_key)
@@ -4486,7 +4488,7 @@ class PulseCodeLearner(BasePulseOrgan):
                     _best[_key] = (_score, _p)
             _kept = [_best[_k][1] for _k in _order]
             _removed = len(_pending) - len(_kept)
-            _groups = len(_pending) - len(_order)
+            _groups = sum(1 for _v in _sizes.values() if _v > 1)
             if _removed:
                 progress["pending"] = _kept
                 self._log(LogLevel.INFO,
