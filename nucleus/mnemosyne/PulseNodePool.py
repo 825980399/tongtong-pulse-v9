@@ -1209,6 +1209,12 @@ class PulseNodePool(SilentLogMixin):
                     _hit = True
             if _hit:
                 _src += 1
+                # ★493.298 刀2：边变了 ⇒ 标记脏，增量保存才看得见（不参与任何判定）
+                try:
+                    _n.edges_dirty = True
+                except Exception as _e_dirty:
+                    silent_exc(_e_dirty, where="PulseNodePool._m293_purge_inbound_edges[dirty]",
+                               level="debug")
         if _removed:
             self._m293_edge_purged = getattr(self, "_m293_edge_purged", 0) + _removed
             try:
@@ -1229,6 +1235,7 @@ class PulseNodePool(SilentLogMixin):
         try:
             if not getattr(self, "_m293_doomed_ids", None):
                 return (0, 0)
+            _t_src = time.time()
             _sources = []
             for _pool in (getattr(self, "_hot", {}), getattr(self, "_warm", {}),
                           getattr(self, "_cold", {}), getattr(self, "_instinct", {})):
@@ -1238,6 +1245,10 @@ class PulseNodePool(SilentLogMixin):
                     silent_exc(_e_pool,
                                where="PulseNodePool._m297_purge_doomed_batch[pool]", level="debug")
                     continue
+            _src_ms = (time.time() - _t_src) * 1000.0
+            if _src_ms > 200.0:
+                _module_logger.warning(
+                    "[493.298] _sources 构造耗时 %.1fms（>200ms 阈值，源=%d）", _src_ms, len(_sources))
             if not _sources:
                 return (0, 0)
             _off = int(getattr(self, "_m297_sweep_offset", 0) or 0) % len(_sources)
@@ -1256,6 +1267,141 @@ class PulseNodePool(SilentLogMixin):
         except Exception as _e:
             silent_exc(_e, where="PulseNodePool._m297_purge_doomed_batch", level="debug")
             return (0, 0)
+
+    def _m298_find_orphan_targets(self, limit: int = 0, with_edges: bool = False) -> dict:
+        """493.298 刀1：扫描「悬空边靶」（target 不在库）。只读，不写任何属性。
+
+        - "在库"判定复用 `_m297_node_alive`（六池同一口径，禁止另写一套）；
+        - 源节点优先用 `get_all_including_evicted()`（含冷盘回填），失败退回内存池；
+        - 返回 {target_id: 入边条数}；with_edges=True 时返回 (dict, [明细行])。
+        """
+        _targets = {}
+        _rows = []
+        _nodes = []
+        try:
+            if hasattr(self, "get_all_including_evicted"):
+                _nodes = list(self.get_all_including_evicted() or [])
+            elif hasattr(self, "get_all"):
+                _nodes = list(self.get_all() or [])
+        except Exception as _e_all:
+            silent_exc(_e_all, where="PulseNodePool._m298_find_orphan_targets[all]", level="debug")
+            _nodes = []
+        if not _nodes:
+            for _pool in (getattr(self, "_hot", {}), getattr(self, "_warm", {}),
+                          getattr(self, "_cold", {}), getattr(self, "_instinct", {})):
+                try:
+                    _nodes.extend(list(_pool.values()))
+                except Exception as _e_pool:
+                    silent_exc(_e_pool, where="PulseNodePool._m298_find_orphan_targets[pool]",
+                               level="debug")
+        _scan_ids = {str(getattr(_n, "node_id", "")) for _n in _nodes}
+        for _n in _nodes:
+            _sid = str(getattr(_n, "node_id", ""))
+            for _tg in (getattr(_n, "linked_nodes", None) or []):
+                _t = str(_tg) if _tg is not None else ""
+                if not _t:
+                    continue
+                if _t in _scan_ids or self._m297_node_alive(_t):
+                    continue
+                _targets[_t] = _targets.get(_t, 0) + 1
+                if with_edges:
+                    _rows.append((_sid, "linked_nodes", _t, "", ""))
+            for _it in (getattr(_n, "semantic_relations", None) or []):
+                _t = _it.get("target_node_id") if isinstance(_it, dict) else _it
+                _t = str(_t) if _t is not None else ""
+                if not _t:
+                    continue
+                if _t in _scan_ids or self._m297_node_alive(_t):
+                    continue
+                _targets[_t] = _targets.get(_t, 0) + 1
+                if with_edges:
+                    _rows.append((_sid, "semantic_relations", _t,
+                                  str((_it or {}).get("relation_type", "") if isinstance(_it, dict) else ""),
+                                  str((_it or {}).get("strength", "") if isinstance(_it, dict) else "")))
+                if limit and len(_targets) >= limit:
+                    break
+            if limit and len(_targets) >= limit:
+                break
+        if with_edges:
+            return _targets, _rows
+        return _targets
+
+    def _m298_sweep_orphan_edges(self, dry_run: bool = True, max_targets: int = 200,
+                                 max_nodes: int = 500, max_rounds: int = 120) -> dict:
+        """493.298 刀1：存量悬空边清理。dry_run 与真跑共用同一条扫描路径。
+
+        dry_run=True 只读+打一行日志；False 才 mark doomed 并跑轮转清边。
+        单次上限：靶 ≤200、每轮源 ≤500（超出留待下一轮/下次）。
+        """
+        _t0 = time.time()
+        _dry = bool(dry_run)
+        if _dry:
+            _targets = self._m298_find_orphan_targets()
+            _rows = []
+        else:
+            _targets, _rows = self._m298_find_orphan_targets(with_edges=True)
+        _edges_before = sum((_targets or {}).values())
+        _stat = {"targets": len(_targets or {}), "edges_before": _edges_before,
+                 "edges_after": _edges_before, "rounds": 0, "loop_rounds": 0,
+                 "marked": 0, "cleared": 0, "dry_run": _dry, "elapsed": 0.0,
+                 "cold_source_unscanned": 0}
+        try:
+            _mem = (len(getattr(self, "_hot", {})) + len(getattr(self, "_warm", {}))
+                    + len(getattr(self, "_cold", {})) + len(getattr(self, "_instinct", {})))
+            _idx = getattr(self, "_cold_index", None)
+            if isinstance(_idx, (dict, set)) and len(_idx) > _mem:
+                _stat["cold_source_unscanned"] = len(_idx) - _mem
+        except Exception as _e_cs:
+            silent_exc(_e_cs, where="PulseNodePool._m298_sweep_orphan_edges[cold]", level="debug")
+        if _dry:
+            _module_logger.info(
+                "[493.298] 悬空边 dry-run: 靶=%d 边=%d（未写库）冷盘源未扫=%d 耗时=%.0fms",
+                _stat["targets"], _edges_before, _stat["cold_source_unscanned"],
+                (time.time() - _t0) * 1000.0)
+            _stat["elapsed"] = time.time() - _t0
+            return _stat
+        # 真跑：先导出可回滚清单到 tmp\（不写 data/）
+        try:
+            _out_dir = os.path.join(os.getcwd(), "tmp", "v298")
+            os.makedirs(_out_dir, exist_ok=True)
+            _csv = os.path.join(_out_dir,
+                                "m298_orphan_edges_%s.csv" % time.strftime("%Y%m%d_%H%M%S"))
+            with open(_csv, "w", encoding="utf-8-sig", newline="") as _f:
+                _f.write("source_id,kind,target_id,relation_type,strength\n")
+                for _r in _rows:
+                    _f.write(",".join('"%s"' % str(_x).replace('"', "'") for _x in _r) + "\n")
+            _stat["rollback_csv"] = _csv
+        except Exception as _e_csv:
+            silent_exc(_e_csv, where="PulseNodePool._m298_sweep_orphan_edges[csv]", level="debug")
+            _stat["rollback_csv"] = ""
+        _marked = 0
+        for _tid in list((_targets or {}).keys())[:max_targets]:
+            self._m293_mark_doomed(_tid)
+            _marked += 1
+        _stat["marked"] = _marked
+        _src_n = (len(getattr(self, "_hot", {})) + len(getattr(self, "_warm", {}))
+                  + len(getattr(self, "_cold", {})) + len(getattr(self, "_instinct", {})))
+        _required = max(1, int((_src_n + max_nodes - 1) // max_nodes))
+        _cleared = 0
+        _loop = 0
+        _rounds = 0
+        while _loop < max_rounds:
+            _r = self._m297_purge_doomed_batch(max_nodes=max_nodes)
+            _loop += 1
+            if _r[0]:
+                _cleared += _r[0]
+                _rounds = _loop
+            elif _cleared == 0 or _loop >= _required:
+                break
+        _after = sum((self._m298_find_orphan_targets() or {}).values())
+        _stat.update({"edges_after": _after, "rounds": _rounds,
+                      "loop_rounds": _loop, "cleared": _cleared,
+                      "elapsed": time.time() - _t0})
+        _module_logger.info(
+            "[493.298] 悬空边清理: 靶=%d 标记=%d 边前=%d 边后=%d 剔除=%d 轮=%d/%d 耗时=%.0fms",
+            _stat["targets"], _marked, _edges_before, _after, _cleared,
+            _rounds, _loop, _stat["elapsed"] * 1000.0)
+        return _stat
 
     def remove(self, node_id: str, purge_cold_index: bool = False) -> bool:
         """
