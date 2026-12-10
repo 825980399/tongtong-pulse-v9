@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """★493.236：v231 运行期切换 / 空路径兜底 / checksum 联动 / 授权失效释放。"""
 import hashlib
 import json
