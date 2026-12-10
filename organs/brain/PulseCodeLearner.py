@@ -4553,8 +4553,10 @@ class PulseCodeLearner(BasePulseOrgan):
                         and not _p.get("m292_nodoc"):
                     _p["m292_nodoc"] = True
                     _marked += 1
+            # ★493.303 刀2：有效待学口径——已理解的不算（301 漏了 understood 条件）
             _valid = sum(1 for _p in _pending
-                         if _p.get("has_doc") and not _p.get("m292_nodoc"))
+                         if _p.get("has_doc") and not _p.get("understood")
+                         and not _p.get("m292_nodoc"))
             self._log(LogLevel.INFO,
                       f"[493.301] 队列瘦身: 标记 {_marked} 条无doc为跳过（不删条目），"
                       f"有效待学 {_valid} 条，pending 实长 {len(_pending)}")
