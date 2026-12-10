@@ -1389,13 +1389,21 @@ class PulseNodePool(SilentLogMixin):
         _cleared = 0
         _loop = 0
         _rounds = 0
+        _zero_streak = 0
         while _loop < max_rounds:
             _r = self._m297_purge_doomed_batch(max_nodes=max_nodes)
             _loop += 1
             if _r[0]:
                 _cleared += _r[0]
                 _rounds = _loop
-            elif _cleared == 0 or _loop >= _required:
+                _zero_streak = 0
+            else:
+                _zero_streak += 1
+                # ★493.299 刀4：清过东西后，第一轮 0 即收（不再空跑 _required 轮）；
+                #   一次都没清到时给两轮确认（覆盖"首轮窗口无猎物"的情况）。
+                if _zero_streak >= (1 if _cleared else 2):
+                    break
+            if _loop >= max_rounds:
                 break
         _after = sum((self._m298_find_orphan_targets() or {}).values())
         _stat.update({"edges_after": _after, "rounds": _rounds,
