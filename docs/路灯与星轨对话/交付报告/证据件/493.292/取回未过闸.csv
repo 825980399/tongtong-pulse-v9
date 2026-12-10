@@ -1,0 +1,81 @@
+﻿文件:行(扫查时/改前),函数,用途,value直出,改前是否过闸,493.292处置
+organs/brain/PulseInnerWorld.py:2383,_ir_plan_tools,大模型前置「框架本地知识参考」注入上下文,间接(进LLM),否,已补闸
+organs/brain/PulseInnerWorld.py:1377,_ir_qica_knowledge_retrieve,QICA 知识概念广度扫描(取keywords),是(概念列表),否(仅_is_clean_concept),已补闸
+organs/brain/PulseInnerWorld.py:3145,_m269_nodes,缺口判重(按value比对已有知识),写侧(判重),否,已补闸
+organs/brain/PulseInnerWorld.py:5346,_detect_deep_review_report,深度审视运行状态报告答案,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:5348,_detect_deep_review_report,深度审视 L1 兜底状态答案,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:5967,_detect_file_analysis,代码文件内容预览答案,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:5975,_detect_file_analysis,代码文件兜底预览答案,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:6081,_detect_code_call_chain,代码调用链知识答案,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:7791,_derive_self_analogy,自我架构类比素材,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:7792,_derive_self_analogy,自我架构类比素材,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:7901,_derive_self_analogy/_get_target_dim_value,外部维度取值进类比,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:7902,_derive_self_analogy/_get_target_dim_value,外部维度取值进类比,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:9676,_derive_self_mind_theory,心智理论推演素材「关于…的知识」,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:9677,_derive_self_mind_theory,心智理论推演素材,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:9681,_derive_self_mind_theory,身份知识推演素材,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:9682,_derive_self_mind_theory,本能知识推演素材,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:11488,_attempt_framework_transfer,跨领域框架迁移洞察,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:11489,_attempt_framework_transfer,跨领域框架迁移洞察,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:11703,_build_memory_context,知识片段预览注入肺模型 prompt,间接(进prompt),否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:11704,_build_memory_context,知识片段预览注入肺模型 prompt,间接(进prompt),否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:15339,_generate_cognitive_evolution,认知演变主动分享文案,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:15343,_generate_cognitive_evolution,认知演变主动分享文案(L2兜底),是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:18808,_deep_think,深度思考「规则基准/标尺」,间接,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:18836,_deep_think,深度思考自我知识素材,间接,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:18837,_deep_think,深度思考自我知识素材,间接,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:18840,_deep_think,深度思考通用 L3 素材,间接,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:18922,_deep_think,广度思考「理解框架」洞察,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:18924,_deep_think,广度思考框架洞察兜底,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:19128,_generate_deep_insight,深度洞察「从知识库发现…」,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:19129,_generate_deep_insight,深度洞察知识节点兜底,是,否,未补闸(留293)
+organs/brain/pulse_inner_world_knowledge.py:388,_knowledge_retrieve,路径前缀 L3 批量候选→最终答案,间接,否,未补闸(候选层)
+organs/brain/pulse_inner_world_knowledge.py:389,_knowledge_retrieve,路径前缀 L2 批量候选→最终答案,间接,否,未补闸(候选层)
+organs/brain/pulse_inner_world_knowledge.py:403,_knowledge_retrieve,自适应深度 L3 候选→答案,间接,否,未补闸(候选层)
+organs/brain/pulse_inner_world_knowledge.py:404,_knowledge_retrieve,自适应深度 L2 候选→答案,间接,否,未补闸(候选层)
+organs/brain/pulse_inner_world_knowledge.py:433,_knowledge_retrieve,自我知识优先 L3 候选→答案,间接,否,未补闸(候选层)
+organs/brain/pulse_inner_world_knowledge.py:434,_knowledge_retrieve,自我知识优先 L2 候选→答案,间接,否,未补闸(候选层)
+organs/brain/pulse_inner_world_knowledge.py:450,_knowledge_retrieve,代码理解优先 L2 候选→答案,间接,否,未补闸(候选层)
+organs/brain/pulse_inner_world_knowledge.py:454,_knowledge_retrieve,代码理解优先 L1 候选→答案,间接,否,未补闸(候选层)
+organs/brain/pulse_inner_world_knowledge.py:562,_knowledge_retrieve,相关补充节点 value 拼入答案,是,否,已补闸
+organs/brain/pulse_inner_world_knowledge.py:563,_knowledge_retrieve,相关补充节点 value 拼入答案,是,否,已补闸
+organs/brain/pulse_inner_world_knowledge.py:718,_knowledge_retrieve,L1 兜底知识答案,是,否,已补闸
+organs/brain/pulse_inner_world_knowledge.py:767,_global_semantic_search,全局语义共振 L3 候选→融合答案,间接,否,未补闸(候选层)
+organs/brain/pulse_inner_world_knowledge.py:768,_global_semantic_search,全局语义共振 L2 候选→融合答案,间接,否,未补闸(候选层)
+organs/brain/pulse_inner_world_knowledge.py:861,_get_wisdom_guidance,智慧指导 L3 答案,是,否,已补闸
+organs/brain/pulse_inner_world_knowledge.py:1670,_contemplative_reason,沉思推演素材/答案,间接,否,未补闸(留293)
+organs/brain/pulse_inner_world_knowledge.py:1671,_contemplative_reason,沉思推演素材/答案,间接,否,未补闸(留293)
+organs/brain/pulse_inner_world_knowledge.py:1672,_contemplative_reason,沉思推演素材/答案,间接,否,未补闸(留293)
+organs/brain/pulse_inner_world_knowledge.py:2016,_associative_bridge,关联联想 L3 跳板答案,是,否,未补闸(留293)
+organs/brain/pulse_inner_world_knowledge.py:2017,_associative_bridge,关联联想 L2 跳板答案,是,否,未补闸(留293)
+organs/brain/pulse_inner_world_knowledge.py:2160,_simple_logical_reason,「有多少」从 value 提取数字入答案,间接,否,未补闸(留293)
+organs/brain/PulseKnowledgeRetriever.py:198,retrieve_organ_alias_knowledge,器官说明书答案,是,否,已补闸
+organs/brain/PulseKnowledgeRetriever.py:211,retrieve_organ_alias_knowledge,代码节点摘要答案,是,否,已补闸
+organs/brain/PulseKnowledgeRetriever.py:291,retrieve_self_knowledge,自我知识 L3 答案,是,否,已补闸
+organs/brain/PulseKnowledgeRetriever.py:292,retrieve_self_knowledge,自我知识 L2 答案,是,否,已补闸
+organs/brain/PulseKnowledgeRetriever.py:293,retrieve_self_knowledge,自我状态 L1 答案,是,否,已补闸
+organs/brain/PulseKnowledgeRetriever.py:378,retrieve_by_path_fuzzy_match,路径模糊匹配 L2 答案,是,否,已补闸
+organs/brain/PulseKnowledgeRetriever.py:382,retrieve_by_path_fuzzy_match,路径模糊匹配 L3 答案,是,否,已补闸
+organs/brain/PulseInitiative.py:475,_generate_knowledge_greeting,灵感/原创洞察主动分享文案,是,否,已补闸
+organs/brain/PulseInitiative.py:502,_generate_knowledge_greeting,主动分享素材(取keywords),是(概念),否,已补闸
+organs/brain/pulse_inner_world_support.py:749,_build_who_am_i_response,代码理解进度百分比入「我是谁」,间接,否,未补闸(内部文案)
+organs/brain/pulse_inner_world_support.py:934,_build_how_am_i_response,代码理解进度百分比入「我怎么样」,间接,否,未补闸(内部文案)
+organs/brain/pulse_inner_world_support.py:1096,_build_growth_retrospective,自我架构理解片段入成长回顾,是,否,未补闸(内部文案)
+organs/brain/pulse_inner_world_support.py:1246,_build_self_inspect_response,器官职责说明书入自省回答,是,否,未补闸(内部文案)
+organs/identity/PulseSelfAwareness.py:2124,_confirm_restart_continuity,重启连续性文案含上次主体感 value,是,否,未补闸(留293)
+organs/identity/PulseNarrativeSelf.py:514,_generate_weekly_report,代码学习进度 value 入周报,是,否,未补闸(留293)
+nucleus/CompanionBridge.py:263,get_shareable_knowledge,主动分享给同类的 L2 知识,是,否,未补闸(留293)
+nucleus/CompanionBridge.py:264,get_shareable_knowledge,主动分享给同类的 L3 知识,是,否,未补闸(留293)
+organs/brain/PulseSpiritualCore.py:247,_integrate_spiritual_layer,自我画像 value 拼入精神叙事,是,否,未补闸(留293)
+organs/brain/PulseInnerWorld.py:1008,_ir_assemble_knowledge_answer,QICA 建议路径 L3 知识答案,是,是(改前已过闸),已过闸
+organs/brain/PulseInnerWorld.py:1262,_ir_qica_knowledge_retrieve,QICA L3 路径知识答案,是,是(改前已过闸),已过闸
+organs/brain/PulseInnerWorld.py:1279,_ir_qica_knowledge_retrieve,QICA L2 路径知识答案,是,是(改前已过闸),已过闸
+organs/brain/PulseInnerWorld.py:3506,_m271_build_delegate_brief,委派三段式「我的初步理解」,是,是(改前已过闸),已过闸
+organs/brain/PulseInnerWorld.py:7655,_expand_by_semantic_relations,语义关联扩展片段,是,是(改前已过闸),已过闸
+organs/brain/PulseInnerWorld.py:7656,_expand_by_semantic_relations,语义关联扩展片段,是,是(改前已过闸),已过闸
+organs/brain/pulse_inner_world_knowledge.py:356,_knowledge_retrieve,语义扩展直接节点,间接,是(经7689),已过闸
+organs/brain/pulse_inner_world_knowledge.py:1609,_contemplative_reason,时间窗「新增知识」答案,间接,是(1636),已过闸
+organs/brain/pulse_inner_world_knowledge.py:1610,_contemplative_reason,时间窗「新增知识」答案,间接,是(1636),已过闸
+organs/brain/pulse_inner_world_knowledge.py:1611,_contemplative_reason,时间窗「新增知识」答案,间接,是(1636),已过闸
+organs/brain/pulse_inner_world_knowledge.py:1933,_identity_answer,「爸爸/父亲」身份原文答案,是,是(1937),已过闸
+organs/brain/pulse_inner_world_knowledge.py:1935,_identity_answer,身份原文兜底答案,是,是(1945),已过闸
