@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 from nucleus._silent_except import silent_exc
 
 """
@@ -751,7 +751,8 @@ class PulseSnapshot:
             _node_id = _node.node_id
             _current_checksum = getattr(_node, 'checksum', '')
             _saved_checksum = self._last_saved_nodes_map.get(_node_id, '')
-            if _current_checksum != _saved_checksum:
+            # ★493.298 刀2：边变更（edges_dirty）即使 checksum 未变也必须进变更列表
+            if _current_checksum != _saved_checksum or getattr(_node, "edges_dirty", False):
                 _changed.append(_node)
 
         _current_ids = {n.node_id for n in saved_nodes}
@@ -2183,10 +2184,15 @@ class PulseSnapshot:
         """
         ★P0-4新增：更新已保存节点的校验和映射。
         用于增量保存时判断节点是否发生变更。
+
+        ★493.298 刀2：本函数只在**写盘成功后**被调用 ⇒ 在这里清 edges_dirty；
+        保存失败路径不会走到这里，变更不会永久丢失。
         """
         self._last_saved_nodes_map = {}
         for _node in saved_nodes:
             self._last_saved_nodes_map[_node.node_id] = getattr(_node, 'checksum', '')
+            if getattr(_node, "edges_dirty", False):
+                _node.edges_dirty = False
     def _m231c_l1_guard(self):
         """★493.231C r3.1：L1 守卫三态。set()=无基线；非空 set=基线；None=守卫不可用。"""
         if hasattr(self, "_m231c_l1_guard_ids"):

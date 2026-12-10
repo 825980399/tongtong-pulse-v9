@@ -80,6 +80,11 @@ class PulseNode:
         子类或外部调用者应确保在修改节点状态时持有适当的锁。
     """
 
+    # ★493.298 刀2：边变更脏标记（纯内存，不进 checksum/parquet schema）。
+    #   清边后 checksum 不变 ⇒ 增量保存看不见；置 True 让 _get_changed_nodes 认变更，
+    #   保存成功后由 _update_saved_nodes_map 清除。不得参与去重/指纹/任何判定。
+    edges_dirty = False
+
     # 演化层级
     EVOL_L1 = "L1"  # 感知节点：可淘汰、可压缩
     EVOL_L2 = "L2"  # 认知节点：稳定、可强化
