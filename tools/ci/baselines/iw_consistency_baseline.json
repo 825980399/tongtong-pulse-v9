@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "b76d4752a127b88263da65827b75a8cfdae2dff4",
- "observed_at": "2026-12-10T15:45:55",
+ "anchor_sha": "9e039bd35a135ed1a2d5c4dadc9cab45ac459179",
+ "observed_at": "2026-12-10T16:33:29",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -13,7 +13,7 @@
     "try": 293,
     "except": 293,
     "except_pass": 0,
-    "if": 2060,
+    "if": 2061,
     "for": 334,
     "while": 2,
     "return": 1004,
@@ -21,8 +21,8 @@
     "await": 0,
     "emit_calls": 109,
     "methods": 436,
-    "lines": 20375,
-    "ast_sha256_12": "3cdbddcfa2a4"
+    "lines": 20378,
+    "ast_sha256_12": "1d80d9df74d6"
    },
    "priority_hist": {
     "2": 4,
