@@ -1255,10 +1255,11 @@ class PulseCodeLearner(BasePulseOrgan):
                 except Exception as _method_e:
                     self._log(LogLevel.DEBUG, f"获取方法详情失败({organ_name}.{method_name}): {_method_e}")
                     _m303_exception += 1
+                    # ★493.304 刀3：异常 = 没拿到方法体 = 没学到，不许记 understood；
+                    #   与 nofetch 同处理：挂 m292_nodoc（不删条目，mtime 变化可救回）
+                    current["m292_nodoc"] = True
                     self._log(LogLevel.DEBUG,
                               f"[493.303] 结局 {organ_name}.{method_name} = exception")
-                    current["understood"] = True
-                    progress["understood"] += 1
                     continue
 
                 if not method_detail:
