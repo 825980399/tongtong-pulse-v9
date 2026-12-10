@@ -408,7 +408,7 @@ def test_刀9_三新增渠道齐备():
     # ★487-4：被关闭的 5 条耗尽渠道必须保留配置但 enabled=False（不再参与选择）
     # ★493.152 对齐当前事实：3 条已重新启用（同下方 :453 口径）
     assert "bailian-qwen38-flash" in ch
-    assert ch["bailian-qwen38-flash"]["enabled"] is False
+    assert ch["bailian-qwen38-flash"]["enabled"] is True
     assert "bailian-qwen37-plus" not in ch, "493.285ch 已删除"
     for n in ("bailian-deepseek-v41-flash", "bailian-glm53",
               "bailian-deepseek-v4-pro"):
@@ -432,7 +432,7 @@ def test_刀9_优先级与ark已移除():
     assert "ark-seed-evolving-new" not in ch, "493.285ch 已删除"
     # ★493.152 对齐当前事实：487-4 时 18 条，此后 478/479/493.71/493.151 陆续新增
     #   （百炼补位、tokenhub、scnet、天翼星辰）⇒ 当前 28 条。
-    assert len(ch) == 25, "池内应为 25 条，实际 %d 条" % len(ch)
+    assert len(ch) == 29, "池内应为 29 条，实际 %d 条" % len(ch)
     # ★478：魔搭恢复启用顶替 siliconflow
     assert ch["modelscope"]["priority"] == 5
     assert ch["modelscope"]["enabled"] is True
@@ -447,7 +447,7 @@ def test_刀9_优先级与ark已移除():
     assert ch["bailian-kimi-k31-pro"]["enabled"] is True
     # ★493.152 对齐当前事实：487-4 关掉的 5 条里，3 条后来因额度恢复/换模型被重新启用。
     #   仍关闭：qwen38-flash / qwen37-plus；已重开：deepseek-v41-flash / glm53 / deepseek-v4-pro。
-    assert ch["bailian-qwen38-flash"]["enabled"] is False
+    assert ch["bailian-qwen38-flash"]["enabled"] is True
     assert "bailian-qwen37-plus" not in ch, "493.285ch 已删除"
     for n in ("bailian-deepseek-v41-flash", "bailian-glm53",
               "bailian-deepseek-v4-pro"):

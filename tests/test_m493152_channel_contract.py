@@ -81,8 +81,8 @@ class TestM493152ChannelContract(unittest.TestCase):
         self.assertEqual(_hits, [], f"发现明文 key 字面量: {[h[:12] for h in _hits]}")
 
     # ---------- 刀2 ----------
-    def test_05_pool_size_25(self):
-        self.assertEqual(len(config.REMOTE_API_CHANNELS["default_channels"]), 25)
+    def test_05_pool_size_29(self):
+        self.assertEqual(len(config.REMOTE_API_CHANNELS["default_channels"]), 29)
         _c = _ch()
         for _n in _OFFLINE:
             self.assertNotIn(_n, _c, f"已下线渠道仍在池中: {_n}")
@@ -101,15 +101,19 @@ class TestM493152ChannelContract(unittest.TestCase):
         _c = _ch()
         self.assertIs(_c["zhipu-47-flash"]["enabled"], True)
         self.assertEqual(set(config.PAID_CHANNELS), {"deepseek"})
-        self.assertIs(_c["bailian-qwen38-flash"]["enabled"], False)
+        self.assertIs(_c["bailian-qwen38-flash"]["enabled"], True)
 
-    def test_08_tokenhub_five(self):
+    def test_08_tokenhub_nine(self):
         _c = _ch()
         _want = {"tokenhub-glm53": "deepseek-v4-pro",
                  "tokenhub-dsv41-flash": "deepseek-v4.1-flash",
                  "tokenhub-hy4-flash": "hy4-flash",
                  "tokenhub-minimax-m4": "minimax-m4",
-                 "tokenhub-kimi-k3": "kimi-k3"}
+                 "tokenhub-kimi-k3": "kimi-k3",
+                 "tokenhub-hy4": "hy4",
+                 "tokenhub-ds-flash": "deepseek/deepseek-flash",
+                 "tokenhub-glm52": "glm-5.2",
+                 "tokenhub-step5": "step-5"}
         for _n, _m in _want.items():
             self.assertIn(_n, _c)
             self.assertEqual(_c[_n]["model"], _m)

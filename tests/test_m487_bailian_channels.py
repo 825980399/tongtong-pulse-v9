@@ -10,9 +10,9 @@ def _by_name():
 
 def test_disabled_channels_off(monkeypatch):
     _m = _by_name()
-    # ★493.285chb：当前池仅 qwen38-flash 关闭；qwen37-plus 已删
-    assert _m["bailian-qwen38-flash"].get("enabled") is False
+    # ★493.285chd：qwen38-flash 已复活，百炼无 disabled 渠道
     assert "bailian-qwen37-plus" not in _m
+    assert all(c.get("enabled") is True for c in _CH if c["name"].startswith("bailian"))
 
 
 def test_new_channels_present(monkeypatch):
@@ -41,7 +41,6 @@ def test_active_priority_ordering(monkeypatch):
     _active = [c for c in _CH
                if c["name"].startswith("bailian") and c.get("enabled")]
     _names = [c["name"] for c in _active]
-    assert "bailian-qwen38-flash" not in _names
     assert "bailian-qwen37-plus" not in _names
     _prio = sorted(c["priority"] for c in _active)
     # ★493.285chb：按现池真值——p3 有两条（qwen35-flash / deepseek-v41-flash），不强行改池

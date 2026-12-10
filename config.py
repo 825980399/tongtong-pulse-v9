@@ -1688,6 +1688,7 @@ REMOTE_API_CHANNELS = {
             "max_concurrent": 1,
         },
         {
+            # ★285-ch-d：额度 999.8K，用完即停已开；但 2026-12-13 到期（仅 3 天），到期后由状态层自然判 exhausted
             # ★285-ch-c 2026-12-10 控制台核实：剩 999.8K / 共 1M，用完即停已开启（不转按量）；到期 2026-12-13
             # ★466批（2026-11-06 小林裁决）：百炼渠道从2个扩到7个，全用独立免费额度
             #   原qwen-plus额度耗尽403，替换为qwen3.8-flash（同档位升级版）。
@@ -1708,7 +1709,7 @@ REMOTE_API_CHANNELS = {
             "api_key": os.environ.get("DASHSCOPE_API_KEY", ""),
             "priority": 2,
             # ★487批（2026-11-10）：额度已耗尽（qwen3.7-flash 免费额度 403），关闭避免每次 10s 超时。
-            "enabled": False,
+            "enabled": True,
             "adapter": "openai_compatible",
             "max_concurrent": 4,
         },
@@ -2015,6 +2016,62 @@ REMOTE_API_CHANNELS = {
             # 额度 1M/60RPM，有效期 2027-10-23（控制台 2026-12-10 核对，未开通按量计费）
             "name": "tokenhub-kimi-k3",
             "model": "kimi-k3",
+            "quota_type": "dynamic",
+            "quota_limit": -1,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 12,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 1,
+        },
+        {
+            # 额度 10,000,000/300RPM，到期 2027-10-23（控制台 2026-12-10 核对，未开通按量计费）
+            "name": "tokenhub-hy4",
+            "model": "hy4",
+            "quota_type": "dynamic",
+            "quota_limit": -1,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 12,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 2,
+        },
+        {
+            # 额度 1,000,000/60RPM，到期 2027-10-23（控制台 2026-12-10 核对，未开通按量计费）
+            "name": "tokenhub-ds-flash",
+            "model": "deepseek/deepseek-flash",
+            "quota_type": "dynamic",
+            "quota_limit": -1,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 12,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 1,
+        },
+        {
+            # 额度 1,000,000/60RPM，到期 2027-11-08（控制台 2026-12-10 核对，未开通按量计费）
+            "name": "tokenhub-glm52",
+            "model": "glm-5.2",
+            "quota_type": "dynamic",
+            "quota_limit": -1,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 12,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 1,
+        },
+        {
+            # 额度 1,000,000/60RPM，到期 2027-12-10（控制台 2026-12-10 核对，未开通按量计费）
+            "name": "tokenhub-step5",
+            "model": "step-5",
             "quota_type": "dynamic",
             "quota_limit": -1,
             "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
