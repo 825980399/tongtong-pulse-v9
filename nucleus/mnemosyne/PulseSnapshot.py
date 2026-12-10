@@ -2404,20 +2404,25 @@ class PulseSnapshot:
                 _a = json.load(_f)
             if not isinstance(_a, dict) or _a.get("consumed_at") is not None:
                 return
-            if time.time() > float(_a.get("expires_at", 0) or 0):
-                self._m231c_release_auth("expired")
-                self._log(LogLevel.INFO,
-                          "[493.295] 授权过期归档: invalidated_reason=expired")
-                return
+            # ★493.297 刀3：先判「做成了没有」，再判过期——两件事正交，不该由时间单方面决定
             _del = {str(x) for x in (_a.get("deleted_ids") or [])}
             if not _del:
                 return
-            if _del & {str(x) for x in (l1_ids or [])}:
-                return          # 还有 1 条在库 ⇒ 不能提前消费
-            self._m231c_consume_auth({str(x) for x in (l1_ids or [])})
-            self._log(LogLevel.INFO,
-                      f"[493.295] 授权消费回执: deleted={len(_del)} 已全部不在 L1，"
-                      f"写 consumed_at")
+            _l1 = {str(x) for x in (l1_ids or [])}
+            _expired = time.time() > float(_a.get("expires_at", 0) or 0)
+            if _l1 and not (_del & _l1):
+                # 做成了：deleted_ids 全部不在当前 L1 ⇒ 记 consumed（即使已过期）
+                self._m231c_consume_auth(_l1)
+                self._log(LogLevel.INFO,
+                          f"[493.297] 授权消费回执: deleted={len(_del)} 已全部不在 L1，"
+                          f"写 consumed_at（expired={_expired}）")
+                return
+            if _expired:
+                # 没做成（仍有条在库 / l1_ids 为空）且窗口已关 ⇒ 归档 expired
+                self._m231c_release_auth("expired")
+                self._log(LogLevel.INFO,
+                          "[493.297] 授权过期归档: invalidated_reason=expired")
+            return
         except Exception as _e:
             silent_exc(_e, where="PulseSnapshot._m295_try_consume_auth", level="debug")
 
