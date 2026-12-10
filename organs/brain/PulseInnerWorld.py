@@ -3008,7 +3008,13 @@ class PulseInnerWorld(
 
         两处净化（_sanitize_answer / _sanitize_internal_content）共用本函数。
         """
-        if not isinstance(text, str) or "[internal]" not in text:
+        if not isinstance(text, str):
+            return text
+        # ★493.297 刀5：闭标签 [/internal] 一直是裸的（开标签剥了、闭标签直出）；
+        #   先摘闭标签，再按开标签分段（只有闭标签的输入也能被摘干净）。
+        if "[/internal]" in text:
+            text = text.replace("[/internal]", "")
+        if "[internal]" not in text:
             return text
         _parts = text.split("[internal]")
         _out = [_parts[0]]
