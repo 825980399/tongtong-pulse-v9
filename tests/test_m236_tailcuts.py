@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """★493.236：v231 运行期切换 / 空路径兜底 / checksum 联动 / 授权失效释放。"""
 import hashlib
 import json
@@ -96,9 +96,17 @@ def test_m295_no_early_consume_when_one_still_in_l1(tmp_path):
     assert json.load(open(ap, encoding="utf-8")).get("consumed_at") is None
 
 
-def test_m295_expired_archived_with_invalidated_at(tmp_path):
+def test_m295_expired_but_done_is_consumed(tmp_path):
+    """★493.297 刀3：做成了就记 consumed，过期与否不再单方面决定语义。"""
     s, ap = _m295_make_auth_snap(tmp_path, ["node:a"], time.time() - 1)
     s._m295_try_consume_auth({"node:x"})
+    _a = json.load(open(ap, encoding="utf-8"))
+    assert _a.get("consumed_at") is not None and _a.get("invalidated_reason") is None
+
+
+def test_m295_expired_not_done_archived_with_invalidated_at(tmp_path):
+    s, ap = _m295_make_auth_snap(tmp_path, ["node:a"], time.time() - 1)
+    s._m295_try_consume_auth({"node:a"})
     _a = json.load(open(ap, encoding="utf-8"))
     assert _a.get("invalidated_reason") == "expired"
     assert _a.get("invalidated_at") is not None
