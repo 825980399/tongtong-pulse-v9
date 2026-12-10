@@ -1,0 +1,23 @@
+493.302 刀1：取到率前后对比（快照 tmp/v302/snapshot_meta_state.json，mtime 2026-12-10 22:16:44）
+
+== 最终实现（模块→类 + 模块级函数双兜底） ==
+快照 tmp/v302/snapshot_meta_state.json (mtime 22:16:44)
+pending 6300 有效待学 208
+旧口径 57/208=27.4% (6491ms)
+新口径 205/208=98.6% 冷缓存 4347ms 均 20.90ms
+温缓存 100 次 383.5ms 单条 3.83ms
+全队列 5989/6300=95.1% (72037ms)
+剩余漏: [('SelfCalibrator', 'evidence_strength'), ('SelfAwarenessEngine', 'from_dict'), ('main', '_m473_console_exit_worker')]
+幂等 True 模块归一字段 None
+
+== 中间实现（仅模块→类，无模块级函数） ==
+旧口径 57/208 = 27.4%
+新口径 196/208 = 94.2%（4236ms，单条20.36ms）
+缓存温后 100 次 403.4ms（单条 4.03ms）
+全队列 5625/6300 = 89.3%（71334ms）
+漏因:
+{'模块函数索引有但取失败': 9, '模块有类但方法不在任何类': 3}
+{'模块函数索引有但取失败': ['ReasoningExperienceIndexer._cfg_positive_int', 'ReasoningExperienceIndexer.get_reasoning_experience_indexer', 'SafeEvolutionExecutor._m438_strict_verify_on', 'SafeEvolutionExecutor._m468_reverify_applied_guard_on', 'AnalyzerCache._runs_dir'], '模块有类但方法不在任何类': ['SelfCalibrator.evidence_strength', 'SelfAwarenessEngine.from_dict', 'main._m473_console_exit_worker']}
+模块样例: ('publishers', 'bus_enabled', 'publishers')
+幂等: True
+
