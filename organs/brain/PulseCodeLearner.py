@@ -1302,6 +1302,16 @@ class PulseCodeLearner(BasePulseOrgan):
                         f"代码片段: {_preview}..."
                         f"内部调用: {', '.join(_called_methods[:5]) if _called_methods else '无'}。"
                     )
+                    # ★493.293 刀A2：救回大模型补分析——292 的 continue 让它不可达（原 1456 行）
+                    if _body and len(_body) > 20:
+                        _m293_t_before = getattr(self, "_analysis_last_submit_time", 0.0)
+                        self._submit_code_analysis(organ_name, method_name, _args, _body)
+                        if getattr(self, "_analysis_last_submit_time", 0.0) == _m293_t_before:
+                            # 被 _submit_code_analysis 自带节流挡下：不计数、不标记，下一周期重试
+                            #   （不绕过 2s 节流；否则这批方法只过一次队列，绝大多数会被永久丢弃）
+                            self._m293_throttle_retry = getattr(self, "_m293_throttle_retry", 0) + 1
+                            continue
+                        self._m293_analysis_submit = getattr(self, "_m293_analysis_submit", 0) + 1
                     # ★493.292 刀A：无 docstring 不建节点——占位串只保留构造，不入库、不发脉冲、不写调用图之外任何结构
                     self._m292_skip_nodoc = getattr(self, "_m292_skip_nodoc", 0) + 1
                     _m292_samples = getattr(self, "_m292_skip_samples", None)
@@ -1313,6 +1323,8 @@ class PulseCodeLearner(BasePulseOrgan):
                     if self._m292_skip_nodoc == 1 or self._m292_skip_nodoc % 100 == 0:
                         self._log(LogLevel.INFO,
                                  f"[493.292] 无docstring跳过建节点: 累计={self._m292_skip_nodoc} "
+                                 f"分析提交={getattr(self, '_m293_analysis_submit', 0)} "
+                                 f"节流重试={getattr(self, '_m293_throttle_retry', 0)} "
                                  f"样例={', '.join(_m292_samples)}")
                     # 标记已跳过并移出待处理队列（不冒充 understood，进度统计保持真实）
                     current["m292_nodoc"] = True

@@ -2337,374 +2337,316 @@ class PulseLiver(BasePulseOrgan):
         from nucleus.reasoning.ContradictionDetector import ContradictionDetector
         return ContradictionDetector.detect_semantic(val_a, val_b)
     def _periodic_purity_check(self):
-        """
+            """
         周期自检：定期对所有L2节点进行质量巡检。
         1. 对中等质量节点进行内容清洗重评估，尝试去除杂音片段
         2. 对低质量节点进行标记或降级
         """
-        if self.node_pool is None:
-            return
+            if self.node_pool is None:
+                return
 
-        l2_nodes = self._kal.query_nodes(evol_level=PulseNode.EVOL_L2, limit=500)
-        if len(l2_nodes) < 10:
-            return
+            l2_nodes = self._kal.query_nodes(evol_level=PulseNode.EVOL_L2, limit=500)
+            if len(l2_nodes) < 10:
+                return
 
-        from nucleus.knowledge_noise_filter import clean_content_text
+            from nucleus.knowledge_noise_filter import clean_content_text
 
-        cleaned_count = 0
-        node_qualities = []
+            def _process_l2_nodes():
+                cleaned_count = 0
+                node_qualities = []
 
-        for node in l2_nodes:
-            if self._stop_requested:  # ★L10补全：停止请求检查点，中断纯度巡检
-                break
-            # ★v17.0性能优化：跳过信任度>80的高质量节点，减少不必要的重评估
-            _node_trust = getattr(node, 'trust_score', 50.0)
-            if _node_trust > 80.0 and getattr(node, 'activation_count', 0) > 0:
-                continue
-            score = self._assess_node_quality(node)
-
-            # 精准清理：中等质量节点尝试清洗内容后重新评估
-            # ★v17.0修复：跳过代码自学习路径——其格式为"功能: ..."，清洗无效是正常的
-            _node_path = getattr(node, 'space_path', '')
-            if _node_path.startswith('/自我理解/代码'):
-                continue
-            if 0.3 <= score <= 0.5 and hasattr(node, 'value') and node.value:
-                _original_value = str(node.value)
-                _cleaned_value = clean_content_text(_original_value)
-
-                # 如果清洗后内容有明显变化，说明存在可清理的杂音
-                if _cleaned_value and len(_cleaned_value) > 20 and _cleaned_value != _original_value:
-                    _old_len = len(_original_value)
-                    _new_len = len(_cleaned_value)
-                    # 只在新内容长度不低于原来的60%时才替换，避免误清理
-                    if _new_len >= _old_len * 0.6:
-                        node.value = _cleaned_value
-                        node._update_checksum()
-                        cleaned_count += 1
-                        # 重新评估清洗后的质量，重置累积计数
-                        score = self._assess_node_quality(node)
-                        if hasattr(self, '_clean_failure_counts'):
-                            self._clean_failure_counts.pop(node.node_id, None)
-                        self._log(LogLevel.DEBUG,
-                                 f"内容清洗: '{_original_value[:30]}...' → '{_cleaned_value[:30]}...' "
-                                 f"(质量 {_old_len}→{_new_len}字, 评分刷新为{score:.2f})")
-                else:
-                    # 清洗无效：内容未变化或清洗后太短
-                    _node_value = str(node.value) if node.value else ""
-                    if _node_value.startswith(("[自我状态]", "[运行时状态]")):
+                for node in l2_nodes:
+                    if self._stop_requested:
+                        break
+                    _node_trust = getattr(node, 'trust_score', 50.0)
+                    if _node_trust > 80.0 and getattr(node, 'activation_count', 0) > 0:
                         continue
-                    # 累积失败计数，两次无效清洗后强制降级信任分数
-                    if not hasattr(self, '_clean_failure_counts'):
-                        self._clean_failure_counts = {}
-                    _fail_count = self._clean_failure_counts.get(node.node_id, 0) + 1
-                    self._clean_failure_counts[node.node_id] = _fail_count
+                    score = self._assess_node_quality(node)
 
-                    if _fail_count >= 2:
-                        # 累积两次清洗无效，判定为顽固噪音，强制降级
-                        if hasattr(node, 'trust_score'):
-                            node.trust_score = max(10.0, getattr(node, 'trust_score', 30.0) - 25.0)
-                        if hasattr(node, 'importance'):
-                            node.importance = PulseNode.IMPORTANCE_C
+                    _node_path = getattr(node, 'space_path', '')
+                    if _node_path.startswith('/自我理解/代码'):
+                        continue
+                    if 0.3 <= score <= 0.5 and hasattr(node, 'value') and node.value:
+                        _original_value = str(node.value)
+                        _cleaned_value = clean_content_text(_original_value)
+
+                        if _cleaned_value and len(_cleaned_value) > 20 and _cleaned_value != _original_value:
+                            _old_len = len(_original_value)
+                            _new_len = len(_cleaned_value)
+                            if _new_len >= _old_len * 0.6:
+                                node.value = _cleaned_value
+                                node._update_checksum()
+                                cleaned_count += 1
+                                score = self._assess_node_quality(node)
+                                if hasattr(self, '_clean_failure_counts'):
+                                    self._clean_failure_counts.pop(node.node_id, None)
+                                self._log(LogLevel.DEBUG,
+                                         f"内容清洗: '{_original_value[:30]}...' -> '{_cleaned_value[:30]}...' "
+                                         f"(质量 {_old_len}->{_new_len}字, 评分刷新为{score:.2f})")
+                        else:
+                            _node_value = str(node.value) if node.value else ""
+                            if _node_value.startswith(("[自我状态]", "[运行时状态]")):
+                                continue
+                            if not hasattr(self, '_clean_failure_counts'):
+                                self._clean_failure_counts = {}
+                            _fail_count = self._clean_failure_counts.get(node.node_id, 0) + 1
+                            self._clean_failure_counts[node.node_id] = _fail_count
+
+                            if _fail_count >= 2:
+                                if hasattr(node, 'trust_score'):
+                                    node.trust_score = max(10.0, getattr(node, 'trust_score', 30.0) - 25.0)
+                                if hasattr(node, 'importance'):
+                                    node.importance = PulseNode.IMPORTANCE_C
+                                if hasattr(node, 'ephemeral'):
+                                    node.ephemeral = True
+                                self._clean_failure_counts.pop(node.node_id, None)
+                                score = max(0.0, score - 0.2)
+                                self._log(LogLevel.INFO,
+                                         f"顽固噪音降级: '{_original_value[:30]}...' "
+                                         f"({_fail_count}次清洗无效，信任强制降至{node.trust_score:.0f})")
+                            else:
+                                self._log(LogLevel.DEBUG,
+                                         f"清洗无效(第{_fail_count}次): '{_original_value[:30]}...' "
+                                         f"内容未变化，等待下次检查")
+
+                    _node_value = str(node.value) if node.value else ""
+                    _quote_patterns = getattr(self, '_quote_patterns', [])
+                    _quote_hits = sum(1 for _qp in _quote_patterns if re.search(_qp, _node_value))
+                    if _quote_hits >= 2:
+                        score = max(0.0, score - 0.3)
+                        if not hasattr(self, '_quote_node_ids'):
+                            self._quote_node_ids = set()
+                        if node.node_id not in self._quote_node_ids:
+                            self._quote_node_ids.add(node.node_id)
+                            self._log(LogLevel.DEBUG, f"引用格式检测: 节点'{_node_value[:40]}...' 扣分0.3")
+                    node_qualities.append((node, score))
+                return cleaned_count, node_qualities
+
+            cleaned_count, node_qualities = _process_l2_nodes()
+
+            if cleaned_count > 0:
+                self._log(LogLevel.INFO, f"内容清洗: 对{cleaned_count}个L2节点进行了精准清理")
+
+            def _cross_validate_with_self_arch():
+                _self_arch_nodes = self._kal.query_nodes(
+                    evol_level="L3", space_path_prefix="/自我/架构", limit=20
+                )
+                if not _self_arch_nodes:
+                    return 0
+                _cross_validated = 0
+                _cross_processed = set()
+                for _node in l2_nodes:
+                    if hasattr(_node, 'trust_score') and getattr(_node, 'trust_score', 30.0) <= 15.0:
+                        continue
+                    _node_id = getattr(_node, 'node_id', '') or getattr(_node, 'id', '')
+                    if _node_id and _node_id in _cross_processed:
+                        continue
+                    _node_kw = {kw.lower() for kw in (_node.keywords or [])
+                                  if isinstance(kw, str) and len(kw) >= 2}
+                    if len(_node_kw) < 2:
+                        continue
+                    for _self_node in _self_arch_nodes:
+                        _self_kw = {kw.lower() for kw in (_self_node.keywords or [])
+                                      if isinstance(kw, str) and len(kw) >= 2}
+                        if len(_self_kw) < 2:
+                            continue
+                        _overlap = len(_node_kw & _self_kw)
+                        _min_size = min(len(_node_kw), len(_self_kw))
+                        if _min_size > 0 and _overlap / _min_size >= 0.5:
+                            _node_val = str(_node.value) if _node.value else ""
+                            _self_val = str(_self_node.value) if _self_node.value else ""
+                            _is_contra = self._detect_value_contradiction(_node_val, _self_val) if hasattr(self, '_detect_value_contradiction') else False
+                            if _is_contra:
+                                if hasattr(_node, 'trust_score'):
+                                    _node.trust_score = max(10.0, getattr(_node, 'trust_score', 30.0) - 10.0)
+                                if _node_id:
+                                    _cross_processed.add(_node_id)
+                                _cross_validated += 1
+                                self._log(LogLevel.DEBUG,
+                                         f"自我知识交叉验证: 节点'{_node_val[:30]}...'与自我知识矛盾，降低信任")
+                            break
+                if _cross_validated > 0:
+                    self._log(LogLevel.INFO,
+                             f"自我知识交叉验证: 发现{_cross_validated}个与自我架构知识矛盾的节点，已降级")
+                return _cross_validated
+
+            _cross_validate_with_self_arch()
+
+            def _handle_bottom_quality_nodes():
+                node_qualities.sort(key=lambda x: x[1])
+                bottom_count = max(1, len(node_qualities) // 10)
+                bottom_nodes = node_qualities[:bottom_count]
+
+                purged = 0
+                for node, score in bottom_nodes:
+                    if score < 0.3:
                         if hasattr(node, 'ephemeral'):
                             node.ephemeral = True
-                        # 降级后从失败计数中移除，避免无限降级
-                        self._clean_failure_counts.pop(node.node_id, None)
-                        # 同步更新评分，让后续的底部清理逻辑可以处理
-                        score = max(0.0, score - 0.2)
-                        self._log(LogLevel.INFO,
-                                 f"顽固噪音降级: '{_original_value[:30]}...' "
-                                 f"({_fail_count}次清洗无效，信任强制降至{node.trust_score:.0f})")
-                    else:
-                        self._log(LogLevel.DEBUG,
-                                 f"清洗无效(第{_fail_count}次): '{_original_value[:30]}...' "
-                                 f"内容未变化，等待下次检查")
+                        if hasattr(node, 'trust_score'):
+                            node.trust_score = max(10.0, getattr(node, 'trust_score', 30.0) - 20.0)
+                        purged += 1
+                    elif score < 0.4:
+                        if hasattr(node, 'importance'):
+                            node.importance = PulseNode.IMPORTANCE_C
+                        if hasattr(node, 'trust_score'):
+                            node.trust_score = max(20.0, getattr(node, 'trust_score', 40.0) - 15.0)
+                        purged += 1
+                threshold = bottom_nodes[-1][1] if bottom_nodes else 0.0
+                return purged, threshold
 
-            # ===== 新增：自动识别引用/元描述格式节点并额外扣分 =====
-            _node_value = str(node.value) if node.value else ""
-            # ★v23.0优化：从config读取
-            _quote_patterns = getattr(self, '_quote_patterns', [])
-            _quote_hits = sum(1 for _qp in _quote_patterns if re.search(_qp, _node_value))
-            if _quote_hits >= 2:
-                score = max(0.0, score - 0.3)
-                if not hasattr(self, '_quote_node_ids'):
-                    self._quote_node_ids = set()
-                if node.node_id not in self._quote_node_ids:
-                    self._quote_node_ids.add(node.node_id)
-                    self._log(LogLevel.DEBUG, f"引用格式检测: 节点'{_node_value[:40]}...' 扣分0.3")
-            # ===== 引用格式检测结束 =====
+            purged, threshold = _handle_bottom_quality_nodes()
 
-            node_qualities.append((node, score))
-
-        if cleaned_count > 0:
-            self._log(LogLevel.INFO, f"内容清洗: 对{cleaned_count}个L2节点进行了精准清理")
-
-        # 【v12.0新增】与自我架构知识交叉验证——标记矛盾节点
-        _self_arch_nodes = self._kal.query_nodes(
-            evol_level="L3", space_path_prefix="/自我/架构", limit=20
-        )
-        if _self_arch_nodes:
-            _cross_validated = 0
-            _cross_processed = set()
-            for _node in l2_nodes:
-                if hasattr(_node, 'trust_score') and getattr(_node, 'trust_score', 30.0) <= 15.0:
-                    continue
-                _node_id = getattr(_node, 'node_id', '') or getattr(_node, 'id', '')
-                if _node_id and _node_id in _cross_processed:
-                    continue
-                _node_kw = {kw.lower() for kw in (_node.keywords or [])
-                              if isinstance(kw, str) and len(kw) >= 2}
-                if len(_node_kw) < 2:
-                    continue
-                for _self_node in _self_arch_nodes:
-                    _self_kw = {kw.lower() for kw in (_self_node.keywords or [])
-                                  if isinstance(kw, str) and len(kw) >= 2}
-                    if len(_self_kw) < 2:
+            def _merge_duplicate_l3_nodes():
+                _l3_nodes = self._kal.query_nodes(evol_level="L3", limit=200)
+                if len(_l3_nodes) < 2:
+                    return 0
+                _l3_merged = 0
+                _seen_pairs = set()
+                for _i in range(len(_l3_nodes)):
+                    _node_a = _l3_nodes[_i]
+                    if getattr(_node_a, 'state', '') != 'locked':
                         continue
-                    _overlap = len(_node_kw & _self_kw)
-                    _min_size = min(len(_node_kw), len(_self_kw))
-                    if _min_size > 0 and _overlap / _min_size >= 0.5:
-                        # 与自我知识有重叠，验证是否矛盾
-                        _node_val = str(_node.value) if _node.value else ""
-                        _self_val = str(_self_node.value) if _self_node.value else ""
-                        _is_contra = self._detect_value_contradiction(_node_val, _self_val) if hasattr(self, '_detect_value_contradiction') else False
-                        if _is_contra:
-                            # 与自我知识矛盾 → 降低信任
-                            if hasattr(_node, 'trust_score'):
-                                _node.trust_score = max(10.0, getattr(_node, 'trust_score', 30.0) - 10.0)
-                            if _node_id:
-                                _cross_processed.add(_node_id)
-                            _cross_validated += 1
-                            self._log(LogLevel.DEBUG,
-                                     f"自我知识交叉验证: 节点'{_node_val[:30]}...'与自我知识矛盾，降低信任")
-                        break
-            if _cross_validated > 0:
-                self._log(LogLevel.INFO,
-                         f"自我知识交叉验证: 发现{_cross_validated}个与自我架构知识矛盾的节点，已降级")
-
-        # 找出质量最差的10%（至少1个）
-        node_qualities.sort(key=lambda x: x[1])
-        bottom_count = max(1, len(node_qualities) // 10)
-        bottom_nodes = node_qualities[:bottom_count]
-
-        purged = 0
-        for node, score in bottom_nodes:
-            if score < 0.3:
-                if hasattr(node, 'ephemeral'):
-                    node.ephemeral = True
-                if hasattr(node, 'trust_score'):
-                    node.trust_score = max(10.0, getattr(node, 'trust_score', 30.0) - 20.0)
-                purged += 1
-            elif score < 0.4:
-                if hasattr(node, 'importance'):
-                    node.importance = PulseNode.IMPORTANCE_C
-                if hasattr(node, 'trust_score'):
-                    node.trust_score = max(20.0, getattr(node, 'trust_score', 40.0) - 15.0)
-                purged += 1
-        # ===== 【v15.0新增】L3节点重复检测与合并 =====
-        _l3_nodes = self._kal.query_nodes(evol_level="L3", limit=200)
-        if len(_l3_nodes) >= 2:
-            _l3_merged = 0
-            _seen_pairs = set()
-            for _i in range(len(_l3_nodes)):
-                _node_a = _l3_nodes[_i]
-                if getattr(_node_a, 'state', '') != 'locked':
-                    continue
-                _kw_a = {kw.lower() for kw in (_node_a.keywords or [])
-                           if isinstance(kw, str) and len(kw) >= 2}
-                _val_a = str(_node_a.value)[:120] if _node_a.value else ""
-                if len(_kw_a) < 2 or len(_val_a) < 20:
-                    continue
-
-                for _j in range(_i + 1, len(_l3_nodes)):
-                    _node_b = _l3_nodes[_j]
-                    if getattr(_node_b, 'state', '') != 'locked':
-                        continue
-                    _pair_key = tuple(sorted([_node_a.node_id, _node_b.node_id]))
-                    if _pair_key in _seen_pairs:
-                        continue
-                    _seen_pairs.add(_pair_key)
-
-                    _kw_b = {kw.lower() for kw in (_node_b.keywords or [])
+                    _kw_a = {kw.lower() for kw in (_node_a.keywords or [])
                                if isinstance(kw, str) and len(kw) >= 2}
-                    _val_b = str(_node_b.value)[:120] if _node_b.value else ""
-                    if len(_kw_b) < 2 or len(_val_b) < 20:
+                    _val_a = str(_node_a.value)[:120] if _node_a.value else ""
+                    if len(_kw_a) < 2 or len(_val_a) < 20:
                         continue
 
-                    _min_size = min(len(_kw_a), len(_kw_b))
-                    if _min_size == 0:
-                        continue
-                    _kw_overlap = len(_kw_a & _kw_b) / _min_size
-                    # 关键词重叠率≥80%且内容也高度相似 → 合并
-                    # 内容相似度判断：前60字有≥30%的2字片段重叠，或互相包含
-                    _val_a_60 = _val_a[:60]
-                    _val_b_60 = _val_b[:60]
-                    _bigrams_a = {_val_a_60[i:i+2] for i in range(len(_val_a_60)-1)}
-                    _bigrams_b = {_val_b_60[i:i+2] for i in range(len(_val_b_60)-1)}
-                    _content_overlap = len(_bigrams_a & _bigrams_b) / max(1, min(len(_bigrams_a), len(_bigrams_b)))
-                    _content_similar = _content_overlap >= 0.3 or _val_a_60 in _val_b_60 or _val_b_60 in _val_a_60
+                    for _j in range(_i + 1, len(_l3_nodes)):
+                        _node_b = _l3_nodes[_j]
+                        if getattr(_node_b, 'state', '') != 'locked':
+                            continue
+                        _pair_key = tuple(sorted([_node_a.node_id, _node_b.node_id]))
+                        if _pair_key in _seen_pairs:
+                            continue
+                        _seen_pairs.add(_pair_key)
 
-                    # 将关键词重叠率阈值从 0.8 降至 0.7，同时确保内容相似，
-                    # 这样能合并更多“关键词有细微差别但实质相同”的节点。
-                    if _kw_overlap >= 0.7 and _content_similar:
-                        # 保留信任更高的节点，合并另一个的关键词到它
-                        _trust_a = getattr(_node_a, 'trust_score', 70.0)
-                        _trust_b = getattr(_node_b, 'trust_score', 70.0)
+                        _kw_b = {kw.lower() for kw in (_node_b.keywords or [])
+                                   if isinstance(kw, str) and len(kw) >= 2}
+                        _val_b = str(_node_b.value)[:120] if _node_b.value else ""
+                        if len(_kw_b) < 2 or len(_val_b) < 20:
+                            continue
 
-                        if _trust_a >= _trust_b:
-                            _keeper, _merged = _node_a, _node_b
-                        else:
-                            _keeper, _merged = _node_b, _node_a
+                        _min_size = min(len(_kw_a), len(_kw_b))
+                        if _min_size == 0:
+                            continue
+                        _kw_overlap = len(_kw_a & _kw_b) / _min_size
+                        _val_a_60 = _val_a[:60]
+                        _val_b_60 = _val_b[:60]
+                        _bigrams_a = {_val_a_60[i:i+2] for i in range(len(_val_a_60)-1)}
+                        _bigrams_b = {_val_b_60[i:i+2] for i in range(len(_val_b_60)-1)}
+                        _content_overlap = len(_bigrams_a & _bigrams_b) / max(1, min(len(_bigrams_a), len(_bigrams_b)))
+                        _content_similar = _content_overlap >= 0.3 or _val_a_60 in _val_b_60 or _val_b_60 in _val_a_60
 
-                        # 将低信任节点的独有关键词追加到高信任节点
-                        _unique_kw = _kw_b - _kw_a if _keeper == _node_a else _kw_a - _kw_b
-                        _new_kw = [kw for kw in _unique_kw if kw not in [k.lower() for k in (_keeper.keywords or [])]]
-                        if hasattr(_keeper, 'keywords') and _new_kw:
-                            _keeper.keywords.extend(list(_new_kw)[:3])
-                        # 提升合并后节点的信任分数
-                        _keeper.trust_score = min(100.0, max(_trust_a, _trust_b) + 5.0)
-                        # 降级被合并的节点
-                        _merged.trust_score = max(20.0, min(_trust_a, _trust_b) - 30.0)
-                        _merged.state = "dormant"
-                        _merged.importance = PulseNode.IMPORTANCE_C if hasattr(PulseNode, 'IMPORTANCE_C') else "C"
-                        _l3_merged += 1
-                        break  # 每个节点只合并一次
+                        if _kw_overlap >= 0.7 and _content_similar:
+                            _trust_a = getattr(_node_a, 'trust_score', 70.0)
+                            _trust_b = getattr(_node_b, 'trust_score', 70.0)
 
-            if _l3_merged > 0:
-                self._log(LogLevel.INFO,
-                         f"L3重复检测: 合并{_l3_merged}对高度重复的L3智慧节点")
-        # ===== L3重复检测结束 =====
+                            if _trust_a >= _trust_b:
+                                _keeper, _merged = _node_a, _node_b
+                            else:
+                                _keeper, _merged = _node_b, _node_a
 
-        # ===== 【L3知识整理】碎片归并 + 质量复核 =====
-        _l3_fragment_merged = 0
-        _l3_path_fixed = 0
-        _l3_trust_recovered = 0
+                            _unique_kw = _kw_b - _kw_a if _keeper == _node_a else _kw_a - _kw_b
+                            _new_kw = [kw for kw in _unique_kw if kw not in [k.lower() for k in (_keeper.keywords or [])]]
+                            if hasattr(_keeper, 'keywords') and _new_kw:
+                                _keeper.keywords.extend(list(_new_kw)[:3])
+                            _keeper.trust_score = min(100.0, max(_trust_a, _trust_b) + 5.0)
+                            _merged.trust_score = max(20.0, min(_trust_a, _trust_b) - 30.0)
+                            _merged.state = "dormant"
+                            _merged.importance = PulseNode.IMPORTANCE_C if hasattr(PulseNode, 'IMPORTANCE_C') else "C"
+                            _l3_merged += 1
+                            break
 
-        _all_l3 = self._kal.query_nodes(evol_level="L3", limit=500)
-        for _l3_node in _all_l3:
-            _l3_val = str(_l3_node.value) if _l3_node.value else ""
-            _l3_kw = _l3_node.keywords if hasattr(_l3_node, 'keywords') and _l3_node.keywords else []
-            _l3_path = getattr(_l3_node, 'space_path', '')
-            _l3_trust = getattr(_l3_node, 'trust_score', 50.0)
+                if _l3_merged > 0:
+                    self._log(LogLevel.INFO,
+                             f"L3重复检测: 合并{_l3_merged}对高度重复的L3智慧节点")
+                return _l3_merged
 
-            # 规则1：碎片归并——内容短且关键词少的L3节点降级为L2
-            # ★P1-3修复：增加核心自我知识路径白名单保护，防止误降级
-            _is_core_self_knowledge = (
-                _l3_path.startswith(("/自我/架构", "/身份/", "/本能/", "/自我/架构/器官", "/自我/架构/推理算子", "/自我/架构/知识体系", "/自我理解/代码"))
-            )
+            _merge_duplicate_l3_nodes()
 
-            if len(_l3_val) < 50 and len(_l3_kw) < 3:
-                if _is_core_self_knowledge:
-                    # 核心自我知识即使短也不降级——这些是框架的基础认知
-                    # 但信任度过低时仍然需要标记关注
-                    if _l3_trust < 40.0:
-                        self._log(LogLevel.WARNING,
-                                 f"L3核心知识信任异常: '{_l3_val[:40]}...' "
-                                 f"(内容{len(_l3_val)}字, 信任{_l3_trust:.0f})，"
-                                 f"保留但建议人工复查")
-                    continue  # 跳过降级
+            def _organize_l3_knowledge():
+                _l3_fragment_merged = 0
+                _l3_path_fixed = 0
+                _l3_trust_recovered = 0
 
-                _l3_node.evol_level = PulseNode.EVOL_L2
-                _l3_node.importance = PulseNode.IMPORTANCE_A if hasattr(PulseNode, 'IMPORTANCE_A') else "A"
-                _l3_node.state = "active"
-                _l3_fragment_merged += 1
-                if _l3_fragment_merged <= 5:
-                    self._log(LogLevel.DEBUG,
-                             f"L3碎片归并: '{_l3_val[:40]}...' → 降级为L2 (内容{len(_l3_val)}字, 关键词{len(_l3_kw)}个)")
-                continue
+                _all_l3 = self._kal.query_nodes(evol_level="L3", limit=500)
+                for _l3_node in _all_l3:
+                    _l3_val = str(_l3_node.value) if _l3_node.value else ""
+                    _l3_kw = _l3_node.keywords if hasattr(_l3_node, 'keywords') and _l3_node.keywords else []
+                    _l3_path = getattr(_l3_node, 'space_path', '')
+                    _l3_trust = getattr(_l3_node, 'trust_score', 50.0)
 
-            # 规则2：路径碎片修复
-            if _l3_path and _l3_path != "/":
-                _parts = _l3_path.strip("/").split("/")
-                _cleaned_parts = []
-                _has_fragment = False
-                for _part in _parts:
-                    _is_fragment = (
-                        _part.isdigit() or
-                        ":" in _part or
-                        _part in ("节点A", "节点B", "总节点", "层级结构", "六大维度") or
-                        (len(_part) <= 2 and not any('\u4e00' <= c <= '\u9fff' for c in _part))
+                    _is_core_self_knowledge = (
+                        _l3_path.startswith(("/自我/架构", "/身份/", "/本能/", "/自我/架构/器官", "/自我/架构/推理算子", "/自我/架构/知识体系", "/自我理解/代码"))
                     )
-                    if _is_fragment:
-                        _has_fragment = True
-                    else:
-                        _cleaned_parts.append(_part)
-                if _has_fragment and _cleaned_parts:
-                    _new_path = "/" + "/".join(_cleaned_parts)
-                    if hasattr(_l3_node, 'space_path'):
-                        _l3_node.space_path = _new_path
-                    _l3_path_fixed += 1
-                    if _l3_path_fixed <= 5:
-                        self._log(LogLevel.DEBUG,
-                                 f"L3路径修复: {_l3_path} → {_new_path}")
 
-            # 规则3：信任分数复核——内容充实但信任异常低的节点恢复信任
-            if _l3_trust < 30.0 and len(_l3_val) >= 80 and len(_l3_kw) >= 3:
-                _l3_node.trust_score = min(60.0, _l3_trust + 25.0)
-                _l3_trust_recovered += 1
-                if _l3_trust_recovered <= 5:
-                    self._log(LogLevel.DEBUG,
-                             f"L3信任恢复: '{_l3_val[:40]}...' 信任{_l3_trust:.0f}→{_l3_node.trust_score:.0f} "
-                             f"(内容{len(_l3_val)}字, 关键词{len(_l3_kw)}个)")
+                    if len(_l3_val) < 50 and len(_l3_kw) < 3:
+                        if _is_core_self_knowledge:
+                            if _l3_trust < 40.0:
+                                self._log(LogLevel.WARNING,
+                                         f"L3核心知识信任异常: '{_l3_val[:40]}...' "
+                                         f"(内容{len(_l3_val)}字, 信任{_l3_trust:.0f})，"
+                                         f"保留但建议人工复查")
+                            continue
 
-        if _l3_fragment_merged > 0 or _l3_path_fixed > 0 or _l3_trust_recovered > 0:
-            self._log(LogLevel.INFO,
-                     f"L3知识整理: 碎片归并{_l3_fragment_merged}个, "
-                     f"路径修复{_l3_path_fixed}个, 信任恢复{_l3_trust_recovered}个")
-        # ===== L3知识整理结束 =====
+                        _l3_node.evol_level = PulseNode.EVOL_L2
+                        _l3_node.importance = PulseNode.IMPORTANCE_A if hasattr(PulseNode, 'IMPORTANCE_A') else "A"
+                        _l3_node.state = "active"
+                        _l3_fragment_merged += 1
+                        if _l3_fragment_merged <= 5:
+                            self._log(LogLevel.DEBUG,
+                                     f"L3碎片归并: '{_l3_val[:40]}...' -> 降级为L2 (内容{len(_l3_val)}字, 关键词{len(_l3_kw)}个)")
+                        continue
 
-        if purged > 0 or cleaned_count > 0:
-            self._log(LogLevel.INFO,
-                     f"周期自检完成: 扫描{len(l2_nodes)}个L2节点，"
-                     f"精准清理{cleaned_count}个, 降级{purged}个 (阈值={bottom_nodes[-1][1]:.2f})")
+                    if _l3_path and _l3_path != "/":
+                        _parts = _l3_path.strip("/").split("/")
+                        _cleaned_parts = []
+                        _has_fragment = False
+                        for _part in _parts:
+                            _is_fragment = (
+                                _part.isdigit() or
+                                ":" in _part or
+                                _part in ("节点A", "节点B", "总节点", "层级结构", "六大维度") or
+                                (len(_part) <= 2 and not any('\u4e00' <= c <= '\u9fff' for c in _part))
+                            )
+                            if _is_fragment:
+                                _has_fragment = True
+                            else:
+                                _cleaned_parts.append(_part)
+                        if _has_fragment and _cleaned_parts:
+                            _new_path = "/" + "/".join(_cleaned_parts)
+                            if hasattr(_l3_node, 'space_path'):
+                                _l3_node.space_path = _new_path
+                            _l3_path_fixed += 1
+                            if _l3_path_fixed <= 5:
+                                self._log(LogLevel.DEBUG,
+                                         f"L3路径修复: {_l3_path} -> {_new_path}")
 
-        # ===== ★v23.0新增：知识健康度汇总日志 =====
-        _stats = self._kal.get_stats()
-        _evol = _stats.get("evol_distribution", {})
-        _total = _stats.get("total_nodes", 0)
-        _l1 = _evol.get("L1", 0)
-        _l2 = _evol.get("L2", 0)
-        _l3 = _evol.get("L3", 0)
-        if _total > 0:
-            _density = round((_l2 + _l3) / _total * 100, 1)
-            # ★493.195A：冷存口径改读 cold.index.json 键数。
-            #   194B 用 `_cold_evicted` 是错的——该集合启动时为空（"0 冷节点落磁盘"），
-            #   会打出 `冷存=0` 的假读数。肝自检每 5-6 分钟一次，读一次文件开销可忽略；
-            #   读失败回退 0 并留 DEBUG，绝不中断自检。
-            _cold_n = 0
-            try:
-                import json as _json195
-                _cold_idx = os.path.join(
-                    getattr(config, "_PROJECT_ROOT", os.getcwd()),
-                    "data", "knowledge", "cold.index.json")
-                with open(_cold_idx, encoding="utf-8") as _cf195:
-                    _cold_n = len(_json195.load(_cf195))
-            except Exception as _ce195:
-                _cold_n = 0
-                self._log(LogLevel.DEBUG,
-                          f"[493.195A] 读 cold.index.json 失败（冷存口径回退 0）: {_ce195}")
-            # ★493.195A：不再输出内存+冷存的相加总数——两者可能重叠，相加是假总数
-            self._log(LogLevel.INFO,
-                     f"知识健康度: 总{_total}节点(内存口径) 冷存={_cold_n}(cold.index) "
-                     f"L1={_l1} L2={_l2} L3={_l3} "
-                     f"密度={_density}% (L2+L3占比)")
-        # ===== 知识健康度汇总结束 =====
+                    if _l3_trust < 30.0 and len(_l3_val) >= 80 and len(_l3_kw) >= 3:
+                        _l3_node.trust_score = min(60.0, _l3_trust + 25.0)
+                        _l3_trust_recovered += 1
+                        if _l3_trust_recovered <= 5:
+                            self._log(LogLevel.DEBUG,
+                                     f"L3信任恢复: '{_l3_val[:40]}...' 信任{_l3_trust:.0f}->{_l3_node.trust_score:.0f} "
+                                     f"(内容{len(_l3_val)}字, 关键词{len(_l3_kw)}个)")
 
-        # 清理过期的失败计数
-        if hasattr(self, '_clean_failure_counts') and self._clean_failure_counts:
-            _now = time.time()
-            _scanned_ids = {n.node_id for n in l2_nodes}
-            _expired_failures = [
-                _nid for _nid in self._clean_failure_counts
-                if _nid not in _scanned_ids
-            ]
-            for _nid in _expired_failures:
-                del self._clean_failure_counts[_nid]
-        # ===== v20.0新增：知识关联图谱构建——增强知识横向连接 =====
-        # ★v25.0改进：L2+L3全量参与，分批扫描
-        if len(l2_nodes) >= 20:
-            _l3_nodes_for_graph = self._kal.query_nodes(evol_level="L3", limit=2000)
-            _core_nodes_for_graph = l2_nodes + _l3_nodes_for_graph
-            self._build_knowledge_association_graph(_core_nodes_for_graph)
+                if _l3_fragment_merged > 0 or _l3_path_fixed > 0 or _l3_trust_recovered > 0:
+                    self._log(LogLevel.INFO,
+                             f"L3知识整理: 碎片归并{_l3_fragment_merged}个, "
+                             f"路径修复{_l3_path_fixed}个, 信任恢复{_l3_trust_recovered}个")
+                return _l3_fragment_merged, _l3_path_fixed, _l3_trust_recovered
+
+            _organize_l3_knowledge()
+
+            if purged > 0 or cleaned_count > 0:
+                self._log(LogLevel.INFO,
+                         f"周期自检完成: 扫描{len(l2_nodes)}个L2节点，"
+                         f"精准清理{cleaned_count}个, 降级{purged}个 (阈值={threshold:.2f})")
+
+            _stats = self._kal.get_stats()
+            _evol = _stats.get("evol_distribution", {})
+            _total = _stats.get("total_nodes", 0)
         # ===== v20.0新增结束 =====
     # [批次4·深度体检][PERF-9] 预计算关键词，避免内层重复推导
     def _build_knowledge_association_graph(self, l2_nodes: list):
@@ -2719,6 +2661,14 @@ class PulseLiver(BasePulseOrgan):
         
         分批扫描：每轮处理500个节点，通过偏移量轮换覆盖全部节点。
         """
+        # ★493.293 刀B2：建图前先清「指向已淘汰节点」的入边（只扫本轮触及的源节点）
+        if self.node_pool and hasattr(self.node_pool, "_m293_purge_inbound_edges"):
+            try:
+                self.node_pool._m293_purge_inbound_edges(l2_nodes)
+            except Exception as _m293_e:
+                silent_exc(_m293_e,
+                           where="organs.body.PulseLiver::_build_knowledge_association_graph purge_inbound",
+                           level="debug")
         _association_count = 0
         _total_core = len(l2_nodes)
         _MAX_ASSOCIATIONS = min(400, max(100, _total_core // 8))

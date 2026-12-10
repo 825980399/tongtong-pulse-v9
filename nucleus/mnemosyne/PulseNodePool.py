@@ -197,6 +197,9 @@ class PulseNodePool(SilentLogMixin):
         self._total_added = 0
         self._total_removed = 0
         self._total_activated = 0
+        # ★493.293 刀B2：已淘汰节点 id（dict 按插入序，容量上限 2000），用于剔除指向它们的入边
+        self._m293_doomed_ids = {}
+        self._m293_edge_purged = 0
         # ===== 未来演化预留（v10.0 振荡场） =====
         self._field_strength = 1.0  # 振荡场强度 0.0-1.0（v10.0注入）
 
@@ -579,6 +582,8 @@ class PulseNodePool(SilentLogMixin):
                     "[刀1拦截] 含占位符字面量节点跳过写入: node_id=%s",
                     getattr(node, "node_id", "?"))
                 return node.node_id
+        # ★493.293 刀B2：入库前先剔掉指向已淘汰节点的入边（只删边，不动新节点）
+        self._m293_purge_inbound_edges([node])
         with self._lock:
             node_id = node.node_id
             # ★知识污染治理：钳制信任分到 [0, 100]，堵住快照恢复/越界写入的异常信任分
@@ -1034,6 +1039,64 @@ class PulseNodePool(SilentLogMixin):
                           f"{type(_e).__name__}: {_e}")
         return node
 
+    def _m293_mark_doomed(self, node_id: str) -> None:
+        """493.293 刀B2：登记「已淘汰」节点 id（只管登记，清边交给 _m293_purge_inbound_edges）。
+
+        容量上限 2,000（dict 插入序，满则丢最旧）——只服务最近一段时间的清边窗口，
+        不做全量历史；越界丢弃不影响正确性（只是少清一些边）。
+        """
+        try:
+            _d = self._m293_doomed_ids
+            _d.pop(node_id, None)
+            _d[node_id] = True
+            while len(_d) > 2000:
+                _d.pop(next(iter(_d)), None)
+        except Exception as _e:
+            silent_exc(_e, where="PulseNodePool._m293_mark_doomed", level="debug")
+
+    def _m293_purge_inbound_edges(self, nodes) -> tuple:
+        """493.293 刀B2：剔除指向「已淘汰节点」的入边（只删边，绝不删节点）。
+
+        只扫调用方给的源节点（add 的新节点 / 肝本轮扫描集），不做全库扫描。
+        Returns: (剔除边数, 涉及源节点数)
+        """
+        _doomed = getattr(self, "_m293_doomed_ids", None)
+        if not _doomed or not nodes:
+            return (0, 0)
+        _removed = 0
+        _src = 0
+        for _n in nodes or ():
+            _hit = False
+            _ln = getattr(_n, "linked_nodes", None)
+            if isinstance(_ln, list) and _ln:
+                _keep = [x for x in _ln if x is None or str(x) not in _doomed]
+                if len(_keep) != len(_ln):
+                    _removed += len(_ln) - len(_keep)
+                    _n.linked_nodes = _keep
+                    _hit = True
+            _sr = getattr(_n, "semantic_relations", None)
+            if isinstance(_sr, list) and _sr:
+                _keep2 = []
+                for _it in _sr:
+                    _tg = _it.get("target_node_id") if isinstance(_it, dict) else _it
+                    if _tg is not None and str(_tg) in _doomed:
+                        _removed += 1
+                        continue
+                    _keep2.append(_it)
+                if len(_keep2) != len(_sr):
+                    _n.semantic_relations = _keep2
+                    _hit = True
+            if _hit:
+                _src += 1
+        if _removed:
+            self._m293_edge_purged = getattr(self, "_m293_edge_purged", 0) + _removed
+            try:
+                self._log(LogLevel.INFO,
+                          f"[493.293] 入边清理: 剔除={_removed} 涉及源节点={_src}")
+            except Exception as _e:
+                silent_exc(_e, where="PulseNodePool._m293_purge_inbound_edges[log]", level="debug")
+        return (_removed, _src)
+
     def remove(self, node_id: str, purge_cold_index: bool = False) -> bool:
         """
         移除节点。
@@ -1045,6 +1108,8 @@ class PulseNodePool(SilentLogMixin):
             for pool in [self._hot, self._warm, self._cold]:
                 if node_id in pool:
                     node = pool.pop(node_id)
+                    # ★493.293 刀B2：淘汰成功即登记，供后续剔除「指向它」的入边
+                    self._m293_mark_doomed(node_id)
 
                     # 同步移除共振引擎索引
                     if self.resonance_engine:
@@ -1082,6 +1147,8 @@ class PulseNodePool(SilentLogMixin):
             # ★阶段B'：节点可能已被驱逐（不在内存池，但在 _cold_evicted）
             if self._cold_storage_enabled and node_id in self._cold_evicted:
                 self._cold_evicted.discard(node_id)
+                # ★493.293 刀B2：驱逐登记清除同样视为淘汰，登记清边
+                self._m293_mark_doomed(node_id)
                 if purge_cold_index:
                     self._m198_purge_cold_index(node_id)
                 self._total_removed += 1
@@ -1089,6 +1156,8 @@ class PulseNodePool(SilentLogMixin):
             # ★493.200A：孤儿分支只在 purge_cold_index=True 时才删键/返回 True；
             #   默认 False 维持原语义（不在池 = False，不碰冷键）
             if purge_cold_index and self._m198_purge_cold_index(node_id):
+                # ★493.293 刀B2：孤儿分支同样是「确认永久删除」，登记清边
+                self._m293_mark_doomed(node_id)
                 self._total_removed += 1
                 return True
         return False
