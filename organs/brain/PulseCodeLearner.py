@@ -1114,6 +1114,10 @@ class PulseCodeLearner(BasePulseOrgan):
                              + (f"（已理解{progress['understood']}个）" if progress.get('understood') else ""))
             # ★493.300 刀3：器官覆盖补差——organs/ 的 66 器官若不在 pending，按方法追加（幂等）
             self._m300_ensure_organ_coverage(progress, code_summary)
+            # ★493.301 刀2/刀3/刀1：去重 → 瘦身（只标记不删）→ 分母归真（唯一写点）
+            self._m301_dedup_pending(progress)
+            self._m301_thin_nodoc_queue(progress)
+            self._m301_finalize_total(progress)
             # ★493.299 刀1：pending 非空（恢复来的或重建来的都一样）都按库对齐一次
             #   297 把回填写在重建块里 ⇒ 生产走"快照恢复"分支时永远不执行（实测已理解=0）
             _bk299 = self._m297_backfill_pending_understood(progress)
@@ -4460,6 +4464,75 @@ class PulseCodeLearner(BasePulseOrgan):
 
     # ========== 统计信息 ==========
 
+    def _m301_dedup_pending(self, progress) -> int:
+        """493.301 刀2：按 (organ, method) 去重，保留优先级 True > 非 nodoc > 先出现。
+
+        原地改 `progress["pending"]`（切片赋值，不换对象）；不写 total_methods。
+        """
+        try:
+            _pending = progress.get("pending")
+            if not _pending:
+                return 0
+            _best = {}
+            _order = []
+            for _p in _pending:
+                _key = (str(_p.get("organ", "")), str(_p.get("method", "")))
+                _score = (1 if _p.get("understood") else 0,
+                          0 if _p.get("m292_nodoc") else 1)
+                if _key not in _best:
+                    _best[_key] = (_score, _p)
+                    _order.append(_key)
+                elif _score > _best[_key][0]:
+                    _best[_key] = (_score, _p)
+            _kept = [_best[_k][1] for _k in _order]
+            _removed = len(_pending) - len(_kept)
+            _groups = len(_pending) - len(_order)
+            if _removed:
+                progress["pending"] = _kept
+                self._log(LogLevel.INFO,
+                          f"[493.301] 队列去重: 清理 {_removed} 条重复"
+                          f"（{_groups} 组），pending {len(_pending)}→{len(_kept)}")
+            return _removed
+        except Exception as _e:
+            silent_exc(_e, where="PulseCodeLearner._m301_dedup_pending", level="debug")
+            return 0
+
+    def _m301_thin_nodoc_queue(self, progress) -> int:
+        """493.301 刀3：无 doc（且未理解）的条目打 `m292_nodoc` 标记，**不删条目**。
+
+        分母是 len(pending)，删条目会让掌握率虚高；mtime 变化时既有重排逻辑会
+        `pop("m292_nodoc")` 把它们救回（单测覆盖）。
+        """
+        _marked = 0
+        try:
+            _pending = progress.get("pending") or []
+            for _p in _pending:
+                if not _p.get("has_doc") and not _p.get("understood") \
+                        and not _p.get("m292_nodoc"):
+                    _p["m292_nodoc"] = True
+                    _marked += 1
+            _valid = sum(1 for _p in _pending
+                         if _p.get("has_doc") and not _p.get("m292_nodoc"))
+            self._log(LogLevel.INFO,
+                      f"[493.301] 队列瘦身: 标记 {_marked} 条无doc为跳过（不删条目），"
+                      f"有效待学 {_valid} 条，pending 实长 {len(_pending)}")
+            return _marked
+        except Exception as _e:
+            silent_exc(_e, where="PulseCodeLearner._m301_thin_nodoc_queue", level="debug")
+            return _marked
+
+    def _m301_finalize_total(self, progress) -> int:
+        """493.301 刀1：total_methods 唯一写点——= len(pending)（去重/瘦身之后）。"""
+        try:
+            _n = len(progress.get("pending") or [])
+            progress["total_methods"] = _n
+            self._log(LogLevel.INFO,
+                      f"[493.301] 分母归真: total_methods={_n}（= len(pending)，掌握率分母只用它）")
+            return _n
+        except Exception as _e:
+            silent_exc(_e, where="PulseCodeLearner._m301_finalize_total", level="debug")
+            return 0
+
     def _m300_ensure_organ_coverage(self, progress, code_summary) -> dict:
         """493.300 刀3：器官覆盖补差——organs/ 的器官若不在 pending，按方法追加（幂等）。
 
@@ -4523,17 +4596,17 @@ class PulseCodeLearner(BasePulseOrgan):
                     _pairs.add((_o, _mn))
                     _added += 1
                 _have.add(_o)
-            _after_total = _before_total + _added
-            progress["total_methods"] = _after_total
             _covered = len(set(_organs) & _have)
             _elapsed = (time.time() - _t0) * 1000.0
+            # ★493.301 刀1：total_methods 唯一写点后移到去重/瘦身之后
+            #   （见 _m301_finalize_total），这里只报 pending 实长与旧 total 参考值。
             self._log(LogLevel.INFO,
                       f"[493.300] 器官覆盖: {_covered}/{len(_organs)}"
                       f"（pending 器官 {len(_have)} 个，补入 {_added} 条，"
-                      f"total {_before_total}→{_after_total}，pending 实长 {len(_pending)}，"
+                      f"旧 total 参考 {_before_total}，pending 实长 {len(_pending)}，"
                       f"耗时 {_elapsed:.0f}ms）")
             return {"added": _added, "covered": _covered, "elapsed_ms": _elapsed,
-                    "total_before": _before_total, "total_after": _after_total,
+                    "total_before": _before_total, "total_after": len(_pending),
                     "pending_len": len(_pending)}
         except Exception as _e:
             silent_exc(_e, where="PulseCodeLearner._m300_ensure_organ_coverage", level="debug")
