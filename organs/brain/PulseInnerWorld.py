@@ -3135,15 +3135,18 @@ class PulseInnerWorld(
         _s = re.sub(r"<TTP_[A-Z0-9_]+>", "", _s)
         _s = re.sub(r"<[A-Z_]{2,32}>", "", _s)
         # 4) 分词碎片：先删已知碎片（后面紧跟标点），再处理「、」列表项
+        #    ★493.295 刀1：短句（<12 字、无内部标记）跳过碎片清理——
+        #    否则「在呢，你说。」这类真短答会被当成碎片整句吃掉（273-b 的分歧起点）。
         _s = re.sub(r"(?:架构了解|有代码都|段代码怎|么样|是不|多少)(?=[、。！？；]|$)", "", _s)
-        _parts = _s.split("、")
-        _prefix = ""
-        if _parts:
-            _m = re.match(r"^(.*?[：:])(.*)$", _parts[0])
-            if _m:
-                _prefix, _parts[0] = _m.group(1), _m.group(2)
-        _kept = [p for p in _parts if p and not self._m268_is_fragment(p)]
-        _s = _prefix + "、".join(_kept)
+        if len(_m295_raw) >= 12 or _m295_mark_hit:
+            _parts = _s.split("、")
+            _prefix = ""
+            if _parts:
+                _m = re.match(r"^(.*?[：:])(.*)$", _parts[0])
+                if _m:
+                    _prefix, _parts[0] = _m.group(1), _m.group(2)
+            _kept = [p for p in _parts if p and not self._m268_is_fragment(p)]
+            _s = _prefix + "、".join(_kept)
         # 去重复模板：只保留第一处「我掌握的相关内容有：…。」
         _tpl = "我掌握的相关内容有："
         _tpl_pos = [m.start() for m in re.finditer(re.escape(_tpl), _s)]
