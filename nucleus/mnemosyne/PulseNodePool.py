@@ -1385,25 +1385,22 @@ class PulseNodePool(SilentLogMixin):
         _stat["marked"] = _marked
         _src_n = (len(getattr(self, "_hot", {})) + len(getattr(self, "_warm", {}))
                   + len(getattr(self, "_cold", {})) + len(getattr(self, "_instinct", {})))
-        _required = max(1, int((_src_n + max_nodes - 1) // max_nodes))
+        _src_total = max(1, _src_n)
+        _per_round = min(max_nodes, _src_total)
+        _seen = 0
         _cleared = 0
         _loop = 0
         _rounds = 0
-        _zero_streak = 0
         while _loop < max_rounds:
             _r = self._m297_purge_doomed_batch(max_nodes=max_nodes)
             _loop += 1
+            _seen += _per_round
             if _r[0]:
                 _cleared += _r[0]
                 _rounds = _loop
-                _zero_streak = 0
-            else:
-                _zero_streak += 1
-                # ★493.299 刀4：清过东西后，第一轮 0 即收（不再空跑 _required 轮）；
-                #   一次都没清到时给两轮确认（覆盖"首轮窗口无猎物"的情况）。
-                if _zero_streak >= (1 if _cleared else 2):
-                    break
-            if _loop >= max_rounds:
+            elif _seen >= _src_total:
+                # ★493.300 刀1：扫满一圈且本轮 0 才退——299 的"首轮 0 即退"
+                #   在 `_m297_sweep_offset` 不持久化时只看前 1,000 源，后段边永远清不到。
                 break
         _after = sum((self._m298_find_orphan_targets() or {}).values())
         _stat.update({"edges_after": _after, "rounds": _rounds,
