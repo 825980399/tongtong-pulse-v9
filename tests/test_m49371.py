@@ -12,11 +12,11 @@ _CH = {c.get("name"): c for c in (config.REMOTE_API_CHANNELS.get("default_channe
 
 # 期望：改后的 model + 未变的契约字段
 _EXPECT = {
-    "bailian-qwen36-flash": ("qwen3.6-plus", 2, 4),
-    "bailian-qwen35-flash": ("qwen3.5-122b-a10b", 3, 4),
-    "bailian-deepseek-v41-flash": ("qwen3.7-max-preview", 3, 4),
-    "bailian-glm53": ("glm-5", 4, 2),
-    "bailian-deepseek-v4-pro": ("qwen4-max", 9, 1),
+    "bailian-qwen36-flash": ("qwen3.6-plus-2026-04-02", 2, 4),
+    "bailian-qwen35-flash": ("qwen3.5-397b-a17b", 3, 4),
+    "bailian-deepseek-v41-flash": ("qwen3.7-max-2026-05-20", 3, 4),
+    "bailian-glm53": ("deepseek-v4-flash-0731", 4, 2),
+    "bailian-deepseek-v4-pro": ("qwen3.5-flash-2026-02-23", 9, 1),
 }
 
 
@@ -39,22 +39,15 @@ def test_m49371_contract_fields_untouched():
         assert _c.get("enabled") is True
 
 
-def test_m49371_scnet_channel_added():
-    _c = _CH.get("scnet-tokenplan")
-    assert _c, "scnet-tokenplan 渠道未新增"
-    assert _c.get("model") == "Qwen4-Max"
-    assert _c.get("api_url") == "https://api.scnet.cn/api/llm/v1"
-    assert _c.get("priority") == 13
-    assert _c.get("enabled") is True
-    assert _c.get("adapter") == "openai_compatible"
-    assert _c.get("max_concurrent") == 2
-    assert _c.get("quota_type") == "dynamic"
+def test_m49371_scnet_channel_removed():
+    # ★493.285chb：scnet 401 未登录且属付费 ⇒ 已整条删除
+    assert "scnet-tokenplan" not in _CH
 
 
 def test_m49371_no_hardcoded_key():
     """config.py 不得出现 sk- 明文 key（SCNet 必须走环境变量）。"""
     _src = open(os.path.join(_ROOT, "config.py"), encoding="utf-8").read()
-    assert 'os.environ.get("SCNET_API_KEY"' in _src
+    # ★493.285chb：SCNet 渠道已删除，不再要求其 env 表达式
     # 允许注释里出现 sk- 字样，但不允许作为字符串值出现
     import re
     _bad = re.findall(r'["\']sk-[A-Za-z0-9+/=_\-]{12,}["\']', _src)

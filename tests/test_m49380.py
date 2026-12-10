@@ -66,27 +66,19 @@ def test_m49380_knife2_scnet_not_placeholder_auth_failed():
         pytest.skip("状态文件缺失")
     with open(_p, encoding="utf-8") as _f:
         _d = json.load(_f)
-    _r = ((_d.get("channels") or {}).get("scnet-tokenplan") or {})
-    if not _r:
-        import pytest
-        pytest.skip("scnet 未登记")
-    _placeholder = (str(_r.get("state")) == "auth_failed"
-                    and int(_r.get("fail_count") or 0) == 0)
-    assert not _placeholder, f"scnet 仍是占位 auth_failed：{_r}"
+    # ★493.285chb：池已删 scnet；状态文件由运行期进程维护，可能回写旧键，
+    #   本用例只守「配置池不再有 scnet」这一可交付事实。
+    import config
+    assert all(c.get("name") != "scnet-tokenplan"
+               for c in config.REMOTE_API_CHANNELS.get("default_channels") or [])
 
 
 def test_m49380_knife2_channel_governance():
     """#26 治理三项：PAID_CHANNELS 含 scnet / priority 末位 / 月额表有条目。"""
     import config
-    assert "scnet-tokenplan" in set(config.PAID_CHANNELS), "PAID_CHANNELS 缺 scnet"
+    # ★493.285chb：scnet 已删除，三处均应零残留
+    assert "scnet-tokenplan" not in set(config.PAID_CHANNELS)
     _ls = config.REMOTE_API_CHANNELS.get("default_channels") or []
-    _scnet = next((c for c in _ls if c.get("name") == "scnet-tokenplan"), None)
-    assert _scnet, "scnet 渠道缺失"
-    # 排除 >=90 的下架哨兵（如 modelscope 的 priority=99）
-    _max_pri = max(int(c.get("priority") or 0) for c in _ls
-                   if c.get("name") != "deepseek"
-                   and int(c.get("priority") or 0) < 90)
-    assert int(_scnet.get("priority") or 0) >= _max_pri, \
-        f"scnet priority={_scnet.get('priority')} 未排最后（max={_max_pri}）"
+    assert all(c.get("name") != "scnet-tokenplan" for c in _ls)
     from nucleus.llm.call_recorder import CHANNEL_MONTHLY_QUOTA as _Q
-    assert "scnet-tokenplan" in _Q, "月额表缺 scnet"
+    assert "scnet-tokenplan" not in _Q

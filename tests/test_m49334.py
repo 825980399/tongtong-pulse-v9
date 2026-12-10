@@ -72,8 +72,8 @@ def test_dao6_no_hardcoded_api_keys():
         "config.py 仍硬编码 modelscope Key 明文值"
     # 相关渠道的 api_key 实际取值不得含明文（必须来自环境变量）
     _chs = {c["name"]: c for c in config.REMOTE_API_CHANNELS["default_channels"]}
-    for _n in ("ark-seed-evolving-new", "volcengine-doubao-pro",
-               "volcengine-doubao-lite", "modelscope", "modelscope-qwen-plus"):
+    for _n in ("volcengine-doubao-pro", "volcengine-doubao-lite",
+               "modelscope", "modelscope-qwen-plus"):
         _k = _chs[_n]["api_key"]
         assert "ark-d2daf5cb" not in _k and "ms-ccd9cbd3" not in _k, \
             f"{_n} 的 api_key 仍含硬编码 Key 明文"
@@ -196,14 +196,14 @@ def test_dao3_call_channel_parse(monkeypatch):
     def _fake_ok(url, **kw):
         return True, {"choices": [{"message": {"content": "  答: OK  "}}]}
     monkeypatch.setattr(ab.sg, "safe_http_json", _fake_ok)
-    _ans, _err = ab.call_channel("zhipu-glm-47", "什么事？")
+    _ans, _err = ab.call_channel("zhipu-47-flash", "什么事？")
     assert _ans == "答: OK"  # 已 strip
     assert _err is None
 
     def _fake_fail(url, **kw):
         return False, "http 500"
     monkeypatch.setattr(ab.sg, "safe_http_json", _fake_fail)
-    _ans, _err = ab.call_channel("zhipu-glm-47", "什么事？")
+    _ans, _err = ab.call_channel("zhipu-47-flash", "什么事？")
     assert _ans is None and _err is not None
 
 

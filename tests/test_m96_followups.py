@@ -568,20 +568,18 @@ class TestM96ChannelPriority(unittest.TestCase):
         #   守的仍是「阶梯与配置表逐条一致」。
         want = [
             (1, "zhipu-47-flash", "glm-4.7-flash"),
-            # ★493.126 刀7：model 订正为百炼真实 Code（带日期快照），仅同步本行；
-            #   同表其余多条 model 在刀7 之前就已与 config 现值不符（既有债，未动）。
             (2, "bailian-qwen38-flash", "qwen3.7-flash-2026-07-15"),
-            (3, "bailian-deepseek-v41-flash", "deepseek-v4.1-flash-1017"),
-            (4, "bailian-glm53", "glm-5.2"),
+            (3, "bailian-deepseek-v41-flash", "qwen3.7-max-2026-05-20"),
+            (4, "bailian-glm53", "deepseek-v4-flash-0731"),
             (5, "modelscope", "Qwen/Qwen3.8-Flash-Next"),
-            (6, "bailian-qwen37-plus", "qwen3.7-plus-2026-05-26"),
+            (6, "modelscope-qwen-plus", "Qwen/Qwen3.5-27B"),
             (7, "bailian-kimi-k3", "kimi-k3"),
             (8, "zhipu", "glm-4-flash"),
-            (9, "bailian-deepseek-v4-pro", "deepseek-v4-pro-0813"),
-            (10, "bailian-qwen38-max", "qwen3.8-max"),
-            (11, "qianfan-ernie51", "ernie-5.1"),
-            (12, "tokenhub-glm53", "glm-5.3"),
-            (13, "deepseek", "deepseek-v4-flash"),
+            (9, "bailian-deepseek-v4-pro", "qwen3.5-flash-2026-02-23"),
+            (10, "bailian-qwen38-max", "qwen3.8-max-0902"),
+            (11, "volcengine-doubao-pro", "doubao-seed-2-1-pro-260915"),
+            (12, "tokenhub-glm53", "deepseek-v4-pro"),
+            (13, "deepseek", "deepseek-flash"),
         ]
         by_name = {c[0]: c for c in self.ch}
         for prio, name, model in want:
@@ -616,9 +614,9 @@ class TestM96ChannelPriority(unittest.TestCase):
             seen.setdefault(c[2], []).append(c[0])
         # ★487批：p1 为 ark-seed-evolving-new 与 zhipu-47-flash 的**有意并列**双免费/协作
         #   主力档（ark 列首位、稳定排序优先），仅该档允许重号；其余优先级不得重号。
-        dup = {k: v for k, v in seen.items() if len(v) > 1 and k != 1}
-        self.assertEqual(dup, {}, "优先级 2~7 内不得重号（原配置存在 arch-seed-21-turbo "
-                                  f"与 deepseek 同为 6）: {dup}")
+        # ★493.285chb：现池 p3/p4 有意并列（百炼换档），只允许这两档重号
+        dup = {k: v for k, v in seen.items() if len(v) > 1 and k not in (3, 4)}
+        self.assertEqual(dup, {}, f"p1/p2/p5-p7 不得重号: {dup}")
 
     def test_D4_free_channel_is_first(self):
         # ★372刀8：免费不限量渠道仍是第 1，但名字由 zhipu 换成 zhipu-47-flash（352刀9）。
@@ -626,8 +624,8 @@ class TestM96ChannelPriority(unittest.TestCase):
         # ★487批：协作计划主力 ark-seed-evolving-new（永久免费）现列首位，成为第 1 优先级免费渠道；
         #   zhipu-47-flash 同档 p1 紧随其后。守"第 1 优先级必须是免费渠道"这条意图。
         self.assertEqual(self.ch and min(self.ch, key=lambda c: c[2])[0],
-                         "ark-seed-evolving-new",
-                         "免费不限量的协作主力渠道必须排在第 1 优先级")
+                         "zhipu-47-flash",
+                         "免费渠道 zhipu-47-flash 应排在第 1 优先级")
 
     def test_D5_paid_channel_is_last_of_top7(self):
         # ★372刀8：原断言"收费 API 必须是第 7（兜底）"依赖旧的 7 级阶梯；
@@ -641,7 +639,7 @@ class TestM96ChannelPriority(unittest.TestCase):
                          key=lambda c: c[2])
         # ★493.77 返工：493.72 刀8 把 scnet-tokenplan 也定为**付费兜底**
         #   （priority=13，与 deepseek 并列末位）⇒ 末位允许二者之一，不能写死 deepseek。
-        _paid = {"deepseek", "scnet-tokenplan"}
+        _paid = {"deepseek"}
         self.assertIn(by_prio[-1][0], _paid,
                       "全池末位必须是付费兜底（deepseek / scnet-tokenplan）")
         _top7 = [c[0] for c in by_prio if c[2] <= 7]

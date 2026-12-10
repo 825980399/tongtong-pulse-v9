@@ -1518,8 +1518,7 @@ REMOTE_API_CONFIG = {
 #     那份名单是**并发调度**用的，含 "advanced" 这个虚拟档位（不是渠道名）；
 #     这里要的是**计费统计**用的「哪些渠道要花钱」。语义不同不能合并。
 #     但"付费渠道名"以本处为**唯一来源**，将来新增付费渠道只改这一行。
-# ★493.72 刀8：scnet-tokenplan 是 sk- 通用按量 key（付费），必须计入付费名单，
-#   否则 daily_tokens 会把它误记成 free_tokens，付费/免费占比失真。
+# ★493.285ch：scnet-tokenplan 已于本批删除（401 用户未登录 + 属付费），PAID_CHANNELS 现仅 deepseek。
 PAID_CHANNELS = frozenset({"deepseek"})
 
 # 每日付费 tokens 告警阈值（tokens/日）。超阈值只 WARNING **不拦截** ——
@@ -1635,6 +1634,7 @@ REMOTE_API_CHANNELS = {
         #     zhipu(p4) + deepseek(p8) + 本地 Ollama 兜底。不会比改前更差（改前 10 条火山也是全失败）。
         # ★493.285ch 删除：HTTP 429 SetLimitExceeded（火山协作计划额度尽），2026-12-10
         {
+            # 2026-12-10 实测 429/1305 平台拥塞（该模型访问量过大），非额度耗尽；由 circuit_break(阈值10) 自动熔断跳过，勿据此判渠道死亡
             "name": "zhipu-47-flash",
             "model": "glm-4.7-flash",
             "quota_limit": -1,  # 智谱官方永久免费（不限量），不参与额度管控
@@ -1648,6 +1648,7 @@ REMOTE_API_CHANNELS = {
             "max_concurrent": 1,   # 免费渠道实测并发约 1
         },
         {
+            # 2026-12-10 实测 429/1305 平台拥塞（该模型访问量过大），非额度耗尽；由 circuit_break(阈值10) 自动熔断跳过，勿据此判渠道死亡
             # ★493.77 刀4（烛微 493.76）：智谱免费池扩容（glm-4.7-flash 已降级，补免费档）。
             #   0.7–1.7s 最稳的主力兜底；与既有 zhipu 渠道同 host/key，只换 model。
             "name": "zhipu-4-flash",
@@ -1661,6 +1662,7 @@ REMOTE_API_CHANNELS = {
             "max_concurrent": 1,
         },
         {
+            # 2026-12-10 实测 429/1305 平台拥塞（该模型访问量过大），非额度耗尽；由 circuit_break(阈值10) 自动熔断跳过，勿据此判渠道死亡
             # ★493.77 刀4：与 zhipu-4-flash 分流（同族不同别名，额度独立计数）
             "name": "zhipu-4-flash-250414",
             "model": "glm-4-flash-250414",
@@ -1673,6 +1675,7 @@ REMOTE_API_CHANNELS = {
             "max_concurrent": 1,
         },
         {
+            # 2026-12-10 实测 429/1305 平台拥塞（该模型访问量过大），非额度耗尽；由 circuit_break(阈值10) 自动熔断跳过，勿据此判渠道死亡
             # ★493.77 刀4：review/推理档（5.5–6s，非低延迟，priority 3 排在 flash 之后）
             "name": "zhipu-z1-flash",
             "model": "glm-z1-flash",

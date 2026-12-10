@@ -67,15 +67,15 @@ class TestM493151TeleaiChannel(unittest.TestCase):
     def test_03_not_in_paid_channels(self):
         """★任务书修订（2026-11-29）：天翼有 11 亿免费额度 ⇒ 免费渠道，**不进** PAID_CHANNELS。"""
         self.assertNotIn("teleai-xing41-preview", config.PAID_CHANNELS)
-        self.assertIn("deepseek", config.PAID_CHANNELS)
-        self.assertIn("scnet-tokenplan", config.PAID_CHANNELS)
+        # ★493.285chb：scnet 已删，付费集合只余 deepseek
+        self.assertEqual(set(config.PAID_CHANNELS), {"deepseek"})
 
     def test_04_existing_priorities_unchanged(self):
         """顺序契约：已有渠道 name→priority 不得被本批改动。"""
         self.assertEqual(_by_name("zhipu")["priority"], 8)
-        self.assertEqual(_by_name("qianfan-ernie51")["priority"], 11)
+        self.assertIsNone(_by_name("qianfan-ernie51"))
         self.assertEqual(_by_name("deepseek")["priority"], 13)
-        self.assertEqual(_by_name("scnet-tokenplan")["priority"], 13)
+        self.assertIsNone(_by_name("scnet-tokenplan"))
         self.assertEqual(_by_name("teleai-xing41-preview")["priority"], 9)
 
     def test_05_no_duplicate_names(self):

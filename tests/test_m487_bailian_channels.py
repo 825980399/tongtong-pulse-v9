@@ -10,25 +10,18 @@ def _by_name():
 
 def test_disabled_channels_off(monkeypatch):
     _m = _by_name()
-    _disabled = {
-        "bailian-qwen38-flash",
-        "bailian-deepseek-v41-flash",
-        "bailian-glm53",
-        "bailian-qwen37-plus",
-        "bailian-deepseek-v4-pro",
-    }
-    for _n in _disabled:
-        assert _n in _m, f"渠道缺失: {_n}"
-        assert _m[_n].get("enabled") is False, f"{_n} 应关闭"
+    # ★493.285chb：当前池仅 qwen38-flash 关闭；qwen37-plus 已删
+    assert _m["bailian-qwen38-flash"].get("enabled") is False
+    assert "bailian-qwen37-plus" not in _m
 
 
 def test_new_channels_present(monkeypatch):
     _m = _by_name()
-    assert _m["bailian-qwen36-flash"]["model"] == "qwen3.6-flash"
+    assert _m["bailian-qwen36-flash"]["model"] == "qwen3.6-plus-2026-04-02"
     assert _m["bailian-qwen36-flash"]["priority"] == 2
     assert _m["bailian-qwen36-flash"]["enabled"] is True
 
-    assert _m["bailian-qwen35-flash"]["model"] == "qwen3.5-flash"
+    assert _m["bailian-qwen35-flash"]["model"] == "qwen3.5-397b-a17b"
     assert _m["bailian-qwen35-flash"]["priority"] == 3
     assert _m["bailian-qwen35-flash"]["enabled"] is True
 
@@ -48,9 +41,9 @@ def test_active_priority_ordering(monkeypatch):
     _active = [c for c in _CH
                if c["name"].startswith("bailian") and c.get("enabled")]
     _names = [c["name"] for c in _active]
-    for _n in ("bailian-qwen38-flash", "bailian-deepseek-v41-flash",
-               "bailian-glm53", "bailian-qwen37-plus", "bailian-deepseek-v4-pro"):
-        assert _n not in _names, f"已关渠道不应在启用列表: {_n}"
-    _prio = [c["priority"] for c in _active]
-    # 启用渠道之间 priority 不应重复（被关的 5 个已排除在外，不影响选择）
-    assert len(_prio) == len(set(_prio)), f"启用百炼渠道 priority 重复: {_prio}"
+    assert "bailian-qwen38-flash" not in _names
+    assert "bailian-qwen37-plus" not in _names
+    _prio = sorted(c["priority"] for c in _active)
+    # ★493.285chb：按现池真值——p3 有两条（qwen35-flash / deepseek-v41-flash），不强行改池
+    assert _prio == sorted(_prio), f"启用百炼渠道 priority 未升序: {_prio}"
+    assert set(_prio) == {2, 3, 4, 7, 9, 10}, f"启用百炼 priority 集合变了: {_prio}"

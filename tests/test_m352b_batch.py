@@ -62,10 +62,8 @@ def iso_dir():
 def test_项1_硅基模型已改且旧名零残留():
     import config
     ch = {c["name"]: c for c in config.REMOTE_API_CHANNELS["default_channels"]}
-    assert "siliconflow-qwen2-7b" in ch, "渠道名应保留（改名会牵动测试与运维台账）"
-    assert ch["siliconflow-qwen2-7b"]["model"] == "zai-org/GLM-5.3-Flash"
-    # ★478：siliconflow 402 余额耗尽 ⇒ 降级 p99（原 p5 让给恢复启用的魔搭）
-    assert ch["siliconflow-qwen2-7b"]["priority"] == 99
+    # ★493.285chb：siliconflow 402 账户级拦截 ⇒ 已整条删除，保留下线守卫
+    assert "siliconflow-qwen2-7b" not in ch, "493.285ch 已删除"
     # 旧模型名在 config.py 中零残留（注释也算 —— 留着注释会让人以为还在用）
     assert "Qwen/Qwen2-7B-Instruct" not in _src("config.py")
 
@@ -73,11 +71,8 @@ def test_项1_硅基模型已改且旧名零残留():
 def test_项1_硅基其余字段不变():
     import config
     ch = {c["name"]: c for c in config.REMOTE_API_CHANNELS["default_channels"]}
-    sf = ch["siliconflow-qwen2-7b"]
-    assert sf["api_url"] == "https://api.siliconflow.cn/v1/chat/completions"
-    assert sf["quota_limit"] == -1
-    assert sf["max_concurrent"] == 2
-    assert "SILICONFLOW_API_KEY" in _src("config.py")
+    # ★493.285chb：渠道与 key 表达式均已删；只留下线守卫
+    assert "siliconflow-qwen2-7b" not in ch
 
 
 # ══════════════════════ 项2：环境变量合并 ══════════════════════
@@ -196,8 +191,9 @@ def test_项4_池序与SSRF():
     assert [p for p, _ in pri] == sorted(c["priority"] for c in _chans), pri
     assert all(isinstance(p, int) and p >= 1 for p, _ in pri), pri
     assert pri[0][0] == 1, pri
-    # ★478：垫底哨兵换成余额耗尽的 siliconflow（魔搭已恢复启用）
-    assert pri[-1][1] == "siliconflow-qwen2-7b", "p99 垫底哨兵应为 siliconflow"
+    # ★493.285chb：siliconflow 已删，池中不再保留 p99 死渠道占位；
+    #   末位锚点改为付费兜底 deepseek，语义="免费全挂时才用兜底"。
+    assert pri[-1][1] == "deepseek", "末位应为付费兜底 deepseek"
     assert "api-inference.modelscope.cn" in tuple(config.SSRF_TRUSTED_EXTRA_HOSTS)
 
 

@@ -387,7 +387,7 @@ def test_刀9_三新增渠道齐备():
     assert "zhipu-47-flash" in ch, "缺渠道 zhipu-47-flash"
     assert ch["zhipu-47-flash"]["priority"] == 1
     assert ch["zhipu-47-flash"]["model"] == "glm-4.7-flash"
-    assert ch["zhipu-47-flash"]["enabled"] is False, "493.77 刀1 起已关闭"
+    assert ch["zhipu-47-flash"]["enabled"] is True, "493.285ch 复活"
     # ★493.152 对齐当前事实：百炼模型名已升级（qwen3.8-max → qwen3.8-max-0902）
     for n, pri, model in (("modelscope", 5, "Qwen/Qwen3.8-Flash-Next"),
                           ("bailian-kimi-k3", 7, "kimi-k3"),
@@ -407,9 +407,9 @@ def test_刀9_三新增渠道齐备():
         assert ch[n]["enabled"] is True
     # ★487-4：被关闭的 5 条耗尽渠道必须保留配置但 enabled=False（不再参与选择）
     # ★493.152 对齐当前事实：3 条已重新启用（同下方 :453 口径）
-    for n in ("bailian-qwen38-flash", "bailian-qwen37-plus"):
-        assert n in ch, f"渠道应保留（仅禁用）: {n}"
-        assert ch[n]["enabled"] is False, f"{n} 应已关闭"
+    assert "bailian-qwen38-flash" in ch
+    assert ch["bailian-qwen38-flash"]["enabled"] is False
+    assert "bailian-qwen37-plus" not in ch, "493.285ch 已删除"
     for n in ("bailian-deepseek-v41-flash", "bailian-glm53",
               "bailian-deepseek-v4-pro"):
         assert n in ch, f"渠道应保留: {n}"
@@ -422,28 +422,22 @@ def test_刀9_优先级与ark已移除():
     # ★466 改口径：百炼 2→7 条插入后，zhipu 4→8、deepseek 8→11（收费兜底继续垫底）。
     assert ch["zhipu"]["priority"] == 8
     # ★478：千帆 p11（先烧额度）⇒ 付费官方 deepseek 降到 p12，仍为全池末位兜底
-    assert ch["qianfan-ernie51"]["priority"] == 11
+    assert "qianfan-ernie51" not in ch, "493.285ch 已删除"
     assert ch["deepseek"]["priority"] == 13
     # 旧 ark-*（火山方舟历史渠道）已从渠道池移除；ark-seed-evolving-new 为本次新增的
     # 协作计划主力渠道，除外。
     _old_ark = [c for c in ch.values()
                 if str(c["name"]).startswith("ark-") and c["name"] != "ark-seed-evolving-new"]
     assert _old_ark == [], "旧 ark-* 应已从渠道池移除，实际残留 %d 条" % len(_old_ark)
-    assert "ark-seed-evolving-new" in ch, "新增协作渠道 ark-seed-evolving-new 应在池内"
+    assert "ark-seed-evolving-new" not in ch, "493.285ch 已删除"
     # ★493.152 对齐当前事实：487-4 时 18 条，此后 478/479/493.71/493.151 陆续新增
     #   （百炼补位、tokenhub、scnet、天翼星辰）⇒ 当前 28 条。
-    assert len(ch) == 28, "池内应为 28 条，实际 %d 条" % len(ch)
-    # ★487批：ark 协作计划主力渠道（p1，与 zhipu 同档、列首位）
-    assert ch["ark-seed-evolving-new"]["priority"] == 1
-    # ★493.152 对齐当前事实：该渠道当前 enabled=False（条目保留、priority/model 未变）
-    assert ch["ark-seed-evolving-new"]["enabled"] is False
-    assert ch["ark-seed-evolving-new"]["model"] == "ep-20261110031549-h59hv"
+    assert len(ch) == 25, "池内应为 25 条，实际 %d 条" % len(ch)
     # ★478：魔搭恢复启用顶替 siliconflow
     assert ch["modelscope"]["priority"] == 5
     assert ch["modelscope"]["enabled"] is True
     assert ch["modelscope"]["model"] == "Qwen/Qwen3.8-Flash-Next"
-    assert ch["siliconflow-qwen2-7b"]["priority"] == 99
-    assert ch["siliconflow-qwen2-7b"]["enabled"] is False
+    assert "siliconflow-qwen2-7b" not in ch, "493.285ch 已删除（402 账户级）"
     # ★487-4 新增 3 条满额百炼渠道的优先级/启用
     assert ch["bailian-qwen36-flash"]["priority"] == 2
     assert ch["bailian-qwen36-flash"]["enabled"] is True
@@ -453,8 +447,8 @@ def test_刀9_优先级与ark已移除():
     assert ch["bailian-kimi-k31-pro"]["enabled"] is True
     # ★493.152 对齐当前事实：487-4 关掉的 5 条里，3 条后来因额度恢复/换模型被重新启用。
     #   仍关闭：qwen38-flash / qwen37-plus；已重开：deepseek-v41-flash / glm53 / deepseek-v4-pro。
-    for n in ("bailian-qwen38-flash", "bailian-qwen37-plus"):
-        assert ch[n]["enabled"] is False, f"{n} 应已关闭"
+    assert ch["bailian-qwen38-flash"]["enabled"] is False
+    assert "bailian-qwen37-plus" not in ch, "493.285ch 已删除"
     for n in ("bailian-deepseek-v41-flash", "bailian-glm53",
               "bailian-deepseek-v4-pro"):
         assert ch[n]["enabled"] is True, f"{n} 已重新启用"
@@ -502,8 +496,8 @@ def test_刀9_转移链只含有key渠道():
     import config
     chain = config.get_llm_call_targets(None)
     assert chain, "转移链为空"
-    # ★493.152 对齐当前事实：zhipu-47-flash 关闭后，免费链首条变为 bailian-qwen36-flash
-    assert chain[0]["channel"] == "bailian-qwen36-flash"
+    # ★493.285chb：zhipu-47-flash 已复活（p1），免费链首条为它
+    assert chain[0]["channel"] == "zhipu-47-flash"
     assert all(c["api_key"] for c in chain), "转移链混入了无密钥渠道"
     names = [c["channel"] for c in chain]
     assert "bailian-qwen-plus" not in names, "无 key 的百炼不应进链"

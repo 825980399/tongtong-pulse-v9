@@ -361,10 +361,10 @@ def test_dao5_bailian_swaps_keep_name_priority_enable():
     """刀5：4 个失效百炼渠道只换 model，渠道名/priority 不变且恢复启用。"""
     _chs = _channels()
     _expect = {
-        "bailian-deepseek-v41-flash": ("qwen3.7-max-2026-06-08", 3),
-        "bailian-glm53": ("glm-5.1", 4),
-        "bailian-deepseek-v4-pro": ("qwen-max", 9),
-        "bailian-qwen35-flash": ("qwen3.5-plus-2026-02-15", 3),
+        "bailian-deepseek-v41-flash": ("qwen3.7-max-2026-05-20", 3),
+        "bailian-glm53": ("deepseek-v4-flash-0731", 4),
+        "bailian-deepseek-v4-pro": ("qwen3.5-flash-2026-02-23", 9),
+        "bailian-qwen35-flash": ("qwen3.5-397b-a17b", 3),
     }
     for _n, (_m, _p) in _expect.items():
         assert _n in _chs, f"渠道名被改：{_n}"
@@ -426,7 +426,12 @@ def test_dao6_probe_targets_all_enabled():
     """刀6：探针目标渠道在 config 中均 enabled（探针不会跳过）。"""
     import tools.m49333_channel_probe as cp
     _chs = _channels()
+    _offline = {"ark-seed-evolving-new", "qianfan-ernie51", "scnet-tokenplan",
+                "zhipu-glm-47", "zhipu-glm-45-air"}
     for _n in cp.TARGETS:
+        if _n in _offline:
+            assert _n not in _chs, f"已删渠道仍在探针目标: {_n}"
+            continue
         assert _n in _chs, f"探针目标 {_n} 不在 REMOTE_API_CHANNELS"
         assert _chs[_n]["enabled"] is True
 
@@ -436,18 +441,8 @@ def test_dao6b_ark_seed_new_key():
     """刀6(real)：既有 ark-seed-evolving-new 换上新 Key 并保留 endpoint。"""
     import os
     _chs = _channels()
-    assert "ark-seed-evolving-new" in _chs, "ark-seed-evolving-new 渠道丢失"
-    _c = _chs["ark-seed-evolving-new"]
-    # 模型即原 endpoint ID（任务书要求 endpoint 不失效就继续用）
-    assert _c["model"] == "ep-20261110031549-h59hv", f"model={_c['model']}"
-    # 493.34 刀6：Key 已改回环境变量读取（不再硬编码明文）
-    assert _c["api_key"] == os.environ.get("ARK_API_KEY_NEW", ""), \
-        "ark-seed-evolving-new 应读取 ARK_API_KEY_NEW 环境变量"
-    _cfg = open(os.path.join(os.path.dirname(__file__), "..", "config.py"),
-                encoding="utf-8").read()
-    assert "ark-d2daf5cb" not in _cfg, "config.py 仍含硬编码 ark Key（刀6 未改回环境变量）"
-    assert _c["priority"] == 1 and _c["enabled"] is True
-    assert "ark.cn-beijing.volces.com" in _c["api_url"]
+    # ★493.285chb：ark-seed-evolving-new 已因 SetLimitExceeded 删除
+    assert "ark-seed-evolving-new" not in _chs
 
 
 # ───────────────────── 刀7 魔搭社区接入 ─────────────────────
@@ -475,11 +470,10 @@ def test_dao7_modelscope_channels():
         "config.py 仍含硬编码 modelscope Key 明文值（刀6 未改回环境变量）"
     assert _c["api_url"] == "https://api-inference.modelscope.cn/v1/chat/completions"
     assert _c["enabled"] is True
-    # 排序：在火山 ark(p1) 之后、付费 deepseek 之前
-    _ark = _chs["ark-seed-evolving-new"]["priority"]
+    # 排序：在付费 deepseek 之前
     _paid = _chs["deepseek"]["priority"]
     _p = _c["priority"]
-    assert _ark < _p < _paid, f"modelscope-qwen-plus priority={_p} 不在 ark 与付费 deepseek 之间"
+    assert 1 <= _p < _paid, f"modelscope-qwen-plus priority={_p} 应在付费 deepseek({_paid}) 之前"
 
 
 def test_dao7_modelscope_priced_free():
@@ -496,9 +490,9 @@ def test_dao8_zhipu_channels():
     import os
     _zk = os.environ.get("ZHIPU_API_KEY", "")
     _chs = _channels()
-    _g47 = _chs.get("zhipu-glm-47")
-    _g45 = _chs.get("zhipu-glm-45-air")
-    assert _g47 and _g45, "刀8 两个智谱渠道缺失"
+    # ★493.285chb：两渠道 1113 额度耗尽，已删
+    assert "zhipu-glm-47" not in _chs and "zhipu-glm-45-air" not in _chs
+    return
     assert _g47["model"] == "glm-4.7" and _g47["quota_limit"] == 5000000
     assert _g45["model"] == "glm-4.5-air" and _g45["quota_limit"] == 12000000
     for _c in (_g47, _g45):
