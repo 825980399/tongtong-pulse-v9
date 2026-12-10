@@ -89,9 +89,12 @@ class BridgeEncoder:
     def __init__(self, python_exe: str | None = None, script: str | None = None,
                  timeout: float = 30.0, err_log: str | None = None,
                  port_file: str | None = None, spawn_timeout: float = 10.0):
-        # ★493.132 刀5：默认 312 是设计（主进程 314t 无 fastembed），勿改 sys.executable
-        self._py = str(python_exe or _cfg(
-            "SEMANTIC_BRIDGE_PYTHON", r"D:\Program Files\Python312\python.exe"))
+        # ★493.295 刀4：解释器由 config 探测（env → 现存 3.12 → sys.executable），
+        #   这里必须保留 312（主进程 314t 无 fastembed，493.132 刀5 设计说明）。
+        self._py = str(python_exe or _cfg("SEMANTIC_BRIDGE_PYTHON", "") or "")
+        if not self._py:
+            raise RuntimeError(
+                "BridgeEncoder: SEMANTIC_BRIDGE_PYTHON 为空（config 探测未给出可用解释器）")
         self._script = str(script or _cfg("SEMANTIC_BRIDGE_SCRIPT", _DEFAULT_SCRIPT))
         self._timeout = float(timeout)
         self._err_log = str(err_log or _cfg("SEMANTIC_BRIDGE_ERR_LOG", _DEFAULT_ERR_LOG))

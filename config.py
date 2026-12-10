@@ -5,10 +5,12 @@
 日期: 2026年9月9日
 """
 import copy
+import glob
 import json
 import os
 import os as _os
 import re
+import sys
 import threading
 import time
 
@@ -47,6 +49,55 @@ from nucleus.const import (
 
 # ========== 项目根目录 ==========
 _PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+
+
+# ========== ★493.295 刀4：sidecar 解释器探测（替代 5 处硬编码盘符路径） ==========
+def _m295_sidecar_python_candidates() -> list:
+    """枚举本机已安装的 3.12 sidecar 解释器（不写死盘符/完整路径）。
+
+    为什么优先 3.12 而不是 sys.executable：主进程是 3.14t（free-threading），
+    fastembed / cv2 / sounddevice 只有 3.12 环境齐备（493.132 刀5 设计说明、
+    295 开工实测：3.14t `import fastembed` ModuleNotFoundError）。
+    没有 3.12 时才回落 sys.executable —— 保证换机/换盘仍能起。
+    """
+    _roots = [
+        os.environ.get("ProgramFiles"),
+        os.environ.get("ProgramFiles(x86)"),
+        os.environ.get("LocalAppData") and os.path.join(
+            os.environ["LocalAppData"], "Programs"),
+        r"D:\Program Files",
+        r"C:\Program Files",
+    ]
+    _out = []
+    for _root in _roots:
+        if not _root or not os.path.isdir(_root):
+            continue
+        for _p in sorted(glob.glob(os.path.join(_root, "Python3*", "python.exe"))):
+            _name = os.path.basename(os.path.dirname(_p))
+            if re.fullmatch(r"Python3[._]?12", _name) and os.path.isfile(_p):
+                _out.append(_p)
+    return _out
+
+
+def _m295_probe_python(env_key: str, label: str) -> str:
+    """493.295 刀4：探测 sidecar 解释器。优先级：env → 现存 3.12 候选 → sys.executable。
+
+    全落空 → 抛带 label 的 RuntimeError（绝不静默返回 None/空串）。
+    """
+    _env = os.environ.get(env_key, "")
+    if _env:
+        if os.path.isfile(_env):
+            return _env
+        raise RuntimeError(
+            f"{label}: 环境变量 {env_key}={_env!r} 指向的解释器不存在")
+    _cands = _m295_sidecar_python_candidates()
+    if _cands:
+        return _cands[0]
+    if sys.executable and os.path.isfile(sys.executable):
+        return sys.executable
+    raise RuntimeError(
+        f"{label}: 未找到可用解释器（{env_key} 未设置、无现存 3.12 候选、sys.executable 不可用）")
+
 
 # ========== 系统标识 ==========
 SYSTEM_NAME = "曈曈"
@@ -2392,8 +2443,11 @@ ENABLE_SENSORY_BRIDGE = os.environ.get("PULSE_SENSORY_BRIDGE", "1") == "1"
 #   主进程 314t 无 fastembed（2026-11-27 19:57:28 实测 ModuleNotFoundError）。
 #   改成 sys.executable 会直接破坏语义桥 —— 这不是配置错误，勿"优化"。
 #   ★493.132 刀5：本条为**设计说明**，不是待修缺陷。
-SENSORY_BRIDGE_PYTHON = os.environ.get("PULSE_BRIDGE_PYTHON", r"D:\Program Files\Python312\python.exe")
+SENSORY_BRIDGE_PYTHON = _m295_probe_python("PULSE_BRIDGE_PYTHON", "SENSORY_BRIDGE_PYTHON")
 SENSORY_BRIDGE_TIMEOUT = float(os.environ.get("PULSE_BRIDGE_TIMEOUT", "30"))
+# ★493.295 刀3：感官桥握手 readline 超时（原实现裸 readline，子进程不吐数据就永久阻塞）。
+#   代码优先级：env SENSORY_BRIDGE_READ_TIMEOUT > 本常量 > 默认 5.0；超时不杀进程。
+SENSORY_BRIDGE_READ_TIMEOUT = float(os.environ.get("PULSE_SENSORY_BRIDGE_READ_TIMEOUT", "5"))
 
 # ★477批：以曈曈为主、LLM 为辅 —— LLM 产物先过「曈曈修订」再进粒度对齐与全部验证闸门。
 #   背景：LLM 补丁高频死于结构缺陷（方法体多缩 4 格 / 裸 except:pass），
@@ -4746,7 +4800,8 @@ M474_AUTONOMY_PULSE_MAX_BATCH = 200
 #   置 None 或删掉本项 ⇒ 回落 sys.executable（与父进程一致）。
 #   ★退出条件：3.14t 具备 fastembed + onnxruntime 后删除本项，两处统一。
 #   读取点：nucleus/evolution/PeriodicTestScheduler.py::_periodic_test_python
-PERIODIC_TEST_PYTHON_EXE = r"D:\Program Files\Python312\python.exe"
+PERIODIC_TEST_PYTHON_EXE = _m295_probe_python(
+    "PULSE_PERIODIC_TEST_PYTHON", "PERIODIC_TEST_PYTHON_EXE")
 
 # ★474 批刀24：分层背压「降级放行」的绝对硬顶（堵无界积压漏口）。
 #   现状：`_admit_layer_task` 对 priority<=3 的脉冲在队列超限后**无上限放行**，
@@ -4875,8 +4930,8 @@ M479_ALL_COLLAB_ASYNC_SHADOW = True
 #           + nucleus/semantic/VectorEncoder.py::_load_model
 ENABLE_M479_SEMANTIC_BRIDGE = True
 # ★493.132 刀5：312 是必需（314t 无 fastembed），勿改 sys.executable —— 见 SENSORY_BRIDGE_PYTHON 上方说明
-SEMANTIC_BRIDGE_PYTHON = os.environ.get(
-    "PULSE_SEMANTIC_BRIDGE_PYTHON", r"D:\Program Files\Python312\python.exe")
+SEMANTIC_BRIDGE_PYTHON = _m295_probe_python(
+    "PULSE_SEMANTIC_BRIDGE_PYTHON", "SEMANTIC_BRIDGE_PYTHON")
 SEMANTIC_BRIDGE_SCRIPT = os.path.join("tools", "semantic", "encoder_sidecar.py")
 
 # ★479 收尾：背压归因探针 —— 把「谁堵住了队列」打进告警。
@@ -4926,8 +4981,8 @@ ENABLE_M479_PROBLEM_GONE_PROBE = True
 #   TOOLING_PYTHON_FALLBACK：当前解释器没工具时的回落（默认 3.12，那里一直都有）。
 #   读取点：nucleus/tooling_runner.py::_m479_resolve_tool_python
 TOOLING_PYTHON = os.environ.get("PULSE_TOOLING_PYTHON", "")
-TOOLING_PYTHON_FALLBACK = os.environ.get(
-    "PULSE_TOOLING_PYTHON_FALLBACK", r"D:\Program Files\Python312\python.exe")
+TOOLING_PYTHON_FALLBACK = _m295_probe_python(
+    "PULSE_TOOLING_PYTHON_FALLBACK", "TOOLING_PYTHON_FALLBACK")
 
 # ★主线第42批 T1（P0-272）：日志留存治理
 #   背景（实测证据链）：logs/pulse.log 的 ctime 未变（09-03）却只含当日 11:30 起的内容，
