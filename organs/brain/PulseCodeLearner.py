@@ -1210,6 +1210,12 @@ class PulseCodeLearner(BasePulseOrgan):
             _timeout = getattr(self, '_batch_timeout_seconds', 180)
             _batch_deadline = _batch_t0 + _timeout
             _m302_nofetch = 0
+            # ★493.303 刀1：六个结局计数器（每批重置；nofetch 与 _m302_nofetch 同源，不另算）
+            _m303_exception = 0
+            _m303_throttle = 0
+            _m303_nodoc = 0
+            _m303_already = 0
+            _m303_created = 0
             for _idx, current in enumerate(_batch):  # type: ignore[possibly-unbound]
                 # v25.1: 批次超时检查
                 if time.time() > _batch_deadline:
@@ -1231,6 +1237,9 @@ class PulseCodeLearner(BasePulseOrgan):
                     method_detail = inspector.get_method_body(organ_name, method_name)
                 except Exception as _method_e:
                     self._log(LogLevel.DEBUG, f"获取方法详情失败({organ_name}.{method_name}): {_method_e}")
+                    _m303_exception += 1
+                    self._log(LogLevel.DEBUG,
+                              f"[493.303] 结局 {organ_name}.{method_name} = exception")
                     current["understood"] = True
                     progress["understood"] += 1
                     continue
@@ -1241,6 +1250,8 @@ class PulseCodeLearner(BasePulseOrgan):
                     #   mtime 变化时既有 pop 会救回。
                     current["m292_nodoc"] = True
                     _m302_nofetch += 1
+                    self._log(LogLevel.DEBUG,
+                              f"[493.303] 结局 {organ_name}.{method_name} = nofetch")
                     continue
 
                 # 构建深度知识内容（先用原始数据初始化）
@@ -1342,6 +1353,9 @@ class PulseCodeLearner(BasePulseOrgan):
                             # 被 _submit_code_analysis 自带节流挡下：不计数、不标记，下一周期重试
                             #   （不绕过 2s 节流；否则这批方法只过一次队列，绝大多数会被永久丢弃）
                             self._m293_throttle_retry = getattr(self, "_m293_throttle_retry", 0) + 1
+                            _m303_throttle += 1
+                            self._log(LogLevel.DEBUG,
+                                      f"[493.303] 结局 {organ_name}.{method_name} = throttle")
                             continue
                         self._m293_analysis_submit = getattr(self, "_m293_analysis_submit", 0) + 1
                     # ★493.292 刀A：无 docstring 不建节点——占位串只保留构造，不入库、不发脉冲、不写调用图之外任何结构
@@ -1360,6 +1374,9 @@ class PulseCodeLearner(BasePulseOrgan):
                                  f"样例={', '.join(_m292_samples)}")
                     # 标记已跳过并移出待处理队列（不冒充 understood，进度统计保持真实）
                     current["m292_nodoc"] = True
+                    _m303_nodoc += 1
+                    self._log(LogLevel.DEBUG,
+                              f"[493.303] 结局 {organ_name}.{method_name} = nodoc")
                     continue
 
                 # 【v16.0修复】创建知识节点前去重：检查是否已存在相同方法的知识节点
@@ -1388,6 +1405,9 @@ class PulseCodeLearner(BasePulseOrgan):
                                 progress["understood"] += 1
                                 break
                 if _already_understood:
+                    _m303_already += 1
+                    self._log(LogLevel.DEBUG,
+                              f"[493.303] 结局 {organ_name}.{method_name} = already")
                     continue
                 # ===== 去重检查结束 =====
 
@@ -1499,6 +1519,9 @@ class PulseCodeLearner(BasePulseOrgan):
                     if not _already_analyzed:
                         self._submit_code_analysis(organ_name, method_name, _args, _body)
 
+                _m303_created += 1
+                self._log(LogLevel.DEBUG,
+                          f"[493.303] 结局 {organ_name}.{method_name} = created")
                 current["understood"] = True
                 progress["understood"] += 1
 
@@ -1509,6 +1532,18 @@ class PulseCodeLearner(BasePulseOrgan):
                      f"代码学习批次完成: 新增理解={_batch_new}个, "
                      f"取不到跳过={_m302_nofetch}个, 耗时={_batch_elapsed:.0f}ms"
                      + (f" [超时跳过{len(_batch)-_idx-1}个]" if time.time() > _batch_deadline else ""))  # type: ignore[possibly-unbound]
+            # ★493.303 刀1：六结局全计数（等式 FAIL 本身就是待查的账，不许改归类凑等式）
+            _m303_total = (_m303_created + _m303_already + _m303_nodoc
+                           + _m302_nofetch + _m303_throttle + _m303_exception)
+            _m303_diff = len(_batch) - _m303_total
+            _m303_eq = "PASS" if _m303_diff == 0 else f"FAIL(差{_m303_diff})"
+            _m303_gap = (_m303_created + _m303_already) - _batch_new
+            self._log(LogLevel.INFO,
+                      f"[493.303] 结局汇总: created={_m303_created} already={_m303_already} "
+                      f"nodoc={_m303_nodoc} nofetch={_m302_nofetch} "
+                      f"throttle={_m303_throttle} exception={_m303_exception} "
+                      f"合计={_m303_total} 批次={len(_batch)} 等式={_m303_eq} "
+                      f"新增理解={_batch_new} 口差={_m303_gap}")
 
             # ★288批 刀6：ephemeral 占位条目「不懂存量」每日一条 INFO（量化不懂的方法数，解286刀8源头）
             _m288_today = time.strftime("%Y-%m-%d")
