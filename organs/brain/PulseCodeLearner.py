@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """
 PulseCodeLearner —— 代码自主学习器官
 
@@ -821,11 +821,11 @@ class PulseCodeLearner(BasePulseOrgan):
                             })
                             progress["total_methods"] += 1
 
-                    # ★v17.0新增：将知识库统计的已理解数作为进度起点
+                    # ★493.298 刀3：知识库计数只作日志参考，不写进 progress["understood"]
+                    #   （唯一口径 = pending 真值，回填后统一赋值）
                     if _kb_understood_count > 0:
-                        progress["understood"] = _kb_understood_count
                         self._log(LogLevel.INFO,
-                                 f"代码理解进度基准: 已理解{_kb_understood_count}个方法，共{progress['total_methods']}个方法待处理")
+                                 f"代码理解进度基准(参考): 知识库{_kb_understood_count}个方法，共{progress['total_methods']}个方法待处理")
 
                     # ★v17.0修复：重建pending后，保留快照中已理解的计数，而不是重置为0
                     # 这样重启后进度显示为"上次已理解数/当前总方法数"，而不是从0开始
@@ -840,12 +840,12 @@ class PulseCodeLearner(BasePulseOrgan):
                             _val = str(_n.value) if _n.value else ""
                             if _val.startswith("[自我理解·"):
                                 _kb_understood += 1
-                    # 取快照恢复数和知识库统计数中较大的那个
-                    _effective_understood = max(_restored_understood_count, _kb_understood)
-                    if _effective_understood > 0:
-                        progress["understood"] = _effective_understood
+                    # ★493.298 刀3：以下两数只打印、不参与取值（禁止 max 口径回归）
+                    _effective_understood = _kb_understood
+                    if _restored_understood_count or _kb_understood:
                         self._log(LogLevel.INFO,
-                                 f"代码理解进度恢复: 快照={_restored_understood_count}, 知识库={_kb_understood}, 有效={_effective_understood}")
+                                 f"代码理解进度恢复(参考): 快照={_restored_understood_count}, "
+                                 f"知识库={_kb_understood}；实际取值以 pending 回填为准")
                     # ★v17.0 Q1修复：扩展扫描范围到整个项目
                     _extra_dirs = ["nucleus", "base", "functions", "tools"]
                     _project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -1113,7 +1113,7 @@ class PulseCodeLearner(BasePulseOrgan):
                     self._log(LogLevel.INFO, "代码理解队列已按优先级排序（核心器官优先）")
                     self._log(LogLevel.INFO,
                              f"代码理解初始化: 共{progress['total_methods']}个方法待理解"
-                             + (f"（已理解{_effective_understood}个）" if _effective_understood > 0 else ""))
+                             + (f"（已理解{progress['understood']}个）" if progress.get('understood') else ""))
             # 取出待理解的方法
             pending = [p for p in progress.get("pending", [])
                        if not p.get("understood", False) and not p.get("m292_nodoc", False)]
@@ -4481,6 +4481,8 @@ class PulseCodeLearner(BasePulseOrgan):
                 if (str(_p.get("organ", "")), str(_p.get("method", ""))) in _done:
                     _p["understood"] = True
                     _hit += 1
+            # ★493.298 刀3：回填后立刻把 progress 的计数改成 pending 真值（两口径合一）
+            progress["understood"] = sum(1 for _p in _pending if _p.get("understood"))
             if _hit:
                 self._log(LogLevel.INFO,
                           f"[493.297] pending 回填已理解: {_hit}/{len(_pending)}（读库对齐，不写库）")
