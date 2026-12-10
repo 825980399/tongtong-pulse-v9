@@ -20,14 +20,76 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import subprocess
 import threading
 import time
 import urllib.request
 
 from nucleus._silent_except import silent_exc
+from nucleus.logger import get_module_logger
+
+_logger = get_module_logger("SensoryBridge")
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# ★493.295 刀3：读超时计数（只增，供运维/测试观测；不参与任何判定）
+_M295_READ_TIMEOUTS = 0
+
+
+def _m295_read_timeout() -> float:
+    """493.295 刀3：握手读超时（env 覆盖 > config > 默认 5.0 秒）。"""
+    _env = os.environ.get("SENSORY_BRIDGE_READ_TIMEOUT")
+    if _env:
+        try:
+            return max(0.5, float(_env))
+        except (TypeError, ValueError) as _e:
+            silent_exc(_e, where="sensory_bridge::_m295_read_timeout[env]", level="debug")
+    try:
+        return max(0.5, float(_cfg("SENSORY_BRIDGE_READ_TIMEOUT", 5.0)))
+    except (TypeError, ValueError) as _e2:
+        silent_exc(_e2, where="sensory_bridge::_m295_read_timeout[cfg]", level="debug")
+        return 5.0
+
+
+class _M295StdoutReader:
+    """493.295 刀3：带超时的 stdout 行读取器（daemon 线程 + queue，只起一次）。
+
+    原实现直接 `stdout.readline()`：子进程不吐数据时**永久阻塞**，把调用线程挂死。
+    这里用一条 daemon 线程循环 readline 塞队列，主路径 `queue.get(timeout)`；
+    超时返回空串、不杀进程（可能只是慢），并累计 `_M295_READ_TIMEOUTS`。
+    """
+
+    def __init__(self, stream, cmd: str = "") -> None:
+        self._stream = stream
+        self._cmd = cmd
+        self._q: queue.Queue = queue.Queue()
+        self._thread = threading.Thread(
+            target=self._pump, name="m295-sensory-reader", daemon=True)
+
+    def start(self) -> "_M295StdoutReader":
+        self._thread.start()
+        return self
+
+    def _pump(self) -> None:
+        try:
+            for _line in iter(self._stream.readline, ""):
+                self._q.put(_line)
+        except Exception as _e:
+            silent_exc(_e, where="sensory_bridge::_M295StdoutReader._pump", level="debug")
+        finally:
+            self._q.put("")          # 流结束哨兵：后续 readline 立即返回空串
+
+    def readline(self, timeout: float) -> str:
+        global _M295_READ_TIMEOUTS
+        try:
+            return self._q.get(timeout=max(0.1, float(timeout)))
+        except queue.Empty:
+            _M295_READ_TIMEOUTS += 1
+            _logger.warning("[493.295] 感官桥读超时 %.1fs cmd=%s (进程未杀，等待下一轮)",
+                            float(timeout), self._cmd or "-")
+            return ""
+
 
 
 def _script_path() -> str:
@@ -74,6 +136,7 @@ class _SensoryDaemon:
         self._fails = 0
         self._restarts = 0
         self._err_fh = None
+        self._reader = None
         self._lock = threading.Lock()
 
     # ---- 生命周期 ----
@@ -96,7 +159,22 @@ class _SensoryDaemon:
                 stderr=self._err_fh, text=True, encoding="utf-8", errors="replace",
                 env=_env, cwd=_PROJECT_ROOT,
             )
-            _line = (self._proc.stdout.readline() or "").strip()
+            _line = ""
+            # ★493.295 刀3：readline 加读超时（线程+队列，不杀进程）
+            try:
+                self._reader = _M295StdoutReader(self._proc.stdout, cmd="spawn").start()
+                _line = (self._reader.readline(_m295_read_timeout()) or "").strip()
+            except Exception as _e_rd:
+                silent_exc(_e_rd, where="sensory_bridge::_SensoryDaemon._spawn readline",
+                           level="debug")
+                _line = ""
+            if not _line:
+                # 读超时/流结束：不杀进程（可能是慢而不是死），交给 PPID 看门狗；
+                #   本次判定失败，下次调用再重试 spawn。
+                self._proc = None
+                self._port = 0
+                self._reader = None
+                return False
             _d = json.loads(_line) if _line.startswith("{") else {}
             if not _d.get("ready") or not _d.get("port"):
                 self._kill()
