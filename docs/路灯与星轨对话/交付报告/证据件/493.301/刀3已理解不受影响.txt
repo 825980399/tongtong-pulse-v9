@@ -1,0 +1,4 @@
+493.301 刀3：已 understood 的条目不被打标记
+
+单测：_m301_thin_nodoc_queue 只标 has_doc=False 且 understood=False 且未标记者；
+has_doc=False 但 understood=True 的条目保持无标记。
