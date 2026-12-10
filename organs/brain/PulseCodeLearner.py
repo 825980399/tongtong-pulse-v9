@@ -1173,6 +1173,19 @@ class PulseCodeLearner(BasePulseOrgan):
             from nucleus.TaskOrchestrator import TaskOrchestrator
             _orch = TaskOrchestrator.get_instance()
             _batch_t0 = time.time()
+            # ★493.294 刀C：understood 口径——每轮按「落盘同一口径」(get_stats) 重算，
+            #   根治「初始值取知识库数、每条又 +1」的累加器漂移（293 实测 +86%，16684 vs 8951）。
+            try:
+                _m294_stats = self.get_stats()
+                _m294_u = int(_m294_stats.get("understood") or 0)
+                _m294_t = int(_m294_stats.get("total_methods") or 0)
+                if _m294_t > 0:
+                    _m294_u = min(_m294_u, _m294_t)
+                progress["understood"] = max(0, _m294_u)
+            except Exception as _m294_ce:
+                silent_exc(_m294_ce,
+                           where="PulseCodeLearner._learn_own_code_structure[493.294 understood]",
+                           level="debug")
             _understood_before = progress["understood"]
             self._log(LogLevel.INFO,
                      f"代码学习批次开始: {len(_batch)}个方法, 已理解={_understood_before}")
@@ -2036,8 +2049,9 @@ class PulseCodeLearner(BasePulseOrgan):
                      f"代码分析节流: 跳过 {organ_name}.{method_name} "
                      f"(距上次提交仅{_now - self._analysis_last_submit_time:.1f}s)")
             return
-        self._analysis_last_submit_time = _now
-
+        # ★493.294 刀B：时间戳必须放在「远程可用」判定之后——否则无 API 时时间戳照样变，
+        #   A2 以「前后时间戳是否相等」判断提交成功会误判，方法被移出队列但请求没发。
+        #   节流判断（上方）仍用旧值，行为不变。
         _has_remote_api = False
         try:
             import config as _cfg_check
@@ -2049,6 +2063,8 @@ class PulseCodeLearner(BasePulseOrgan):
 
         if not _has_remote_api:
             return
+        # ★493.294 刀B：只有真正能发请求时才更新提交时间戳
+        self._analysis_last_submit_time = _now
         # ★v25.0新增：记录本地分析不足到终身学习引擎Hub
         if self._vl_hub:
             try:

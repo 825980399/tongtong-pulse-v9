@@ -11,6 +11,7 @@ PulseNodePool.py —— 脉冲节点池管理器
 定位: 记忆核心层，知识存储基础设施，不发射脉冲无需layer标记
 """
 
+import hashlib
 import json
 import os
 import sys
@@ -200,6 +201,10 @@ class PulseNodePool(SilentLogMixin):
         # ★493.293 刀B2：已淘汰节点 id（dict 按插入序，容量上限 2000），用于剔除指向它们的入边
         self._m293_doomed_ids = {}
         self._m293_edge_purged = 0
+        # ★493.294 刀A：墓碑互斥（同内容回灌拦截）计数与最多 20 条被挡样本
+        self._m294_blocked_replay = 0
+        self._m294_revived = 0
+        self._m294_blocked_samples = []
         # ===== 未来演化预留（v10.0 振荡场） =====
         self._field_strength = 1.0  # 振荡场强度 0.0-1.0（v10.0注入）
 
@@ -520,6 +525,84 @@ class PulseNodePool(SilentLogMixin):
         self._field_strength = max(0.0, min(1.0, strength))
 
     # ========== 节点增删改查 ==========
+    # ===== ★493.294 刀A：墓碑互斥（防"删了又回灌"） =====
+
+    def _m294_maybe_summary(self) -> None:
+        """每 50 次拦截/复活打一条汇总 INFO（墓碑总数取当前内存口径）。"""
+        _n = (getattr(self, "_m294_blocked_replay", 0)
+              + getattr(self, "_m294_revived", 0))
+        if _n and _n % 50 == 0:
+            try:
+                _k = len(self._m208_load_tombstone() or {})
+            except Exception as _e:
+                silent_exc(_e, where="PulseNodePool._m294_maybe_summary[tomb_count]", level="debug")
+                _k = -1
+            _module_logger.info(
+                "[493.294] 墓碑互斥: 拦截回灌=%d 复活=%d 墓碑总数=%d",
+                getattr(self, "_m294_blocked_replay", 0),
+                getattr(self, "_m294_revived", 0), _k)
+
+    def m294_blocked_samples(self) -> list:
+        """493.294 刀A-4：被挡样本（最多 20 条：node_id/reason/chash/source_organ）。"""
+        return list(getattr(self, "_m294_blocked_samples", []) or [])
+
+    def _m294_replay_gate(self, node) -> bool:
+        """493.294 刀A-2：入库前墓碑互斥判定，True=拦截（返回 "" 由 add 负责）。
+
+        严格按任务书判定表顺序：
+          不在墓碑 → 放行；墓碑无 chash（历史条目）→ 放行；
+          m198_purge 且 chash 相同 → 拦截；chash 相同但 reason 非 m198_purge → 放行；
+          chash 不同 → 放行并删除墓碑条目（复活）。
+        异常一律放行（不因闸本身出错而堵住写入）。
+        """
+        try:
+            _nid = getattr(node, "node_id", "")
+            if not _nid:
+                return False
+            _t = self._m208_load_tombstone()
+            _e = _t.get(_nid) if isinstance(_t, dict) else None
+            if not isinstance(_e, dict):
+                return False
+            _old = _e.get("chash")
+            if _old is None:
+                return False          # 历史条目：向后兼容，先止血未来
+            _new = hashlib.sha1(
+                str(getattr(node, "value", "") or "").encode("utf-8")).hexdigest()[:16]
+            if str(_old) == _new:
+                if str(_e.get("reason") or "") == "m198_purge":
+                    self._m294_blocked_replay = getattr(self, "_m294_blocked_replay", 0) + 1
+                    _samples = getattr(self, "_m294_blocked_samples", None)
+                    if _samples is None:
+                        _samples = []
+                        self._m294_blocked_samples = _samples
+                    if len(_samples) < 20:
+                        _samples.append({
+                            "node_id": _nid,
+                            "reason": str(_e.get("reason") or ""),
+                            "chash": _new,
+                            "source_organ": str(getattr(node, "source_organ", "")),
+                        })
+                    _module_logger.warning(
+                        "[493.294] 墓碑拦截回灌 node_id=%s reason=%s chash=%s "
+                        "source=%s 累计=%d",
+                        _nid, _e.get("reason"), _new,
+                        getattr(node, "source_organ", ""),
+                        self._m294_blocked_replay)
+                    self._m294_maybe_summary()
+                    return True
+                return False          # 同内容但非压缩类删除：保守放行
+            # chash 不同 → 视为复活（合法重建），删墓碑条目
+            _t.pop(_nid, None)
+            self._m294_revived = getattr(self, "_m294_revived", 0) + 1
+            _module_logger.info(
+                "[493.294] 墓碑复活 node_id=%s old_chash=%s new_chash=%s 累计=%d",
+                _nid, _old, _new, self._m294_revived)
+            self._m294_maybe_summary()
+            return False
+        except Exception as _e:
+            silent_exc(_e, where="PulseNodePool._m294_replay_gate", level="debug")
+            return False
+
     def add(self, node: PulseNode) -> str:
         """
         添加一个节点到池中。
@@ -582,6 +665,9 @@ class PulseNodePool(SilentLogMixin):
                     "[刀1拦截] 含占位符字面量节点跳过写入: node_id=%s",
                     getattr(node, "node_id", "?"))
                 return node.node_id
+        # ★493.294 刀A：墓碑互斥——同内容回灌拦截（判定表见 _m294_replay_gate）
+        if self._m294_replay_gate(node):
+            return ""
         # ★493.293 刀B2：入库前先剔掉指向已淘汰节点的入边（只删边，不动新节点）
         self._m293_purge_inbound_edges([node])
         with self._lock:
@@ -1141,7 +1227,9 @@ class PulseNodePool(SilentLogMixin):
                     # ★493.200A：仅「确认永久删除」的调用方（启动噪音清理）才删冷索引键；
                     #   运行期淘汰（肾脏/肝/冲突）默认 False，保留冷存副本（199 实机教训）
                     if purge_cold_index:
-                        self._m198_purge_cold_index(node_id)
+                        # ★493.294 刀A-1：节点在手，带 value 供墓碑记 chash
+                        self._m198_purge_cold_index(
+                            node_id, node_value=getattr(node, "value", None))
                     self._total_removed += 1
                     return True
             # ★阶段B'：节点可能已被驱逐（不在内存池，但在 _cold_evicted）
@@ -1162,7 +1250,7 @@ class PulseNodePool(SilentLogMixin):
                 return True
         return False
 
-    def _m198_purge_cold_index(self, node_id: str) -> bool:
+    def _m198_purge_cold_index(self, node_id: str, node_value: Any = None) -> bool:
         """★493.198A：删除冷索引键，防保存召回复活。
         ★493.208B：① 批量场景不再逐条 persist（调用方收尾 flush_cold_index(force=True)）；
                    ② 一律登记墓碑——孤儿同样要登，否则 _rebuild_cold_index 会把它从
@@ -1181,7 +1269,8 @@ class PulseNodePool(SilentLogMixin):
         except Exception as _e198:
             silent_exc(_e198, where="PulseNodePool.remove[493.198 cold_index]", level="debug")
         try:
-            self._m208_add_tombstone(node_id, "m198_purge")
+            # ★493.294 刀A-1：能拿到节点正文就带 chash；拿不到传 None（不猜）
+            self._m208_add_tombstone(node_id, "m198_purge", node_value=node_value)
         except Exception as _e208b:
             silent_exc(_e208b, where="PulseNodePool._m198_purge_cold_index[tomb]", level="debug")
         # ★493.211B：墓碑运行期落盘（force=False 走 2s 节流，绝不逐条 IO）
@@ -1225,13 +1314,23 @@ class PulseNodePool(SilentLogMixin):
         self._m208_tomb_loaded = True
         return _t
 
-    def _m208_add_tombstone(self, node_id: str, reason: str = "purge") -> None:
-        """登记墓碑（内存）；写盘由 _m208_flush_tombstone 批量完成，绝不逐条 IO。"""
+    def _m208_add_tombstone(self, node_id: str, reason: str = "purge",
+                            node_value: Any = None) -> None:
+        """登记墓碑（内存）；写盘由 _m208_flush_tombstone 批量完成，绝不逐条 IO。
+
+        ★493.294 刀A-1：新增内容指纹 `chash`（sha1(value)[:16]）。调用点能拿到节点对象
+        就传 `node_value`；只有 id 的（孤儿/驱逐分支）传 None → `chash=None`，绝不猜测。
+        """
         if not node_id:
             return
         try:
+            _chash = None
+            if node_value is not None:
+                _chash = hashlib.sha1(
+                    str(node_value or "").encode("utf-8")).hexdigest()[:16]
             _t = self._m208_load_tombstone()
-            _t[node_id] = {"ts": time.time(), "reason": str(reason or "purge")}
+            _t[node_id] = {"ts": time.time(), "reason": str(reason or "purge"),
+                           "chash": _chash}
             self._m208_tomb = _t
             if len(_t) == 20001:
                 _module_logger.warning(
