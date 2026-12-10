@@ -606,7 +606,7 @@ class PulseSnapshot:
                 snapshot = self._build_full_snapshot(saved_nodes, current_checksum)
                 safe_write_json(_protected_path, snapshot, indent=2)
                 self._last_saved_checksum = current_checksum
-                self._update_saved_nodes_map(saved_nodes)
+                self._update_saved_nodes_map(saved_nodes, saved_by="jsonl")   # 保护备份(JSON)
                 self._last_save_time = time.time()
                 self._last_save_nodes = len(saved_nodes)
                 self._pending_flush = False
@@ -833,7 +833,7 @@ class PulseSnapshot:
 
         # 更新状态
         self._last_saved_checksum = current_checksum
-        self._update_saved_nodes_map(saved_nodes)
+        self._update_saved_nodes_map(saved_nodes, saved_by="incremental")
         self._last_write_time = time.time()  # ★v29/14.44：记录实际写盘时间
 
         elapsed = time.time() - start_time
@@ -911,7 +911,7 @@ class PulseSnapshot:
 
         # 更新状态
         self._last_saved_checksum = current_checksum
-        self._update_saved_nodes_map(saved_nodes)
+        self._update_saved_nodes_map(saved_nodes, saved_by="parquet")
         self._last_write_time = time.time()  # ★v29/14.44：记录实际写盘时间
 
         elapsed = time.time() - start_time
@@ -1429,7 +1429,7 @@ class PulseSnapshot:
             return False
 
         self._last_saved_checksum = current_checksum
-        self._update_saved_nodes_map(saved_nodes)
+        self._update_saved_nodes_map(saved_nodes, saved_by="jsonl")   # 增量日志 jsonl
         self._last_write_time = time.time()
         self._last_save_time = time.time()
         self._last_save_nodes = len(saved_nodes)
@@ -2180,7 +2180,7 @@ class PulseSnapshot:
                       f"[第80批 T2] Parquet 分层计数失败: {type(_e).__name__}: {_e}")
         return _counts
 
-    def _update_saved_nodes_map(self, saved_nodes: list):
+    def _update_saved_nodes_map(self, saved_nodes: list, saved_by: str | None = None):
         """
         ★P0-4新增：更新已保存节点的校验和映射。
         用于增量保存时判断节点是否发生变更。
@@ -2189,10 +2189,17 @@ class PulseSnapshot:
         保存失败路径不会走到这里，变更不会永久丢失。
         """
         self._last_saved_nodes_map = {}
+        _m299_cleared = 0
         for _node in saved_nodes:
             self._last_saved_nodes_map[_node.node_id] = getattr(_node, 'checksum', '')
             if getattr(_node, "edges_dirty", False):
                 _node.edges_dirty = False
+                _m299_cleared += 1
+        # ★493.299 刀3b：诊断——只在不保证写 parquet/jsonl 的通道清 dirty 时告警
+        if _m299_cleared and saved_by and str(saved_by) not in ("parquet", "jsonl"):
+            self._log(LogLevel.WARNING,
+                      f"[493.299] edges_dirty 在 {saved_by or 'unknown'} 保存后被清 "
+                      f"{_m299_cleared} 个：该通道不写 parquet，请确认 jsonl 可回放")
     def _m231c_l1_guard(self):
         """★493.231C r3.1：L1 守卫三态。set()=无基线；非空 set=基线；None=守卫不可用。"""
         if hasattr(self, "_m231c_l1_guard_ids"):

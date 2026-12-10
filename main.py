@@ -2837,23 +2837,6 @@ class PulseFramework:
             self._log(LogLevel.INFO,
                       f"[493.231C r3.3c-r3] startup_cold_ready: "
                       f"files={self.node_pool.count_cold_parquet_files()}")
-        # ★493.298 刀1 第二阶段：存量悬空边清理（后台线程，不阻塞启动；默认 dry-run）
-        try:
-            import config as _cfg298
-            _m298_real = bool(getattr(_cfg298, "M298_ORPHAN_SWEEP", False))
-
-            def _m298_bg(_pool=self.node_pool, _real=_m298_real):
-                try:
-                    _pool._m298_sweep_orphan_edges(dry_run=not _real)
-                except Exception as _e298:
-                    self._log(LogLevel.WARNING,
-                              f"[493.298] 后台清边异常: {type(_e298).__name__}: {_e298}")
-
-            threading.Thread(target=_m298_bg, name="m298-orphan-sweep",
-                             daemon=True).start()
-        except Exception as _e298s:
-            self._log(LogLevel.WARNING,
-                      f"[493.298] 清边挂钩失败: {type(_e298s).__name__}: {_e298s}")
         # ★493.231C：parquet 先入池，L1 独立快照只补缺（同 id 已被干净 parquet 占据则跳过）
         l1_nodes = self.snapshot.load_l1()
         if l1_nodes:
@@ -2874,6 +2857,23 @@ class PulseFramework:
                 self.knowledge_tree.register_path(node.space_path)
             self._log(LogLevel.INFO,
                       f"[493.231C] L1快照补缺={len(_missing_l1)}，跳过已存在={_skip231c}")
+        # ★493.299 刀3a：存量悬空边扫描挪到 L1 加载完成之后（此前在 L1 之前，会漏掉 L1 那批源）
+        try:
+            import config as _cfg298
+            _m298_real = bool(getattr(_cfg298, "M298_ORPHAN_SWEEP", False))
+
+            def _m298_bg(_pool=self.node_pool, _real=_m298_real):
+                try:
+                    _pool._m298_sweep_orphan_edges(dry_run=not _real)
+                except Exception as _e298:
+                    self._log(LogLevel.WARNING,
+                              f"[493.298] 后台清边异常: {type(_e298).__name__}: {_e298}")
+
+            threading.Thread(target=_m298_bg, name="m298-orphan-sweep",
+                             daemon=True).start()
+        except Exception as _e298s:
+            self._log(LogLevel.WARNING,
+                      f"[493.298] 清边挂钩失败: {type(_e298s).__name__}: {_e298s}")
         # ★第158批 上-A O-A1（P0）：任务态账本恢复（重启对账）。
         #   落点已裁定——「标 running 无存活任务」此前**无持久化载体**
         #   （scheduler 纯内存 / cooldown.json 纯冷却账 / runtime_state 的 running
