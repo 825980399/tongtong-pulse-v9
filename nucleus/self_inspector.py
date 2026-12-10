@@ -783,6 +783,11 @@ class SelfInspector(SilentLogMixin):
         #   实测覆盖率仅 36.4%（150/412 类），扩展后可达 100%。
         #   此处只做「兜底索引」，不改动 _scan_all_organs 的器官语义（★最小侵入）。
         self._project_class_index: dict[str, dict[str, Any]] | None = None
+        # ★493.302 刀1：模块文件名 → 该类文件里定义的类名列表（与类索引同一次构建）
+        self._module_class_index: dict[str, list[str]] | None = None
+        # ★493.302 刀1（覆盖扩展）：模块文件名 → 模块级函数（无类文件/混合文件里的 def）
+        self._module_func_index: dict[str, list[dict[str, Any]]] | None = None
+        self._module_file_index: dict[str, str] | None = None
         self._project_class_index_lock = threading.Lock()
         self._privacy_levels = {}
         self._enabled = True
@@ -2030,6 +2035,9 @@ class SelfInspector(SilentLogMixin):
             - 排除 venv/.git/logs/data/backups/models 等无关目录，控制扫描规模。
         """
         index: dict[str, dict[str, Any]] = {}
+        _module_index: dict[str, list[str]] = {}
+        _module_funcs: dict[str, list[dict[str, Any]]] = {}
+        _module_files: dict[str, str] = {}
         try:
             project_root = self._project_root or os.path.dirname(
                 os.path.dirname(os.path.abspath(__file__)))
@@ -2066,10 +2074,27 @@ class SelfInspector(SilentLogMixin):
                             _src = _f.read()
                         _tree = ast.parse(_src, filename="<llm-patch>")
                         _top_classes = [n for n in _tree.body if isinstance(n, ast.ClassDef)]
+                        # ★493.302 刀1（覆盖扩展）：记录模块级函数——队列里大量方法是
+                        #   `模块名.函数名`（publishers.bus_enabled / config 顶层函数），
+                        #   只做"模块→类"归一救不回来。
+                        _mod_name0 = os.path.basename(_fp)[:-3]
+                        _module_files[_mod_name0] = _fp
+                        _mfuncs = [{"name": _n.name, "args": "", "doc": "",
+                                    "line_number": _n.lineno}
+                                   for _n in _tree.body
+                                   if isinstance(_n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+                        if _mfuncs:
+                            _module_funcs[_mod_name0] = _mfuncs
                         if not _top_classes:
                             continue
+                        # ★493.302 刀1：顺手记录「模块名 → 类名」，供模块名归一兜底
+                        _mod_name = os.path.basename(_fp)[:-3]
                         for _cls_node in _top_classes:
                             _cname = _cls_node.name
+                            if _cname:
+                                _module_index.setdefault(_mod_name, [])
+                                if _cname not in _module_index[_mod_name]:
+                                    _module_index[_mod_name].append(_cname)
                             if not _cname or _cname in index:
                                 continue
                             _methods = [
@@ -2113,6 +2138,10 @@ class SelfInspector(SilentLogMixin):
                 f" 索引常驻={_a3_idx_str}")
         except Exception as _e:
             _module_logger.warning(f"[SelfInspector] 全项目类索引构建失败: {_e}")
+        # ★493.302 刀1：模块名索引与类索引同批产出（不额外扫盘）
+        self._module_class_index = _module_index
+        self._module_func_index = _module_funcs
+        self._module_file_index = _module_files
         return index
 
     def _lookup_class_in_project(self, class_name: str) -> dict[str, Any] | None:
@@ -2179,6 +2208,7 @@ class SelfInspector(SilentLogMixin):
         _m416_coop_tick()
         all_organs = self._scan_all_organs()
         organ_info = all_organs.get(organ_name)
+        _m302_from_module = None
         if not organ_info:
             # ★PHASE12-P1-2扩展（2026-09-07）：器官目录查不到时，兜底查全项目类索引。
             #   nucleus/ / functions/ / base/ / main.py 等核心模块的类都在这里，
@@ -2187,8 +2217,54 @@ class SelfInspector(SilentLogMixin):
             #   保留原有「查不到返回 None」的语义，仅在 miss 时多查一次（★叠加）。
             organ_info = self._lookup_class_in_project(organ_name)
             if not organ_info:
-                return None
+                # ★493.302 刀1：模块名 → 类名归一（队列 87.9% 的 organ 存的是模块名，
+                #   如 config/task_ledger；类索引的键是 Config/TaskLedger，永远 miss）。
+                #   严格排在原有两级兜底之后，只在两次都 miss 时才走。
+                _mod_map = getattr(self, "_module_class_index", None)
+                if _mod_map is None:
+                    self._lookup_class_in_project("__warm_module_index__")  # 触发生成
+                    _mod_map = getattr(self, "_module_class_index", None) or {}
+                for _cn in (_mod_map.get(organ_name) or []):
+                    _ci = self._lookup_class_in_project(_cn)
+                    if not _ci:
+                        continue
+                    if any(str(_m.get("name", "")) == method_name
+                           for _m in (_ci.get("methods") or [])):
+                        organ_info = _ci
+                        _m302_from_module = organ_name
+                        break
+                if not organ_info:
+                    # ★493.302 刀1（覆盖扩展）：模块级函数兜底（不混入器官索引）
+                    _fmap = getattr(self, "_module_func_index", None) or {}
+                    _hit_fn = next((_m for _m in _fmap.get(organ_name, [])
+                                    if str(_m.get("name", "")) == method_name), None)
+                    if _hit_fn is not None:
+                        _fpath = (getattr(self, "_module_file_index", None) or {}).get(
+                            organ_name, "")
+                        if _fpath:
+                            organ_info = {
+                                "file_path": _fpath,
+                                "directory": os.path.basename(os.path.dirname(_fpath)),
+                                "classes": [], "methods": [_hit_fn],
+                                "method_count": 1,
+                            }
+                            _m302_from_module = organ_name
+                if not organ_info:
+                    return None
 
+        # ★493.302 刀1（覆盖扩展）：类命中但类里没有这个方法 ⇒ 再试模块级函数。
+        if organ_info and not any(str(_mm.get("name", "")) == method_name
+                                  for _mm in (organ_info.get("methods") or [])):
+            _fmap2 = getattr(self, "_module_func_index", None) or {}
+            _hit_fn2 = next((_mm for _mm in _fmap2.get(organ_name, [])
+                             if str(_mm.get("name", "")) == method_name), None)
+            if _hit_fn2 is not None:
+                _fpath2 = (getattr(self, "_module_file_index", None) or {}).get(organ_name, "")
+                if _fpath2:
+                    organ_info = {"file_path": _fpath2,
+                                  "directory": os.path.basename(os.path.dirname(_fpath2)),
+                                  "classes": [], "methods": [_hit_fn2], "method_count": 1}
+                    _m302_from_module = organ_name
         for method in organ_info.get("methods", []):
             if method["name"] == method_name:
                 file_path = organ_info.get("file_path", "")
@@ -2227,6 +2303,8 @@ class SelfInspector(SilentLogMixin):
                     "callers": _callers,
                     "caller_count": len(_callers),
                 }
+                if _m302_from_module:
+                    _out["resolved_from_module"] = _m302_from_module
                 # ★主线第65批 T3/P2：写入文件级缓存（绑文件 mtime，供后续同方法调用复用）
                 self._put_method_body_cached(file_path, method_name, _out)
                 return _out
