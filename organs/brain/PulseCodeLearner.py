@@ -1227,6 +1227,7 @@ class PulseCodeLearner(BasePulseOrgan):
             # ★493.304 刀1/刀2：轮转与超时计数（每批重置）
             _m303_rotated = 0
             _m303_rotated_miss = 0
+            _m303_timeout = 0
             for _idx, current in enumerate(_batch):  # type: ignore[possibly-unbound]
                 # v25.1: 批次超时检查
                 if time.time() > _batch_deadline:
@@ -1238,6 +1239,11 @@ class PulseCodeLearner(BasePulseOrgan):
                              f"剩余{_remaining}个将在下一批次处理")  # type: ignore[possibly-unbound]
                     # ★P3-1修复：记录超时次数，供健康评估/容量调整消费
                     self._batch_timeout_count = getattr(self, '_batch_timeout_count', 0) + 1
+                    # ★493.304 刀2：超时剩余量单列（不计入其他五类，避免等式歧义）
+                    _m303_timeout = len(_batch) - _idx
+                    self._log(LogLevel.INFO,
+                             f"[493.304] 批次超时，剩余 {_m303_timeout} 个计入 timeout"
+                             f"（不计入其他五类）")
                     break
                 _method_t0 = time.time()
                 organ_name = current["organ"]
@@ -1564,7 +1570,8 @@ class PulseCodeLearner(BasePulseOrgan):
                      + (f" [超时跳过{len(_batch)-_idx-1}个]" if time.time() > _batch_deadline else ""))  # type: ignore[possibly-unbound]
             # ★493.303 刀1：六结局全计数（等式 FAIL 本身就是待查的账，不许改归类凑等式）
             _m303_total = (_m303_created + _m303_already + _m303_nodoc
-                           + _m302_nofetch + _m303_throttle + _m303_exception)
+                           + _m302_nofetch + _m303_throttle + _m303_exception
+                           + _m303_timeout)
             _m303_diff = len(_batch) - _m303_total
             _m303_eq = "PASS" if _m303_diff == 0 else f"FAIL(差{_m303_diff})"
             _m303_gap = (_m303_created + _m303_already) - _batch_new
@@ -1572,7 +1579,7 @@ class PulseCodeLearner(BasePulseOrgan):
                       f"[493.303] 结局汇总: created={_m303_created} already={_m303_already} "
                       f"nodoc={_m303_nodoc} nofetch={_m302_nofetch} "
                       f"throttle={_m303_throttle} exception={_m303_exception} "
-                      f"rotated={_m303_rotated} "
+                      f"timeout={_m303_timeout} rotated={_m303_rotated} "
                       f"rotated_miss={_m303_rotated_miss} "
                       f"合计={_m303_total} 批次={len(_batch)} 等式={_m303_eq} "
                       f"新增理解={_batch_new} 口差={_m303_gap}")
