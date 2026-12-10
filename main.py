@@ -2837,6 +2837,23 @@ class PulseFramework:
             self._log(LogLevel.INFO,
                       f"[493.231C r3.3c-r3] startup_cold_ready: "
                       f"files={self.node_pool.count_cold_parquet_files()}")
+        # ★493.298 刀1 第二阶段：存量悬空边清理（后台线程，不阻塞启动；默认 dry-run）
+        try:
+            import config as _cfg298
+            _m298_real = bool(getattr(_cfg298, "M298_ORPHAN_SWEEP", False))
+
+            def _m298_bg(_pool=self.node_pool, _real=_m298_real):
+                try:
+                    _pool._m298_sweep_orphan_edges(dry_run=not _real)
+                except Exception as _e298:
+                    self._log(LogLevel.WARNING,
+                              f"[493.298] 后台清边异常: {type(_e298).__name__}: {_e298}")
+
+            threading.Thread(target=_m298_bg, name="m298-orphan-sweep",
+                             daemon=True).start()
+        except Exception as _e298s:
+            self._log(LogLevel.WARNING,
+                      f"[493.298] 清边挂钩失败: {type(_e298s).__name__}: {_e298s}")
         # ★493.231C：parquet 先入池，L1 独立快照只补缺（同 id 已被干净 parquet 占据则跳过）
         l1_nodes = self.snapshot.load_l1()
         if l1_nodes:

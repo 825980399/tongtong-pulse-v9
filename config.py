@@ -2448,6 +2448,10 @@ SENSORY_BRIDGE_TIMEOUT = float(os.environ.get("PULSE_BRIDGE_TIMEOUT", "30"))
 # ★493.295 刀3：感官桥握手 readline 超时（原实现裸 readline，子进程不吐数据就永久阻塞）。
 #   代码优先级：env SENSORY_BRIDGE_READ_TIMEOUT > 本常量 > 默认 5.0；超时不杀进程。
 SENSORY_BRIDGE_READ_TIMEOUT = float(os.environ.get("PULSE_SENSORY_BRIDGE_READ_TIMEOUT", "5"))
+# ★493.298 刀1：存量悬空边在线清理开关。**默认 False（只 dry-run）**，不得默认打开。
+#   False ⇒ 启动后台只扫一次并打 `悬空边 dry-run: 靶=N 边=M`；
+#   True  ⇒ 真清（只改内存边标记，落盘仍走既有 600s 全量节奏）。
+M298_ORPHAN_SWEEP = os.environ.get("PULSE_M298_ORPHAN_SWEEP", "0") == "1"
 
 # ★477批：以曈曈为主、LLM 为辅 —— LLM 产物先过「曈曈修订」再进粒度对齐与全部验证闸门。
 #   背景：LLM 补丁高频死于结构缺陷（方法体多缩 4 格 / 裸 except:pass），
