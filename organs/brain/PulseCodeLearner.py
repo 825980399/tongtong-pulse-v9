@@ -768,7 +768,7 @@ class PulseCodeLearner(BasePulseOrgan):
                         _safe_total = max(progress.get("total_methods", 0), 1)
                         _safe_understood = min(progress.get("understood", 0), _safe_total)
                         self._log(LogLevel.INFO,
-                                 f"代码理解进度已从快照恢复: {_safe_understood}/{_safe_total}个方法")
+                                 f"代码理解进度已从快照恢复: 待理解 {len(progress['pending'])} 条（已理解待回填）")
                     else:
                         # pending为空时强制重置，但保留已理解计数，触发重新扫描
                         progress["pending"] = []
@@ -782,7 +782,7 @@ class PulseCodeLearner(BasePulseOrgan):
                     _kb_understood_count = 0
                     if self.node_pool:
                         _existing_code_nodes = self.node_pool.query(
-                            evol_level="L2", space_path_prefix="/自我理解/代码", limit=5000
+                            evol_level="L2", space_path_prefix="/自我理解/代码", limit=100000
                         )
                         # ★v17.0修复：只统计[自我理解·开头的方法理解节点，排除数据流图和代码关联节点
                         _kb_understood_count = 0
@@ -834,7 +834,7 @@ class PulseCodeLearner(BasePulseOrgan):
                     _kb_understood = 0
                     if self.node_pool:
                         _code_nodes = self.node_pool.query(
-                            evol_level="L2", space_path_prefix="/自我理解/代码", limit=5000
+                            evol_level="L2", space_path_prefix="/自我理解/代码", limit=100000
                         )
                         for _n in _code_nodes:
                             _val = str(_n.value) if _n.value else ""
@@ -1107,13 +1107,17 @@ class PulseCodeLearner(BasePulseOrgan):
                         if _organ in _priority_organs:
                             return _priority_organs.index(_organ)
                         return len(_priority_organs)
-                    # ★493.297 刀1：pending 重建后回填历史状态（读库对齐内存，不写库）
-                    self._m297_backfill_pending_understood(progress)
                     progress["pending"].sort(key=_organ_priority)
                     self._log(LogLevel.INFO, "代码理解队列已按优先级排序（核心器官优先）")
                     self._log(LogLevel.INFO,
                              f"代码理解初始化: 共{progress['total_methods']}个方法待理解"
                              + (f"（已理解{progress['understood']}个）" if progress.get('understood') else ""))
+            # ★493.299 刀1：pending 非空（恢复来的或重建来的都一样）都按库对齐一次
+            #   297 把回填写在重建块里 ⇒ 生产走"快照恢复"分支时永远不执行（实测已理解=0）
+            _bk299 = self._m297_backfill_pending_understood(progress)
+            self._log(LogLevel.INFO,
+                      f"[493.299] 已理解对齐: {progress.get('understood', 0)}"
+                      f"/{progress.get('total_methods', 0)}（pending 真值，恢复/重建同源）")
             # 取出待理解的方法
             pending = [p for p in progress.get("pending", [])
                        if not p.get("understood", False) and not p.get("m292_nodoc", False)]
@@ -4012,20 +4016,18 @@ class PulseCodeLearner(BasePulseOrgan):
                 _kb_understood = 0
                 if self.node_pool:
                     _code_nodes = self.node_pool.query(
-                        evol_level="L2", space_path_prefix="/自我理解/代码", limit=5000
+                        evol_level="L2", space_path_prefix="/自我理解/代码", limit=100000
                     )
                     for _n in _code_nodes:
                         _val = str(_n.value) if _n.value else ""
                         if _val.startswith("[自我理解·"):
                             _kb_understood += 1
-                # 取快照恢复数和知识库统计数中较大的那个
+                # ★493.299 刀2：两数只打印、不写值（max 口径退役）
                 _snapshot_understood = code_progress.get("understood", 0)
-                _effective_understood = max(_snapshot_understood, _kb_understood)
-                if _effective_understood > _snapshot_understood:
-                    code_progress["understood"] = _effective_understood
-                    self._log(LogLevel.INFO,
-                             f"代码理解进度修正: 快照={_snapshot_understood}, 知识库={_kb_understood}, 有效={_effective_understood}")
-                if _effective_understood > 0:
+                self._log(LogLevel.INFO,
+                         f"代码理解参考: 快照={_snapshot_understood}, 知识库={_kb_understood}"
+                         f"（仅供参考，不写值）")
+                if _snapshot_understood > 0:
                     if code_progress.get("call_graph") and not hasattr(self, '_code_call_graph'):
                         self._code_call_graph = {}
                         for k, v in code_progress["call_graph"].items():
@@ -4494,7 +4496,7 @@ class PulseCodeLearner(BasePulseOrgan):
         _progress = getattr(self, '_code_understanding_progress', {})
         # ★493.295 刀7c：真实计数——不再取 max(mem, kb)。
         #   旧逻辑 mem 一旦超 total，min() 会把"已理解数"永远钳成 100%，失去诊断价值；
-        #   知识库口径的 limit=5000 也会数不全（实有 7,278 条）。
+        #   知识库口径的旧 limit=5000 会数不全（实有 5,861/7,278 条），299 刀2 已改 100000。
         _pending_list = _progress.get("pending", []) or []
         _understood_from_pending = sum(
             1 for _p in _pending_list if _p.get("understood", False))
