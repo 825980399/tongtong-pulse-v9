@@ -1107,6 +1107,8 @@ class PulseCodeLearner(BasePulseOrgan):
                         if _organ in _priority_organs:
                             return _priority_organs.index(_organ)
                         return len(_priority_organs)
+                    # ★493.297 刀1：pending 重建后回填历史状态（读库对齐内存，不写库）
+                    self._m297_backfill_pending_understood(progress)
                     progress["pending"].sort(key=_organ_priority)
                     self._log(LogLevel.INFO, "代码理解队列已按优先级排序（核心器官优先）")
                     self._log(LogLevel.INFO,
@@ -4450,6 +4452,41 @@ class PulseCodeLearner(BasePulseOrgan):
         self._log(LogLevel.DEBUG, f"调用链联想节点: {organ_name}.{method_short}")
 
     # ========== 统计信息 ==========
+
+    def _m297_backfill_pending_understood(self, progress) -> int:
+        """493.297 刀1：pending 重建后按库回填 understood（只读库，不写节点）。
+
+        判据：`[自我理解·{organ}.{method}]` 节点存在且 value 不含「功能: (待大模型分析)」
+        ⇒ 该条已理解；占位/未命中保持 False（292/296 口径）。
+        为什么不在 get_stats 兜底：要修的是数据源（pending 状态），不是显示。
+        """
+        _hit = 0
+        try:
+            _pending = (progress or {}).get("pending") or []
+            if not _pending or not self.node_pool:
+                return 0
+            _nodes = self.node_pool.query(
+                evol_level="L2", space_path_prefix="/自我理解/代码", limit=100000)
+            _done = set()
+            for _n in _nodes or ():
+                _v = str(getattr(_n, "value", "") or "")
+                if not _v.startswith("[自我理解·") or "功能: (待大模型分析)" in _v:
+                    continue
+                _m = re.match(r"\[自我理解·([\w]+)\.([\w]+)\]", _v)
+                if _m:
+                    _done.add((_m.group(1), _m.group(2)))
+            for _p in _pending:
+                if _p.get("understood"):
+                    continue
+                if (str(_p.get("organ", "")), str(_p.get("method", ""))) in _done:
+                    _p["understood"] = True
+                    _hit += 1
+            if _hit:
+                self._log(LogLevel.INFO,
+                          f"[493.297] pending 回填已理解: {_hit}/{len(_pending)}（读库对齐，不写库）")
+        except Exception as _e:
+            silent_exc(_e, where="PulseCodeLearner._m297_backfill_pending_understood", level="debug")
+        return _hit
 
     def get_stats(self) -> dict[str, Any]:
         _progress = getattr(self, '_code_understanding_progress', {})
