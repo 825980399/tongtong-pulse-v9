@@ -684,6 +684,9 @@ class PulseSnapshot:
                 self._m231c_l1_guard_ids = {
                     str(n.node_id) for n in saved_nodes
                     if str(getattr(n, "evol_level", "")) == "L1"}
+                # ★493.295 刀6：开机清理等「已登墓碑」的删除不走 pending_auth 分支，
+                #   在此补消费回执（deleted_ids 全不在 L1 ⇒ 已消费；过期 ⇒ 归档 expired）
+                self._m295_try_consume_auth(self._m231c_l1_guard_ids)
             # ★阶段A：启用 Parquet 快照时，仅在全量保存成功后额外写 Parquet（失败不影响主流程）。
             # ★v30.0修复：增量保存不再触发 Parquet 写入，避免每60秒一次的全量重写导致
             #   data/knowledge/parquet 文件无限膨胀。Parquet 作为「全量列式副本」，
@@ -2372,6 +2375,8 @@ class PulseSnapshot:
                 if isinstance(_a, dict) and _a.get("consumed_at") is None:
                     _a["consumed_at"] = time.time()
                     _a["invalidated_reason"] = str(reason)
+                    # ★493.295 刀6：归档时间戳，避免消费回执只有 reason 没有时刻
+                    _a["invalidated_at"] = _a["consumed_at"]
                     _tmp = _p + ".tmp236"
                     with open(_tmp, "w", encoding="utf-8") as _f:
                         json.dump(_a, _f, ensure_ascii=False)
@@ -2383,6 +2388,38 @@ class PulseSnapshot:
         self._m231c_auth_nonce = None
         self._m199_legal_shrink = None
         self._m231c_pending_auth = None
+
+    def _m295_try_consume_auth(self, l1_ids) -> None:
+        """493.295 刀6：授权消费回执兜底（不依赖「当前 L1 行数 == expected_l1」）。
+
+        根因：开机清理删掉的 id 已被墓碑登记 ⇒ `_m231c_classify_missing` 归入 traceable，
+        `_unacc` 为空 ⇒ `_m231c_pending_auth` 永不置位 ⇒ `consumed_at` 永远不落值。
+        这里改为按「deleted_ids 全部不在当前 L1」判定已消费；过期未消费则归档 expired。
+        """
+        try:
+            _p = self._m231c_auth_path()
+            if not os.path.isfile(_p):
+                return
+            with open(_p, encoding="utf-8") as _f:
+                _a = json.load(_f)
+            if not isinstance(_a, dict) or _a.get("consumed_at") is not None:
+                return
+            if time.time() > float(_a.get("expires_at", 0) or 0):
+                self._m231c_release_auth("expired")
+                self._log(LogLevel.INFO,
+                          "[493.295] 授权过期归档: invalidated_reason=expired")
+                return
+            _del = {str(x) for x in (_a.get("deleted_ids") or [])}
+            if not _del:
+                return
+            if _del & {str(x) for x in (l1_ids or [])}:
+                return          # 还有 1 条在库 ⇒ 不能提前消费
+            self._m231c_consume_auth({str(x) for x in (l1_ids or [])})
+            self._log(LogLevel.INFO,
+                      f"[493.295] 授权消费回执: deleted={len(_del)} 已全部不在 L1，"
+                      f"写 consumed_at")
+        except Exception as _e:
+            silent_exc(_e, where="PulseSnapshot._m295_try_consume_auth", level="debug")
 
     def _m231c_consume_auth(self, l1_ids):
         """★493.231C r3.3：消费授权（写 consumed_at）、刷新基线、清合法缩容标记。"""

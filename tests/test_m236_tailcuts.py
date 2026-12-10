@@ -64,3 +64,41 @@ def test_auth_expired_is_released(tmp_path):
     assert ok is False and why == "expired"
     _a = json.load(open(ap, encoding="utf-8"))
     assert _a.get("consumed_at") is not None and _a.get("invalidated_reason") == "expired"
+
+
+# ===== ★493.295 刀6：授权消费回执（不依赖 expected_l1 == 当前 L1 行数）=====
+def _m295_make_auth_snap(tmp_path, deleted_ids, expires_at):
+    sp = os.path.join(str(tmp_path), "l1.json")
+    with open(sp, "w", encoding="utf-8") as f:
+        json.dump({"nodes": []}, f)
+    s = PulseSnapshot(os.path.join(str(tmp_path), "snap.json"))
+    s.l1_snapshot_path = sp
+    s._log = lambda *a, **k: None
+    s._m231c_auth_nonce = "N"
+    ap = s._m231c_auth_path()
+    with open(ap, "w", encoding="utf-8") as f:
+        json.dump({"nonce": "N", "created_at": time.time() - 10,
+                   "expires_at": expires_at, "base_l1": 10, "expected_l1": 7,
+                   "deleted_ids": list(deleted_ids),
+                   "reason": "m198_purge", "consumed_at": None}, f)
+    return s, ap
+
+
+def test_m295_consume_when_deleted_all_absent(tmp_path):
+    s, ap = _m295_make_auth_snap(tmp_path, ["node:a", "node:b"], time.time() + 170)
+    s._m295_try_consume_auth({"node:x", "node:y"})
+    assert json.load(open(ap, encoding="utf-8")).get("consumed_at") is not None
+
+
+def test_m295_no_early_consume_when_one_still_in_l1(tmp_path):
+    s, ap = _m295_make_auth_snap(tmp_path, ["node:a", "node:b"], time.time() + 170)
+    s._m295_try_consume_auth({"node:a", "node:x"})
+    assert json.load(open(ap, encoding="utf-8")).get("consumed_at") is None
+
+
+def test_m295_expired_archived_with_invalidated_at(tmp_path):
+    s, ap = _m295_make_auth_snap(tmp_path, ["node:a"], time.time() - 1)
+    s._m295_try_consume_auth({"node:x"})
+    _a = json.load(open(ap, encoding="utf-8"))
+    assert _a.get("invalidated_reason") == "expired"
+    assert _a.get("invalidated_at") is not None
