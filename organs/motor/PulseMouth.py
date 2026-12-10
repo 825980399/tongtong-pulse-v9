@@ -235,27 +235,6 @@ class PulseMouth(BasePulseOrgan):
         return {"total": len(_audit), "recent": _audit[-20:],
                 "rejected": sum(1 for _r in _audit if not _r.get("allowed"))}
 
-    def _m272b_notify_arb_rejected(self, payload: dict, why: str) -> None:
-        """D4 R2：仲裁拒绝回传皮层，按 arb_rejected 结算，不等 12s 超时。"""
-        try:
-            from nucleus.const import InferenceEvent
-            _cid = str(payload.get("correlation_id", "") or "")
-            self._emit(InferenceEvent.RESULT, {
-                "question": str(payload.get("content", "") or "")[:200],
-                "answer": None, "method": "arb_rejected",
-                "status": "arb_rejected", "reason": "arb_rejected",
-                "correlation_id": _cid,
-                "user_name": str(payload.get("user_name", "用户") or "用户"),
-                "source": "mouth_arb",
-                "is_meta": True,
-                "experience_counted": False,
-            }, priority=7, layer="L2")
-            self._log(LogLevel.WARNING,
-                      f"[493.86] arb_rejected 回传皮层 cid={_cid[:16]}")
-        except Exception as _e:
-            from nucleus._silent_except import silent_exc
-            silent_exc(_e, where="PulseMouth._m272b_notify_arb_rejected", level="debug")
-
     def on_pulse(self, pulse: dict[str, Any]) -> dict[str, Any] | None:
         event_type = pulse.get("event_type", "")
         payload = pulse.get("payload", {})

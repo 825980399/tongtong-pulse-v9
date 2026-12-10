@@ -166,14 +166,10 @@ def test_c3_meta_ignored_by_motivation():
     assert mc._on_inference_result({"question": "q", "answer": "a"})["status"] == "skipped"
 
 
-def test_d4_arb_rejected_notify():
+def test_d4_arb_rejected_notify_removed():
+    """493.295 刀2：272-c 之后该函数生产零调用，已删除（改为防回潮断言）。"""
     from organs.motor.PulseMouth import PulseMouth
-    pm = PulseMouth.__new__(PulseMouth)
-    pm._log = lambda *a, **k: None
-    out = []
-    pm._emit = lambda event, payload=None, **k: out.append(payload or {})
-    pm._m272b_notify_arb_rejected({"content": "问题", "correlation_id": "c9"}, "busy")
-    assert out and out[-1]["status"] == "arb_rejected" and out[-1]["source"] == "mouth_arb"
+    assert not hasattr(PulseMouth, "_m272b_notify_arb_rejected")
 
 
 def test_d4_arb_summary_after_20():
