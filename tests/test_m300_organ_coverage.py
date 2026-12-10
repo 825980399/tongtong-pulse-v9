@@ -22,8 +22,10 @@ def test_300_organ_coverage_adds_66_organs():
     r = l._m300_ensure_organ_coverage(prog, cs)
     assert r["covered"] == len(cs) == 66
     assert r["added"] > 1000
-    assert prog["total_methods"] == r["added"]
-    assert len(prog["pending"]) == r["added"]
+    assert len(prog["pending"]) == r["pending_len"] == r["added"]
+    # ★493.301：total_methods 的唯一写点移到 _m301_finalize_total
+    l._m301_finalize_total(prog)
+    assert prog["total_methods"] == len(prog["pending"])
     assert r["elapsed_ms"] < 3000.0
 
 
@@ -34,8 +36,8 @@ def test_300_organ_coverage_idempotent():
     r1 = l._m300_ensure_organ_coverage(prog, cs)
     r2 = l._m300_ensure_organ_coverage(prog, cs)
     assert r2["added"] == 0
-    assert prog["total_methods"] == r1["added"]
-    assert len(prog["pending"]) == r1["added"]
+    l._m301_finalize_total(prog)
+    assert prog["total_methods"] == len(prog["pending"]) == r1["added"]
 
 
 def test_300_organ_coverage_no_duplicate_pairs():
