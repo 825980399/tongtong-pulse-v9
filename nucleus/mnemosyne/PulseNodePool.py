@@ -559,6 +559,19 @@ class PulseNodePool(SilentLogMixin):
             _nid = getattr(node, "node_id", "")
             if not _nid:
                 return False
+            # ★493.295 刀7a：节点仍在池中 ⇒ 墓碑是错账，删墓碑放行（不拦节点更新）
+            if (_nid in getattr(self, "_hot", {}) or _nid in getattr(self, "_warm", {})
+                    or _nid in getattr(self, "_cold", {})):
+                _t_live = self._m208_load_tombstone()
+                if isinstance(_t_live, dict) and _nid in _t_live:
+                    _t_live.pop(_nid, None)
+                    self._m295_self_healed = getattr(self, "_m295_self_healed", 0) + 1
+                    _module_logger.info(
+                        "[493.295] 墓碑错账自愈 node_id=%s (节点仍在池中) 累计=%d",
+                        _nid, self._m295_self_healed)
+                    # 错账条目当场落盘，避免重启窗口内复现
+                    self._m208_flush_tombstone(force=True)
+                return False
             _t = self._m208_load_tombstone()
             _e = _t.get(_nid) if isinstance(_t, dict) else None
             if not isinstance(_e, dict):
@@ -597,6 +610,10 @@ class PulseNodePool(SilentLogMixin):
             _module_logger.info(
                 "[493.294] 墓碑复活 node_id=%s old_chash=%s new_chash=%s 累计=%d",
                 _nid, _old, _new, self._m294_revived)
+            # ★493.295 刀7b：复活必须立即落盘——只 pop 内存时，重启窗口内条目复现，
+            #   节点却已入库，又造一对「墓碑∩主库」。用 force 是因为 7-3 判据要求
+            #   复活后直接读文件即可见（2s 节流可能刚好跳过），复活本身是低频事件。
+            self._m208_flush_tombstone(force=True)
             self._m294_maybe_summary()
             return False
         except Exception as _e:

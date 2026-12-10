@@ -4453,19 +4453,26 @@ class PulseCodeLearner(BasePulseOrgan):
 
     def get_stats(self) -> dict[str, Any]:
         _progress = getattr(self, '_code_understanding_progress', {})
-        # ★v17.0修复：已理解数直接从知识库统计，而非依赖内存变量
+        # ★493.295 刀7c：真实计数——不再取 max(mem, kb)。
+        #   旧逻辑 mem 一旦超 total，min() 会把"已理解数"永远钳成 100%，失去诊断价值；
+        #   知识库口径的 limit=5000 也会数不全（实有 7,278 条）。
+        _pending_list = _progress.get("pending", []) or []
+        _understood_from_pending = sum(
+            1 for _p in _pending_list if _p.get("understood", False))
         _kb_understood = 0
         if self.node_pool:
             _code_nodes = self.node_pool.query(
-                evol_level="L2", space_path_prefix="/自我理解/代码", limit=5000
+                evol_level="L2", space_path_prefix="/自我理解/代码", limit=100000
             )
             for _n in _code_nodes:
                 _val = str(_n.value) if _n.value else ""
                 if _val.startswith("[自我理解·"):
                     _kb_understood += 1
-        # 取内存计数和知识库计数的较大值
-        _mem_understood = _progress.get("understood", 0)
-        _effective_understood = max(_mem_understood, _kb_understood)
+        # pending 非空以 pending 真值为准；队列尚未建立时退回知识库口径
+        if _pending_list:
+            _effective_understood = _understood_from_pending
+        else:
+            _effective_understood = _kb_understood
         # ★v17.0 F1修复：total_methods取pending中的全部方法数（含已完成和未完成），而非从_progress中取
         _pending_list = _progress.get("pending", [])
         _total_from_pending = len(_pending_list) if _pending_list else 0
