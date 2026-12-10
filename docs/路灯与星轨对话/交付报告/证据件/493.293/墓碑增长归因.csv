@@ -1,0 +1,5 @@
+﻿调用点,器官,触发场景,"本次运行(pid19128,12:38起)触发频次",平均每次删几个,淘汰判据（字段/阈值）,删除量占比(日志口径),是否误杀判定（落到字段）
+PulseKidney.py:316,肾,单个淘汰（遗忘扫描 L1/L2 逐条）,1,0,L1: importance=C 且 age>effective_max_age→三层护栏(trust/act/核心文档/冻结)后删；importance C 且 activation<2；偏见分支 age>阈值/2；压力下 importance=C 且 activation_count=0。L2(/自我理解/代码): trust<15 且 age>1h,0%,否：本次 0 删除，只降级 18 个（字段：trust<30 且 age>6h→L1）
+PulseKidney.py:580,肾,批量真删融合残渣 `_m207_purge_fusion_debris`（先备份再删）,0,0,融合残渣清单 `_cands`（由上游判定），删前备份到 data/reports；本次日志无 `[493.207B] 融合残渣真删` 行,0%,无样本：本次运行未触发
+PulseLiver.py:1786,肝,L1 合并分支：合并成功后删源 L1（`merged` 分支）,5,8.0,判据=「同组关键词重叠达到合并阈值」，merge 成功后把源 importance 置 C、abstraction−0.1 再删（非质量阈值）,19.0%（40/210，仅日志口径）,否（设计性删除）：源已被 L2 摘要吸收；字段 importance 删除前被强制为 C
+PulseLiver.py:2099,肝,`_cleanup_source_l1(purge=True)`：新建L2(11轮/89)、批量编码(5轮/81)、矛盾预检(quiet，无日志),16,10.6,判据=「该组已被压缩/编码为 L2」，调用方 tag 决定场景；无 trust/importance 门槛，删除前 importance 已置 C,81.0%（170/210，仅日志口径）+ 矛盾预检未计量,"灰：删除是摘要吸收后的清源，但 tomb∩main 10 条里 7 条为 imp=A/trust=58/[自我理解·代码] → 属""删了又回""的矛盾，不是质量垃圾"
