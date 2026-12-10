@@ -1224,6 +1224,9 @@ class PulseCodeLearner(BasePulseOrgan):
             _m303_nodoc = 0
             _m303_already = 0
             _m303_created = 0
+            # ★493.304 刀1/刀2：轮转与超时计数（每批重置）
+            _m303_rotated = 0
+            _m303_rotated_miss = 0
             for _idx, current in enumerate(_batch):  # type: ignore[possibly-unbound]
                 # v25.1: 批次超时检查
                 if time.time() > _batch_deadline:
@@ -1364,6 +1367,25 @@ class PulseCodeLearner(BasePulseOrgan):
                             _m303_throttle += 1
                             self._log(LogLevel.DEBUG,
                                       f"[493.303] 结局 {organ_name}.{method_name} = throttle")
+                            # ★493.304 刀1：被挡回即轮转——本轮退到队尾，队头才能推进。
+                            #   对象同一性用 `is`（pending 是浅拷贝切片，元素同一）；
+                            #   pop+append 保序；找不到就计 miss，绝不 append 副本。
+                            try:
+                                _m304_q = progress.get("pending") or []
+                                _m304_i = next((_i for _i, _x in enumerate(_m304_q)
+                                                if _x is current), -1)
+                                if _m304_i >= 0:
+                                    _m304_q.append(_m304_q.pop(_m304_i))
+                                    _m303_rotated += 1
+                                    self._log(LogLevel.DEBUG,
+                                              f"[493.304] 轮转 {organ_name}.{method_name}"
+                                              f" → 队尾（第{_m303_rotated}次）")
+                                else:
+                                    _m303_rotated_miss += 1
+                            except Exception as _e_rot:
+                                silent_exc(_e_rot,
+                                           where="PulseCodeLearner._learn_own_code_structure[493.304 rotate]",
+                                           level="debug")
                             continue
                         self._m293_analysis_submit = getattr(self, "_m293_analysis_submit", 0) + 1
                     # ★493.292 刀A：无 docstring 不建节点——占位串只保留构造，不入库、不发脉冲、不写调用图之外任何结构
@@ -1550,6 +1572,8 @@ class PulseCodeLearner(BasePulseOrgan):
                       f"[493.303] 结局汇总: created={_m303_created} already={_m303_already} "
                       f"nodoc={_m303_nodoc} nofetch={_m302_nofetch} "
                       f"throttle={_m303_throttle} exception={_m303_exception} "
+                      f"rotated={_m303_rotated} "
+                      f"rotated_miss={_m303_rotated_miss} "
                       f"合计={_m303_total} 批次={len(_batch)} 等式={_m303_eq} "
                       f"新增理解={_batch_new} 口差={_m303_gap}")
 
