@@ -63,6 +63,12 @@ if [ "$SKIP_CODE_GATES" -ne 1 ]; then
     fail "cw2 静默except/CRCRLF 门禁未通过。调试：python tools/ci/cw2_t2e_ci_gate_silent_except.py --verbose"
   fi
 
+  # --- 1.1) ★493.299 刀5 BOM 门禁：暂存 .py 不得以 EF BB BF 开头 ---
+  GATE_BOM="$ROOT/tools/ci/check_py_bom.py"
+  if [ -f "$GATE_BOM" ]; then
+    "$PY" "$GATE_BOM" || fail "BOM：暂存 .py 含 U+FEFF（去 BOM 后重试；全库自检 python tools/ci/check_py_bom.py --all）"
+  fi
+
   # --- 1.5 + 1.7 + 1.8 + 1.9 第162批刀14 GATE_PARALLEL：5 静态门并发 ---
   GATE_DEP="$ROOT/tools/ci/check_deprecated_imports.py"
   GATE_ES="$ROOT/tools/ci/check_event_string_gate.py"
