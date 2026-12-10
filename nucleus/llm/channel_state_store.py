@@ -167,6 +167,11 @@ def _save_locked() -> bool:
     except Exception as _e:
         silent_exc(_e, where="m491_channel_state::_save_locked:guard", level="debug")
         return False
+    # ★285-ch-c 刀4：落盘行记 model；同名换模型后旧状态才能被识别作废
+    for _k, _v in _STATES.items():
+        _cm = _current_model(_k)
+        if _cm:
+            _v["model"] = _cm
     _snap = {"channels": {k: dict(v) for k, v in _STATES.items()},
              "last_reset_month": _LAST_RESET_MONTH,
              "updated_at": round(time.time(), 3)}
@@ -183,11 +188,26 @@ def _save_locked() -> bool:
         return False
 
 
+def _current_model(name: str) -> str:
+    """285-ch-c：懒加载当前 config 里该渠道的 model（避免 import 循环）。"""
+    try:
+        import config
+        for _c in (getattr(config, "REMOTE_API_CHANNELS", None) or {}).get(
+                "default_channels", []) or []:
+            if str(_c.get("name")) == str(name):
+                return str(_c.get("model") or "")
+    except Exception as _e:
+        silent_exc(_e, where="m491_channel_state::_current_model", level="debug")
+        return ""
+    return ""
+
+
 def _row_locked(name: str) -> dict:
     _r = _STATES.get(name)
     if _r is None:
         _r = {"state": _OK, "fail_count": 0, "next_revive_at": 0.0,
-              "probe_fail_months": 0, "last_error": ""}
+              "probe_fail_months": 0, "last_error": "",
+              "model": _current_model(name)}
         _STATES[name] = _r
     return _r
 
@@ -331,6 +351,16 @@ def state_of(name: str) -> str:
             _load_locked()
             _r = _STATES.get(str(name))
             if not _r:
+                return _OK
+            # ★285-ch-c 刀4：model 变了 = 换了一条新渠道，旧成功/失败记录作废；
+            #   retired 是人工退役，不自动复活。
+            _cur_m = _current_model(name)
+            _old_m = str(_r.get("model") or "")
+            if (_cur_m and _old_m and _old_m != _cur_m
+                    and str(_r.get("state") or "") != _RETIRED):
+                _r.update({"state": _OK, "fail_count": 0, "last_error": "",
+                           "next_revive_at": 0.0, "model": _cur_m})
+                _save_locked()
                 return _OK
             _st = str(_r.get("state") or _OK)
             if _st == _RATE_LIMITED and time.time() >= float(
