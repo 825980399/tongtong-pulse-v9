@@ -4663,7 +4663,7 @@ class PulseCodeLearner(BasePulseOrgan):
         return _batch, {"hasdoc": len(_doc) + len(_hd),
                         "with_doc_text": len(_doc), "nodoc": len(_no)}
 
-    def _m306_scan_candidates(self) -> list[dict]:
+    def _m306_scan_candidates(self, _root_override: str | None = None) -> list[dict]:
         """493.306 刀1：扫 organs/ + nucleus/ 全树的 (file, method, has_doc, doc) 候选。
 
         结果按"文件数 + 最新 mtime"做进程内缓存；文件树变化才重扫。
@@ -4671,7 +4671,7 @@ class PulseCodeLearner(BasePulseOrgan):
         """
         import ast as _ast306
         try:
-            _root = os.path.dirname(os.path.dirname(os.path.dirname(
+            _root = _root_override or os.path.dirname(os.path.dirname(os.path.dirname(
                 os.path.abspath(__file__))))
             _dirs = [os.path.join(_root, "organs"), os.path.join(_root, "nucleus")]
             _files = []
@@ -4692,6 +4692,19 @@ class PulseCodeLearner(BasePulseOrgan):
                         _files.append((_fp, _mt))
                         _sig_parts[0] += 1
                         _sig_parts[1] = max(_sig_parts[1], _mt)
+            # ★493.311 刀2：根文件不在 organs/nucleus 两棵树里，os.walk 扫不到，须逐个追加。
+            #   170 条长期"在队列但排不上学"就是这个原因。
+            for _rf in ("main.py", "config.py", "pulse_doctor.py"):
+                _rfp = os.path.join(_root, _rf)
+                try:
+                    _rmt = os.path.getmtime(_rfp)
+                except OSError as _e_rf:
+                    silent_exc(_e_rf, where="PulseCodeLearner._m306_scan_candidates[rootfile]",
+                               level="debug")
+                    continue
+                _files.append((_rfp, _rmt))
+                _sig_parts[0] += 1
+                _sig_parts[1] = max(_sig_parts[1], _rmt)
             _sig = tuple(_sig_parts)
             if getattr(self, "_m306_cand_sig", None) == _sig:
                 return list(getattr(self, "_m306_candidates", []) or [])
@@ -4725,6 +4738,9 @@ class PulseCodeLearner(BasePulseOrgan):
                     _out.append({"organ": _organ, "method": _n.name,
                                  "file_path": _fp, "file_mtime": _mt,
                                  "has_doc": bool(_doc), "doc": _doc})
+            self._log(LogLevel.INFO,
+                      f"[311] 候选集 {len(_out)} 条（含根文件 "
+                      f"{sum(1 for _c in _out if os.path.basename(_c['file_path']) in ('main.py','config.py','pulse_doctor.py'))} 条）")
             self._m306_candidates = _out
             self._m306_cand_sig = _sig
             return list(_out)
