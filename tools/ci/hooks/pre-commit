@@ -31,6 +31,14 @@ fail() {
   overall=1
 }
 
+# ===== 493.312 零结论门禁（必须在 GATE_PATH_SPLIT 之外：专拦纯文档提交）=====
+# 只扫"任务书/第三方委托"的**本次新增行**；命中零结论句式必须带 zero-claim 证据，
+# 否则阻断。理由：这两类文档会派活，写错会变成施工指令。
+GATE_ZC="$ROOT/tools/ci/zero_claim_gate.py"
+if [ -f "$GATE_ZC" ]; then
+  "$PY" "$GATE_ZC" || fail "zero-claim 门禁未通过（零结论缺机器可校验证据；逃生阀 ZERO_CLAIM_GATE=0 需留痕）"
+fi
+
 # ===== 第162批刀13 GATE_PATH_SPLIT：路径分级（暂存清单提前计算，供分级+隔离守卫共用）=====
 STAGED=$(git diff --cached --name-only)
 GATE_PATH_SPLIT="${GATE_PATH_SPLIT:-1}"
