@@ -32,7 +32,8 @@ def test_306_scan_candidates_covers_two_trees():
     roots = {"organs" if "/organs/" in c["file_path"].replace("\\", "/") else
              ("nucleus" if "/nucleus/" in c["file_path"].replace("\\", "/") else "other")
              for c in cands}
-    assert roots == {"organs", "nucleus"}
+    # 493.311 刀2 起根文件也进候选集（other），器官/机制两棵树必须都在
+    assert {"organs", "nucleus"} <= roots
     assert any(c["has_doc"] for c in cands)
 
 
