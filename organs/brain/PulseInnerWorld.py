@@ -2592,6 +2592,34 @@ class PulseInnerWorld(
         #   `_ir_dispatch_qica_method` 里时，被 `_detect_experience_route`
         #   → `_fallback_to_lung_model` 短路掉，上线至今 0 条记录。
         self._m456_intent_shadow(_ctx)
+        # ★493.311 刀3：StrategySelector **前移**到选路之前。
+        #   注意：PulseCortex:1953 已在"事后"调用它（只记录不改变行为），本处是新增的
+        #   "事前"调用，两处共存、用途不同。开关关闭时本段连 import 都不执行。
+        _m311_strategy = None
+        try:
+            import config as _c311
+            _m311_on = bool(getattr(_c311, "ENABLE_M49311_MULTIROUTE", False))
+        except Exception as _e311cfg:
+            silent_exc(_e311cfg, where="PulseInnerWorld._m456_request_core[strategy311_cfg]",
+                       level="debug")
+            _m311_on = False
+        if _m311_on:
+            try:
+                from nucleus.reasoning.StrategySelector import get_strategy_selector
+                _sel = get_strategy_selector()
+                _m311_strategy = _sel.select_strategy(
+                    _ctx.question,
+                    complexity=float(getattr(_ctx, "_question_complexity", 0.5) or 0.5),
+                    question_type=str(_ctx.payload.get("question_type", "未知")),
+                )
+                self._log(LogLevel.INFO,
+                          f"[311] 策略选择 strategy={_m311_strategy.get('strategy')} "
+                          f"复杂度={_m311_strategy.get('complexity')} "
+                          f"置信={_m311_strategy.get('confidence')}")
+            except Exception as _e311:
+                silent_exc(_e311, where="PulseInnerWorld._m456_request_core[strategy311]",
+                           level="debug")
+                _m311_strategy = None
         # ★493.269 A4：经验命中优先（相似问直接答，前缀「我记得上次说过——」）
         _m269_exp = self._m269_lookup_experience(_ctx.question)
         if _m269_exp:

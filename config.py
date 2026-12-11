@@ -10081,6 +10081,8 @@ ENABLE_M49390_CREATIVE_GENERATOR = False
 #   True ⇒ 三处埋点生效：silent_exc(warning) / ReasoningWorkerPool 失败 /
 #   channel_health 熔断置位。硬故障（crash/进程退出）仍走既有告警，不进软伤。
 ENABLE_M49390_SOFT_REPORT_WIRING = True   # 493.123 刀5：三处埋点已在位，开闸（静默专项第一刀）
+# ★493.311 开关：多路思考接线（策略前移 + 候选收集）。默认关；关时连 import 都不执行。
+ENABLE_M49311_MULTIROUTE = False
 
 # ═══════════════════════════════════════════════════════════════════
 # ★493.91 刀1（P1）：print **第二通道** —— stdout/stderr tee 进 pulse logger
