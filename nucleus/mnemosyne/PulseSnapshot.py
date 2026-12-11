@@ -4486,7 +4486,11 @@ class PulseSnapshot:
         return _n
 
     def _fsync_dir(self, path: str) -> None:
-        """★493.183A：目录项刷盘。POSIX 有效；Windows 可能不支持，失败忽略。"""
+        """★493.183A：目录项刷盘。POSIX 有效；Windows 直接跳过（不抛不记）。"""
+        if os.name == "nt":
+            # ★493.314 刀4：Windows 不支持对目录 os.open/fsync，入口直接返回，
+            #   不再每次落盘白抛 PermissionError + 记一条 debug。
+            return
         try:
             _fd = os.open(path, os.O_RDONLY)
             try:
