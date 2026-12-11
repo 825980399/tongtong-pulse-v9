@@ -5180,6 +5180,10 @@ class SelfInspector(SilentLogMixin):
             _results = _runner.run_all_checks()
             _issues = []
             for _tool_issues in _results.values():
+                # ★493.314 刀1：tool_flags 是 dict（342 刀2 下游契约），按类型跳过，
+                #   不再把 str 当 issue 遍历 → 否则整个循环抛 AttributeError 丢全部结果
+                if not isinstance(_tool_issues, list):
+                    continue
                 for _issue in _tool_issues:
                     _file = _issue.get("file", "")
                     _organ = os.path.basename(_file).replace(".py", "") if _file else ""
