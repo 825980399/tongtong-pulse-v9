@@ -450,12 +450,10 @@ def _m49394_is_ip_literal(host: str) -> bool:
     try:
         ipaddress.ip_address(_h)
         return True
-    except ValueError as _e:
-        # 不是 IP 字面量（最常见路径：普通域名）——**做一次计数**而不是空 return，
-        # 既让 cw2 静默门禁可识别「这里不是吞异常」，也让 `ssrf_block_stats()`
-        # 能看出「有多少次走了字面量检测」（含域名，属正常）。
+    except ValueError:
+        # 不是 IP 字面量（最常见路径：普通域名）——**做一次计数**而不是空 return。
+        # ★493.314 刀3：普通域名必抛，已有 _m382_bump 计数，删掉重复的 silent_exc 记账。
         _m382_bump("NOT_IP_LITERAL")
-        silent_exc(_e, where="ssrf_guard::_m49394_is_ip_literal", level="debug")
         return False
 
 
