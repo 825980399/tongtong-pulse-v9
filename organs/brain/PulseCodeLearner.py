@@ -1604,6 +1604,8 @@ class PulseCodeLearner(BasePulseOrgan):
                 self._log(LogLevel.INFO,
                           f"[493.308] nofetch 标记 {_m308_nofetch_marked} 条"
                           f"（不删条目，mtime 变化自动解除）")
+            # ★493.310 刀1：双指标 + 五层掌握率（每批现算，逐条统计）
+            self._m310_log_mastery(progress, code_summary)
 
             # ★288批 刀6：ephemeral 占位条目「不懂存量」每日一条 INFO（量化不懂的方法数，解286刀8源头）
             _m288_today = time.strftime("%Y-%m-%d")
@@ -4847,6 +4849,62 @@ class PulseCodeLearner(BasePulseOrgan):
         except Exception as _e:
             silent_exc(_e, where="PulseCodeLearner._m297_backfill_pending_understood", level="debug")
         return _hit
+
+    def _m310_mastery_stats(self, progress, organ_names) -> dict:
+        """493.310 刀1：逐条统计的双指标 + 五层掌握率。
+
+        小林拍板：身体理解度（66 器官 + 4 个 mixin）与 DNA 理解度（全量 pending）
+        都要报；DNA 是终点（彻底掌握自己的 DNA 序列）。
+        **分母/分子一律逐条统计 `pending[i].understood`，不信 understood 计数器。**
+        """
+        _pending = list((progress or {}).get("pending") or [])
+        _names = set(str(x) for x in (organ_names or []))
+        _layers = {"organ": [0, 0], "nucleus": [0, 0], "tools": [0, 0],
+                   "functions": [0, 0], "other": [0, 0]}
+        _b = [0, 0]
+        for _p in _pending:
+            _u = 1 if _p.get("understood") else 0
+            _fp = str(_p.get("file_path") or "").replace("\\", "/")
+            if "/organs/" in _fp:
+                _ly = "organ"
+            elif "/nucleus/" in _fp:
+                _ly = "nucleus"
+            elif "/tools/" in _fp:
+                _ly = "tools"
+            elif "/functions/" in _fp:
+                _ly = "functions"
+            else:
+                _ly = "other"
+            _layers[_ly][0] += 1
+            _layers[_ly][1] += _u
+            _org = str(_p.get("organ") or "")
+            if _org in _names or _org.startswith("pulse_inner_world_"):
+                _b[0] += 1
+                _b[1] += _u
+        return {"all": [len(_pending), sum(1 for _p in _pending if _p.get("understood"))],
+                "body": _b, "layers": _layers}
+
+    def _m310_log_mastery(self, progress, organ_names) -> None:
+        try:
+            _st = self._m310_mastery_stats(progress, organ_names)
+            def _pct(pair):
+                _n, _u = pair
+                return (100.0 * _u / _n) if _n else 0.0
+            _a, _b = _st["all"], _st["body"]
+            self._log(LogLevel.INFO,
+                      f"[310] 掌握率 身体={_pct(_b):.1f}% ({_b[1]}/{_b[0]})  "
+                      f"DNA={_pct(_a):.1f}% ({_a[1]}/{_a[0]})")
+            _ly = _st["layers"]
+            self._log(LogLevel.INFO,
+                      f"[310] 分层 器官={_pct(_ly['organ']):.1f}% "
+                      f"机制={_pct(_ly['nucleus']):.1f}% 工具={_pct(_ly['tools']):.1f}% "
+                      f"底层={_pct(_ly['functions']):.1f}% 其他={_pct(_ly['other']):.1f}%")
+            _cnt = int((progress or {}).get("understood", 0) or 0)
+            self._log(LogLevel.INFO,
+                      f"[310] 计数 逐条={_a[1]} 计数器={_cnt} 差={_a[1] - _cnt}"
+                      f"（计数器仅供参考；掌握率只用逐条）")
+        except Exception as _e:
+            silent_exc(_e, where="PulseCodeLearner._m310_log_mastery", level="debug")
 
     def get_stats(self) -> dict[str, Any]:
         _progress = getattr(self, '_code_understanding_progress', {})
