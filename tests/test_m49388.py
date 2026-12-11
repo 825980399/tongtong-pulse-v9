@@ -249,7 +249,10 @@ def _si():
     return _s
 
 
-def test_m49388_knife10_switch_off_zero():
+def test_m49388_knife10_switch_off_zero(monkeypatch):
+    # 493.309 起默认开闸；本用例只验"开关关时零写入"，需显式置 False
+    import config
+    monkeypatch.setattr(config, "ENABLE_M49388_SOFT_INJURY", False, raising=False)
     assert _si().note_soft("ch", "soft_observe", "429")["recorded"] is False
 
 
