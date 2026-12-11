@@ -4617,6 +4617,75 @@ class PulseCodeLearner(BasePulseOrgan):
             silent_exc(_e, where="PulseCodeLearner._m301_finalize_total", level="debug")
             return 0
 
+    def _m306_scan_candidates(self) -> list[dict]:
+        """493.306 刀1：扫 organs/ + nucleus/ 全树的 (file, method, has_doc, doc) 候选。
+
+        结果按"文件数 + 最新 mtime"做进程内缓存；文件树变化才重扫。
+        不做队列去重（调用方按 (归一化 file_path, method) 对差）。
+        """
+        import ast as _ast306
+        try:
+            _root = os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))))
+            _dirs = [os.path.join(_root, "organs"), os.path.join(_root, "nucleus")]
+            _files = []
+            _sig_parts = [0, 0]
+            for _d in _dirs:
+                for _dp, _dn, _fn in os.walk(_d):
+                    _dn[:] = [x for x in _dn if x != "__pycache__" and not x.startswith(".")]
+                    for _f in _fn:
+                        if not _f.endswith(".py"):
+                            continue
+                        _fp = os.path.join(_dp, _f)
+                        try:
+                            _mt = os.path.getmtime(_fp)
+                        except OSError as _e_mt:
+                            silent_exc(_e_mt, where="PulseCodeLearner._m306_scan_candidates[mtime]",
+                                       level="debug")
+                            continue
+                        _files.append((_fp, _mt))
+                        _sig_parts[0] += 1
+                        _sig_parts[1] = max(_sig_parts[1], _mt)
+            _sig = tuple(_sig_parts)
+            if getattr(self, "_m306_cand_sig", None) == _sig:
+                return list(getattr(self, "_m306_candidates", []) or [])
+            _out = []
+            for _fp, _mt in _files:
+                try:
+                    with open(_fp, encoding="utf-8", errors="ignore") as _f:
+                        _src = _f.read()
+                    _tree = _ast306.parse(_src, filename="<m306-scan>")
+                except Exception as _e:
+                    silent_exc(_e, where="PulseCodeLearner._m306_scan_candidates[parse]",
+                               level="debug")
+                    continue
+                _organ = os.path.splitext(os.path.basename(_fp))[0]
+                _nodes = []
+                for _n in _tree.body:
+                    if isinstance(_n, (_ast306.FunctionDef, _ast306.AsyncFunctionDef)):
+                        _nodes.append(_n)
+                    elif isinstance(_n, _ast306.ClassDef):
+                        for _sub in _n.body:
+                            if isinstance(_sub, (_ast306.FunctionDef, _ast306.AsyncFunctionDef)):
+                                _nodes.append(_sub)
+                for _n in _nodes:
+                    _doc = ""
+                    try:
+                        _doc = (_ast306.get_docstring(_n, clean=True) or "").rstrip()[:200]
+                    except Exception as _e_doc:
+                        silent_exc(_e_doc, where="PulseCodeLearner._m306_scan_candidates[doc]",
+                                   level="debug")
+                        _doc = ""
+                    _out.append({"organ": _organ, "method": _n.name,
+                                 "file_path": _fp, "file_mtime": _mt,
+                                 "has_doc": bool(_doc), "doc": _doc})
+            self._m306_candidates = _out
+            self._m306_cand_sig = _sig
+            return list(_out)
+        except Exception as _e:
+            silent_exc(_e, where="PulseCodeLearner._m306_scan_candidates", level="debug")
+            return list(getattr(self, "_m306_candidates", []) or [])
+
     def _m300_ensure_organ_coverage(self, progress, code_summary) -> dict:
         """493.300 刀3：器官覆盖补差——organs/ 的器官若不在 pending，按方法追加（幂等）。
 
@@ -4637,61 +4706,52 @@ class PulseCodeLearner(BasePulseOrgan):
                 _pending = []
                 progress["pending"] = _pending
             _have = {str(_p.get("organ", "")) for _p in _pending}
-            _pairs = {(str(_p.get("organ", "")), str(_p.get("method", ""))) for _p in _pending}
             if not _organs:
                 return {"added": 0, "covered": 0, "elapsed_ms": 0.0}
-            _insp = self._get_inspector()
-            _full = None
-            try:
-                _full = _insp._scan_all_organs()
-            except Exception as _e_scan:
-                silent_exc(_e_scan, where="PulseCodeLearner._m300_ensure_organ_coverage[scan]",
-                           level="debug")
-                _full = None
             _before_total = int(progress.get("total_methods", 0) or 0)
-            for _o in _organs:
-                _info = (_full or {}).get(_o)
-                if not isinstance(_info, dict):
-                    try:
-                        _info = _insp.get_organ_code_structure(_o)
-                    except Exception as _e_one:
-                        silent_exc(_e_one, where="PulseCodeLearner._m300_ensure_organ_coverage[organ]",
-                                   level="debug")
-                        _info = None
-                if not isinstance(_info, dict) or _info.get("error"):
+            # ★493.306 刀1：覆盖补差从"只扫 organs/"扩到"扫 organs/ + nucleus/"
+            #   键 = (归一化 file_path, method)；只 append 缺的，绝不清空/重建队列。
+            _cands = self._m306_scan_candidates()
+            _seen = set()
+            for _p in _pending:
+                _seen.add((os.path.normcase(os.path.abspath(
+                    str(_p.get("file_path") or ""))), str(_p.get("method", ""))))
+            _skipped = 0
+            _doc_count = 0
+            for _c in _cands:
+                _key = (os.path.normcase(os.path.abspath(str(_c.get("file_path") or ""))),
+                        str(_c.get("method", "")))
+                if _key in _seen:
+                    _skipped += 1
                     continue
-                _fp = str(_info.get("file_path", "") or "")
-                _mt = 0.0
-                try:
-                    if _fp and os.path.exists(_fp):
-                        _mt = os.path.getmtime(_fp)
-                except OSError as _e_mt:
-                    silent_exc(_e_mt, where="PulseCodeLearner._m300_ensure_organ_coverage[mtime]",
-                               level="debug")
-                for _m in (_info.get("methods") or []):
-                    _mn = str((_m or {}).get("name", "") or "")
-                    if not _mn or (_o, _mn) in _pairs:
-                        continue
-                    _pending.append({
-                        "organ": _o, "method": _mn,
-                        "has_doc": bool((_m or {}).get("doc", "")),
-                        "understood": False, "file_path": _fp, "file_mtime": _mt,
-                    })
-                    _pairs.add((_o, _mn))
-                    _added += 1
-                _have.add(_o)
+                _pending.append({
+                    "organ": str(_c.get("organ", "")),
+                    "method": str(_c.get("method", "")),
+                    "has_doc": bool(_c.get("has_doc")),
+                    "doc": str(_c.get("doc", "") or ""),   # ★493.306 刀2：doc 随队
+                    "understood": False,
+                    "file_path": str(_c.get("file_path", "")),
+                    "file_mtime": float(_c.get("file_mtime", 0.0) or 0.0),
+                })
+                _seen.add(_key)
+                _have.add(str(_c.get("organ", "")))
+                _added += 1
+                if _c.get("has_doc"):
+                    _doc_count += 1
             _covered = len(set(_organs) & _have)
             _elapsed = (time.time() - _t0) * 1000.0
             # ★493.301 刀1：total_methods 唯一写点后移到去重/瘦身之后
             #   （见 _m301_finalize_total），这里只报 pending 实长与旧 total 参考值。
             self._log(LogLevel.INFO,
                       f"[493.300] 器官覆盖: {_covered}/{len(_organs)}"
-                      f"（pending 器官 {len(_have)} 个，补入 {_added} 条，"
+                      f"（pending 器官 {len(_have)} 个，补入 {_added} 条"
+                      f"（有doc {_doc_count}，跳过已存在 {_skipped}），"
                       f"旧 total 参考 {_before_total}，pending 实长 {len(_pending)}，"
                       f"耗时 {_elapsed:.0f}ms）")
             return {"added": _added, "covered": _covered, "elapsed_ms": _elapsed,
                     "total_before": _before_total, "total_after": len(_pending),
-                    "pending_len": len(_pending)}
+                    "pending_len": len(_pending), "doc_added": _doc_count,
+                    "skipped_existing": _skipped}
         except Exception as _e:
             silent_exc(_e, where="PulseCodeLearner._m300_ensure_organ_coverage", level="debug")
             return {"added": _added, "covered": _covered, "elapsed_ms": (time.time() - _t0) * 1000.0}
