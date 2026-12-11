@@ -2638,6 +2638,24 @@ class PulseInnerWorld(
                 "correlation_id": _ctx.correlation_id,
                 "strategy_applied": _ctx.payload.get("strategy_context", {}),
             }, priority=7, layer="L2")
+            # ★493.311 刀4：在"一拍即 return"之前留一个候选收集口。
+            #   开关关闭时纯记录；开启时把多路候选写进 ctx 供后续消费（本批不消费）。
+            #   下面这个 return 一行都不动。
+            _m311_candidates = []
+            if _m311_on:
+                try:
+                    _m311_candidates.append({
+                        "path": "experience_replay",
+                        "answer": _m269_final,
+                        "confidence": 0.85,
+                    })
+                    _ctx.payload["_m311_candidates"] = _m311_candidates
+                    self._log(LogLevel.INFO,
+                              f"[311] 多路候选 已收 1 路（experience_replay）"
+                              f" 是否继续={_m311_on}")
+                except Exception as _e311d:
+                    silent_exc(_e311d, where="PulseInnerWorld._m456_request_core[collect311]",
+                               level="debug")
             return {"status": "experience_replay", "answer": _m269_final}
         _explicit = self._ir_try_explicit_search(_ctx)
         if _explicit is not None:
