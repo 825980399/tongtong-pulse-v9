@@ -2162,6 +2162,8 @@ class PulseCodeLearner(BasePulseOrgan):
         _now = time.time()
         if _now - self._analysis_last_submit_time < self._analysis_min_interval:
             # 距上次提交太近，延迟到下次学习周期再提交
+            # ★493.315 刀3：出口A 计数（不改节流行为）
+            self._m315_throttled_skips = getattr(self, "_m315_throttled_skips", 0) + 1
             self._log(LogLevel.DEBUG,
                      f"代码分析节流: 跳过 {organ_name}.{method_name} "
                      f"(距上次提交仅{_now - self._analysis_last_submit_time:.1f}s)")
@@ -2179,6 +2181,12 @@ class PulseCodeLearner(BasePulseOrgan):
             self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
 
         if not _has_remote_api:
+            # ★493.315 刀3：出口B（原来完全静默）计数 + 每 50 次汇总一条 DEBUG
+            self._m315_no_remote_skips = getattr(self, "_m315_no_remote_skips", 0) + 1
+            if self._m315_no_remote_skips % 50 == 1:
+                self._log(LogLevel.DEBUG,
+                          f"[315] 无远程API跳过累计={self._m315_no_remote_skips} "
+                          f"（不影响节流时间戳）")
             return
         # ★493.294 刀B：只有真正能发请求时才更新提交时间戳
         self._analysis_last_submit_time = _now
@@ -4933,6 +4941,10 @@ class PulseCodeLearner(BasePulseOrgan):
             self._log(LogLevel.INFO,
                       f"[311] DNA净化 剔除测试/服务层 分母={_d[0]} "
                       f"掌握率={_pct(_d):.1f}% ({_d[1]}/{_d[0]})")
+            self._log(LogLevel.INFO,
+                      f"[315] 分析提交跳过 节流="
+                      f"{getattr(self, '_m315_throttled_skips', 0)} "
+                      f"无API={getattr(self, '_m315_no_remote_skips', 0)}")
         except Exception as _e:
             silent_exc(_e, where="PulseCodeLearner._m310_log_mastery", level="debug")
 
