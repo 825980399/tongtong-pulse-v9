@@ -4673,7 +4673,10 @@ class PulseCodeLearner(BasePulseOrgan):
         try:
             _root = _root_override or os.path.dirname(os.path.dirname(os.path.dirname(
                 os.path.abspath(__file__))))
-            _dirs = [os.path.join(_root, "organs"), os.path.join(_root, "nucleus")]
+            # ★493.313：base/ 是器官基类骨架，属身体组成部分（小林 18:35 拍），必须可学。
+            #   目录不存在时 os.walk 自然空转，不影响候选集（他部署可能没有 base/）。
+            _dirs = [os.path.join(_root, "organs"), os.path.join(_root, "nucleus"),
+                     os.path.join(_root, "base")]
             _files = []
             _sig_parts = [0, 0]
             for _d in _dirs:
