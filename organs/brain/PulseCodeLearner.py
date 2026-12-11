@@ -1141,6 +1141,7 @@ class PulseCodeLearner(BasePulseOrgan):
                         _p["understood"] = False
                         # ★493.292 刀A：无 docstring 被跳过的条目，源文件变化后重新排队（可能已补 docstring）
                         _p.pop("m292_nodoc", None)
+                        _p.pop("m308_nofetch", None)   # ★493.308 刀3：源文件变了给一次重生
                         _p["file_mtime"] = _current_mtime
                         if _was_understood:
                             _reactivated_count += 1
@@ -1237,6 +1238,7 @@ class PulseCodeLearner(BasePulseOrgan):
             _m303_rotated = 0
             _m303_rotated_miss = 0
             _m303_timeout = 0
+            _m308_nofetch_marked = 0
             for _idx, current in enumerate(_batch):  # type: ignore[possibly-unbound]
                 # v25.1: 批次超时检查
                 if time.time() > _batch_deadline:
@@ -1276,6 +1278,8 @@ class PulseCodeLearner(BasePulseOrgan):
                     #   只打 m292_nodoc 标记（不删条目、不动 total，分母口径与 301 一致），
                     #   mtime 变化时既有 pop 会救回。
                     current["m292_nodoc"] = True
+                    current["m308_nofetch"] = True
+                    _m308_nofetch_marked += 1
                     _m302_nofetch += 1
                     self._log(LogLevel.DEBUG,
                               f"[493.303] 结局 {organ_name}.{method_name} = nofetch")
@@ -1596,6 +1600,10 @@ class PulseCodeLearner(BasePulseOrgan):
                       f"rotated_miss={_m303_rotated_miss} "
                       f"合计={_m303_total} 批次={len(_batch)} 等式={_m303_eq} "
                       f"新增理解={_batch_new} 口差={_m303_gap}")
+            if _m308_nofetch_marked:
+                self._log(LogLevel.INFO,
+                          f"[493.308] nofetch 标记 {_m308_nofetch_marked} 条"
+                          f"（不删条目，mtime 变化自动解除）")
 
             # ★288批 刀6：ephemeral 占位条目「不懂存量」每日一条 INFO（量化不懂的方法数，解286刀8源头）
             _m288_today = time.strftime("%Y-%m-%d")
@@ -4034,6 +4042,9 @@ class PulseCodeLearner(BasePulseOrgan):
                         "organ": _p.get("organ", ""),
                         "method": _p.get("method", ""),
                         "has_doc": _p.get("has_doc", False),
+                        # ★493.308 刀0：doc 正文与瘦身标记不得在落盘时蒸发
+                        "doc": _p.get("doc", "") or "",
+                        "m292_nodoc": bool(_p.get("m292_nodoc")),
                         "understood": False,
                         "file_path": _p.get("file_path", ""),       # ★v17.0新增
                         "file_mtime": _p.get("file_mtime", 0.0),   # ★v17.0新增
@@ -4572,8 +4583,9 @@ class PulseCodeLearner(BasePulseOrgan):
                 _key = (str(_p.get("organ", "")), str(_p.get("method", "")))
                 # ★493.307：同组里优先保留带 doc 正文的条目（306 补入的条目
                 #   与老条目撞 (organ, method) 时，别把带 doc 的丢掉）
-                _score = (1 if _p.get("understood") else 0,
-                          1 if _p.get("doc") else 0,
+                # ★493.308 刀2：带 doc 正文优先于 understood（假理解占位 doc 必空）
+                _score = (1 if _p.get("doc") else 0,
+                          1 if _p.get("understood") else 0,
                           0 if _p.get("m292_nodoc") else 1)
                 _sizes[_key] = _sizes.get(_key, 0) + 1
                 if _key not in _best:
@@ -4638,9 +4650,13 @@ class PulseCodeLearner(BasePulseOrgan):
         三段：带 doc 正文 > 仅 has_doc 布尔 > 无 doc。元素保持原 dict 引用
         （304 轮转用 `is` 判同一性）；不改 `pending` 本身、不改 batch_size。
         """
-        _doc = [p for p in pending if p.get("has_doc") and p.get("doc")]
-        _hd = [p for p in pending if p.get("has_doc") and not p.get("doc")]
-        _no = [p for p in pending if not p.get("has_doc")]
+        _doc = [p for p in pending
+                if p.get("has_doc") and p.get("doc") and not p.get("m308_nofetch")]
+        _hd = [p for p in pending
+               if p.get("has_doc") and not p.get("doc") and not p.get("m308_nofetch")]
+        # ★493.308 刀3：取不到方法体的条目即使 has_doc 也垫后（不重复付 1s/个成本）
+        _no = [p for p in pending
+               if not p.get("has_doc") or p.get("m308_nofetch")]
         _batch = (_doc + _hd + _no)[:batch_size]
         return _batch, {"hasdoc": len(_doc) + len(_hd),
                         "with_doc_text": len(_doc), "nodoc": len(_no)}
@@ -4740,17 +4756,26 @@ class PulseCodeLearner(BasePulseOrgan):
             # ★493.306 刀1：覆盖补差从"只扫 organs/"扩到"扫 organs/ + nucleus/"
             #   键 = (归一化 file_path, method)；只 append 缺的，绝不清空/重建队列。
             _cands = self._m306_scan_candidates()
-            _seen = set()
+            _seen_map = {}
             for _p in _pending:
-                _seen.add((os.path.normcase(os.path.abspath(
-                    str(_p.get("file_path") or ""))), str(_p.get("method", ""))))
+                _key0 = (os.path.normcase(os.path.abspath(
+                    str(_p.get("file_path") or ""))), str(_p.get("method", "")))
+                if _key0 not in _seen_map:
+                    _seen_map[_key0] = _p
             _skipped = 0
             _doc_count = 0
+            _doc_backfilled = 0
             for _c in _cands:
                 _key = (os.path.normcase(os.path.abspath(str(_c.get("file_path") or ""))),
                         str(_c.get("method", "")))
-                if _key in _seen:
+                if _key in _seen_map:
                     _skipped += 1
+                    # ★493.308 刀1：幂等命中也回填 doc——落盘丢过正文的条目靠这里救回
+                    _old = _seen_map.get(_key)
+                    if (_old is not None and not _old.get("doc") and _c.get("doc")):
+                        _old["doc"] = str(_c.get("doc"))
+                        _old["has_doc"] = True
+                        _doc_backfilled += 1
                     continue
                 _pending.append({
                     "organ": str(_c.get("organ", "")),
@@ -4761,7 +4786,7 @@ class PulseCodeLearner(BasePulseOrgan):
                     "file_path": str(_c.get("file_path", "")),
                     "file_mtime": float(_c.get("file_mtime", 0.0) or 0.0),
                 })
-                _seen.add(_key)
+                _seen_map[_key] = _pending[-1]
                 _have.add(str(_c.get("organ", "")))
                 _added += 1
                 if _c.get("has_doc"):
@@ -4773,12 +4798,14 @@ class PulseCodeLearner(BasePulseOrgan):
             self._log(LogLevel.INFO,
                       f"[493.300] 器官覆盖: {_covered}/{len(_organs)}"
                       f"（pending 器官 {len(_have)} 个，补入 {_added} 条"
-                      f"（有doc {_doc_count}，跳过已存在 {_skipped}），"
+                      f"（有doc {_doc_count}，回填doc {_doc_backfilled}，"
+                      f"跳过已存在 {_skipped}），"
                       f"旧 total 参考 {_before_total}，pending 实长 {len(_pending)}，"
                       f"耗时 {_elapsed:.0f}ms）")
             return {"added": _added, "covered": _covered, "elapsed_ms": _elapsed,
                     "total_before": _before_total, "total_after": len(_pending),
                     "pending_len": len(_pending), "doc_added": _doc_count,
+                    "doc_backfilled": _doc_backfilled,
                     "skipped_existing": _skipped}
         except Exception as _e:
             silent_exc(_e, where="PulseCodeLearner._m300_ensure_organ_coverage", level="debug")
