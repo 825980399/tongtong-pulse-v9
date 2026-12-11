@@ -26,7 +26,11 @@ def test_300_organ_coverage_adds_66_organs():
     # ★493.301：total_methods 的唯一写点移到 _m301_finalize_total
     l._m301_finalize_total(prog)
     assert prog["total_methods"] == len(prog["pending"])
-    assert r["elapsed_ms"] < 3000.0
+    # ★493.315 刀2：双阈值——冷启（首次调用，含全库 AST 扫描）6000ms；
+    #   热启（第二次调用，候选缓存命中）1000ms。单阈值会把冷启 5.4s 误判成失败。
+    assert r["elapsed_ms"] < 6000.0, r["elapsed_ms"]
+    r2 = l._m300_ensure_organ_coverage(prog, cs)
+    assert r2["elapsed_ms"] < 1000.0, r2["elapsed_ms"]
 
 
 def test_300_organ_coverage_idempotent():
