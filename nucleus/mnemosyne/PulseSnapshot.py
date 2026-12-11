@@ -4110,6 +4110,11 @@ class PulseSnapshot:
         """
         if not isinstance(raw, str) or not raw:
             return str(raw) if raw else ""
+        # ★493.314 刀5：先看首字符再决定要不要 loads——绝大多数 value 是普通中文，
+        #   旧实现每行必抛一次 JSONDecodeError（异常+栈+debug 日志的纯噪音）。
+        _s = raw.lstrip()
+        if _s[:1] not in ('"', "{", "["):
+            return raw
         try:
             decoded = json.loads(raw)
             return decoded if isinstance(decoded, str) else raw
