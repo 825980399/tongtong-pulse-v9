@@ -5506,10 +5506,21 @@ class SelfInspector(SilentLogMixin):
             改 `is None` 会改坏语义，不可机械判定。
           · 链式比较（`a == None == b`）不报（`len(ops) != 1`）。
         """
+        _src = textwrap.dedent(body or "")
         try:
-            _src = textwrap.dedent(body or "")
             # ★493.159 刀3 附带：补 filename=（158 漏传，被 m83 lint 捕获）
             _tree = ast.parse(_src, filename=file_path or "<method>")
+        except IndentationError:
+            # ★493.314 刀2：节选首行缩进比整体更深的片段，dedent 后仍会 line1 缩进错；
+            #   退化到"按行去缩进"再 parse（只用于本检测器，不掩盖真语法错——
+            #   真语法错仍会在第二次 parse 抛 SyntaxError 被外层捕获）。
+            _src2 = "\n".join(_l.strip() for _l in _src.splitlines() if _l.strip())
+            try:
+                _tree = ast.parse(_src2, filename=file_path or "<method>")
+            except (SyntaxError, ValueError) as _e:  # 片段不可解析 ⇒ 本检测器静默跳过
+                silent_exc(_e, where="self_inspector::_check_comparison_with_none.parse",
+                           level="debug")
+                return
         except (SyntaxError, ValueError) as _e:  # 片段不可解析 ⇒ 本检测器静默跳过
             silent_exc(_e, where="self_inspector::_check_comparison_with_none.parse",
                        level="debug")
