@@ -1178,7 +1178,16 @@ class PulseCodeLearner(BasePulseOrgan):
                 _batch_size = 12   # 原8
             else:
                 _batch_size = 5    # 原3
-            _batch = pending[:_batch_size]
+            # ★493.307 刀1：可学优先取样——补入的粮 append 在队尾，队头死粮会把它挡住；
+            #   按 has_doc 二段拼接，有 doc 的前置取批，无 doc 的垫后（元素保持同一 dict 引用，
+            #   304 轮转的 `is` 同一性判等仍然成立）。不改 pending 本身、不改 _batch_size。
+            _batch, _m307_stat = self._m307_sample_batch(pending, _batch_size)
+            self._log(LogLevel.INFO,
+                      f"[493.307] 取样: 有doc {_m307_stat['hasdoc']} 条优先"
+                      f"（带正文 {_m307_stat['with_doc_text']}），"
+                      f"无doc {_m307_stat['nodoc']} 条垫后，"
+                      f"本批 {len(_batch)} 个"
+                      f"（有doc {sum(1 for p in _batch if p.get('has_doc'))}）")
 
             # ★主线第65批 T2/P1：代码学习自适应（高负载降频/暂停，负载恢复后自动恢复）
             if self._m65_code_learning_adaptive_enabled():
@@ -1276,8 +1285,11 @@ class PulseCodeLearner(BasePulseOrgan):
                 _args = method_detail.get("args", "无")
                 _body = method_detail.get("body", "")
                 _called_methods = method_detail.get("called_methods", [])
-                _has_doc = method_detail.get("has_doc", False)
-                _doc = method_detail.get("doc", "")
+                # ★493.307：兑现 306 刀2「doc 随队」——队列里带 doc 时以它为准兜底。
+                #   inspector 的 _parse_methods 是正则取 doc，实测对多行 docstring 会漏；
+                #   306 补入的条目已带 AST doc，直接用，避免它们全被判成 nodoc。
+                _has_doc = bool(method_detail.get("has_doc", False)) or bool(current.get("doc"))
+                _doc = method_detail.get("doc", "") or current.get("doc", "")
 
                 # ★v25.0新增：四层分析增强
                 _semantic_hints = []
@@ -4558,7 +4570,10 @@ class PulseCodeLearner(BasePulseOrgan):
             _sizes = {}
             for _p in _pending:
                 _key = (str(_p.get("organ", "")), str(_p.get("method", "")))
+                # ★493.307：同组里优先保留带 doc 正文的条目（306 补入的条目
+                #   与老条目撞 (organ, method) 时，别把带 doc 的丢掉）
                 _score = (1 if _p.get("understood") else 0,
+                          1 if _p.get("doc") else 0,
                           0 if _p.get("m292_nodoc") else 1)
                 _sizes[_key] = _sizes.get(_key, 0) + 1
                 if _key not in _best:
@@ -4616,6 +4631,19 @@ class PulseCodeLearner(BasePulseOrgan):
         except Exception as _e:
             silent_exc(_e, where="PulseCodeLearner._m301_finalize_total", level="debug")
             return 0
+
+    def _m307_sample_batch(self, pending, batch_size) -> tuple:
+        """493.307 刀1：可学优先取样——有 doc 的前置，无 doc 的垫后。
+
+        三段：带 doc 正文 > 仅 has_doc 布尔 > 无 doc。元素保持原 dict 引用
+        （304 轮转用 `is` 判同一性）；不改 `pending` 本身、不改 batch_size。
+        """
+        _doc = [p for p in pending if p.get("has_doc") and p.get("doc")]
+        _hd = [p for p in pending if p.get("has_doc") and not p.get("doc")]
+        _no = [p for p in pending if not p.get("has_doc")]
+        _batch = (_doc + _hd + _no)[:batch_size]
+        return _batch, {"hasdoc": len(_doc) + len(_hd),
+                        "with_doc_text": len(_doc), "nodoc": len(_no)}
 
     def _m306_scan_candidates(self) -> list[dict]:
         """493.306 刀1：扫 organs/ + nucleus/ 全树的 (file, method, has_doc, doc) 候选。
