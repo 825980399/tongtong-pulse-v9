@@ -156,6 +156,11 @@ class AsyncEncodeQueue:
                 # ★493.196D：满队列不再直接丢 —— 先进溢出区（deque 自动挤掉最旧，
                 #   被挤掉的才算真丢失，计入 dropped_total）；submit 仍不阻塞。
                 if len(self._overflow) >= (self._overflow.maxlen or 0):
+                    # ★493.315 刀1：deque 满时 append 会静默挤掉最旧那条；先把它的 nid
+                    #   从 _queued_ids 摘掉，否则以后 submit 该 nid 会命中"已在队列"直接
+                    #   返回 True，而它永远不会被编码（沉默的永久丢失）。
+                    if self._overflow.maxlen and self._overflow:
+                        self._queued_ids.discard(self._overflow[0][0])
                     _cnt194 = int(getattr(self, "_m194_drop_cnt", 0) or 0) + 1
                     self._m194_drop_cnt = _cnt194
                     if _cnt194 % 20 == 1:
