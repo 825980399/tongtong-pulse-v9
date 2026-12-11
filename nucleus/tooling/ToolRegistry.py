@@ -14,6 +14,7 @@ ToolRegistry.py —— 工具注册表
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading  # ★493.121 刀2（M-3）：单例双检锁
 import time
@@ -21,6 +22,10 @@ from collections.abc import Callable
 from typing import Any
 
 from nucleus._silent_except import silent_exc
+
+_module_logger = logging.getLogger("pulse.module.ToolRegistry")
+# ★493.309 刀2：external_command 暂时不注册（ExternalExecutor 无 .execute + shell 面未评审）
+_M309_EXTERNAL_ENABLED = False
 
 
 class ToolRegistry:
@@ -376,20 +381,29 @@ def register_default_tools() -> None:
         silent_exc(e, where="nucleus.tooling.ToolRegistry::register_default_tools L307", level="debug")
 
     # 外部命令执行工具
-    try:
-        from nucleus.external_executor import ExternalExecutor
-        _ext = ExternalExecutor()
-        _registry.register_tool(overwrite=True,
-            name="external_command",
-            description="执行外部系统命令，支持超时控制和安全沙箱",
-            capabilities=["命令执行", "系统调用", "外部工具", "shell"],
-            executor=lambda **kw: _ext.execute(kw.get("command", ""), timeout=kw.get("timeout", 60)),
-            params={"command": "命令字符串", "timeout": "超时秒数"},
-            returns="执行结果(stdout/stderr/returncode)",
-            category="execution",
-        )
-    except Exception as e:
-        silent_exc(e, where="nucleus.tooling.ToolRegistry::register_default_tools L323", level="debug")
+    # TODO(309): ExternalExecutor 没有 execute()（只有 submit/_try_execute_next…），
+    #   注册了也是"调用时才炸"；且 #36（env=None 继承父进程全环境）未修，等于给曈曈装 shell。
+    #   原件保留留证；开关打开前必须重做 executor 绑定与沙箱评审。
+    _module_logger.info(
+        "[309] 跳过 external_command 注册：external_executor.execute 不存在 + shell 面未评审")
+    if _M309_EXTERNAL_ENABLED:
+        try:
+            from nucleus.external_executor import ExternalExecutor
+            _ext = ExternalExecutor()
+            _registry.register_tool(
+                overwrite=True,
+                name="external_command",
+                description="执行外部系统命令，支持超时控制和安全沙箱",
+                capabilities=["命令执行", "系统调用", "外部工具", "shell"],
+                executor=lambda **kw: _ext.execute(kw.get("command", ""),
+                                                   timeout=kw.get("timeout", 60)),
+                params={"command": "命令字符串", "timeout": "超时秒数"},
+                returns="执行结果(stdout/stderr/returncode)",
+                category="execution",
+            )
+        except Exception as e:
+            silent_exc(e, where="nucleus.tooling.ToolRegistry::register_default_tools L323",
+                       level="debug")
 
     # ★第162批 刀10：注册完成后持久化（重启可恢复）；失败不影响主流程
     _registry.save()

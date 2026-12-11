@@ -10012,7 +10012,7 @@ CREATIVE_STARTUP_GRACE_SEC = 600
 #   **hard_fault 在 note_soft 阶段就被分流**（不进软伤），走既有
 #   PulseEmergencyHandler / system.alarm。
 #   红线：**不自动重启器官、不改代码**，动作只允许既有安全动作（换道/降级/禁渠道）。
-ENABLE_M49388_SOFT_INJURY = False
+ENABLE_M49388_SOFT_INJURY = True   # ★493.309 刀1：开接收总闸。此前 M49390（上报）已 True 但本闸 False ⇒ 软伤队列 19 天零行
 
 # ═══════════════════════════════════════════════════════════════════
 # ★493.88 刀12：把 heart.beat 作为 DailyScheduler 节拍钩子的**事件源**

@@ -2747,6 +2747,21 @@ class PulseFramework:
             silent_exc(_e482_banner, where="main.py:PulseFramework.start:banner",
                        level="debug")
 
+        # ★493.309 刀2：工具注册表进启动链（日志已就绪、心跳循环未开始）
+        #   只注册 4 个代码检查工具；external_command 在注册器内显式跳过（见 TODO(309)）。
+        try:
+            from nucleus.tooling.ToolRegistry import (
+                register_default_tools as _m309_register,
+                get_tool_registry as _m309_registry,
+            )
+            _m309_register()
+            _m309_names = [str(_t.get("name", "")) for _t in _m309_registry().list_tools()]
+            self._log(LogLevel.INFO,
+                      f"[309] 工具注册 {len(_m309_names)} 个: {', '.join(sorted(_m309_names))}")
+        except Exception as _m309_e:
+            self._log(LogLevel.WARNING,
+                      f"[309] 工具注册失败（不阻断启动）: {type(_m309_e).__name__}: {_m309_e}")
+
         # 步骤0：加载本能快照（在所有知识加载之前）
         instinct_nodes = self.instinct_snapshot.load()
         if instinct_nodes:

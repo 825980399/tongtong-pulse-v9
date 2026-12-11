@@ -35,8 +35,9 @@ from typing import Any
 from nucleus._silent_except import silent_exc
 
 SCHEMA = "49388.soft_injury.v1"
-_ROWS = os.path.join("data", "monitor", "soft_injuries.jsonl")
-_STATE = os.path.join("data", "monitor", "soft_injury_state.json")
+_BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_ROWS = os.path.join(_BASE, "data", "monitor", "soft_injuries.jsonl")
+_STATE = os.path.join(_BASE, "data", "monitor", "soft_injury_state.json")
 _RETAIN = 500
 _TTL_SEC = 7 * 86400
 
@@ -184,7 +185,7 @@ def report() -> dict:
 
 def _load_state() -> dict:
     try:
-        _p = os.path.join(_root(), _STATE)
+        _p = _STATE
         if os.path.isfile(_p):
             with open(_p, encoding="utf-8", errors="replace") as _f:
                 _d = json.load(_f)
@@ -198,7 +199,7 @@ def _load_state() -> dict:
 def _save_state(_st: dict) -> None:
     try:
         from nucleus.data.DataAccessLayer import safe_write_json
-        _p = os.path.join(_root(), _STATE)
+        _p = _STATE
         safe_write_json(_p, _st, indent=1)
     except Exception as _e:  # noqa: BLE001
         silent_exc(_e, where="soft_injury::_save_state", level="warning")
@@ -206,7 +207,7 @@ def _save_state(_st: dict) -> None:
 
 def _append(_row: dict) -> None:
     try:
-        _p = os.path.join(_root(), _ROWS)
+        _p = _ROWS
         os.makedirs(os.path.dirname(_p), exist_ok=True)
         with open(_p, "a", encoding="utf-8") as _f:
             _f.write(json.dumps({"schema": SCHEMA, "ts": round(time.time(), 3),
