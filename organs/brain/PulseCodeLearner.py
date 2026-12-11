@@ -4862,6 +4862,10 @@ class PulseCodeLearner(BasePulseOrgan):
         _layers = {"organ": [0, 0], "nucleus": [0, 0], "tools": [0, 0],
                    "functions": [0, 0], "other": [0, 0]}
         _b = [0, 0]
+        # ★493.311 刀1：DNA 指标剔除"测试脚本 + 服务层"（tools/functions）——
+        #   它们不是曈曈自己的身体；条目保留在队列里，只不进此分母。
+        #   根文件（main/config/pulse_doctor）落在 other，照常计入。
+        _dna = [0, 0]
         for _p in _pending:
             _u = 1 if _p.get("understood") else 0
             _fp = str(_p.get("file_path") or "").replace("\\", "/")
@@ -4877,12 +4881,15 @@ class PulseCodeLearner(BasePulseOrgan):
                 _ly = "other"
             _layers[_ly][0] += 1
             _layers[_ly][1] += _u
+            if _ly not in ("tools", "functions"):
+                _dna[0] += 1
+                _dna[1] += _u
             _org = str(_p.get("organ") or "")
             if _org in _names or _org.startswith("pulse_inner_world_"):
                 _b[0] += 1
                 _b[1] += _u
         return {"all": [len(_pending), sum(1 for _p in _pending if _p.get("understood"))],
-                "body": _b, "layers": _layers}
+                "dna": _dna, "body": _b, "layers": _layers}
 
     def _m310_log_mastery(self, progress, organ_names) -> None:
         try:
@@ -4903,6 +4910,10 @@ class PulseCodeLearner(BasePulseOrgan):
             self._log(LogLevel.INFO,
                       f"[310] 计数 逐条={_a[1]} 计数器={_cnt} 差={_a[1] - _cnt}"
                       f"（计数器仅供参考；掌握率只用逐条）")
+            _d = _st["dna"]
+            self._log(LogLevel.INFO,
+                      f"[311] DNA净化 剔除测试/服务层 分母={_d[0]} "
+                      f"掌握率={_pct(_d):.1f}% ({_d[1]}/{_d[0]})")
         except Exception as _e:
             silent_exc(_e, where="PulseCodeLearner._m310_log_mastery", level="debug")
 
