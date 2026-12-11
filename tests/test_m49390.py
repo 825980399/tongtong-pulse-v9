@@ -272,9 +272,10 @@ def test_m49390_knife2_stats_expose_debounce(monkeypatch):
     assert _st["layer_pools"]["L2"]["deferred"] == 0
 
 
-def test_m49390_knife2_config_default_off():
+def test_m49390_knife2_config_default_on():
+    """493.150 批有意开启 True（4a44fc84），本断言随之更新；仍验"默认值被谁改过"。"""
     import config
-    assert config.M49390_GHOST_DEBOUNCE_ENABLED is False
+    assert config.M49390_GHOST_DEBOUNCE_ENABLED is True
 
 
 # ══════════ 刀3（P2）：E3 挂 DailyScheduler（补 493.88 偏差7） ══════════
