@@ -2549,6 +2549,18 @@ class PulseNodePool(SilentLogMixin):
                         if str(getattr(node, "checksum", "") or "") in _disk231c[_nid]:
                             _skip_existing += 1
                             self._cold_evicted.add(_nid)
+                            # ★493.318 刀4：冷盘已有当前版的条目也必须登记进冷索引，
+                            #   否则 get_all_including_evicted 的差集召回永远看不到它
+                            #   （实测约 1,702 条 L1 B/C：parquet 有、index 没有）。
+                            if self._index_store is not None:
+                                try:
+                                    self._index_store.record_change(
+                                        "add", "level_index",
+                                        {"evol_level": "L1", "node_id": _nid, "evicted": True})
+                                except Exception as _e318i:
+                                    silent_exc(_e318i,
+                                               where="PulseNodePool.load_batch_lazy[318index]",
+                                               level="warning")
                             continue
                         self._log(LogLevel.ERROR,
                                   f"[493.231C r3.3c] cold_disk_stale: {_nid} 冷盘 checksum "
