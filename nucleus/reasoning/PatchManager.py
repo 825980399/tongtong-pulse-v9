@@ -4741,7 +4741,7 @@ class PatchManager:
         try:
             for _p in self._load_patch_list(self._pending_file):
                 if (
-                    _p.get("file") == file_path
+                    norm_file(_p.get("file"), self._project_root) == norm_file(file_path, self._project_root)
                     and _p.get("method") == method_name
                 ):
                     return True
@@ -4777,7 +4777,7 @@ class PatchManager:
             for _p in self._load_patch_list(self._pending_file):
                 if not isinstance(_p, dict):
                     continue
-                if (_p.get("file") != file_path
+                if (norm_file(_p.get("file"), self._project_root) != norm_file(file_path, self._project_root)
                         or _p.get("method") != method_name):
                     continue
                 if not _aging:

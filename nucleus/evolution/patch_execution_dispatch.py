@@ -455,7 +455,7 @@ def _m335_o3_consume(now: float | None = None, project_root: str | None = None,
     #   ★行为不变：两种情况都**不重复入池** —— 尊重人工裁决，也不重复打扰。
     _dup = [x for x in _rows
             if isinstance(x, dict)
-            and str(x.get("file") or "") == str(_entry["file"])
+            and norm_file(x.get("file")) == norm_file(_entry["file"])
             and str(x.get("method") or "") == str(_entry["method"])]
     if _dup:
         _d0 = _dup[0]
