@@ -849,7 +849,7 @@ def _m421_patch_chain_read(root: str | None = None) -> dict:
         if (_out.get("state") in ("ok", "partial") and isinstance(_ap, int) and isinstance(_qu, int)
                 and _ap == 0 and _qu > 0):
             _out["state"] = "degraded"
-            _out["state_reason"] = f"apply=0 但 pending={_qu}"
+            _out["state_reason"] = f"apply=0 但队列={_qu}"
             # ★442刀2：degraded 要有告警出口 —— 441 实测"降级了没有任何程序据此动作"。
             #   放在这里（读数点）而不是看板：机器也要能看见。10 分钟一条，防刷屏。
             # ★450刀5：442 的时间窗（600s）在"采样间隔 10 分钟"的现场等于没有节流
@@ -860,7 +860,7 @@ def _m421_patch_chain_read(root: str | None = None) -> dict:
                 _m450_body = (
                     f"[442刀2][补丁链降级] patch_chain.state=degraded：{_out.get('state_reason')} "
                     f"（作废={_out.get('gen_voided')} 入队={_out.get('gen_pending')} "
-                    f"落地={_out.get('gen')} 队列={_qu} 审批={_out.get('approved')} "
+                    f"落地={_out.get('gen')} 审批={_out.get('approved')} "
                     f"应用={_ap} 落账={_out.get('ledger')}）｜"
                     f"瓶颈={_m450_bottleneck(_out)}｜处置：按瓶颈段查（生成质量→审批→应用→落账）")
                 _m450_sig = "|".join(str(x) for x in (
