@@ -4074,11 +4074,11 @@ class PulseNodePool(SilentLogMixin):
         当前 `_cold` 稳态约 4 条，实际不会被调到。493.317 前置烛微曾建议在本函数加
         落盘钩子，经核查该处本就有"先写盘成功才移除"，钩子无意义，故不采纳。
         """
-        self._log(LogLevel.DEBUG, "[evict_cold] entered nid=%s" % node.node_id)
         if not self._cold_storage_enabled:
             self._m169_cold_trace("evict", getattr(node, "node_id", "?"),
                                   False, "冷存储未启用")
             return False
+        self._log(LogLevel.DEBUG, "[evict_cold] entered nid=%s" % node.node_id)
         _node_id = node.node_id
         # 先写盘（复用 _write_cold_node_to_disk），成功后再从冷池移除 + 登记驱逐
         if not self._write_cold_node_to_disk(node):
