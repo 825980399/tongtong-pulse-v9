@@ -1814,9 +1814,9 @@ class PulseSnapshot:
         return _merged
 
     def _m68_json_backup_enabled(self) -> bool:
-        """★T1：是否仍写 JSON 兼容备份（默认开）。
-        ★安全提示：关闭后若 Parquet 写入同时失败将无 JSON 兜底，
-          故默认保持双写；仅在确认 Parquet 稳定后再考虑关闭。"""
+        """★T1：是否仍写 JSON 兼容备份。
+        当前 `config.SNAPSHOT_SAVE_JSON_BACKUP=False` ⇒ 仅写 Parquet，**无 JSON 兜底**；
+        如需兜底请置 True（493.317 刀4 按事实更新，原文"默认保持双写"已不成立）。"""
         try:
             import config as _cfg68
             return bool(getattr(_cfg68, "SNAPSHOT_SAVE_JSON_BACKUP", True))

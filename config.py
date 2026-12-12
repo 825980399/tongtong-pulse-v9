@@ -6988,7 +6988,7 @@ ENABLE_WRITE_GUARD_FAIL_CLOSED = True   # ★493.128 刀1：写盘守卫自身�
 #   重启用前置条件：T2 加载侧分层/字段守卫全过（回填 evol_level + _m68_verify_parquet 双校验 + from_dict 缺省告警），
 #     且 A1 分层保真端到端测试通过（真实 load→save→load 零偏移）。
 #   重启用批次：第81批（T2 收口并验证后）。
-PARQUET_AS_PRIMARY_STORAGE = True  # ★灰度第一步 2026-09-19 星轨开启（81批T2/T5已验证；SNAPSHOT_SAVE_JSON_BACKUP=True 仍保留JSON备份，可随时回退）
+PARQUET_AS_PRIMARY_STORAGE = True  # ★灰度第一步 2026-09-19 星轨开启（81批T2/T5已验证；SNAPSHOT_SAVE_JSON_BACKUP=False 已停写 JSON，无兜底，需要兜底请置 True）
 # ★第160批 下下 刀2（T-双源合并-1）：快照加载源选择（SNAPSHOT_LOAD_SOURCE）。
 #   "parquet"=仅 Parquet 主存储（默认，等价于 PARQUET_AS_PRIMARY_STORAGE=True 行为）；
 #   "json"   =仅 JSON 主存储（等价于 PARQUET_AS_PRIMARY_STORAGE=False）；
