@@ -2532,19 +2532,6 @@ class PulseNodePool(SilentLogMixin):
                 self._log(LogLevel.ERROR,
                           "[493.231C r3.3c] cold_read_incomplete：冷盘读取失败，启动中止")
                 raise RuntimeError("cold_read_incomplete")
-        # ★493.319 刀1：skip-existing 分支要补 (file,rg,offset) 到 cold.index.json 的同一条链，
-        #   一次性读冷盘行，避免逐节点重读（2,296 条）；失败留痕不阻断启动。
-        _m319_rows = {}
-        _need_persist319 = False
-        try:
-            _rr319, _sk319 = self._cold_rows_with_files()
-            for _r319, _fp319, _rg319, _off319 in _rr319:
-                _m319_rows[str((_r319 or {}).get("node_id") or "")] = (
-                    _fp319, _rg319, _off319)
-        except Exception as _e319r:
-            silent_exc(_e319r, where="PulseNodePool.load_batch_lazy[319rows]", level="warning")
-        if not isinstance(self._cold_index, dict):
-            self._cold_index = {}
         with self._lock:
             for node in nodes:
                 _nid = node.node_id
@@ -2560,18 +2547,12 @@ class PulseNodePool(SilentLogMixin):
                         continue
                     if _nid in _disk231c:
                         if str(getattr(node, "checksum", "") or "") in _disk231c[_nid]:
+                            # ★493.320：此处曾两次尝试补登记冷索引（318 刀4 挂 IndexStore、
+                            #   319 刀1 直接写 _cold_index），均已回退。原因：冷盘行数 − 索引条数
+                            #   的差集全是墓碑（实测 2,296−1,691=605，∩墓碑=605，非墓碑=0），
+                            #   活节点已 100% 在索引内，无需补；且本分支之前已有墓碑拦截。勿再补。
                             _skip_existing += 1
                             self._cold_evicted.add(_nid)
-                            # ★493.319 刀1 返工：补进 **冷索引本身**（`_cold_index` →
-                            #   cold.index.json），不是 IndexStore 的待 flush 队列
-                            #   （两条链不通，318 刀4 因此无效）。
-                            if _nid not in self._cold_index:
-                                _fi = _m319_rows.get(_nid)
-                                if _fi:
-                                    self._cold_index[_nid] = {
-                                        "file": _fi[0], "rg": _fi[1],
-                                        "offset": _fi[2], "level": "L1"}
-                                    _need_persist319 = True
                             continue
                         self._log(LogLevel.ERROR,
                                   f"[493.231C r3.3c] cold_disk_stale: {_nid} 冷盘 checksum "
@@ -2599,12 +2580,6 @@ class PulseNodePool(SilentLogMixin):
                 self._total_added += 1
             # ★348刀5：按需装载同样在循环外补一次闸门（理由见 load_batch 同段）
             self._enforce_capacity()  # _m348_d5_lazy_gate
-        if _need_persist319:
-            # 批量：攒完一次性原子写 cold.index.json（现有函数自带节流/原子替换）
-            self._m343_persist_cold_index(force=True)
-            self._log(LogLevel.INFO,
-                      f"[493.319] 冷索引补登记 {len(_m319_rows)} 行已合并，"
-                      f"当前索引 {len(self._cold_index)} 条")
         # ★493.231C r3.3c-r3：missing 节点强制 flush → 重建索引 → 必要时合并回 1 文件
         if _missing_nodes:
             try:
