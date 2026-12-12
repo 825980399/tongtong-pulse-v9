@@ -5507,6 +5507,7 @@ class SelfInspector(SilentLogMixin):
           · 链式比较（`a == None == b`）不报（`len(ops) != 1`）。
         """
         _src = textwrap.dedent(body or "")
+        _m316_line_map = None   # ★493.317 刀1：wrapped 行号 → _src 行号（局部，不挂 self）
         try:
             # ★493.159 刀3 附带：补 filename=（158 漏传，被 m83 lint 捕获）
             _tree = ast.parse(_src, filename=file_path or "<method>")
@@ -5516,16 +5517,29 @@ class SelfInspector(SilentLogMixin):
             #   包进函数壳统一缩进，保留内部嵌套。
             _wrapped = "def __probe():\n" + textwrap.indent(_src.strip("\n"), "    ")
             _parsed = None
+            _m316_line_map = {i + 2: i + 1 for i in range(len(_src.splitlines()))}
             try:
                 _parsed = ast.parse(_wrapped, filename=file_path or "<method>").body[0]
             except (SyntaxError, ValueError):
                 # 片段本身缩进不一致（首行深、后续又出块）⇒ 逐行取出 E711 候选再试，
                 # 仍保留"有 if/for/try 也照样检出"的能力，不做整段压平。
-                _cands = [_l for _l in _src.splitlines()
-                          if ("== None" in _l or "!= None" in _l)]
+                _src_lines = _src.splitlines()
+                _cand_idx = [i for i, _l in enumerate(_src_lines, 1)
+                             if ("== None" in _l or "!= None" in _l)]
+                _cands = [_src_lines[i - 1] for i in _cand_idx]
                 if _cands:
                     _w2 = "def __probe():\n" + "\n".join(
                         "    " + _l.strip() for _l in _cands)
+                    # 片段首行是空行时，它不属于方法体；若候选之前没有块开头，
+                    # 该空行也不参与行号（有块开头则按绝对偏移，避免嵌套片段错位）。
+                    _lead_blank = bool(_src_lines) and not _src_lines[0].strip()
+                    _has_block = any(
+                        _l.strip().startswith(("if ", "for ", "while ", "try:", "with ",
+                                               "class ", "def "))
+                        for _l in _src_lines[:_cand_idx[0] - 1])
+                    _m316_line_map = {
+                        j + 2: (_cand_idx[j] - (1 if _lead_blank and not _has_block else 0))
+                        for j in range(len(_cands))}
                     try:
                         _parsed = ast.parse(_w2, filename=file_path or "<method>").body[0]
                     except (SyntaxError, ValueError) as _e2:
@@ -5558,7 +5572,10 @@ class SelfInspector(SilentLogMixin):
             if not isinstance(_left, (ast.Name, ast.Attribute)):
                 continue
             _op = "==" if isinstance(_node.ops[0], ast.Eq) else "!="
-            _line = start_line + int(getattr(_node, "lineno", 1)) - 1
+            _ln_raw = int(getattr(_node, "lineno", 1))
+            _src_ln = ((_m316_line_map or {}).get(_ln_raw, _ln_raw)
+                       if _m316_line_map is not None else _ln_raw)
+            _line = start_line + _src_ln - 1
             try:
                 _txt = f"{ast.unparse(_left)} {_op} None"
             except Exception as _e_txt:  # noqa: BLE001
