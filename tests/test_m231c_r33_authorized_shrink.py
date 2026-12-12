@@ -121,7 +121,8 @@ def test_9_no_auth_still_fails(tmp_path):
     assert s.save_l1() is False
 
 
-def test_10_traceable_tomb_does_not_consume_auth(tmp_path):
+def test_10_traceable_tomb_consumes_auth_via_receipt(tmp_path):
+    """493.317 刀2：295 刀6 起 traceable 也通过回执消费授权（不是 test_10 当年的语义）。"""
     s = _setup(str(tmp_path), ["node:a", "node:b"], ["node:b"])
     s.node_pool = _Pool([_l1("node:a")])
     s._last_saved_checksum = ""
@@ -130,8 +131,17 @@ def test_10_traceable_tomb_does_not_consume_auth(tmp_path):
     assert s.save(force_full=True) is True
     _a = json.load(open(os.path.join(tmp_path, "l1_shrink_authorization.json"),
                         encoding="utf-8"))
-    assert _a["consumed_at"] is None
+    assert _a["consumed_at"] is not None
     assert s._m231c_l1_guard_ids == {"node:a"}
+
+
+def test_10b_traceable_is_not_unaccounted(tmp_path):
+    """231C 设计本意：tomb 里登记、池里没有的可追溯缺失 ⇒ 不判 unacc、不阻断放行。"""
+    s = _setup(str(tmp_path), ["node:a", "node:b"], ["node:b"])
+    s.node_pool = _Pool([_l1("node:a")])
+    _p, _c, _t, _u = s._m231c_classify_missing({"node:b"})
+    assert _u == set()
+    assert _t == {"node:b"}
 
 
 def _promo_setup(tmp, n_l1=12, n_promote=10):
