@@ -2783,22 +2783,6 @@ class PulseFramework:
                   "故维持全量；切片算法优化属长期项）")
         restored_nodes = self.snapshot.load(
             full_load=not _m372_lazy_on)  # ★421/R1-A1：SIM211 等价化简
-        # ★353刀3：冷化链可达性自检（加载完成后打一次，只读不改状态）。
-        #   任务书要求留痕 `[353冷化] 冷化链可达性=ok|blocked:<原因>`；这里如实报告，
-        #   `blocked:max_warm_unreachable` 说明"温池距溢出还差 N 条"——即链路代码在、
-        #   但重启窗内不会自然触发（阈值档位由 `PulseNodePool.set_max_warm()` 压测时定）。
-        try:
-            _m353_cold = self.node_pool.cold_chain_reachability()
-            self._log(LogLevel.INFO if _m353_cold.get("reachable") else LogLevel.WARNING,
-                      "[353冷化] 冷化链可达性={} 温池={}/{} 热池={} 冷池={} 距触发={}条 "
-                      "冷存储={}".format(
-                          _m353_cold.get("verdict"),
-                          _m353_cold.get("warm"), _m353_cold.get("max_warm"),
-                          _m353_cold.get("hot"), _m353_cold.get("cold"),
-                          _m353_cold.get("growth_to_trigger"),
-                          "on" if _m353_cold.get("cold_storage_enabled") else "off"))
-        except Exception as _m353ce:
-            self._log(LogLevel.DEBUG, f"[353冷化] 可达性自检跳过: {type(_m353ce).__name__}")
         # ===== 新增: 完整性/分层校验失败时自动回退 =====
         # ★第80批 T4：回退条件扩展为「空结果 / 分层塌缩（主全L1但备份有L2/L3） / 校验FAIL」。
         _need_backup = False
@@ -2845,6 +2829,24 @@ class PulseFramework:
             _main_paths = [n.space_path for n in restored_nodes if hasattr(n, 'space_path') and n.space_path]
             _main_registered = self.knowledge_tree.register_paths_batch(_main_paths)
             self._log(LogLevel.INFO, f"知识树批量注册: {_main_registered}条路径(单次锁获取)")
+        # ★493.318 刀2：353 自检必须在 load_batch_lazy 灌池之后（原位置早 48 行，
+        #   每次启动都报 温/热/冷=0 的伪像）。空快照时也照打，如实报 0。
+        # ★353刀3：冷化链可达性自检（493.318 起移到 load_batch_lazy 之后）。
+        #   任务书要求留痕 `[353冷化] 冷化链可达性=ok|blocked:<原因>`；这里如实报告，
+        #   `blocked:max_warm_unreachable` 说明"温池距溢出还差 N 条"——即链路代码在、
+        #   但重启窗内不会自然触发（阈值档位由 `PulseNodePool.set_max_warm()` 压测时定）。
+        try:
+            _m353_cold = self.node_pool.cold_chain_reachability()
+            self._log(LogLevel.INFO if _m353_cold.get("reachable") else LogLevel.WARNING,
+                      "[353冷化] 冷化链可达性={} 温池={}/{} 热池={} 冷池={} 距触发={}条 "
+                      "冷存储={}".format(
+                          _m353_cold.get("verdict"),
+                          _m353_cold.get("warm"), _m353_cold.get("max_warm"),
+                          _m353_cold.get("hot"), _m353_cold.get("cold"),
+                          _m353_cold.get("growth_to_trigger"),
+                          "on" if _m353_cold.get("cold_storage_enabled") else "off"))
+        except Exception as _m353ce:
+            self._log(LogLevel.DEBUG, f"[353冷化] 可达性自检跳过: {type(_m353ce).__name__}")
         # ★493.231C r3.3c-r3：cold 门禁只在冷存启用时执行；空快照也等启动门
         if bool(getattr(self.node_pool, "_cold_storage_enabled", False)):
             self.node_pool._m231c_startup_cold_gate_or_raise()
