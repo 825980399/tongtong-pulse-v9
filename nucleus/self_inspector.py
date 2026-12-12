@@ -5511,19 +5511,37 @@ class SelfInspector(SilentLogMixin):
             # ★493.159 刀3 附带：补 filename=（158 漏传，被 m83 lint 捕获）
             _tree = ast.parse(_src, filename=file_path or "<method>")
         except IndentationError:
-            # ★493.314 刀2：节选首行缩进比整体更深的片段，dedent 后仍会 line1 缩进错；
-            #   退化到"按行去缩进"再 parse（只用于本检测器，不掩盖真语法错——
-            #   真语法错仍会在第二次 parse 抛 SyntaxError 被外层捕获）。
-            _src2 = "\n".join(_l.strip() for _l in _src.splitlines() if _l.strip())
+            # ★493.316 刀1（314 刀2 返工）：首行缩进比整体更深时**不许压平**——
+            #   压平会破坏 if/for/try 嵌套，导致整段 E711 检测失效。
+            #   包进函数壳统一缩进，保留内部嵌套。
+            _wrapped = "def __probe():\n" + textwrap.indent(_src.strip("\n"), "    ")
+            _parsed = None
             try:
-                _tree = ast.parse(_src2, filename=file_path or "<method>")
-            except (SyntaxError, ValueError) as _e:  # 片段不可解析 ⇒ 本检测器静默跳过
-                silent_exc(_e, where="self_inspector::_check_comparison_with_none.parse",
-                           level="debug")
-                return
-        except (SyntaxError, ValueError) as _e:  # 片段不可解析 ⇒ 本检测器静默跳过
-            silent_exc(_e, where="self_inspector::_check_comparison_with_none.parse",
-                       level="debug")
+                _parsed = ast.parse(_wrapped, filename=file_path or "<method>").body[0]
+            except (SyntaxError, ValueError):
+                # 片段本身缩进不一致（首行深、后续又出块）⇒ 逐行取出 E711 候选再试，
+                # 仍保留"有 if/for/try 也照样检出"的能力，不做整段压平。
+                _cands = [_l for _l in _src.splitlines()
+                          if ("== None" in _l or "!= None" in _l)]
+                if _cands:
+                    _w2 = "def __probe():\n" + "\n".join(
+                        "    " + _l.strip() for _l in _cands)
+                    try:
+                        _parsed = ast.parse(_w2, filename=file_path or "<method>").body[0]
+                    except (SyntaxError, ValueError) as _e2:
+                        silent_exc(_e2,
+                                   where=f"self_inspector::_check_comparison_with_none.parse:{file_path}",
+                                   level="warning")
+                        return
+                else:
+                    silent_exc(SyntaxError(f"fragment unparsable: {file_path}"),
+                               where=f"self_inspector::_check_comparison_with_none.parse:{file_path}",
+                               level="warning")
+                    return
+            _tree = _parsed
+        except (SyntaxError, ValueError) as _e:  # 真语法错：WARNING 留痕，不静默
+            silent_exc(_e, where=f"self_inspector::_check_comparison_with_none.parse:{file_path}",
+                       level="warning")
             return
         for _node in ast.walk(_tree):
             if not isinstance(_node, ast.Compare):
