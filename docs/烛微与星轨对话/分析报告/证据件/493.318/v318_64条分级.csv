@@ -1,0 +1,343 @@
+﻿strategy_key,issue_type,organ,grade,grade_reason,strategy_len,has_line_no,has_py_file,hit_count,applied_total,missing_criterion,strategy_text
+code_learner|code_learner_intake|code_issue_lesson::Traceback,Traceback,code_learner,人工判,原文为根因推测/无机制句，原理须人来补,500,N,Y,3,5,True,"```python
+def _on_system_boot(self, payload: dict) -> dict[str, Any]:
+        # [353k4] L0 hot path must not touch the logging handler lock or disk I/O.
+        #   The three L0 watchdog timeouts all had their [P0-2] stack frames on
+        #   self._log(...) inside this method:
+        #     PulseSubconscious.py:493 -> BasePulseOrgan.py:376 -> logging.handle
+        #     -> self.acquire() -> self.lock.acquire()
+        #   The blocking point is the logging handler lock / disk write, not the
+  "
+self_inspector|self_inspector_absorb|code_issue_lesson::Traceback,Traceback,self_inspector,人工判,原文为根因推测/无机制句，原理须人来补,500,N,Y,3,11,True,"```python
+def _on_system_boot(self, payload: dict) -> dict[str, Any]:
+        # [353k4] L0 hot path must not touch the logging handler lock or disk I/O.
+        #   The three L0 watchdog timeouts all had their [P0-2] stack frames on
+        #   self._log(...) inside this method:
+        #     PulseSubconscious.py:493 -> BasePulseOrgan.py:376 -> logging.handle
+        #     -> self.acquire() -> self.lock.acquire()
+        #   The blocking point is the logging handler lock / disk write, not the
+  "
+code_learner|code_learner_intake|code_issue_lesson::branch_ceiling_exceeded,branch_ceiling_exceeded,code_learner,人工判,原文为根因推测/无机制句，原理须人来补,50,N,N,1,3,True,修复branch_ceiling_exceeded问题: 复核近期变更，确认是否为预期增长或异常膨胀
+self_inspector|self_inspector_absorb|code_issue_lesson::branch_ceiling_exceeded,branch_ceiling_exceeded,self_inspector,人工判,原文为根因推测/无机制句，原理须人来补,50,N,N,1,3,True,修复branch_ceiling_exceeded问题: 复核近期变更，确认是否为预期增长或异常膨胀
+code_learner|code_learner_intake|code_issue_lesson::business_duplicate_side_effect,business_duplicate_side_effect,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,129,N,N,2477,11,True,修复business_duplicate_side_effect问题: 方法 `_detect_bias` 内相同副作用出现 ≥2 次（['self.info_field.publish(self.pulse_core.emit(']），互斥分支可能重复执行
+self_inspector|self_inspector_absorb|code_issue_lesson::business_duplicate_side_effect,business_duplicate_side_effect,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,129,N,N,2477,94,True,修复business_duplicate_side_effect问题: 方法 `_detect_bias` 内相同副作用出现 ≥2 次（['self.info_field.publish(self.pulse_core.emit(']），互斥分支可能重复执行
+code_learner|code_learner_intake|code_issue_lesson::business_empty_aggregate,business_empty_aggregate,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,87,N,N,128555,392,True,修复business_empty_aggregate问题: `sum(...)` 直接作用于可能为空的集合（空序列会 ValueError），建议先判空或传 default=
+self_inspector|self_inspector_absorb|code_issue_lesson::business_empty_aggregate,business_empty_aggregate,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,87,N,N,128759,1318,True,修复business_empty_aggregate问题: `sum(...)` 直接作用于可能为空的集合（空序列会 ValueError），建议先判空或传 default=
+code_learner|code_learner_intake|code_issue_lesson::business_empty_index,business_empty_index,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,95,N,N,128550,390,True,修复business_empty_index问题: `_parts[…]` 前未见 `if _parts` / `len(_parts)` / try 守卫（空集合会 IndexError）
+self_inspector|self_inspector_absorb|code_issue_lesson::business_empty_index,business_empty_index,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,95,N,N,128754,1318,True,修复business_empty_index问题: `_parts[…]` 前未见 `if _parts` / `len(_parts)` / try 守卫（空集合会 IndexError）
+code_learner|code_learner_intake|code_issue_lesson::cc_ge50_new,cc_ge50_new,code_learner,人工判,原文为根因推测/无机制句，原理须人来补,38,N,N,31604,428,True,修复cc_ge50_new问题: 复核近期变更，确认是否为预期增长或异常膨胀
+self_inspector|self_inspector_absorb|code_issue_lesson::cc_ge50_new,cc_ge50_new,self_inspector,人工判,原文为根因推测/无机制句，原理须人来补,38,N,N,31609,1330,True,修复cc_ge50_new问题: 复核近期变更，确认是否为预期增长或异常膨胀
+code_learner|code_learner_intake|code_issue_lesson::code_loc_weekly_growth,code_loc_weekly_growth,code_learner,人工判,原文为根因推测/无机制句，原理须人来补,49,N,N,26285,347,True,修复code_loc_weekly_growth问题: 复核近期变更，确认是否为预期增长或异常膨胀
+self_inspector|self_inspector_absorb|code_issue_lesson::code_loc_weekly_growth,code_loc_weekly_growth,self_inspector,人工判,原文为根因推测/无机制句，原理须人来补,49,N,N,26290,994,True,修复code_loc_weekly_growth问题: 复核近期变更，确认是否为预期增长或异常膨胀
+code_learner|code_learner_intake|code_issue_lesson::code_review.F811,code_review.F811,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,500,N,Y,3879,88,True,"# -*- coding: utf-8 -*-
+""""""
+InfoField.py -- 信息场
+
+版本: v10 PulseNet
+设计: 内部协作者、内部协作者、内部协作者
+日期: 2026年9月11日
+
+职责: 全局信息场域，脉冲信号传播与共振
+机制: 大型模块（2326行），包含2个类、10个核心方法，采用分层架构实现
+定位: 核心场域层
+""""""
+
+import json
+import os
+import random
+import sys
+import threading
+import time
+import traceback
+from collections import OrderedDict, deque
+from collections.abc import Callable
+from nucleus._silent_except import silent_exc
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+from nucleus.const import Sys"
+self_inspector|self_inspector_absorb|code_issue_lesson::code_review.F811,code_review.F811,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,500,N,Y,3881,165,True,"# -*- coding: utf-8 -*-
+""""""
+InfoField.py -- 信息场
+
+版本: v10 PulseNet
+设计: 内部协作者、内部协作者、内部协作者
+日期: 2026年9月11日
+
+职责: 全局信息场域，脉冲信号传播与共振
+机制: 大型模块（2326行），包含2个类、10个核心方法，采用分层架构实现
+定位: 核心场域层
+""""""
+
+import json
+import os
+import random
+import sys
+import threading
+import time
+import traceback
+from collections import OrderedDict, deque
+from collections.abc import Callable
+from nucleus._silent_except import silent_exc
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+from nucleus.const import Sys"
+code_learner|code_learner_intake|code_issue_lesson::code_review.SIM115,code_review.SIM115,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,500,N,N,2961,22,True,"```python
+    def _m183_clear_wal(self) -> None:
+        """"""★493.234A：全量检查点成功后归档清零 m183 WAL（保留最近一份 .cleared.*）。""""""
+        _path = self._m183_wal_path()
+        try:
+            if os.path.exists(_path):
+                with open(_path, encoding=""utf-8"", errors=""replace"") as _f:
+                    _n = sum(1 for _ in _f)
+                _ts = time.strftime(""%H%M%S"")
+                _dst = _path + f"".cleared.{_ts}""
+                # 清理更旧的 .cleared.*，只留最近一份
+                _base = os.path.basenam"
+self_inspector|self_inspector_absorb|code_issue_lesson::code_review.SIM115,code_review.SIM115,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,500,N,N,2961,0,True,"```python
+    def _m183_clear_wal(self) -> None:
+        """"""★493.234A：全量检查点成功后归档清零 m183 WAL（保留最近一份 .cleared.*）。""""""
+        _path = self._m183_wal_path()
+        try:
+            if os.path.exists(_path):
+                with open(_path, encoding=""utf-8"", errors=""replace"") as _f:
+                    _n = sum(1 for _ in _f)
+                _ts = time.strftime(""%H%M%S"")
+                _dst = _path + f"".cleared.{_ts}""
+                # 清理更旧的 .cleared.*，只留最近一份
+                _base = os.path.basenam"
+code_learner|code_learner_intake|code_issue_lesson::cross_module_singleton_call,cross_module_singleton_call,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,159,Y,Y,140,79,True,修复cross_module_singleton_call问题: 在 PulseLiver.py 的 _get_background_tempo 方法第560行附近，直接调用其他模块单例的方法（get_xxx().method()），绕过脉冲总线。建议：优先通过脉冲事件通信，必要时在 stop 中断开并保持契约清晰。
+self_inspector|self_inspector_absorb|code_issue_lesson::cross_module_singleton_call,cross_module_singleton_call,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,159,Y,Y,141,202,True,修复cross_module_singleton_call问题: 在 PulseLiver.py 的 _get_background_tempo 方法第560行附近，直接调用其他模块单例的方法（get_xxx().method()），绕过脉冲总线。建议：优先通过脉冲事件通信，必要时在 stop 中断开并保持契约清晰。
+code_learner|code_learner_intake|code_issue_lesson::dead_code,dead_code,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,42,N,N,38604,776,True,修复dead_code问题: 先核调用方是否被反射/事件/跨模块调用；确认无调用再删
+self_inspector|self_inspector_absorb|code_issue_lesson::dead_code,dead_code,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,42,N,N,38609,2127,True,修复dead_code问题: 先核调用方是否被反射/事件/跨模块调用；确认无调用再删
+code_learner|code_learner_intake|code_issue_lesson::dead_code_after_return,dead_code_after_return,code_learner,人工判,原文为根因推测/无机制句，原理须人来补,49,N,N,4,10,True,修复dead_code_after_return问题: 复核近期变更，确认是否为预期增长或异常膨胀
+self_inspector|self_inspector_absorb|code_issue_lesson::dead_code_after_return,dead_code_after_return,self_inspector,人工判,原文为根因推测/无机制句，原理须人来补,49,N,N,4,13,True,修复dead_code_after_return问题: 复核近期变更，确认是否为预期增长或异常膨胀
+code_learner|code_learner_intake|code_issue_lesson::loc_ceiling_exceeded,loc_ceiling_exceeded,code_learner,人工判,原文为根因推测/无机制句，原理须人来补,47,N,N,1,3,True,修复loc_ceiling_exceeded问题: 复核近期变更，确认是否为预期增长或异常膨胀
+self_inspector|self_inspector_absorb|code_issue_lesson::loc_ceiling_exceeded,loc_ceiling_exceeded,self_inspector,人工判,原文为根因推测/无机制句，原理须人来补,47,N,N,1,3,True,修复loc_ceiling_exceeded问题: 复核近期变更，确认是否为预期增长或异常膨胀
+code_learner|code_learner_intake|code_issue_lesson::lock_with_emit,lock_with_emit,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,500,N,N,8,12,True,"```python
+    def _enforce_pressure_constraints(self):
+        with self._lock:
+            snapshot = dict(self._pressure_state)
+        resource = snapshot.get(""resource"", 0.0)
+        frustration = snapshot.get(""frustration"", 0.0)
+        if resource > 0.8:
+            self._emit(Event.CONSTRAINT_SELF_MODIFY_FORBIDDEN, {
+                ""reason"": ""资源压力过高，禁止自我修改"",
+                ""pressure"": resource,
+            }, priority=8, layer=""L0"")
+        if frustration > 0.7:
+            self._emit(E"
+self_inspector|self_inspector_absorb|code_issue_lesson::lock_with_emit,lock_with_emit,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,500,N,N,8,18,True,"```python
+    def _enforce_pressure_constraints(self):
+        with self._lock:
+            snapshot = dict(self._pressure_state)
+        resource = snapshot.get(""resource"", 0.0)
+        frustration = snapshot.get(""frustration"", 0.0)
+        if resource > 0.8:
+            self._emit(Event.CONSTRAINT_SELF_MODIFY_FORBIDDEN, {
+                ""reason"": ""资源压力过高，禁止自我修改"",
+                ""pressure"": resource,
+            }, priority=8, layer=""L0"")
+        if frustration > 0.7:
+            self._emit(E"
+code_learner|code_learner_intake|code_issue_lesson::long_method,long_method,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,500,N,N,3948,52,True,"```python
+    def __init__(self, organ_name):
+        super().__init__(organ_name)
+        self._init_basic_state()
+        self._init_remediation_locks()
+        self._init_dialog_guard()
+        self._init_turn_emit_guard()
+        self._init_delegate_ledger()
+        self._init_receipt_ledger()
+        self._init_lock_extra_timeout()
+        self._init_learning_hub()
+        self._init_verification_params()
+        self._init_reasoning_engines()
+        self._init_runtime_state()
+        self"
+self_inspector|self_inspector_absorb|code_issue_lesson::long_method,long_method,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,500,N,N,3948,100,True,"```python
+    def __init__(self, organ_name):
+        super().__init__(organ_name)
+        self._init_basic_state()
+        self._init_remediation_locks()
+        self._init_dialog_guard()
+        self._init_turn_emit_guard()
+        self._init_delegate_ledger()
+        self._init_receipt_ledger()
+        self._init_lock_extra_timeout()
+        self._init_learning_hub()
+        self._init_verification_params()
+        self._init_reasoning_engines()
+        self._init_runtime_state()
+        self"
+code_learner|code_learner_intake|code_issue_lesson::mutable_default,mutable_default,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,161,N,Y,1,2,True,修复mutable_default问题: 在 PulseInnerWorld.py 的 _mark_knowledge_for_review 方法中存在可变默认参数(def xxx(list_arg=[] 或 dict_arg={}))。建议：改为 None 哨兵值，函数体内再初始化，避免默认对象在多次调用间被共享修改。
+self_inspector|self_inspector_absorb|code_issue_lesson::mutable_default,mutable_default,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,161,N,Y,1,5,True,修复mutable_default问题: 在 PulseInnerWorld.py 的 _mark_knowledge_for_review 方法中存在可变默认参数(def xxx(list_arg=[] 或 dict_arg={}))。建议：改为 None 哨兵值，函数体内再初始化，避免默认对象在多次调用间被共享修改。
+code_learner|code_learner_intake|code_issue_lesson::non_atomic_write,non_atomic_write,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,157,Y,Y,40841,883,True,修复non_atomic_write问题: 在 PulseKidney.py 的 _m207_purge_fusion_debris 方法第559行附近，直接以写模式打开文件，未采用原子写。建议：写入临时文件后 os.replace 原子落盘，防止断电/异常损坏数据。参考：CODE_STYLE AP 快照原子写。
+self_inspector|self_inspector_absorb|code_issue_lesson::non_atomic_write,non_atomic_write,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,157,Y,Y,40846,2408,True,修复non_atomic_write问题: 在 PulseKidney.py 的 _m207_purge_fusion_debris 方法第559行附近，直接以写模式打开文件，未采用原子写。建议：写入临时文件后 os.replace 原子落盘，防止断电/异常损坏数据。参考：CODE_STYLE AP 快照原子写。
+code_learner|code_learner_intake|code_issue_lesson::periodic_task_no_reentry,periodic_task_no_reentry,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,142,Y,Y,38816,918,True,修复periodic_task_no_reentry问题: 在 PulseLegs.py 的 _schedule_learn_timer 方法第1218行附近，周期任务方法缺少重入守卫。建议：增加 _in_progress 标志，进入时置 True、finally 中置 False。
+self_inspector|self_inspector_absorb|code_issue_lesson::periodic_task_no_reentry,periodic_task_no_reentry,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,142,Y,Y,38822,2528,True,修复periodic_task_no_reentry问题: 在 PulseLegs.py 的 _schedule_learn_timer 方法第1218行附近，周期任务方法缺少重入守卫。建议：增加 _in_progress 标志，进入时置 True、finally 中置 False。
+code_learner|code_learner_intake|code_issue_lesson::print_debug,print_debug,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,158,Y,Y,84,68,True,"修复print_debug问题: 在 PulseProprioception.py 的 _print_report_console 方法第584行附近存在 print 调试输出。建议：改用框架日志 self._log(LogLevel.INFO/DEBUG, ...) 统一输出，避免控制台噪音并保留后台可检索日志。"
+self_inspector|self_inspector_absorb|code_issue_lesson::print_debug,print_debug,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,158,Y,Y,84,208,True,"修复print_debug问题: 在 PulseProprioception.py 的 _print_report_console 方法第584行附近存在 print 调试输出。建议：改用框架日志 self._log(LogLevel.INFO/DEBUG, ...) 统一输出，避免控制台噪音并保留后台可检索日志。"
+code_learner|code_learner_intake|code_issue_lesson::print_instead_of_log,print_instead_of_log,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,500,N,N,1,3,True,"caps = report.get(""hardware_capabilities"", {})
+self._log(LogLevel.INFO, ""\n"" + ""="" * 70)
+self._log(LogLevel.INFO, f""  🧠 曈曈 v9.5 本体感知报告 #{report['report_id']}"")
+self._log(LogLevel.INFO, ""="" * 70)
+self._log(LogLevel.INFO, f""  健康评分: {report['health_score']:.1f}%"")
+self._log(LogLevel.INFO, f""  在线器官: {report['total_organs']} 个"")
+self._log(LogLevel.INFO, ""-"" * 70)
+self._log(LogLevel.INFO, ""  【五维本体画像】"")
+self._log(LogLevel.INFO, f""  1. 躯体 (硬件): CPU={self._get_hw_summary('cpu')} | 内存={self._get_hw_summar"
+self_inspector|self_inspector_absorb|code_issue_lesson::print_instead_of_log,print_instead_of_log,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,500,N,N,1,5,True,"caps = report.get(""hardware_capabilities"", {})
+self._log(LogLevel.INFO, ""\n"" + ""="" * 70)
+self._log(LogLevel.INFO, f""  🧠 曈曈 v9.5 本体感知报告 #{report['report_id']}"")
+self._log(LogLevel.INFO, ""="" * 70)
+self._log(LogLevel.INFO, f""  健康评分: {report['health_score']:.1f}%"")
+self._log(LogLevel.INFO, f""  在线器官: {report['total_organs']} 个"")
+self._log(LogLevel.INFO, ""-"" * 70)
+self._log(LogLevel.INFO, ""  【五维本体画像】"")
+self._log(LogLevel.INFO, f""  1. 躯体 (硬件): CPU={self._get_hw_summary('cpu')} | 内存={self._get_hw_summar"
+code_learner|code_learner_intake|code_issue_lesson::pulse.framework,pulse.framework,code_learner,人工判,原文为根因推测/无机制句，原理须人来补,353,N,Y,4295,55,True,"## 1) 根因定位（堆栈为空，以下为基于注册表的推断）
+
+- **`pulse/framework/bus.py:dispatch()`** —— 分发 `pulse.framework` 时注册表无该 key，取订阅列表得到 `None` → 迭代/`len()` 抛异常，且无空订阅兜底分支。
+- **`pulse/framework/registry.py:subscribe()`** —— 缺 topic 合法性校验，把三类非事件名写进了订阅表：
+  - 优先级/速率枚举：`LIGHT_SPEED / CRITICAL / HIGH / NORMAL / LOW / BACKGROUND`
+  - 字段名：`v10_oscillon_field / v11_quantum_field`
+ "
+self_inspector|self_inspector_absorb|code_issue_lesson::pulse.framework,pulse.framework,self_inspector,人工判,原文为根因推测/无机制句，原理须人来补,353,N,Y,4297,215,True,"## 1) 根因定位（堆栈为空，以下为基于注册表的推断）
+
+- **`pulse/framework/bus.py:dispatch()`** —— 分发 `pulse.framework` 时注册表无该 key，取订阅列表得到 `None` → 迭代/`len()` 抛异常，且无空订阅兜底分支。
+- **`pulse/framework/registry.py:subscribe()`** —— 缺 topic 合法性校验，把三类非事件名写进了订阅表：
+  - 优先级/速率枚举：`LIGHT_SPEED / CRITICAL / HIGH / NORMAL / LOW / BACKGROUND`
+  - 字段名：`v10_oscillon_field / v11_quantum_field`
+ "
+code_learner|code_learner_intake|code_issue_lesson::pulse.module.AiBotSDK,pulse.module.AiBotSDK,code_learner,人工判,原文为根因推测/无机制句，原理须人来补,500,N,Y,10,11,True,"## 1) 根因定位
+
+- **`pulse_bus/publisher.py:publish():无订阅者时抛异常`**
+  `pulse.module.AiBotSDK` 在订阅注册表中**没有对应的订阅方**，发布时进入“空路由”分支，被 `raise` 直接抛出；空堆栈说明异常在**总线路由层**抛出，而不是在某个回调内部抛出，并且 `except` 吞掉了 traceback。
+
+- **`module_loader.py:load():AiBotSDK 未挂载到 boot 链**
+  `system.boot` 的订阅方只有 `[""心脏"",""大脑皮层"",""潜意识"",""触觉"",""系统管理器""]`，SDK 模块既没有 boot 钩子，也没有声明 `publishes/subscribes` 契约，属于**发射端存在、接收端缺失**。
+
+- **`pulse_registry.py:_register():命名空间校验缺失**
+  表中 `LIGHT_SPEED / CRITICAL / HIGH / NORMAL / LOW / BACKGROUND / v10_oscillo"
+self_inspector|self_inspector_absorb|code_issue_lesson::pulse.module.AiBotSDK,pulse.module.AiBotSDK,self_inspector,人工判,原文为根因推测/无机制句，原理须人来补,500,N,Y,10,38,True,"## 1) 根因定位
+
+- **`pulse_bus/publisher.py:publish():无订阅者时抛异常`**
+  `pulse.module.AiBotSDK` 在订阅注册表中**没有对应的订阅方**，发布时进入“空路由”分支，被 `raise` 直接抛出；空堆栈说明异常在**总线路由层**抛出，而不是在某个回调内部抛出，并且 `except` 吞掉了 traceback。
+
+- **`module_loader.py:load():AiBotSDK 未挂载到 boot 链**
+  `system.boot` 的订阅方只有 `[""心脏"",""大脑皮层"",""潜意识"",""触觉"",""系统管理器""]`，SDK 模块既没有 boot 钩子，也没有声明 `publishes/subscribes` 契约，属于**发射端存在、接收端缺失**。
+
+- **`pulse_registry.py:_register():命名空间校验缺失**
+  表中 `LIGHT_SPEED / CRITICAL / HIGH / NORMAL / LOW / BACKGROUND / v10_oscillo"
+code_learner|code_learner_intake|code_issue_lesson::pulse.module.SafeEvolutionExecutor,pulse.module.SafeEvolutionExecutor,code_learner,人工判,原文为根因推测/无机制句，原理须人来补,500,N,Y,2,6,True,"## 1) 根因定位
+
+**主因（高置信）**
+- `pulse/module/SafeEvolutionExecutor.py : SafeEvolutionExecutor.on_pulse()` → `emit()` 链路
+- 原因：`SafeEvolutionExecutor` **完全不在订阅注册表中**，既不是任何事件的订阅方，它发出的脉冲也没有任何订阅者接收。分发器遇到“无订阅者”直接 raise，异常在异步分发层（fire-and-forget）被吞，所以堆栈为空。
+
+**次因（中置信）**
+- `pulse/dispatcher.py : PulseDispatcher.dispatch()` → 无订阅者时未做 no-op 兜底，且捕获异常后未回填 `pulse_type + payload` 快照，导致根因信息丢失。
+- 注册表尾部 `LIGHT_SPEED / CRITICAL / HIGH / NORMAL / LOW / BACKGROUND / v10_oscillon_field / v11_quantum_field / physical_light_"
+self_inspector|self_inspector_absorb|code_issue_lesson::pulse.module.SafeEvolutionExecutor,pulse.module.SafeEvolutionExecutor,self_inspector,人工判,原文为根因推测/无机制句，原理须人来补,500,N,Y,2,4,True,"## 1) 根因定位
+
+**主因（高置信）**
+- `pulse/module/SafeEvolutionExecutor.py : SafeEvolutionExecutor.on_pulse()` → `emit()` 链路
+- 原因：`SafeEvolutionExecutor` **完全不在订阅注册表中**，既不是任何事件的订阅方，它发出的脉冲也没有任何订阅者接收。分发器遇到“无订阅者”直接 raise，异常在异步分发层（fire-and-forget）被吞，所以堆栈为空。
+
+**次因（中置信）**
+- `pulse/dispatcher.py : PulseDispatcher.dispatch()` → 无订阅者时未做 no-op 兜底，且捕获异常后未回填 `pulse_type + payload` 快照，导致根因信息丢失。
+- 注册表尾部 `LIGHT_SPEED / CRITICAL / HIGH / NORMAL / LOW / BACKGROUND / v10_oscillon_field / v11_quantum_field / physical_light_"
+code_learner|code_learner_intake|code_issue_lesson::pulse.module.self_inspector,pulse.module.self_inspector,code_learner,人工判,原文为根因推测/无机制句，原理须人来补,235,N,Y,11490,205,True,"## 1) 根因定位
+
+**主因（P0）：孤儿脉冲，即发出事件后没有任何订阅方**
+- 位置：`pulse/registry.py:emit`（事件分发入口）→ `modules/self_inspector.py:on_tick / self_inspect`（发射方）
+- 原因：`pulse.module.self_inspector` 在全量订阅注册表中**没有任何订阅方**，也不在任一事件的订阅列表里。`emit()` 查不到 handler 时直接构造异常"
+self_inspector|self_inspector_absorb|code_issue_lesson::pulse.module.self_inspector,pulse.module.self_inspector,self_inspector,人工判,原文为根因推测/无机制句，原理须人来补,235,N,Y,11494,444,True,"## 1) 根因定位
+
+**主因（P0）：孤儿脉冲，即发出事件后没有任何订阅方**
+- 位置：`pulse/registry.py:emit`（事件分发入口）→ `modules/self_inspector.py:on_tick / self_inspect`（发射方）
+- 原因：`pulse.module.self_inspector` 在全量订阅注册表中**没有任何订阅方**，也不在任一事件的订阅列表里。`emit()` 查不到 handler 时直接构造异常"
+code_learner|code_learner_intake|code_issue_lesson::pulse.organ.代码学习,pulse.organ.代码学习,code_learner,人工判,原文为根因推测/无机制句，原理须人来补,500,N,N,1964,1,True,"## 1) 根因定位
+
+**精确位置：无法确定**（堆栈为空，缺少抛错帧）。
+
+**按注册表推断的两处最可能根因：**
+
+- **`EventBus.publish` / 脉冲分发器（文件待补全）：** `pulse.organ.代码学习` **不在订阅注册表内**（注册表只有 `code.result → [""嘴巴""]`、`motor.execute → [""代码沙箱""]`）。分发时查不到订阅方，如果采用 `for (s of subscribers)` 或 `subscribers.forEach` 且未判空，就会抛 `undefined is not iterable` 或 `subscriber.on_pulse is not a function`。
+- **`SubscribeRegistry.resolve` / 注册表装载器：** `LIGHT_SPEED / CRITICAL / HIGH / NORMAL / LOW / BACKGROUND / v10_oscillon_field / v11_quantum_field / physical_light_puls"
+self_inspector|self_inspector_absorb|code_issue_lesson::pulse.organ.代码学习,pulse.organ.代码学习,self_inspector,人工判,原文为根因推测/无机制句，原理须人来补,500,N,N,1964,51,True,"## 1) 根因定位
+
+**精确位置：无法确定**（堆栈为空，缺少抛错帧）。
+
+**按注册表推断的两处最可能根因：**
+
+- **`EventBus.publish` / 脉冲分发器（文件待补全）：** `pulse.organ.代码学习` **不在订阅注册表内**（注册表只有 `code.result → [""嘴巴""]`、`motor.execute → [""代码沙箱""]`）。分发时查不到订阅方，如果采用 `for (s of subscribers)` 或 `subscribers.forEach` 且未判空，就会抛 `undefined is not iterable` 或 `subscriber.on_pulse is not a function`。
+- **`SubscribeRegistry.resolve` / 注册表装载器：** `LIGHT_SPEED / CRITICAL / HIGH / NORMAL / LOW / BACKGROUND / v10_oscillon_field / v11_quantum_field / physical_light_puls"
+code_learner|code_learner_intake|code_issue_lesson::pulse.organ.控制器,pulse.organ.控制器,code_learner,人工判,原文为根因推测/无机制句，原理须人来补,500,N,Y,5842,121,True,"## 根因分析：`pulse.organ.控制器`
+
+### 1) 根因定位（推测路径，堆栈为空需按此核对）
+
+- **`pulse_bus/registry.py:resolve_subscribers()`** — 注册表中没有 `pulse.organ.控制器`，也没有 `pulse.organ.*` 通配订阅。`resolve()` 返回空集，发射后无人接收，但代码没有抛出“未注册”异常，只留下运行时告警脉冲。
+- **`organ/controller.py:ControllerOrgan.emit()`** — 器官把中文名 `控制器` 直接拼进事件名（`pulse.organ.控制器`），而系统约定的事件命名是 `organ.<英文模块>`（参照 `organ.silent`）。命名在源头上就不在注册表的键空间内。
+- **`organ/base.py:Organ.__init__()` 或器官装配处** — 控制器器官实例化时没有调用 `bus.register(organ_id, handler)`，也没有声明 `publish_topics`。它只被实例化，没有被纳"
+self_inspector|self_inspector_absorb|code_issue_lesson::pulse.organ.控制器,pulse.organ.控制器,self_inspector,人工判,原文为根因推测/无机制句，原理须人来补,500,N,Y,5846,322,True,"## 根因分析：`pulse.organ.控制器`
+
+### 1) 根因定位（推测路径，堆栈为空需按此核对）
+
+- **`pulse_bus/registry.py:resolve_subscribers()`** — 注册表中没有 `pulse.organ.控制器`，也没有 `pulse.organ.*` 通配订阅。`resolve()` 返回空集，发射后无人接收，但代码没有抛出“未注册”异常，只留下运行时告警脉冲。
+- **`organ/controller.py:ControllerOrgan.emit()`** — 器官把中文名 `控制器` 直接拼进事件名（`pulse.organ.控制器`），而系统约定的事件命名是 `organ.<英文模块>`（参照 `organ.silent`）。命名在源头上就不在注册表的键空间内。
+- **`organ/base.py:Organ.__init__()` 或器官装配处** — 控制器器官实例化时没有调用 `bus.register(organ_id, handler)`，也没有声明 `publish_topics`。它只被实例化，没有被纳"
+code_learner|code_learner_intake|code_issue_lesson::resource_no_close,resource_no_close,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,500,N,N,11,12,True,"    def _create_session(self):
+        # [batch4][PERF-6] reuse one session per instance instead of building a new one per call
+        session = getattr(self, ""_http_session"", None)
+        if session is not None:
+            return session
+
+        session = requests.Session()
+        try:
+            retry_strategy = Retry(
+                total=3,
+                backoff_factor=1,
+                status_forcelist=[429, 500, 502, 503, 504],
+                allowed_methods=[""GET"", ""HEAD""]
+    "
+self_inspector|self_inspector_absorb|code_issue_lesson::resource_no_close,resource_no_close,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,500,N,N,11,32,True,"    def _create_session(self):
+        # [batch4][PERF-6] reuse one session per instance instead of building a new one per call
+        session = getattr(self, ""_http_session"", None)
+        if session is not None:
+            return session
+
+        session = requests.Session()
+        try:
+            retry_strategy = Retry(
+                total=3,
+                backoff_factor=1,
+                status_forcelist=[429, 500, 502, 503, 504],
+                allowed_methods=[""GET"", ""HEAD""]
+    "
+code_learner|code_learner_intake|code_issue_lesson::security_B102,security_B102,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,40,N,N,2,3,True,修复security_B102问题: Use of exec detected.
+self_inspector|self_inspector_absorb|code_issue_lesson::security_B102,security_B102,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,40,N,N,2,14,True,修复security_B102问题: Use of exec detected.
+code_learner|code_learner_intake|code_issue_lesson::security_B324,security_B324,code_learner,机械改,原文含文件/方法与改法，特征可写成 regex/AST,85,N,N,642,7,True,修复security_B324问题: Use of weak SHA1 hash for security. Consider usedforsecurity=False
+self_inspector|self_inspector_absorb|code_issue_lesson::security_B324,security_B324,self_inspector,机械改,原文含文件/方法与改法，特征可写成 regex/AST,85,N,N,642,36,True,修复security_B324问题: Use of weak SHA1 hash for security. Consider usedforsecurity=False
+code_learner|code_learner_intake|code_issue_lesson::silent_except_weekly_rise,silent_except_weekly_rise,code_learner,人工判,原文为根因推测/无机制句，原理须人来补,52,N,N,36,94,True,修复silent_except_weekly_rise问题: 复核近期变更，确认是否为预期增长或异常膨胀
+self_inspector|self_inspector_absorb|code_issue_lesson::silent_except_weekly_rise,silent_except_weekly_rise,self_inspector,人工判,原文为根因推测/无机制句，原理须人来补,52,N,N,36,103,True,修复silent_except_weekly_rise问题: 复核近期变更，确认是否为预期增长或异常膨胀
+code_learner|code_learner_intake|code_issue_lesson::system.boot,system.boot,code_learner,人工判,原文为根因推测/无机制句，原理须人来补,500,Y,Y,1,5,True,"1) **根因定位**
+- **文件/方法**：`organs/senses/PulseTouch.py` → `_schedule_next_snapshot()` → 第866行。
+- **直接原因**：局部/成员变量 `existing` 实际是 `float`（很可能是时间戳），却被当作线程对象调用 `existing.is_alive()`。
+- **触发链**：`system.boot` 脉冲进入触觉 → `_on_system_boot()` 第594行调用 `_schedule_next_snapshot()` → 第866行类型契约破裂 → `AttributeError`。
+- **本质**：快照调度状态变量被复用/覆盖，线程对象与时间戳混存；缺少类型校验和初始化隔离。启动阶段必现，且异常会上抛到 `BasePulseOrgan` 熔断计数。
+
+2) **是否假闭环/逻辑断层**
+- **事件路由层：闭环成立**。注册表中 `system.boot → [""心脏"",""大脑皮层"",""潜意识"",""触觉"",""系统管理器""]`，触觉确已收到并执行 `on_pulse`。
+-"
+self_inspector|self_inspector_absorb|code_issue_lesson::system.boot,system.boot,self_inspector,人工判,原文为根因推测/无机制句，原理须人来补,500,Y,Y,1,5,True,"1) **根因定位**
+- **文件/方法**：`organs/senses/PulseTouch.py` → `_schedule_next_snapshot()` → 第866行。
+- **直接原因**：局部/成员变量 `existing` 实际是 `float`（很可能是时间戳），却被当作线程对象调用 `existing.is_alive()`。
+- **触发链**：`system.boot` 脉冲进入触觉 → `_on_system_boot()` 第594行调用 `_schedule_next_snapshot()` → 第866行类型契约破裂 → `AttributeError`。
+- **本质**：快照调度状态变量被复用/覆盖，线程对象与时间戳混存；缺少类型校验和初始化隔离。启动阶段必现，且异常会上抛到 `BasePulseOrgan` 熔断计数。
+
+2) **是否假闭环/逻辑断层**
+- **事件路由层：闭环成立**。注册表中 `system.boot → [""心脏"",""大脑皮层"",""潜意识"",""触觉"",""系统管理器""]`，触觉确已收到并执行 `on_pulse`。
+-"
+semantic|semantic_qica|concept_correction,,semantic,local_only,strategy 空串，无迁移内容,0,N,N,17850,8710,True,
+semantic|semantic_qica|domain_knowledge,,semantic,local_only,strategy 空串，无迁移内容,0,N,N,3100,3093,True,
