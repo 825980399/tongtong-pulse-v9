@@ -395,6 +395,53 @@ class PulseSnapshot:
             silent_exc(e, where="nucleus.mnemosyne.PulseSnapshot::_m44_write_allowed L314", level="debug")
             return True
 
+    def _m316_stalled_path(self) -> str:
+        _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        return os.path.join(_root, "data", "reports", "snapshot_stalled.json")
+
+    def _m316_note_reject(self, unacc=None, guard: int = 0, l1: int = 0) -> None:
+        """★493.316 刀4：记录 L1 保存连续被拒（只观测，不放行）。"""
+        try:
+            _n = int(getattr(self, "_m316_consecutive_reject", 0) or 0) + 1
+            self._m316_consecutive_reject = _n
+            self._m316_blocked = True
+            if _n == 1:
+                self._m316_first_reject_ts = time.time()
+            if _n == 3:
+                self._log(LogLevel.ERROR,
+                          f"[493.316] L1保存已连续拒绝 {_n} 次，知识库自 "
+                          f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(getattr(self, '_m316_first_reject_ts', time.time())))}"
+                          f" 起未落盘")
+            if _n >= 6:
+                try:
+                    _p = self._m316_stalled_path()
+                    os.makedirs(os.path.dirname(_p), exist_ok=True)
+                    safe_write_json(_p, {
+                        "since": getattr(self, "_m316_first_reject_ts", time.time()),
+                        "consecutive": _n,
+                        "unacc": len(unacc or []),
+                        "guard": int(guard or 0),
+                        "l1": int(l1 or 0),
+                    }, indent=1)
+                    self._log(LogLevel.ERROR,
+                              f"[493.316] 连续拒绝 {_n} 次，已写 {_p}")
+                except Exception as _e_w:
+                    silent_exc(_e_w, where="PulseSnapshot._m316_note_reject[stalled]",
+                               level="warning")
+        except Exception as _e:
+            silent_exc(_e, where="PulseSnapshot._m316_note_reject", level="warning")
+
+    def _m316_on_save_success(self) -> None:
+        """★493.316 刀4：成功写盘清零，并删除 stalled 文件（如有）。"""
+        try:
+            self._m316_consecutive_reject = 0
+            self._m316_blocked = False
+            _p = self._m316_stalled_path()
+            if os.path.isfile(_p):
+                os.remove(_p)
+        except Exception as _e:
+            silent_exc(_e, where="PulseSnapshot._m316_on_save_success", level="warning")
+
     def save(self, force_full: bool = False) -> bool:
         """
         ★P0-4修复：智能保存——增量优先，定期全量。
@@ -424,9 +471,10 @@ class PulseSnapshot:
                     get_data_quality_guard as _gdq_snap,
                 )
                 _gs = _gdq_snap().get_check_stats()
+                _m316_status = "BLOCKED" if getattr(self, "_m316_blocked", False) else "OK"
                 self._logger.info(
                     f"[DataQualityGuard] 快照保存前健康度: 累计检查{_gs.get('checked', 0)}次, "
-                    f"异常{_gs.get('bad', 0)}个")
+                    f"异常{_gs.get('bad', 0)}个 写入状态={_m316_status}")
         except Exception as e:
             silent_exc(e, "nucleus/mnemosyne/PulseSnapshot.py:347", level="warning")
 
@@ -466,6 +514,7 @@ class PulseSnapshot:
             if _guard231c is None:
                 self._log(LogLevel.ERROR,
                           "[493.231C r3.1] L1缩水守卫不可用，拒绝保存")
+                self._m316_note_reject(guard=0, l1=0)
                 return False
             _l1_ids231c = {n.node_id for n in saved_nodes
                            if str(getattr(n, "evol_level", "") or "").strip().upper() == "L1"}
@@ -489,6 +538,7 @@ class PulseSnapshot:
                     self._log(LogLevel.ERROR,
                               f"[493.231C r3.1] L1快照拒绝缩水: 缺 {len(_miss231c)}/"
                               f"{len(_guard231c)}（{_why231c}）")
+                    self._m316_note_reject(_unacc231c, len(_guard231c), len(_l1_ids231c))
                     return False
                 if _unacc231c:
                     self._m231c_pending_auth = {"missing": _unacc231c,
@@ -500,6 +550,7 @@ class PulseSnapshot:
         except Exception as _e231c3:
             self._log(LogLevel.ERROR,
                       f"[493.231C r3.1] L1缩水守卫异常，拒绝保存: {type(_e231c3).__name__}")
+            self._m316_note_reject()
             return False
         # ★493.190B：把本次保存视图挂在池上，save_l1/sidecar/对账 复用（TTL 10s）
         try:
@@ -697,6 +748,7 @@ class PulseSnapshot:
             #   self._use_parquet 判定写入并据返回值决定清空增量日志），此处不再重复刷。
             # ★第159批 刀4 D-4：真实写盘成功 → 清除节流挂起标志。
             self._pending_flush = False
+            self._m316_on_save_success()
 
         return _success
 
