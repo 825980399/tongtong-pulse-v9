@@ -4050,7 +4050,14 @@ class PulseNodePool(SilentLogMixin):
 
         仅当冷存储启用时调用。驱逐后从 _cold 移除，node_id 记入 _cold_evicted，
         并在外置索引表（若注入）标记 evicted=True。
+
+        ★493.318 刀5：本函数**不是**生产主路径。生产驱逐走 `:3253-3261`
+        （warm 溢出 → L1 直接 `_write_cold_node_to_disk`，不进 `_cold` 也就不走本函数），
+        见 338 刀3 注释。本函数仅在 `len(_cold) > _max_cold_cache`（8000）时兜底；
+        当前 `_cold` 稳态约 4 条，实际不会被调到。493.317 前置烛微曾建议在本函数加
+        落盘钩子，经核查该处本就有"先写盘成功才移除"，钩子无意义，故不采纳。
         """
+        self._log(LogLevel.DEBUG, "[evict_cold] entered nid=%s" % node.node_id)
         if not self._cold_storage_enabled:
             self._m169_cold_trace("evict", getattr(node, "node_id", "?"),
                                   False, "冷存储未启用")
