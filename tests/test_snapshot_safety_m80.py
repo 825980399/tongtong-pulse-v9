@@ -86,20 +86,22 @@ def _count_levels(nodes):
 
 
 def test_A1_layered_fidelity(snapshot):
-    """A1：真实 save→load 分层保真（验证 T2 回填 evol_level，L2/L3 不塌缩 L1）。"""
+    """A1：JSON 停写后改验 Parquet 主存储，分层仍不塌缩（L1/L2/L3 保真）。"""
+    snapshot._use_parquet = True
     assert snapshot.save(force_full=True), "save 应成功"
-    assert os.path.exists(snapshot.snapshot_path)
-    snap2 = PulseSnapshot(snapshot.snapshot_path)
-    snap2.set_node_pool(_FakePool(_make_layered_nodes()))
-    loaded = snap2.load()
+    _pq_dir = snapshot.parquet_dir
+    assert os.path.isdir(_pq_dir), "Parquet 主存储目录应存在"
+    loaded = snapshot._m81_load_parquet_unified(_pq_dir)
     lv = _count_levels(loaded)
     assert lv == {"L1": 5, "L2": 3, "L3": 2}, f"分层塌缩（G0事故）: {lv}"
 
 
 def test_A2_save_success(snapshot):
-    """A2：保存成功且文件非空。"""
+    """A2：保存成功且 Parquet 主存储非空（行数=10）。"""
+    snapshot._use_parquet = True
     assert snapshot.save(force_full=True) is True
-    assert os.path.getsize(snapshot.snapshot_path) > 0
+    _h = snapshot._parquet_health(snapshot.parquet_dir)
+    assert _h["ok"] and int(_h["rows"]) == 10, _h
 
 
 def test_A3_three_pass_zero_drift(snapshot):
@@ -148,29 +150,35 @@ def test_A5_incremental_log_disabled(snapshot):
 
 
 def test_A7_crash_recovery_failed_copy_retained(snapshot, monkeypatch):
-    """A7：写失败（os.replace 抛异常）时主快照不被截断，且保留 .failed 临时副本。"""
+    """A7：JSON 停写后改验 Parquet 双版本——写失败时旧 parquet 不被截断。
+
+    493.317 实测（os.rename 抛异常触发切换失败）：save() 返回 False；
+    正式 parquet 目录原 3 文件/10 行保持不变；无 prev 副本（首版轮转失败时），
+    `.failed` 是 JSON 路径产物（JSON 已停写）故不产生。
+    """
     import os as _os
 
+    snapshot._use_parquet = True
     assert snapshot.save(force_full=True)
-    _good = open(snapshot.snapshot_path, "rb").read()
+    _pq = snapshot.parquet_dir
+    _h1 = snapshot._parquet_health(_pq)
+    assert _h1["ok"] and int(_h1["rows"]) == 10, _h1
+    _files1 = sorted(f for f in _os.listdir(_pq) if f.endswith(".parquet"))
 
-    _real_replace = _os.replace
+    # 改动一个节点值，确保第二次保存真的进入写盘路径（否则 checksum 相同直接跳过）
+    snapshot.node_pool._nodes[0].value = "changed-after-save1"
+
+    _real_rename = _os.rename
 
     def _boom(*a, **k):
         raise OSError("simulated crash")
 
-    monkeypatch.setattr(_os, "replace", _boom)
-    # 保存到独立目标，避免破坏已验证完好的主快照
-    tgt = os.path.join(os.path.dirname(snapshot.snapshot_path), "crash_target.json")
-    snap3 = PulseSnapshot(tgt)
-    snap3.set_node_pool(_FakePool(_make_layered_nodes()))
-    # T4：写失败（os.replace 抛 OSError）时 save() 优雅返回 False（不抛异常、不中断框架），
-    # 主快照不被截断，且保留带时间戳 .failed_ 临时副本供恢复。
-    _result = snap3.save(force_full=True)
-    assert _result is False or _result is None, f"崩溃写应优雅失败(返回 False)，实际: {_result!r}"
-    # 主快照仍完好（未被截断/覆盖）
-    assert open(snapshot.snapshot_path, "rb").read() == _good, "主快照被崩溃写破坏"
-    # 崩溃写保留 .failed 副本（T4②）：文件名形如 <tmp>.failed_<时间戳>，标记在中间
-    _failed = [f for f in os.listdir(os.path.dirname(tgt)) if ".failed_" in f]
-    assert _failed, "崩溃写应保留 .failed 临时副本供恢复"
-    monkeypatch.setattr(_os, "replace", _real_replace)
+    monkeypatch.setattr(_os, "rename", _boom)
+    _result = snapshot.save(force_full=True)
+    assert _result is False, f"崩溃写应如实返回 False，实际: {_result!r}"
+    # 旧 parquet 数据仍在、行数未变（未被截断/清空）
+    _h2 = snapshot._parquet_health(_pq)
+    assert _h2["ok"] and int(_h2["rows"]) == 10, f"崩溃写破坏了正式 parquet: {_h2}"
+    _files2 = sorted(f for f in _os.listdir(_pq) if f.endswith(".parquet"))
+    assert _files2 == _files1, f"正式 parquet 文件集合被改变: {_files1} -> {_files2}"
+    monkeypatch.setattr(_os, "rename", _real_rename)
