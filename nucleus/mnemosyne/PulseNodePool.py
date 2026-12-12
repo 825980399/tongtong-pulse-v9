@@ -120,11 +120,12 @@ class PulseNodePool(SilentLogMixin):
     """
 
     # ★373刀4（B2 · 冷化阈值调档 P2）：max_warm 50000 → 15000（任务书区间
-    #   9500—15000 的**保守端**）。依据：生产池实测 **19087** 节点，50000 是其 2.6 倍
-    #   ⇒ `_enforce_capacity` 的 `while len(self._warm) > self._max_warm` 永不成立
-    #   ⇒ 冷化链零事件（372 刀12 §2.3 已实证：`349回载` 日志 0 行、`reload_stats.json`
-    #   从未生成）。取 15000 ⇒ 溢出 4087 条（约 21%），既让链路可达，又不至于把温池
-    #   一次性抽干（9500 会溢出 50%，驱逐过猛）。
+    #   9500—15000 的**保守端**）。
+    #   ★更正（493.318）：此处原写「19,087 条 vs 15,000 溢出 4,087」。19,087 是 `mem`，
+    #   即 `get_all()` = hot+warm+cold 之和，**不是 `_warm`**。按 12-12 生产 20,696 行
+    #   实算：hot≈10,000（受 `_max_hot` 压制前 13,107）、warm≈8,955、cold≈4，warm 距
+    #   `_max_warm=15,000` 差约 6,045 条，冷化链因阈值不可达而不触发——此结论不变，
+    #   但分母与前提需以此为准。
     #   ★两处必须同改：`refresh_runtime_params()` 会拿 `config.RUNTIME_PARAMS
     #   ["nodepool_max_warm"]` 覆盖本默认值 —— 只改这里等于没改（热重载一跑就回 50000）。
     def __init__(self, max_hot: int = 10000, max_warm: int = 15000):
