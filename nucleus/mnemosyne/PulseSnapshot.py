@@ -4521,8 +4521,25 @@ class PulseSnapshot:
                                       f"[493.185A-2] 回滚失败，parquet 目录可能缺失: "
                                       f"{type(_be).__name__}: {_be}")
                     if not _rolled:
+                        # ★493.319 刀3：如实报告现状（分区/文件/行数实时统计），
+                        #   不再用"目录为空"这种与实际相反的措辞。
+                        _part319 = _files319 = _rows319 = 0
+                        try:
+                            if os.path.isdir(self.parquet_dir):
+                                _part319 = sum(
+                                    1 for _d in os.listdir(self.parquet_dir)
+                                    if os.path.isdir(os.path.join(self.parquet_dir, _d)))
+                                _h319 = self._parquet_health(self.parquet_dir)
+                                _files319 = int(_h319.get("files", 0) or 0)
+                                _rows319 = int(_h319.get("rows", 0) or 0)
+                        except Exception as _e319s:
+                            silent_exc(_e319s,
+                                       where="PulseSnapshot._save_parquet_locked[319stats]",
+                                       level="debug")
                         self._log(LogLevel.CRITICAL,
-                                  "[493.185A-2] 无 prev 可回滚（首次保存？），parquet 目录为空")
+                                  f"[493.185A-2] 无 prev 可回滚（首版尚无 prev 副本，"
+                                  f"不代表数据丢失），当前 parquet 目录: "
+                                  f"分区={_part319} 文件={_files319} 行={_rows319}")
                     raise
                 self._fsync_dir(_parent)
                 self._log(LogLevel.INFO,
