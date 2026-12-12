@@ -468,7 +468,7 @@ class PulseSnapshot:
                           "[493.231C r3.1] L1缩水守卫不可用，拒绝保存")
                 return False
             _l1_ids231c = {n.node_id for n in saved_nodes
-                           if str(getattr(n, "evol_level", "")) == "L1"}
+                           if str(getattr(n, "evol_level", "") or "").strip().upper() == "L1"}
             _miss231c = _guard231c - _l1_ids231c
             if _miss231c:
                 self._m316_diag_guard = len(_guard231c)
