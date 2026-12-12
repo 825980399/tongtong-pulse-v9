@@ -1284,7 +1284,42 @@ class PatchManager:
         self._backup_manager = CodeBackupManager(project_root)
 
     @staticmethod
-    def _patch_dedup_key(patch: dict[str, Any]) -> tuple[str, str, str]:
+    def _m493_dedup_file_norm(root: str, f: Any) -> str:
+        """★493.322 刀1：去重比较专用 file 归一（项目内相对 POSIX）。
+
+        **只用于比较，不用于读文件**。绝对 Windows / 绝对 POSIX / 相对正/反斜杠
+        四种输入落到同一输出；无法归类（空、非 str、项目外）**原样返回**，
+        绝不返回空串（空串会让所有条目同键，等于把闸关死）。
+        幂等：对已归一的值再调一次不变。禁止 basename 语义。
+        """
+        if not isinstance(f, str) or not f.strip():
+            return f
+        _raw = f.strip()
+        try:
+            _root = os.path.abspath(str(root or ""))
+        except Exception as _e322r:
+            silent_exc(_e322r, where="PatchManager._m493_dedup_file_norm[root]", level="debug")
+            return f
+        if not _root:
+            return f
+        try:
+            _p = os.path.normpath(_raw)
+            if os.path.isabs(_p):
+                _rel = os.path.relpath(_p, _root)
+                if _rel == os.pardir or _rel.startswith(os.pardir + os.sep):
+                    return f
+                _p = _rel
+        except Exception as _e322p:
+            silent_exc(_e322p, where="PatchManager._m493_dedup_file_norm[path]", level="debug")
+            return f
+        _out = _p.replace("\\", "/")
+        while _out.startswith("./"):
+            _out = _out[2:]
+        _out = _out.lstrip("/")
+        return _out or f
+
+    @staticmethod
+    def _patch_dedup_key(patch: dict[str, Any], root: str = "") -> tuple[str, str, str]:
         """★7-3修复（P2，2026-09-05）：补丁去重键 (file, method, repair_source)。
 
         设计取舍：
@@ -1304,7 +1339,7 @@ class PatchManager:
             两键取「或」，只增拦截、不减能力。
         """
         return (
-            str(patch.get("file", "") or ""),
+            str(PatchManager._m493_dedup_file_norm(root, patch.get("file", "")) or ""),
             str(patch.get("method", "") or ""),
             str(patch.get("repair_source", "") or ""),
         )
@@ -4441,7 +4476,7 @@ class PatchManager:
         #     · 不同来源同方法 → 视为不同候选，双双保留用于择优（符合原设计）
         #   原键**保留**而非替换：两者取「或」，只增拦截面、不减既有能力，
         #   符合「不删除原有逻辑，只增强」的改动规范。
-        _new_key = self._patch_dedup_key(patch)
+        _new_key = self._patch_dedup_key(patch, self._project_root)
         # 新键退化标记：method 缺失时三元组退化为 (file, "", source)，
         # 区分能力不足，此时才启用原键兜底（见下）。
         _new_key_degraded = not patch.get("method")
@@ -4457,11 +4492,12 @@ class PatchManager:
         for _existing in pending:
             # 相似度兜底：仅当键失配时才启用，避免误伤「同方法不同来源」的择优空间
             _sim_dup = False
-            if self._patch_dedup_key(_existing) != _new_key:
+            if self._patch_dedup_key(_existing, self._project_root) != _new_key:
                 _exist_code = _existing.get("modified_code", "") or ""
                 if (
                     _new_code and _exist_code
-                    and _existing.get("file") == patch.get("file")
+                    and (self._m493_dedup_file_norm(self._project_root, _existing.get("file"))
+                         == self._m493_dedup_file_norm(self._project_root, patch.get("file")))
                     and _existing.get("method") == patch.get("method")
                     and patch.get("method")  # 两条都有 method 才比（否则退化场景不适用）
                 ):
@@ -4479,7 +4515,7 @@ class PatchManager:
                     f"source={patch.get('repair_source','?')}")
                 return False
             _same_topic = (
-                self._patch_dedup_key(_existing) == _new_key
+                self._patch_dedup_key(_existing, self._project_root) == _new_key
                 or (
                     # 原键**仅在 new_key 退化时**兜底。
                     #   不能无条件叠加：原键是 (file, original_code)，不含来源维度，
@@ -4497,7 +4533,8 @@ class PatchManager:
                     #   中被静默丢弃。这与 E6 多候选择优的设计意图直接冲突。
                     #   待审队列的取舍原则是：宁可多留一条候选，不可误删一条修复。
                     (_new_key_degraded and not _existing.get("method"))
-                    and _existing.get("file") == patch.get("file")
+                    and (self._m493_dedup_file_norm(self._project_root, _existing.get("file"))
+                         == self._m493_dedup_file_norm(self._project_root, patch.get("file")))
                     and _existing.get("original_code") == patch.get("original_code")
                 )
             )
@@ -4526,11 +4563,12 @@ class PatchManager:
             # ★7-3：历史查重同样叠加新键（与上方 pending 查重保持同一判定口径，
             #   否则会出现「pending 里判为重复、历史里判为不重复」的口径错位）
             _hist_same = (
-                self._patch_dedup_key(_hist) == _new_key
+                self._patch_dedup_key(_hist, self._project_root) == _new_key
                 or (
                     # 与上方 pending 查重同口径：仅当两条都缺 method 时才回落原键
                     (_new_key_degraded and not _hist.get("method"))
-                    and _hist.get("file") == patch.get("file")
+                    and (self._m493_dedup_file_norm(self._project_root, _hist.get("file"))
+                         == self._m493_dedup_file_norm(self._project_root, patch.get("file")))
                     and _hist.get("original_code") == patch.get("original_code")
                 )
             )
