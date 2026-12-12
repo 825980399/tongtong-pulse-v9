@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 from nucleus._silent_except import silent_exc
+from nucleus.pathkey import norm_file
 
 """
 PatchManager.py —— 补丁管理器
@@ -1285,41 +1286,11 @@ class PatchManager:
 
     @staticmethod
     def _m493_dedup_file_norm(root: str, f: Any) -> str:
-        """★493.322 刀1：去重比较专用 file 归一（项目内相对 POSIX）。
-
-        **只用于比较，不用于读文件**。绝对 Windows / 绝对 POSIX / 相对正/反斜杠
-        四种输入落到同一输出；无法归类（空、非 str、项目外）**原样返回**，
-        绝不返回空串（空串会让所有条目同键，等于把闸关死）。
-        幂等：对已归一的值再调一次不变。禁止 basename 语义。
-        """
-        if not isinstance(f, str) or not f.strip():
-            return f
-        _raw = f.strip()
-        try:
-            _root = os.path.abspath(str(root or ""))
-        except Exception as _e322r:
-            silent_exc(_e322r, where="PatchManager._m493_dedup_file_norm[root]", level="debug")
-            return f
-        if not _root:
-            return f
-        try:
-            _p = os.path.normpath(_raw)
-            if os.path.isabs(_p):
-                _rel = os.path.relpath(_p, _root)
-                if _rel == os.pardir or _rel.startswith(os.pardir + os.sep):
-                    return f
-                _p = _rel
-        except Exception as _e322p:
-            silent_exc(_e322p, where="PatchManager._m493_dedup_file_norm[path]", level="debug")
-            return f
-        _out = _p.replace("\\", "/")
-        while _out.startswith("./"):
-            _out = _out[2:]
-        _out = _out.lstrip("/")
-        return _out or f
+        """★493.324 刀2：转调唯一入口 `nucleus.pathkey.norm_file`。"""
+        return norm_file(f, root)
 
     @staticmethod
-    def _patch_dedup_key(patch: dict[str, Any], root: str = "") -> tuple[str, str, str]:
+    def _patch_dedup_key(patch: dict[str, Any]) -> tuple[str, str, str]:
         """★7-3修复（P2，2026-09-05）：补丁去重键 (file, method, repair_source)。
 
         设计取舍：
@@ -1339,7 +1310,7 @@ class PatchManager:
             两键取「或」，只增拦截、不减能力。
         """
         return (
-            str(PatchManager._m493_dedup_file_norm(root, patch.get("file", "")) or ""),
+            str(PatchManager._m493_dedup_file_norm("", patch.get("file", "")) or ""),
             str(patch.get("method", "") or ""),
             str(patch.get("repair_source", "") or ""),
         )
@@ -4476,7 +4447,7 @@ class PatchManager:
         #     · 不同来源同方法 → 视为不同候选，双双保留用于择优（符合原设计）
         #   原键**保留**而非替换：两者取「或」，只增拦截面、不减既有能力，
         #   符合「不删除原有逻辑，只增强」的改动规范。
-        _new_key = self._patch_dedup_key(patch, self._project_root)
+        _new_key = self._patch_dedup_key(patch)
         # 新键退化标记：method 缺失时三元组退化为 (file, "", source)，
         # 区分能力不足，此时才启用原键兜底（见下）。
         _new_key_degraded = not patch.get("method")
@@ -4492,7 +4463,7 @@ class PatchManager:
         for _existing in pending:
             # 相似度兜底：仅当键失配时才启用，避免误伤「同方法不同来源」的择优空间
             _sim_dup = False
-            if self._patch_dedup_key(_existing, self._project_root) != _new_key:
+            if self._patch_dedup_key(_existing) != _new_key:
                 _exist_code = _existing.get("modified_code", "") or ""
                 if (
                     _new_code and _exist_code
@@ -4515,7 +4486,7 @@ class PatchManager:
                     f"source={patch.get('repair_source','?')}")
                 return False
             _same_topic = (
-                self._patch_dedup_key(_existing, self._project_root) == _new_key
+                self._patch_dedup_key(_existing) == _new_key
                 or (
                     # 原键**仅在 new_key 退化时**兜底。
                     #   不能无条件叠加：原键是 (file, original_code)，不含来源维度，
@@ -4563,7 +4534,7 @@ class PatchManager:
             # ★7-3：历史查重同样叠加新键（与上方 pending 查重保持同一判定口径，
             #   否则会出现「pending 里判为重复、历史里判为不重复」的口径错位）
             _hist_same = (
-                self._patch_dedup_key(_hist, self._project_root) == _new_key
+                self._patch_dedup_key(_hist) == _new_key
                 or (
                     # 与上方 pending 查重同口径：仅当两条都缺 method 时才回落原键
                     (_new_key_degraded and not _hist.get("method"))
@@ -7685,50 +7656,8 @@ class PatchManager:
     #   两者都不动任何业务判据，异常时原样返回（保守降级，绝不改坏数据）。
 
     def _normalize_patch_file(self, file_path: str) -> str:
-        """绝对路径（Windows 或 POSIX）→ 相对项目根的 POSIX 路径；非绝对路径原样返回。
-
-        跨平台难点：Windows 绝对路径（「<项目根>\\organs\\...」）
-        无法直接 relpath 到本地项目根（Linux 上是 `/workspace/tongtong-pulse-v9`）——
-        简单去掉盘符会得到 `workspace/tongtong-pulse-v9/...`（错误，多保留了上层目录）。
-        因此用**项目根目录名做锚点**：在路径片段中找最后一个与项目根目录同名的片段，
-        取其之后的部分作为相对路径。
-        """
-        if not file_path or not isinstance(file_path, str):
-            return file_path
-        try:
-            import re as _re_n
-            _is_win_abs = bool(_re_n.match(r"^[A-Za-z]:[/\\]", file_path))
-            _is_posix_abs = os.path.isabs(file_path.replace("\\", "/"))
-            if not (_is_win_abs or _is_posix_abs):
-                return file_path  # 本来就是相对路径，原样返回
-
-            _root = os.path.realpath(self._project_root)
-            _p = file_path.replace("\\", "/")
-
-            # ① 本机同源 POSIX 绝对路径：直接 relpath（最准确）
-            if not _is_win_abs:
-                _abs = os.path.realpath(_p)
-                if os.path.commonpath([_abs, _root]) == _root:
-                    return os.path.relpath(_abs, _root).replace("\\", "/")
-
-            # ② Windows 或其它机器路径：用项目根目录名锚定
-            _base = os.path.basename(_root)
-            if _base:
-                _parts = [x for x in _p.split("/") if x not in ("", ".")]
-                _base_l = _base.lower()
-                _idx = -1
-                for _i in range(len(_parts) - 1, -1, -1):
-                    if _parts[_i].lower() == _base_l:
-                        _idx = _i
-                        break
-                if _idx >= 0 and _idx + 1 < len(_parts):
-                    _rel = "/".join(_parts[_idx + 1:])
-                    if _rel and not _rel.startswith(".."):
-                        return _rel
-            return file_path  # 锚定失败，不敢动，原样返回
-        except Exception as _m428_e:
-            silent_exc(_m428_e, where="nucleus/reasoning/PatchManager.py::_normalize_patch_file L6111", level="debug")
-            return file_path  # 任何异常都不改坏数据
+        """★493.324 刀2：转调唯一入口 `nucleus.pathkey.norm_file`（落盘用口径不变）。"""
+        return norm_file(file_path, self._project_root)
 
     def _resolve_patch_file(self, file_path: str) -> str:
         """相对路径 → 项目根下的绝对路径；已是绝对路径则原样返回。"""

@@ -32,6 +32,7 @@
 不替代 284 刀5 的结构判据、不改八闸、不改 447 日限额、不放宽任何闸门。
 """
 from __future__ import annotations
+from nucleus.pathkey import norm_file
 
 import hashlib
 import json
@@ -78,7 +79,8 @@ def ledger_path(root: str | None = None) -> str:
 
 
 def _norm_file(file: Any) -> str:
-    return str(file or "").replace("\\", "/").lstrip("./")
+    """★493.324 刀2：转调唯一入口 `nucleus.pathkey.norm_file`（绝对路径现在也剥根）。"""
+    return norm_file(file)
 
 
 def target_key(file: Any, method: Any) -> str:

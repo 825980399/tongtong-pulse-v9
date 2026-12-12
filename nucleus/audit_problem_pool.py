@@ -51,6 +51,7 @@
 """
 
 import functools
+from nucleus.pathkey import norm_file
 import hashlib
 import json
 import os
@@ -484,31 +485,8 @@ _PROJ_DIRNAME = "tongtong-pulse-v9"
 
 
 def norm_file_field(file: Any) -> str:
-    """把 `file` 归一到「相对项目根的 posix 路径」。
-
-    三种输入统一成一种输出：
-      `D:\\xinrenlei\\tongtong-pulse-v9\\organs\\body\\PulseLiver.py` → `organs/body/PulseLiver.py`
-      `./organs/body/PulseLiver.py`                                  → `organs/body/PulseLiver.py`
-      `organs/body/PulseLiver.py`                                    → 原样
-    不属于本项目的绝对路径（别的盘/别的目录）**原样保留**（不硬切，切开就没意义了）。
-    """
-    if not isinstance(file, str) or not file:
-        return str(file or "")
-    _f = file.replace("\\", "/").strip()
-    # ★349刀10②：项目名做**大小写不敏感**匹配（Windows 路径大小写不敏感，
-    #   `D:\\XinRenLei\\TongTong-Pulse-V9\\...` 与 `D:\\xinrenlei\\tongtong-pulse-v9\\...`
-    #   是同一个文件；逐字比较会让同一文件派生两个 dedup_key —— 正是本刀要消灭的缺陷）。
-    #   切完**保留尾部原始大小写**，不改被审计文件名的写法。
-    _low = _f.lower()
-    _mark = "/%s/" % _PROJ_DIRNAME.lower()
-    _i = _low.find(_mark)
-    if _i >= 0:
-        _f = _f[_i + len(_mark):]
-    elif _low.startswith(_PROJ_DIRNAME.lower() + "/"):
-        _f = _f[len(_PROJ_DIRNAME) + 1:]
-    while _f.startswith("./"):
-        _f = _f[2:]
-    return _f.lstrip("/")
+    """★493.324 刀2：转调唯一入口 `nucleus.pathkey.norm_file`（保留原名/签名）。"""
+    return norm_file(file)
 
 
 def _m349_norm_enabled() -> bool:

@@ -35,6 +35,7 @@
 两层各管一段，**不合并**：合并会再造一个"生成侧填了、派单侧不认"的分叉。
 """
 from __future__ import annotations
+from nucleus.pathkey import norm_file
 
 import ast
 import hashlib
@@ -145,23 +146,8 @@ _M356_PROJ_DIRNAME = os.path.basename(
 
 
 def _m356_norm_key_file(file: Any) -> str:
-    """★356刀2：键口径归一——**与池正本 `norm_file_field` 逐字同构**。
-
-    池侧改成用 `norm_file_field` 算键后，若这里仍只做 `\\`→`/`，
-    两侧会在**绝对路径入参**上再次分叉（池剥项目根、生成器不剥）⇒ 键又双错位。
-    同构性由 `dedup_key_matches_pool()` 对拍保证（不靠"同一份代码"的口头承诺）。
-    """
-    _f = str(file or "").replace("\\", "/").strip()
-    _low = _f.lower()
-    _mark = "/%s/" % _M356_PROJ_DIRNAME.lower()
-    _i = _low.find(_mark)
-    if _i >= 0:
-        _f = _f[_i + len(_mark):]
-    elif _low.startswith(_M356_PROJ_DIRNAME.lower() + "/"):
-        _f = _f[len(_M356_PROJ_DIRNAME) + 1:]
-    while _f.startswith("./"):
-        _f = _f[2:]
-    return _f.lstrip("/")
+    """★493.324 刀2：转调唯一入口 `nucleus.pathkey.norm_file`。"""
+    return norm_file(file)
 
 
 def make_dedup_key(file: str, method: str, issue_type: str) -> str:
