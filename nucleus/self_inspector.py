@@ -5517,7 +5517,16 @@ class SelfInspector(SilentLogMixin):
             #   包进函数壳统一缩进，保留内部嵌套。
             _wrapped = "def __probe():\n" + textwrap.indent(_src.strip("\n"), "    ")
             _parsed = None
-            _m316_line_map = {i + 2: i + 1 for i in range(len(_src.splitlines()))}
+            # ★493.318 刀1：_src.strip("\n") 吃掉了开头空行，映射必须补回 _lead
+            _src_lines_all = _src.splitlines()
+            _lead = 0
+            for _l0 in _src_lines_all:
+                if not _l0.strip():
+                    _lead += 1
+                else:
+                    break
+            _m316_line_map = {n: n - 1 + _lead
+                              for n in range(2, len(_src_lines_all) + 2)}
             try:
                 _parsed = ast.parse(_wrapped, filename=file_path or "<method>").body[0]
             except (SyntaxError, ValueError):
@@ -5530,16 +5539,8 @@ class SelfInspector(SilentLogMixin):
                 if _cands:
                     _w2 = "def __probe():\n" + "\n".join(
                         "    " + _l.strip() for _l in _cands)
-                    # 片段首行是空行时，它不属于方法体；若候选之前没有块开头，
-                    # 该空行也不参与行号（有块开头则按绝对偏移，避免嵌套片段错位）。
-                    _lead_blank = bool(_src_lines) and not _src_lines[0].strip()
-                    _has_block = any(
-                        _l.strip().startswith(("if ", "for ", "while ", "try:", "with ",
-                                               "class ", "def "))
-                        for _l in _src_lines[:_cand_idx[0] - 1])
-                    _m316_line_map = {
-                        j + 2: (_cand_idx[j] - (1 if _lead_blank and not _has_block else 0))
-                        for j in range(len(_cands))}
+                    # ★493.318 刀1：_cand_idx 就是 dedent 后 _src 的真实行号，恒等映射
+                    _m316_line_map = {j + 2: _cand_idx[j] for j in range(len(_cands))}
                     try:
                         _parsed = ast.parse(_w2, filename=file_path or "<method>").body[0]
                     except (SyntaxError, ValueError) as _e2:
