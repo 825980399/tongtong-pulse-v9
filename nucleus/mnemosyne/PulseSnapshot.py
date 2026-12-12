@@ -471,6 +471,8 @@ class PulseSnapshot:
                            if str(getattr(n, "evol_level", "")) == "L1"}
             _miss231c = _guard231c - _l1_ids231c
             if _miss231c:
+                self._m316_diag_guard = len(_guard231c)
+                self._m316_diag_l1 = len(_l1_ids231c)
                 _prom231c, _comp231c, _trace231c, _unacc231c = self._m231c_classify_missing(_miss231c)
                 if _prom231c or _comp231c or _trace231c:
                     self._log(LogLevel.INFO,
@@ -2327,6 +2329,27 @@ class PulseSnapshot:
                 _trace.add(str(_mid))
             else:
                 _unacc.add(str(_mid))
+        if _unacc:
+            # ★493.316 刀2：让无法解释的缺失自报身份（只加日志，不改 fail-closed 行为）
+            try:
+                _diag = []
+                for _mid in list(_unacc)[:10]:
+                    _n = _by.get(str(_mid))
+                    _diag.append({
+                        "id": str(_mid)[:24],
+                        "in_pool": _n is not None,
+                        "lv": repr(getattr(_n, "evol_level", None)) if _n else None,
+                        "blanked": bool(getattr(_n, "_m70_blanked", False)) if _n else None,
+                        "in_tomb": str(_mid) in _tomb,
+                        "in_cold": str(_mid) in _cold_ids,
+                    })
+                self._log(LogLevel.WARNING,
+                          f"[493.316 诊断] L1无法解释缺失 unacc={len(_unacc)} "
+                          f"guard={getattr(self, '_m316_diag_guard', len(missing_ids or []))} "
+                          f"l1={getattr(self, '_m316_diag_l1', 0)} 样本={_diag}")
+            except Exception as _e316d:
+                silent_exc(_e316d, where="PulseSnapshot._m231c_classify_missing[316diag]",
+                           level="warning")
         return _prom, _comp, _trace, _unacc
 
     def _m231c_authorized_shrink(self, missing_ids, l1_ids):
@@ -2489,6 +2512,8 @@ class PulseSnapshot:
         if not l1_nodes:
             # 空池：全部缺失若都是“压缩晋升”→ 允许（r4e）；否则拒绝
             if _guard231c:
+                self._m316_diag_guard = len(_guard231c)
+                self._m316_diag_l1 = 0
                 _p0, _c0, _t0, _u0 = self._m231c_classify_missing(_guard231c)
                 if _u0:
                     self._log(LogLevel.ERROR,
@@ -2503,6 +2528,8 @@ class PulseSnapshot:
         _l1_ids_now = {n.node_id for n in l1_nodes}
         _miss231c = _guard231c - _l1_ids_now
         if _miss231c:
+            self._m316_diag_guard = len(_guard231c)
+            self._m316_diag_l1 = len(_l1_ids_now)
             _prom231c, _comp231c, _trace231c, _unacc231c = self._m231c_classify_missing(_miss231c)
             if _prom231c or _comp231c or _trace231c:
                 self._log(LogLevel.INFO,
