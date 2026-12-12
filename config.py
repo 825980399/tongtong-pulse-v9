@@ -1662,6 +1662,14 @@ ENABLE_M418_LOCK_WAIT_WINDOW = True
 #   False = 逐字回到改前的 `prefix.split("/")[-1]`。
 ENABLE_M418_FUSION_SAFE_PATHNAME = True
 
+# ★493.325 语义澄清（星轨核百炼官方规则）：
+#   百炼"新人免费额度"= 每模型约 100 万 token，**有效期 90 天**，自开通百炼/模型发布/
+#   申请通过较晚者起算；**到期或耗尽后不补发、不延期、不重置**（有效期内用不用都计时）。
+#   ⇒ 本仓 `quota_type="monthly_free"` 这个标签名是历史遗留、**与事实不符**：
+#     它既不"月"刷、也不会"free"回来。
+#   ⇒ 严禁任何代码据此写"下月自动恢复/月初重置"逻辑；渠道死了只能换 model。
+#   ⇒ 现仅被 channel_state_store.py:419-426 当作「取百炼渠道」的筛选标记，无运行时副作用。
+#   来源：https://help.aliyun.com/zh/model-studio/new-free-quota
 REMOTE_API_CHANNELS = {
     # 总开关：False 时肺部走 REMOTE_API_CONFIG 单端点旧路径（与改造前一致）
     "enabled": True,
@@ -1751,9 +1759,9 @@ REMOTE_API_CHANNELS = {
             #   （铁律：改名/改优先级会炸 test_m352/test_m426/test_m96 的精确顺序契约），
             #   故只换 model。CHANNEL_REQUEST_FIELD_POLICY["bailian-qwen38-flash"] 仍按
             #   渠道名生效（qwen3.7-flash 同为 Qwen3 闪速档，reasoning_effort_when_off
-            #   约束一致）；额度恢复后只需把 model 改回 qwen3.8-flash 即可。
+            #   约束一致）；★493.325：该模型已死，不回改（原恢复假设作废）。
             "name": "bailian-qwen38-flash",
-            "model": "qwen3.7-flash-2026-07-15",
+            "model": "qwen-flash",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1776,9 +1784,9 @@ REMOTE_API_CHANNELS = {
             #   （剩 1M/共 1M，免费档）。渠道名/priority 全部保留（铁律：改名/改优先级会炸
             #   test_m352/test_m426/test_m96 精确顺序契约）；只换 model + 恢复启用。
             # ★493.71 刀3（2026-11-19 小林裁决）：qwen3.7-max-2026-06-08 也耗尽 → 换
-            #   百炼满额 qwen3.7-max-preview（1M/1M）。额度恢复后改回：
+            #   百炼满额 qwen3.7-max-preview（1M/1M）。★493.325：该模型已死，不回改（原恢复假设作废）。
             #   "model": "qwen3.7-max-2026-06-08",
-            "model": "qwen3.7-max-2026-05-20",
+            "model": "decision-model",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1816,8 +1824,8 @@ REMOTE_API_CHANNELS = {
             # ★493.33 刀5（2026-11-14）：原 glm-5.2 免费额度 0/1M 已失效（403）。
             #   换为百炼满额 glm-5.1（剩 1M/共 1M，免费档）。渠道名/priority 保留。
             # ★493.71 刀4（2026-11-19 小林裁决）：glm-5.1 也耗尽 → 换百炼满额 glm-5（1M/1M）。
-            #   额度恢复后改回："model": "glm-5.1",
-            "model": "deepseek-v4-flash-0731",
+            #   ★493.325：该模型已死，不回改（原恢复假设作废）。
+            "model": "glm-5.4",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1852,8 +1860,8 @@ REMOTE_API_CHANNELS = {
             # ★493.33 刀5（2026-11-14）：原 deepseek-v4-pro-0813 免费额度 0/1M 已失效（403）。
             #   换为百炼满额 qwen-max（剩 880K/1M，免费档）。渠道名/priority 保留。
     # ★493.285ch 纠偏：本渠道实际 model 是 qwen3.5-flash-2026-02-23；qwen4-max 于 2026-12-10 复核「无免费额度且未开用完即停」，不可新增（200=按量计费）。
-            #   额度恢复后改回："model": "qwen-max",
-            "model": "qwen3.5-flash-2026-02-23",
+            #   ★493.325：该模型已死，不回改（原恢复假设作废）。
+            "model": "kimi-k2.7-code",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1883,9 +1891,9 @@ REMOTE_API_CHANNELS = {
             #   api_url/api_key 与既有百炼渠道一致；仅 model 不同。priority 沿用任务书给定值。
             "name": "bailian-qwen36-flash",
             # ★493.71 刀1（2026-11-19 小林裁决）：原 qwen3.6-flash 免费额度已耗尽（0/1M，403）
-            #   → 换百炼满额 qwen3.6-plus（1M/1M）。额度恢复后改回：
+            #   → 换百炼满额 qwen3.6-plus（1M/1M）。★493.325：该模型已死，不回改（原恢复假设作废）。
             #   "model": "qwen3.6-flash",
-            "model": "qwen3.6-plus-2026-04-02",
+            "model": "qwen3.6-flash-2026-04-16",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1901,9 +1909,9 @@ REMOTE_API_CHANNELS = {
             # ★493.33 刀5（2026-11-14）：原 qwen3.5-flash 免费额度 0/1M 已失效（403）。
             #   换为百炼满额 qwen3.5-plus-2026-02-15（剩 1M/共 1M，免费档）。渠道名/priority 保留。
             # ★493.71 刀2（2026-11-19 小林裁决）：qwen3.5-plus-2026-02-15 也耗尽 → 换
-            #   百炼满额 qwen3.5-122b-a10b（1M/1M）。额度恢复后改回：
+            #   百炼满额 qwen3.5-122b-a10b（1M/1M）。★493.325：该模型已死，不回改（原恢复假设作废）。
             #   "model": "qwen3.5-plus-2026-02-15",
-            "model": "qwen3.5-397b-a17b",
+            "model": "qwen4-35b-a3b",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
