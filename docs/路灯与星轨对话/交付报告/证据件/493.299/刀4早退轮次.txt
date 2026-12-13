@@ -1,0 +1,10 @@
+493.299 刀4：清边循环早退收紧（不再空跑 _required 轮）
+
+实现：清过东西后，第一轮 0 即 break；一次都没清到时给两轮确认。
+（`_m297_purge_doomed_batch` 签名未动）
+
+实测（1,200 源全指同一死靶）：
+  cleared=2400（每条源 linked+sem 各 1）、rounds=3、loop_rounds=4  → 299-13 过（≤3 / ≤4）
+清完再跑：
+  cleared=0、rounds=0、loop_rounds=2                        → 299-14 过（≤2）
+dry_run：仍只扫一次、不 mark、不循环                       → 299-15 过

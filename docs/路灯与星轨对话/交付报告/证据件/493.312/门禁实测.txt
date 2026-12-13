@@ -1,0 +1,30 @@
+493.312 门禁实测（真实暂存文件，测后已 git reset/删除）
+
+== 1) 任务书路径写"全库 0 import"，无标记 ==
+$ python tools/ci/zero_claim_gate.py
+[zero-claim-gate] FAIL
+  文件: docs/路灯与星轨对话/任务书/_tmp_312_probe.md:3
+  句式: "全库 0 import"
+  原因: 同段落内无 zero-claim 证据标记（或字段不合格）
+  修法: 跑 python tools\xingrui\zero_claim.py --ast-import X --dirs A,B --positive Y
+        然后把输出摘要写成 <!-- zero-claim: cmd=... dirs=A,B hit=0 positive=3 -->
+[zero-claim-gate] 共 1 处零结论缺证据
+exit=1
+
+== 2) 同样句子放 docs/分析报告/（不在拦截面） ==
+$ python tools/ci/zero_claim_gate.py
+[zero-claim-gate] OK：暂存目标文档 0 个，未发现缺证据的零结论
+exit=0
+
+== 3) 真实 git commit 探针（任务书里写"零调用"，无标记） ==
+[zero-claim-gate] 共 1 处零结论缺证据
+[pre-commit] zero-claim 门禁未通过（零结论缺机器可校验证据；逃生阀 ZERO_CLAIM_GATE=0 需留痕）
+[pre-commit] GATE_PATH_SPLIT：仅文档路径，跳过代码/collect 门禁（登记册与隔离守卫仍执行）
+[pre-commit] 门禁未通过，提交被阻断。修复后重新提交。
+HEAD 未前进（仍是 0b38fdf8）⇒ 提交真的被拦住，且门禁在 GATE_PATH_SPLIT 之外先跑。
+
+== 4) 模板/实装一致性 ==
+[check] pre-commit  SAME   278 行 / 15904 B
+[check] commit-msg  SAME   27 行 / 1124 B
+[check] 结论: PASS —— 2/2 个 hook 模板 ≡ 实装。
+实装 hook 第 37 行：GATE_ZC="$ROOT/tools/ci/zero_claim_gate.py"

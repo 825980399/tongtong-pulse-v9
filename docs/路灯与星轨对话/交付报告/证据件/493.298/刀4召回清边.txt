@@ -1,0 +1,11 @@
+493.298 刀4：冷盘源召回后补清（不动盘）
+
+实现位置：PulseNodePool.get() 锁外召回回填之后
+  try: _m70_materialize_lazy_node(node)
+       if not node._m70_blanked: _m293_purge_inbound_edges([node])
+  except: 只记 ERROR，不清
+
+4-1 召回成功且 linked/sem 含 doomed → 剔除、edges_dirty=True       ✅（单测）
+4-2 召回失败（_m70_blanked 仍 True）→ 边不变、无异常               ✅
+4-3 无脏边 → purge 返回 (0,0)，行为零变化                          ✅
+4-4 只对 1 个节点做内存列表过滤，无新读盘；冷召回本身的 IO 由既有计数/日志承担（未新增 IO）✅

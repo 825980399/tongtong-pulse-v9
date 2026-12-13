@@ -1,0 +1,866 @@
+﻿file,line,function,level,snippet,advice,ast_main,standalone,deletable
+config.py,5163,_apply_env_overrides,P0,"print(f""[Config] 安全拦截: 环境变量 '{env_key}' 试图覆盖黑名单配置 '{var_name}'，已忽略"")",改 self._log/logger,0,1,0
+config.py,5195,__load_user_config,P0,"print(f""[Config] 安全拦截: '{var_name}' 在黑名单中，不允许通过热重载修改"")",改 self._log/logger,0,1,0
+config.py,5216,__load_user_config,P0,"print(f""[Config] A-9清理: 忽略 override 中已废弃参数 {sorted(_dropped)}（后续热重载不再重复提示）"")",改 self._log/logger,0,1,0
+config.py,5321,_watch_config_loop,P0,"print(""[Config] 检测到配置文件变更，热重载中..."")",改 self._log/logger,0,1,0
+config.py,5327,_watch_config_loop,P0,"print(f""[Config] 热重载完成（已通知{len(_hot_reload_callbacks)}个器官刷新参数）"")",改 self._log/logger,0,1,0
+config.py,5351,_m49366_safe_print,P0,"print(*args, **kwargs)",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,232,_on_global_event,P0,"print(f""\n👁️ 曈曈看到你回来了，{user_name}！"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,310,_on_global_event,P0,"print(f""\n👁️ 曈曈看到你离开了，{user_name}。"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,354,_on_global_event,P0,print(),改 self._log/logger,0,1,0
+functions/chat/chat_service.py,383,_on_global_event,P0,"print(f""{_head} 曈曈: {content}\n"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,403,_on_global_event,P0,"print(""💬 你: "", end="""", flush=True)",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,456,_chat_loop,P0,"print(""👋 曈曈: 再见，小林。"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,549,_m365_mem_probe,P0,"print(f""\n✅ 同进程内存归属采样已启动 pid={_r.get('pid')}""",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,553,_m365_mem_probe,P0,"print(f""\n⚠️ 未启动：{_r.get('why')}""",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,557,_m365_mem_probe,P0,"print(f""\n{'✅ 已置停止（下一拍退出）' if _r.get('ok') else '⚠️ 当前没有在跑的采样'}""",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,561,_m365_mem_probe,P0,"print(f""\n📈 内存归属采样：running={_st.get('running')} """,改 self._log/logger,0,1,0
+functions/chat/chat_service.py,565,_m365_mem_probe,P0,"print(f""   最近一拍：rss={_l.get('rss_mb')}MB """,改 self._log/logger,0,1,0
+functions/chat/chat_service.py,569,_m365_mem_probe,P0,"print(f""   ⚠️ 线程异常：{_st['error']}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,570,_m365_mem_probe,P0,"print(f""   产物：{_st.get('out') or '-'}（note={_st.get('note') or '-'}）\n"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,603,_show_pending_patches,P0,"print(""\n📋 待审批补丁: 无\n"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,608,_show_pending_patches,P0,"print(f""\n📋 待审批补丁: 共{len(_pending)}个 """,改 self._log/logger,0,1,0
+functions/chat/chat_service.py,615,_show_pending_patches,P0,"print(f""  [{_i}] {_icon}{_label} | {_file} | {_reason}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,616,_show_pending_patches,P0,"print(""\n输入 `approve <索引>` 批准单个，或 `approve all` 批准全部。"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,618,_show_pending_patches,P0,"print(""判死类（O3）条目请用 `approve_o3 <索引>`：需四项审核齐""",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,620,_show_pending_patches,P0,"print(""建议优先批准 ✅已验证 的补丁（已通过副本验证）。\n"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,675,_approve_o3_patch,P0,"print(""\n❌ 用法：`approve_o3 <索引> [signer]`，索引见 `patches`\n"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,680,_approve_o3_patch,P0,"print(f""\n❌ signer 必须以 human: 开头（当前={_signer}）\n"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,685,_approve_o3_patch,P0,"print(f""\n❌ 索引越界，共 """,改 self._log/logger,0,1,0
+functions/chat/chat_service.py,692,_approve_o3_patch,P0,"print(f""\n❌ O3 审核四项不齐 ⇒ 不放行：{_why}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,693,_approve_o3_patch,P0,"print(f""   缺失项：{_miss}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,694,_approve_o3_patch,P0,"print(""   四项 = evidence_tier / probe_out_of_graph / """,改 self._log/logger,0,1,0
+functions/chat/chat_service.py,699,_approve_o3_patch,P0,"print(f""\n✅ 已批准 O3 条目 [{_idx}]""",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,702,_approve_o3_patch,P0,"print(f""\n❌ 批准失败：{_res.get('reason', '未知')}""",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,724,_approve_patch,P0,"print(f""\n✅ 已批准 {_res.get('approved', 0)} 个补丁（将在下次退出时应用并重启验证）\n"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,726,_approve_patch,P0,"print(f""\n❌ 批准失败: {_res.get('reason', '未知')}\n"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,731,_approve_patch,P0,"print(f""\n✅ 已批准补丁 [{_idx}] {_res.get('file', '')}（将在下次退出时应用）\n"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,733,_approve_patch,P0,"print(f""\n❌ 批准失败: {_res.get('reason', '未知')}\n"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,745,_show_param_status,P0,"print(""\n⚙️ 参数补丁状态:"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,746,_show_param_status,P0,"print(f""   总补丁数: {stats.get('total_patches', 0)}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,747,_show_param_status,P0,"print(f""   已应用: {stats.get('applied', 0)}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,748,_show_param_status,P0,"print(f""   已回滚: {stats.get('rolled_back', 0)}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,749,_show_param_status,P0,"print(f""   失败: {stats.get('failed', 0)}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,750,_show_param_status,P0,"print(f""   效果验证: {stats.get('effect_verified', 0)}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,751,_show_param_status,P0,"print(f""   正向效果: {stats.get('effect_positive', 0)}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,752,_show_param_status,P0,"print(f""   涉及参数: {stats.get('unique_params', 0)}个"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,753,_show_param_status,P0,"print(f""   配置变更: {stats.get('total_config_changes', 0)}次"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,757,_show_param_status,P0,"print(""\n   最有效参数 Top5:"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,759,_show_param_status,P0,"print(f""     - {param}: {effect:.2f}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,760,_show_param_status,P0,print(),改 self._log/logger,0,1,0
+functions/chat/chat_service.py,776,_handle_preset,P0,"print(""\n🎯 预设方案列表:"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,778,_handle_preset,P0,"print(f""   - {p['name']}: {p['description']} ({len(p.get('params', {}))}个参数)"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,779,_handle_preset,P0,"print(""\n使用 `preset <名称>` 应用预设方案"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,780,_handle_preset,P0,print(),改 self._log/logger,0,1,0
+functions/chat/chat_service.py,790,_handle_preset,P0,"print(f""\n❌ 未找到预设方案: {arg}\n"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,794,_handle_preset,P0,"print(f""\n✅ 已应用预设方案 '{matched['name']}'"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,795,_handle_preset,P0,"print(f""   应用了 {result.get('params_applied', 0)} 个参数"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,796,_handle_preset,P0,"print(""   将在5秒内热加载生效\n"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,798,_handle_preset,P0,"print(f""\n❌ 应用失败: {result.get('error', '未知')}\n"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,807,_generate_param_report,P0,"print(""\n📊 参数分析报告已生成:"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,808,_generate_param_report,P0,"print(f""   {report_path}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,809,_generate_param_report,P0,"print(""   同时更新了 logs/param_reports/latest.html"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,810,_generate_param_report,P0,"print(""   可在浏览器中打开查看\n"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,816,_show_status,P0,"print(""\n📊 系统状态: 框架未初始化\n"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1031,_show_status,P0,print(_status_output),改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1069,_show_help,P0,"print(""\n📖 可用命令:"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1070,_show_help,P0,"print(""   status/状态   - 查看系统状态"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1071,_show_help,P0,"print(""   knowledge/知识 - 查看知识统计"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1072,_show_help,P0,"print(""   patches/补丁  - 查看待审批补丁"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1073,_show_help,P0,"print(""   approve/批准  - 批准补丁（approve <索引> / approve all）"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1074,_show_help,P0,"print(""   params/参数   - 查看参数补丁状态"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1075,_show_help,P0,"print(""   preset/预设   - 查看/应用预设方案（preset list / preset <名称>）"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1076,_show_help,P0,"print(""   report/报告   - 生成参数分析报告"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1077,_show_help,P0,"print(""   help/帮助     - 显示此帮助"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1078,_show_help,P0,"print(""   quit/exit     - 退出对话"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1079,_show_help,P0,print(),改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1090,_show_knowledge,P0,"print(""\n🧠 知识统计:"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1091,_show_knowledge,P0,"print(f""   总节点: {total}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1092,_show_knowledge,P0,"print(f""   L1感知: {evol.get('L1', 0)}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1093,_show_knowledge,P0,"print(f""   L2认知: {l2_count}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1094,_show_knowledge,P0,"print(f""   L3智慧: {l3_pure}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1095,_show_knowledge,P0,"print(f""   L4本能: {instinct_count}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1096,_show_knowledge,P0,"print(f""   知识密度: {density}%"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1097,_show_knowledge,P0,print(),改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1155,_process_message,P0,"print(""💭 曈曈: 让我想想..."")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1193,_m169_crisis_guard,P0,"print(f""💭 曈曈: {_text}"")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1241,_send_chat_message,P0,"print(""💭 曈曈: 系统正在初始化，请稍候..."")",改 self._log/logger,0,1,0
+functions/chat/chat_service.py,1337,_send_code_execute,P0,"print(""⚡ 代码已提交执行..."")",改 self._log/logger,0,1,0
+functions/health_ui.py,1858,start,P0,"print(f""[人体UI] 监控面板已启动 → http://localhost:{self.port}"")",改 self._log/logger,0,1,0
+functions/web_chat.py,825,start,P0,"print(f""[Web对话] 对话窗口已启动 → http://localhost:{self.port}"")",改 self._log/logger,0,1,0
+nucleus/chronos/TimeCore.py,379,_log,P0,"print(f""[TimeCore] {msg}"")",改 self._log/logger,0,1,0
+nucleus/evolution/ParamPatchManager.py,532,rollback_patch,P0,"print(f""[WARNING] ParamPatchManager.rollback_patch: 补丁缺 old_override_value 键(param={patch.get('param')})，回滚退化为弹回默认(config)"")",改 self._log/logger,0,1,0
+nucleus/evolution/ParamPatchManager.py,649,auto_apply_pending,P0,"print(f""[WARNING] ParamPatchManager.auto_apply_pending: 批量指令被SOP硬闸截断，本轮仅应用{_HARD_CAP}条（请求{max_apply}）"")",改 self._log/logger,0,1,0
+nucleus/evolution/ParamPatchManager.py,1044,start_auto_apply,P0,"print(f""[ParamPatchManager] 后台自动应用线程已启动（间隔{interval}秒，首跑延迟{_delay:.0f}秒）"")",改 self._log/logger,0,1,0
+nucleus/evolution/ParamPatchManager.py,1051,stop_auto_apply,P0,"print(""[ParamPatchManager] 后台自动应用线程已停止"")",改 self._log/logger,0,1,0
+nucleus/evolution/ParamPatchManager.py,1063,_auto_apply_loop,P0,"print(f""[ParamPatchManager] 检测到{conflict_result['total_conflicts']}个冲突，""",改 self._log/logger,0,1,0
+nucleus/evolution/ParamPatchManager.py,1068,_auto_apply_loop,P0,"print(f""[ParamPatchManager] 自动应用了{apply_result['applied']}个参数补丁"")",改 self._log/logger,0,1,0
+nucleus/evolution/ParamPatchManager.py,1072,_auto_apply_loop,P0,"print(f""[ParamPatchManager] 独立进程验证了{effect_result['completed']}个补丁效果，""",改 self._log/logger,0,1,0
+nucleus/evolution/ParamPatchManager.py,1076,_auto_apply_loop,P0,"print(f""[ParamPatchManager] 已提交{effect_result['submitted']}个补丁到独立进程验证"")",改 self._log/logger,0,1,0
+nucleus/evolution/ParamPatchManager.py,1080,_auto_apply_loop,P0,"print(f""[ParamPatchManager] 自动回滚了{rollback_result['rolled_back']}个无效补丁"")",改 self._log/logger,0,1,0
+nucleus/evolution/ParamPatchManager.py,1092,_auto_apply_loop,P0,"print(f""[ParamPatchManager] 历史学习: {len(learn_result['recommendations'])}条优化建议"")",改 self._log/logger,0,1,0
+nucleus/evolution/ParamPatchManager.py,1094,_auto_apply_loop,P0,"print(f""  - {rec}"")",改 self._log/logger,0,1,0
+nucleus/evolution/ParamPatchManager.py,1098,_auto_apply_loop,P0,"print(f""[ParamPatchManager] 安全范围动态调整: """,改 self._log/logger,0,1,0
+nucleus/evolution/ParamPatchManager.py,1107,_auto_apply_loop,P0,"print(f""[ParamPatchManager] 参数分析报告已生成: {report_path}"")",改 self._log/logger,0,1,0
+nucleus/evolution/problem_gone_probe.py,290,_cli,P0,"print(f""找不到 {_p}"")",改 self._log/logger,0,1,0
+nucleus/evolution/problem_gone_probe.py,301,_cli,P0,"print(f""--- {str(_r.get('id'))[:30]} | {_r.get('issue_type')} """,改 self._log/logger,0,1,0
+nucleus/evolution/problem_gone_probe.py,303,_cli,P0,"print(f""    supported={_res['supported']} gone={_res['gone']} """,改 self._log/logger,0,1,0
+nucleus/evolution/problem_gone_probe.py,305,_cli,P0,"print(f""    why: {_res['why']}"")",改 self._log/logger,0,1,0
+nucleus/evolution/problem_gone_probe.py,306,_cli,P0,"print(f""\n共 {_n} 条 verified 补丁"")",改 self._log/logger,0,1,0
+nucleus/field/InfoField.py,5210,<module>,P0,"lambda msg: print(f""   [异步任务] {msg}""),",改 self._log/logger,1,0,0
+nucleus/field/InfoField.py,5216,<module>,P0,"print(f""   任务提交: {'✅' if submitted else '❌'}"")",改 self._log/logger,1,1,0
+nucleus/field/InfoField.py,5218,<module>,P0,"print(""\n7. 外部负载设置:"")",改 self._log/logger,1,1,0
+nucleus/field/InfoField.py,5220,<module>,P0,"print(f""   当前负载等级: {field.get_load_level()}"")",改 self._log/logger,1,1,0
+nucleus/field/InfoField.py,5221,<module>,P0,"print(f""   自适应线程池: {field._adaptive_pool_size}"")",改 self._log/logger,1,1,0
+nucleus/field/InfoField.py,5224,<module>,P0,"print(f""   恢复后负载等级: {field.get_load_level()}"")",改 self._log/logger,1,1,0
+nucleus/field/InfoField.py,5225,<module>,P0,"print(f""   自适应线程池: {field._adaptive_pool_size}"")",改 self._log/logger,1,1,0
+nucleus/field/InfoField.py,5228,<module>,P0,"print(""\n8. 线程池已关闭"")",改 self._log/logger,1,1,0
+nucleus/field/InfoField.py,5229,<module>,P0,"print(""\n=== 自测全部通过 ==="")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,643,<module>,P0,"print(f""   {desc}: energy={energy} → field_strength={mapped:.2f}"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,644,<module>,P0,"print(""   ✅ 能量映射合理"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,647,<module>,P0,"print(""\n6. 硬件能力检测"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,649,<module>,P0,"print(f""   支持振荡场: {hw['supports_oscillon_field']}"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,650,<module>,P0,"print(f""   硬件类型: {hw['hardware_type']}"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,651,<module>,P0,"print(f""   推荐模式: {hw['recommended_mode']}"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,654,<module>,P0,"print(f""   自动选择模式: {mode}"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,656,<module>,P0,"print(""   ✅ 模式自动选择正确"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,659,<module>,P0,"print(""\n7. 量子接口预留"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,661,<module>,P0,"print(f""   叠加态创建: {result_super} (经典模式返回 None)"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,663,<module>,P0,"print(""   ✅ 经典模式叠加态为None"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,666,<module>,P0,"print(f""   纠缠创建: {result_ent} (经典模式返回 False)"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,668,<module>,P0,"print(""   ✅ 经典模式纠缠为False"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,671,<module>,P0,"print(""\n8. 演化路线图"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,673,<module>,P0,"print(f""   {version} - {info['name']}"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,674,<module>,P0,"print(f""      硬件: {info['hardware']}"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,675,<module>,P0,"print(f""      状态: {info['status']}"")",改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,679,<module>,P0,"print(f""\n9. 锁定统计: 尝试{stats['total_lock_attempts']}次, """,改 self._log/logger,1,1,0
+nucleus/field/OscillonField.py,683,<module>,P0,"print(""\n=== 自测全部通过 ==="")",改 self._log/logger,1,1,0
+nucleus/logger.py,765,doRollover,P0,"print(""[Logger] 轮转被拦截：本进程不是日志写者（%s），""",改 self._log/logger,0,1,0
+nucleus/logger.py,940,_copy_truncate_rollover,P0,"print(""[Logger] 轮转截断失败：主文件未被清空（已复制 %s.1，但 %s 仍为原大小）""",改 self._log/logger,0,1,0
+nucleus/logger.py,952,_log_rollover_cfg_error,P0,"print(f""[Logger] 轮转失败[{_stage}] {type(exc).__name__}: {exc}"")",改 self._log/logger,0,1,0
+nucleus/logger.py,981,_m356_rollover_budget_ok,P0,"print(""[Logger] 轮转风暴冷却：%d 秒内已轮转 %d 次（上限 %d），""",改 self._log/logger,0,1,0
+nucleus/reasoning/CausalInferrer.py,326,<module>,P0,"print(f""  {'✅' if check7 else '❌'} 可追溯日志: {len(_logs)}条"")",改 self._log/logger,1,1,0
+nucleus/reasoning/CausalInferrer.py,329,<module>,P0,"print(f""\n{'✅' if _ok == 7 else '❌'} 自测通过 {_ok}/7"")",改 self._log/logger,1,1,0
+nucleus/reasoning/PatchManager.py,5177,_verify_in_copy,P0,"print(f""[469刀1] 副本验证前源码核对不通过({_m469_vpre.get('kind')}): """,改 self._log/logger,0,1,0
+nucleus/security/first_run_declaration.py,148,claim_first_run_declaration,P0,print(ETHICS_NOTE),改 self._log/logger,0,1,0
+nucleus/synapsys/ResonanceEngine.py,1497,<module>,P0,"print(""✅ 身份查询共振结果:"")",改 self._log/logger,1,1,0
+nucleus/synapsys/ResonanceEngine.py,1499,<module>,P0,"print(f""   #{i+1}: {r['node']['value'][:40]}... (score={r['score']})"")",改 self._log/logger,1,1,0
+nucleus/synapsys/ResonanceEngine.py,1503,<module>,P0,"print(f""✅ 移除后频率索引: {len(engine._freq_index)}"")",改 self._log/logger,1,1,0
+nucleus/synapsys/ResonanceEngine.py,1507,<module>,P0,"print(f""✅ 统计: 查询{stats['total_queries']}次 共振{stats['total_resonated']}个节点"")",改 self._log/logger,1,1,0
+nucleus/synapsys/ResonanceEngine.py,1509,<module>,P0,"print(""=== 自测全部通过 ==="")",改 self._log/logger,1,1,0
+organs/brain/PulseInterestModel.py,909,<module>,P0,"print(f""   人工智能: {stats['interests']['人工智能']:.2f}"")",改 self._log/logger,1,1,0
+organs/brain/PulseInterestModel.py,910,<module>,P0,"print(f""   洞察增强总次数: {stats['insight_boost_count']}"")",改 self._log/logger,1,1,0
+organs/brain/PulseInterestModel.py,912,<module>,P0,"print(""\n5. 连续多次洞察不超标:"")",改 self._log/logger,1,1,0
+organs/brain/PulseInterestModel.py,923,<module>,P0,"print(f""   人文哲学: {stats['interests']['人文哲学']:.2f} (上限=1.0)"")",改 self._log/logger,1,1,0
+organs/brain/PulseInterestModel.py,925,<module>,P0,"print(""   未超标 ✅"")",改 self._log/logger,1,1,0
+organs/brain/PulseInterestModel.py,928,<module>,P0,"print(""\n=== 自测全部通过 ==="")",改 self._log/logger,1,1,0
+organs/core/PulseMetricsCollector.py,5019,_print_body_ui,P0,"print(f""""""",改 self._log/logger,0,1,0
+organs/senses/visual_engines/ocr_engine.py,155,_call_remote_ocr,P0,"print(f""[352追补2] caller=ocr channel={_tgt.get('channel') or 'caller_fallback'} """,改 self._log/logger,0,1,0
+nucleus/pulse/setup_cython.py,134,<module>,P0-import,"print(f""[setup_cython] 已移动: {os.path.basename(_ext_file)} → nucleus/synapsys/"")",import 期输出：降 logger.debug 或保留（不删）,0,1,0
+nucleus/pulse/setup_cython.py,142,<module>,P0-import,"print(f""[setup_cython] 已移动: {os.path.basename(_ext_file)} → nucleus/field/"")",import 期输出：降 logger.debug 或保留（不删）,0,1,0
+nucleus/pulse/setup_cython.py,150,<module>,P0-import,"print(f""[setup_cython] 已移动: {os.path.basename(_ext_file)} → nucleus/gpu/"")",import 期输出：降 logger.debug 或保留（不删）,0,1,0
+nucleus/pulse/setup_cython.py,159,<module>,P0-import,"print(f""[setup_cython] 已移动: {os.path.basename(_ext_file)} → nucleus/reasoning/"")",import 期输出：降 logger.debug 或保留（不删）,0,1,0
+config.py,80,_load_wecom_credentials_from_override,P1,"print(f""[WARNING] config.py:47: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+config.py,5232,__load_user_config,P1,"print(f""[Config] 加载用户配置失败: {e}"")",改 logger 并确认异常未吞,0,1,0
+config.py,5257,_notify_hot_reload_callbacks,P1,"print(f""[Config] 热重载回调执行失败: {e}"")",改 logger 并确认异常未吞,0,1,0
+config.py,5334,_watch_config_loop,P1,"print(f""[Config] 配置热重载异常: {e}"")",改 logger 并确认异常未吞,0,1,0
+config.py,5506,get_remote_api_config,P1,"print(f""[WARNING] config.py:get_remote_api_config {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+config.py,5560,get_primary_usable_channel,P1,"print(f""[WARNING] config.py:get_primary_usable_channel {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+config.py,5596,get_llm_call_targets,P1,"print(f""[WARNING] config.py:get_llm_call_targets {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+config.py,7629,_apply_placeholder_render,P1,"print(f""[Config] 占位符渲染失败（已跳过，不影响启动）: {_e}"")",改 logger 并确认异常未吞,0,1,0
+functions/chat/chat_service.py,235,_on_global_event,P1,"print(f""\n[图标] 曈曈看到你回来了，{user_name}！"")",改 logger 并确认异常未吞,0,1,0
+functions/chat/chat_service.py,313,_on_global_event,P1,"print(f""\n[图标] 曈曈看到你离开了，{user_name}。"")",改 logger 并确认异常未吞,0,1,0
+functions/chat/chat_service.py,386,_on_global_event,P1,"print(f""[图标]{_prefix} 曈曈: {content}\n"")",改 logger 并确认异常未吞,0,1,0
+functions/chat/chat_service.py,469,_chat_loop,P1,"print(""\n👋 曈曈: 再见，小林。"")",改 logger 并确认异常未吞,0,1,0
+functions/chat/chat_service.py,474,_chat_loop,P1,"print(""💭 曈曈: 抱歉，我走神了。可以再说一次吗？"")",改 logger 并确认异常未吞,0,1,0
+functions/chat/chat_service.py,542,_m365_mem_probe,P1,"print(f""\n❌ 内存归属采样模块不可用：{type(_e).__name__}: {_e}\n"")",改 logger 并确认异常未吞,0,1,0
+functions/chat/chat_service.py,573,_m365_mem_probe,P1,"print(f""\n❌ 采样命令执行失败：{type(_e).__name__}: {_e}\n"")",改 logger 并确认异常未吞,0,1,0
+functions/chat/chat_service.py,622,_show_pending_patches,P1,"print(f""\n读取补丁列表失败: {_e}\n"")",改 logger 并确认异常未吞,0,1,0
+functions/chat/chat_service.py,705,_approve_o3_patch,P1,"print(""\n❌ 索引格式错误，请输入 `approve_o3 <数字>`\n"")",改 logger 并确认异常未吞,0,1,0
+functions/chat/chat_service.py,707,_approve_o3_patch,P1,"print(f""\n批准 O3 补丁失败: {type(_e).__name__}: {_e}\n"")",改 logger 并确认异常未吞,0,1,0
+functions/chat/chat_service.py,735,_approve_patch,P1,"print(""\n❌ 索引格式错误，请输入 `approve <数字>` 或 `approve all`\n"")",改 logger 并确认异常未吞,0,1,0
+functions/chat/chat_service.py,737,_approve_patch,P1,"print(f""\n批准补丁失败: {_e}\n"")",改 logger 并确认异常未吞,0,1,0
+functions/chat/chat_service.py,762,_show_param_status,P1,"print(f""\n⚙️ 参数状态获取失败: {e}\n"")",改 logger 并确认异常未吞,0,1,0
+functions/chat/chat_service.py,800,_handle_preset,P1,"print(f""\n预设方案操作失败: {e}\n"")",改 logger 并确认异常未吞,0,1,0
+functions/chat/chat_service.py,812,_generate_param_report,P1,"print(f""\n报告生成失败: {e}\n"")",改 logger 并确认异常未吞,0,1,0
+functions/runtime_state_writer.py,154,_collect_state,P1,"print(f""[WARNING] runtime_state_writer.py:148: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/ContextFreshener.py,129,load_conversation_data,P1,"print(f""[WARNING] ContextFreshener.py:118: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/SearchIntentClassifier.py,91,_load_user_rules,P1,"print(f""[WARNING] SearchIntentClassifier.py:82: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/api_rate_limiter.py,194,get_llm_call_config,P1,"print(f""[WARNING] api_rate_limiter.py:125: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/chronos/TimeCore.py,184,_schedule_next,P1,print(_msg),改 logger 并确认异常未吞,0,1,0
+nucleus/chronos/TimeCore.py,186,_schedule_next,P1,print(_msg),改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/DiffArchiver.py,131,_load_index,P1,"print(f""[WARNING] DiffArchiver.py:125: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/DiffArchiver.py,144,get_trace,P1,"print(f""[WARNING] DiffArchiver.py:137: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/EvolutionDriver.py,176,_load_baseline,P1,"print(f""[WARNING] EvolutionDriver.py:168: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/EvolutionDriver.py,186,get_baseline,P1,"print(f""[WARNING] EvolutionDriver.py:177: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/EvolutionDriver.py,292,has_apply_request,P1,"print(f""[WARNING] EvolutionDriver.py:281: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/EvolutionDriver.py,308,consume_apply_request,P1,"print(f""[WARNING] EvolutionDriver.py:296: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/ExperiencePollutionGuard.py,101,scan_library,P1,"print(f""[WARNING] ExperiencePollutionGuard.py:106: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/ParamAnalysisReport.py,43,load_patch_history,P1,"print(f""[WARNING] ParamAnalysisReport.py:33: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/ParamAnalysisReport.py,58,load_config_changes,P1,"print(f""[WARNING] ParamAnalysisReport.py:48: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/ParamAnalysisReport.py,60,load_config_changes,P1,"print(f""[WARNING] ParamAnalysisReport.py:50: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/ParamAnalysisReport.py,427,list_presets,P1,"print(f""[WARNING] ParamAnalysisReport.py:416: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/ParamAnalysisReport.py,462,apply_preset,P1,"print(f""[WARNING] ParamAnalysisReport.py:450: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/ParamAnalysisReport.py,481,create_custom_preset,P1,"print(f""[WARNING] ParamAnalysisReport.py:468: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/ParamPatchManager.py,1109,_auto_apply_loop,P1,"print(f""[ParamPatchManager] 报告生成失败: {report_e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/ParamPatchManager.py,1111,_auto_apply_loop,P1,"print(f""[ParamPatchManager] 自动应用循环异常: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/PatchAutoApprover.py,345,prune_pending,P1,"print(f""[WARNING] PatchAutoApprover.py:303: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/PatchAutoApprover.py,376,get_pending_stats,P1,"print(f""[WARNING] PatchAutoApprover.py:325: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/PeriodicTestScheduler.py,169,_log,P1,"print(f""[PeriodicTestScheduler][{level}] {message}"", flush=True)",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/PeriodicTestScheduler.py,418,latest_result,P1,"print(f""[WARNING] PeriodicTestScheduler.py:365: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/SelfReflectionEngine.py,119,_call_llm,P1,"print(f""[WARNING] SelfReflectionEngine.py:65: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/SelfReflectionEngine.py,231,_parse_reflection,P1,"print(f""[WARNING] SelfReflectionEngine.py:174: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/evolution/patch_quality_evaluator.py,537,evaluate_and_report,P1,"print(f""[补丁评估] 日志输出失败: {type(_e).__name__}: {_e}"",",改 logger 并确认异常未吞,0,1,0
+nucleus/genesis/StreamMiner.py,474,load_patterns,P1,"print(f""[WARNING] StreamMiner.py:408: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/llm/call_pattern_analyzer.py,323,analyze_and_report,P1,"print(f""[调用模式] 日志输出失败: {type(_e).__name__}: {_e}"", file=sys.stderr)",改 logger 并确认异常未吞,0,1,0
+nucleus/llm/data_quality_evaluator.py,481,evaluate_and_report,P1,"print(f""[数据质量] 日志输出失败: {type(_e).__name__}: {_e}"", file=sys.stderr)",改 logger 并确认异常未吞,0,1,0
+nucleus/logger.py,508,_append_integrity_event,P1,"print(f""[logger] 完整性事件写入失败: {type(_e).__name__}: {_e}"",",改 logger 并确认异常未吞,0,1,0
+nucleus/logger.py,539,_reset_log_state,P1,"print(f""[logger] 轮转后状态复位失败: {type(_e).__name__}: {_e}"",",改 logger 并确认异常未吞,0,1,0
+nucleus/logger.py,688,check_log_integrity,P1,"print(f""[logger] 日志状态写入失败: {type(_e).__name__}: {_e}"",",改 logger 并确认异常未吞,0,1,0
+nucleus/logger.py,742,_m349_rotate_allowed,P1,"print(""[Logger] 轮转属主判定读 __main__ 失败: %s: %s""",改 logger 并确认异常未吞,0,1,0
+nucleus/logger.py,1021,_warn_rollover_blocked_cooled,P1,"print(f""[Logger] 日志轮转失败且告警失败: {type(_le).__name__}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/logger.py,1288,_init_root_logger,P1,"print(f""[logger] 告警落盘桥挂载失败（降级跳过）: {type(_alb_e).__name__}: {_alb_e}"", file=sys.stderr)",改 logger 并确认异常未吞,0,1,0
+nucleus/logger.py,1320,_init_root_logger,P1,"print(f""[logger] 日志治理初始化异常（忽略）: {type(_e).__name__}: {_e}"", file=sys.stderr)",改 logger 并确认异常未吞,0,1,0
+nucleus/logger.py,1456,get_smoke_logger,P1,"print(f""[logger] smoke 日志句柄初始化失败(降级为纯内存): {type(_se).__name__}: {_se}"", file=sys.stderr)",改 logger 并确认异常未吞,0,1,0
+nucleus/logger.py,1503,get_pytest_logger,P1,"print(f""[logger] pytest 日志句柄初始化失败(降级为纯内存): {type(_pe).__name__}: {_pe}"", file=sys.stderr)",改 logger 并确认异常未吞,0,1,0
+nucleus/mnemosyne/PulseSnapshot.py,4121,_safe_json_col,P1,"print(f""[WARNING] PulseSnapshot JSON列解析失败({col_name}): """,改 logger 并确认异常未吞,0,1,0
+nucleus/mnemosyne/PulseSnapshot.py,4540,migrate_to_parquet,P1,"print(f""[WARNING] PulseSnapshot.py:1428: {type(_e).__name__}: {_e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/mnemosyne/ReasoningExperience.py,215,_load,P1,"print(f""[WARNING] ReasoningExperience.py:65: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/mnemosyne/experience_retriever.py,472,baseline_retrieve,P1,"print(f""[经验检索] 现有检索器调用失败: {type(_e).__name__}: {_e}"",",改 logger 并确认异常未吞,0,1,0
+nucleus/mnemosyne/experience_retriever.py,511,observe,P1,"print(f""[经验检索] 日志失败: {type(_e).__name__}: {_e}"", file=sys.stderr)",改 logger 并确认异常未吞,0,1,0
+nucleus/mnemosyne/experience_retriever.py,549,observe_daily,P1,"print(f""[经验检索] 日志失败: {type(_e).__name__}: {_e}"", file=sys.stderr)",改 logger 并确认异常未吞,0,1,0
+nucleus/mnemosyne/lazy_snapshot.py,276,_parse_span,P1,"print(f""[WARNING] lazy_snapshot 节点解析失败(span={span}): """,改 logger 并确认异常未吞,0,1,0
+nucleus/mnemosyne/verification_learning_hub.py,138,_log,P1,"print(f""{prefix} [验证学习枢纽] {message}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/mnemosyne/verification_learning_hub.py,158,_load,P1,"print(f""[WARNING] verification_learning_hub.py:71: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/probe_strategy.py,64,_load,P1,"print(f""[WARNING] probe_strategy.py:57: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/reasoning/PatchManager.py,7155,apply_all_pending,P1,"print(f""[WARNING] PatchManager.py:1764: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/reasoning/SafeEvolutionExecutor.py,5899,_call_llm_for_patch_review,P1,"print(f""[WARNING] SafeEvolutionExecutor.py:1980: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/reasoning/SafeEvolutionExecutor.py,5996,_call_llm_for_review,P1,"print(f""[WARNING] SafeEvolutionExecutor.py:2073: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/reasoning/SafeEvolutionExecutor.py,8736,_auto_apply_patch,P1,"print(f""[WARNING] SafeEvolutionExecutor.py:3544: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/reasoning/SelfVerifier.py,72,has_rolled_back,P1,"print(f""[WARNING] SelfVerifier.py:43: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/reasoning/SelfVerifier.py,109,has_pending,P1,"print(f""[WARNING] SelfVerifier.py:64: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/reasoning/evolution_worker.py,45,_fallback,P1,"print(f""[evolution_worker] silent_exc 不可用({where}): """,改 logger 并确认异常未吞,0,1,0
+nucleus/reasoning/evolution_worker.py,127,run_evolution_worker,P1,"print(f""[WARNING] evolution_worker.py:86: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/reasoning/evolution_worker.py,211,run_evolution_worker_captured,P1,"print(f""[evolution_worker] traceback 输出失败: {type(_e2).__name__}: {_e2}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/reporting/consumers.py,80,_log,P1,"print(f""[ReportConsumers] {msg}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/reporting/publishers.py,161,_emit,P1,"print(f""[ReportPublishers] {_tag} 发布失败（日志不可用）: {type(_log_e).__name__}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/self_probe.py,226,_signal_from_patch_failures,P1,"print(f""[WARNING] self_probe.py:214: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/semantic/SemanticIndexer.py,263,read_progress,P1,"print(f""[WARNING] SemanticIndexer.py:254: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/semantic/SemanticKernelService.py,174,get_state,P1,"print(f""[WARNING] SemanticKernelService.py:145: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/semantic/SemanticKernelService.py,189,shutdown,P1,"print(f""[WARNING] SemanticKernelService.py:160: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+nucleus/semantic/VectorStore.py,1009,_load,P1,"print(f""[WARNING] VectorStore.py:606: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+organs/brain/PulseSemanticComprehension.py,678,_parse_llm_response,P1,"print(f""[WARNING] PulseSemanticComprehension.py:603: {type(e).__name__}: {e}"")",改 logger 并确认异常未吞,0,1,0
+functions/chat/chat_service.py,1447,<module>,P2,"print(""=== ChatService v9.5 异步双向版自测 ==="")",超出 A3 范围（functions/）：保留待下批,1,1,0
+functions/chat/chat_service.py,1448,<module>,P2,"print(""此模块需要框架注入才能运行"")",超出 A3 范围（functions/）：保留待下批,1,1,0
+functions/chat/chat_service.py,1449,<module>,P2,"print(""请通过 main.py 启动框架后自动加载"")",超出 A3 范围（functions/）：保留待下批,1,1,0
+functions/chat/chat_service.py,1450,<module>,P2,"print(""=== 自测完成 ==="")",超出 A3 范围（functions/）：保留待下批,1,1,0
+functions/health_ui.py,1898,<module>,P2,"print(""=== 人体UI监控面板自测 ==="")",超出 A3 范围（functions/）：保留待下批,1,1,0
+functions/health_ui.py,1901,<module>,P2,"print(""请打开浏览器访问 http://localhost:5051"")",超出 A3 范围（functions/）：保留待下批,1,1,0
+functions/health_ui.py,1902,<module>,P2,"print(""按 Ctrl+C 退出"")",超出 A3 范围（functions/）：保留待下批,1,1,0
+functions/health_ui.py,1908,<module>,P2,"print(""已退出"")",超出 A3 范围（functions/）：保留待下批,1,1,0
+functions/runtime_state_writer.py,208,<module>,P2,"print(f""写入次数: {writer._write_count}"")",超出 A3 范围（functions/）：保留待下批,1,1,0
+functions/runtime_state_writer.py,211,<module>,P2,"print(f""文件大小: {os.path.getsize(writer.output_path)} bytes"")",超出 A3 范围（functions/）：保留待下批,1,1,0
+functions/runtime_state_writer.py,212,<module>,P2,"print(f""顶层字段: {list(data.keys())}"")",超出 A3 范围（functions/）：保留待下批,1,1,0
+functions/web_chat.py,833,<module>,P2,"print(""=== Web对话窗口自测 ==="")",超出 A3 范围（functions/）：保留待下批,1,1,0
+functions/web_chat.py,836,<module>,P2,"print(""请打开浏览器访问 http://localhost:5052"")",超出 A3 范围（functions/）：保留待下批,1,1,0
+functions/web_chat.py,842,<module>,P2,"print(""已退出"")",超出 A3 范围（functions/）：保留待下批,1,1,0
+nucleus/TaskPipeline.py,219,<module>,P2,"print(f""初始: {_tp}"")",自测块调试打印：删除,1,1,1
+nucleus/TaskPipeline.py,230,<module>,P2,"print(f""序列化: {_tp.to_dict()}"")",自测块调试打印：删除,1,1,1
+nucleus/TaskPipeline.py,237,<module>,P2,"print(""模式归纳验证通过"")",自测块调试打印：删除,1,1,1
+nucleus/TaskPipeline.py,239,<module>,P2,"print(""TaskPipeline 自测通过 ✅"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,206,<module>,P2,"print(""=== GlobalClock 新人类生命时钟自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,213,<module>,P2,"print(""1. 生命起点:"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,214,<module>,P2,"print(f""   诞生时间戳: {birth_time:.6f}"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,215,<module>,P2,"print(f""   诞生纳秒: {epoch_ns}"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,216,<module>,P2,"print(f""   运行时长: {clock.get_uptime_display()}"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,219,<module>,P2,"print(""\n2. 时间格式:"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,220,<module>,P2,"print(f""   now_ns(): {clock.now_ns()}"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,221,<module>,P2,"print(f""   now(): {clock.now():.6f}"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,222,<module>,P2,"print(f""   formatted: {clock.now_formatted()}"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,223,<module>,P2,"print(f""   readable: {clock.now_readable()}"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,229,<module>,P2,"print(f""\n3. 单调性: {ns_a} < {ns_b} < {ns_c} → {ns_a <= ns_b <= ns_c}"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,231,<module>,P2,"print(""   ✅ 单调递增验证通过"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,236,<module>,P2,"print(f""\n4. 时间调制: scale={clock._time_scale}, offset={clock._time_offset_ns}ns"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,239,<module>,P2,"print(f""5. 暂停: {clock.is_paused()}"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,241,<module>,P2,"print(f""6. 恢复: {not clock.is_paused()}"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,243,<module>,P2,"print(f""7. 重置偏移: {clock._time_offset_ns}"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,247,<module>,P2,"print(f""\n8. 统计: 运行{stats['uptime_display']}, 调用{stats['call_count']}次"")",自测块调试打印：删除,1,1,1
+nucleus/chronos/GlobalClock.py,249,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/data/experience_cleanup.py,480,<module>,P2,"print(json.dumps(cleanup_file(_P, dry_run=True), ensure_ascii=False, indent=1)[:1500])",自测块调试打印：删除,1,1,1
+nucleus/evolution/DiffArchiver.py,166,<module>,P2,"print(""=== diff ==="")",自测块调试打印：删除,1,1,1
+nucleus/evolution/DiffArchiver.py,167,<module>,P2,print(_diff),自测块调试打印：删除,1,1,1
+nucleus/evolution/DiffArchiver.py,176,<module>,P2,"print(""=== 溯源索引 ==="")",自测块调试打印：删除,1,1,1
+nucleus/evolution/DiffArchiver.py,178,<module>,P2,"print(f""  {_e['patch_id']} {_e['file']} - {_e['summary']}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/EvolutionDriver.py,324,<module>,P2,"print(f""健康度: {_r['score']} 分 ({_r['grade']}), 基线={_r['baseline']}, delta={_r['delta']}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/EvolutionDriver.py,325,<module>,P2,"print(f""是否触发进化: {_r['should_evolve']} ({_r['trigger_reason']})"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/EvolutionDriver.py,326,<module>,P2,"print(f""薄弱维度: {_r['dimensions_weak']}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/EvolutionLoop.py,1229,<module>,P2,"print(f""发现问题: {_r['summary']['unique_locations']} 个唯一定位, """,自测块调试打印：删除,1,1,1
+nucleus/evolution/EvolutionLoop.py,1243,<module>,P2,"print(f""全流程: 归档={_full['archived']}, 测试={_full['tested']}, """,自测块调试打印：删除,1,1,1
+nucleus/evolution/ExperienceTransfer.py,404,<module>,P2,"print(""=== ExperienceTransfer 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/ExperienceTransfer.py,408,<module>,P2,"log_fn=lambda l, m: print(f""  [{l}] {m}""))",80行窗口命中但AST不在自测块：保留待复核,1,0,0
+nucleus/evolution/ExperienceTransfer.py,415,<module>,P2,"print(f""1. 经验入库: {_id1}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/ExperienceTransfer.py,421,<module>,P2,"print(f""2. 跨领域匹配命中: {len(_hits)}条, """,自测块调试打印：删除,1,1,1
+nucleus/evolution/ExperienceTransfer.py,428,<module>,P2,"print(f""3. 不相关问题命中: {len(_miss)}条（应为0）"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/ExperienceTransfer.py,434,<module>,P2,"print(f""4. 反馈后统计: 经验{_w_after['total_experiences']}条, """,自测块调试打印：删除,1,1,1
+nucleus/evolution/ExperienceTransfer.py,441,<module>,P2,"print(f""5. 重载恢复: {_n}条"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/ExperienceTransfer.py,453,<module>,P2,"print(f""6. 衰减淘汰: {_removed}条（应为1）"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/ExperienceTransfer.py,456,<module>,P2,"print(""\n✅ 自测全部通过（6/6）"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/HealthScore.py,339,<module>,P2,"print(f""健康度: {_result['score']} 分 ({_result['grade']})"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/HealthScore.py,341,<module>,P2,"print(f""  {_dim:12s}: {_info['score']:5.1f} 分  {_info['detail']}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/LLMEvolutionEngine.py,795,<module>,P2,"print(f""无 API key 时多步规划返回: {_result} (应为空列表，优雅降级)"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/LLMEvolutionEngine.py,797,<module>,P2,"print(f""无 API key 时跨文件补丁返回: {_patches} (应为空列表，优雅降级)"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/LogAnalyzer.py,780,<module>,P2,"print(f""日志总行数: {_r['total_lines']}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/LogAnalyzer.py,781,<module>,P2,"print(f""归因摘要: Traceback={_r['summary']['tracebacks']}, """,自测块调试打印：删除,1,1,1
+nucleus/evolution/LogAnalyzer.py,786,<module>,P2,"print(f""  [{_i['error_type']}] {_loc} {_i['method']} ×{_i['count']} - {_i['message'][:60]}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/PerformanceProfiler.py,218,<module>,P2,"print(f""字段分布: {_dist['type_distribution']}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/PerformanceProfiler.py,219,<module>,P2,"print(f""长度分布: {_dist['length_distribution']}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/PerformanceProfiler.py,220,<module>,P2,"print(f""全同类型: {_dist['all_same_type']}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/PerformanceProfiler.py,226,<module>,P2,"print(f""cProfile: {_prof['total_time']}s, {_prof['call_count']} calls"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/PerformanceProfiler.py,227,<module>,P2,"print(f""top1: {_prof['top_functions'][0] if _prof['top_functions'] else 'none'}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/PeriodicTestScheduler.py,434,<module>,P2,"print(""=== 脚本分类（★T8 显式清单） ==="")",自测块调试打印：删除,1,1,1
+nucleus/evolution/PeriodicTestScheduler.py,436,<module>,P2,"print(f""自动跑·轻量({len(_disc['light'])}): {_disc['light']}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/PeriodicTestScheduler.py,437,<module>,P2,"print(f""自动跑·重负载({len(_disc['heavy'])}): {_disc['heavy']}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/PeriodicTestScheduler.py,438,<module>,P2,"print(f""不自动跑({len(_disc['excluded'])}): {_disc['excluded']}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/PeriodicTestScheduler.py,439,<module>,P2,"print(f""清单登记但文件缺失({len(_disc['missing'])}): {_disc['missing']}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/PeriodicTestScheduler.py,440,<module>,P2,"print(f""未登记的重型脚本({len(_disc['unregistered'])}): {_disc['unregistered']}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/PeriodicTestScheduler.py,442,<module>,P2,"print(""\n=== 跑一轮轻量测试 ==="")",自测块调试打印：删除,1,1,1
+nucleus/evolution/PeriodicTestScheduler.py,444,<module>,P2,"print(f""结果: {_r['total_passed']}/{_r['total_ran']} 通过, """,自测块调试打印：删除,1,1,1
+nucleus/evolution/SelfReflectionEngine.py,254,<module>,P2,"print(f""无 API key 时反思返回: {_result} (应为 None，优雅降级)"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/SelfReflectionEngine.py,260,<module>,P2,"print(f""解析成功: {_parsed['repair_source']} 信任={_parsed['trust_score']} 描述={_parsed['description']}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/TestGenerator.py,522,<module>,P2,"print(f""测试结果: {'通过' if _r['passed'] else '失败'} - {_r['summary']}"")",自测块调试打印：删除,1,1,1
+nucleus/evolution/TestGenerator.py,524,<module>,P2,"print(f""  {_stage}: {_info.get('detail', _info.get('summary', ''))}"")",自测块调试打印：删除,1,1,1
+nucleus/field/GradientTracker.py,467,<module>,P2,"print(""=== GradientTracker 自测（P3预留接口） ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/field/GradientTracker.py,473,<module>,P2,"print(""1. 模拟频率上升趋势:"")",自测块调试打印：删除,1,1,1
+nucleus/field/GradientTracker.py,479,<module>,P2,"print(f""   采样#{i+1}: 值={freq:.1f}, 一阶梯度={result.get('first_order', 0):.2f}, 趋势={result.get('trend', '?')}"")",自测块调试打印：删除,1,1,1
+nucleus/field/GradientTracker.py,482,<module>,P2,"print(""\n2. 模拟频率下降趋势:"")",自测块调试打印：删除,1,1,1
+nucleus/field/GradientTracker.py,487,<module>,P2,"print(f""   采样#{i+1}: 值={freq:.1f}, 一阶梯度={result.get('first_order', 0):.2f}, 趋势={result.get('trend', '?')}"")",自测块调试打印：删除,1,1,1
+nucleus/field/GradientTracker.py,490,<module>,P2,"print(""\n3. 模拟振幅采样:"")",自测块调试打印：删除,1,1,1
+nucleus/field/GradientTracker.py,495,<module>,P2,"print(f""   采样#{i+1}: 值={amp:.2f}, 一阶梯度={result.get('first_order', 0):.3f}"")",自测块调试打印：删除,1,1,1
+nucleus/field/GradientTracker.py,499,<module>,P2,"print(f""\n4. 频率预判（3步后）: {prediction}"")",自测块调试打印：删除,1,1,1
+nucleus/field/GradientTracker.py,503,<module>,P2,"print(f""\n5. 统计: 总采样{stats['total_samples']}次, """,自测块调试打印：删除,1,1,1
+nucleus/field/GradientTracker.py,508,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/field/InfoField.py,5129,<module>,P2,"print(""=== InfoField v9.5 终极版自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/field/InfoField.py,5165,<module>,P2,"print(""1. 基础异步分发:"")",自测块调试打印：删除,1,1,1
+nucleus/field/InfoField.py,5171,<module>,P2,"print(f""   publish返回: {result['status']}, 异步={result.get('dispatched_async')}"")",自测块调试打印：删除,1,1,1
+nucleus/field/InfoField.py,5174,<module>,P2,"print(f""   心脏收到: {heart.received}"")",自测块调试打印：删除,1,1,1
+nucleus/field/InfoField.py,5175,<module>,P2,"print(f""   肺收到: {lung.received}"")",自测块调试打印：删除,1,1,1
+nucleus/field/InfoField.py,5177,<module>,P2,"print(""\n2. 幂等防重放:"")",自测块调试打印：删除,1,1,1
+nucleus/field/InfoField.py,5183,<module>,P2,"print(f""   重复pulse_id: {result2['status']} (预期duplicate)"")",自测块调试打印：删除,1,1,1
+nucleus/field/InfoField.py,5185,<module>,P2,"print(""\n3. N对一并发:"")",自测块调试打印：删除,1,1,1
+nucleus/field/InfoField.py,5194,<module>,P2,"print(f""   心脏收到并发脉冲: {len([e for e in heart.received if e == 'test.concurrent'])} 条 (预期5)"")",自测块调试打印：删除,1,1,1
+nucleus/field/InfoField.py,5196,<module>,P2,"print(""\n4. 分层线程池:"")",自测块调试打印：删除,1,1,1
+nucleus/field/InfoField.py,5199,<module>,P2,"print(f""   {layer}: {'✅' if pool else '❌'}"")",自测块调试打印：删除,1,1,1
+nucleus/field/InfoField.py,5202,<module>,P2,"print(f""\n5. 统计: 发布{stats['total_published']} 匹配{stats['total_matched']} """,自测块调试打印：删除,1,1,1
+nucleus/field/InfoField.py,5205,<module>,P2,"print(f""   负载等级: {stats['load_level']}, CPU: {stats['cpu_usage']}, MEM: {stats['mem_usage']}"")",自测块调试打印：删除,1,1,1
+nucleus/field/InfoField.py,5206,<module>,P2,"print(f""   自适应线程池: {stats['adaptive_pool_size']} 线程, 活跃任务: {stats['active_tasks']}"")",自测块调试打印：删除,1,1,1
+nucleus/field/InfoField.py,5208,<module>,P2,"print(""\n6. 自适应任务提交:"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,556,<module>,P2,"print(""=== OscillonField 振荡场预备架构 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,559,<module>,P2,"print(""1. OscillonField 抽象基类"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,562,<module>,P2,"print(""   ❌ 应抛出 TypeError（不能实例化抽象类）"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,564,<module>,P2,"print(""   ✅ 抽象类保护正常"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,567,<module>,P2,"print(""\n2. 共振强度计算"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,582,<module>,P2,"print(f""   同频率共振: {r1:.4f} (期望 ≈1.0)"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,584,<module>,P2,"print(""   ✅ 同频率共振正确"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,588,<module>,P2,"print(f""   频率差一半: {r2:.4f} (期望 ~0.2)"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,590,<module>,P2,"print(""   ✅ 频率差共振正确"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,594,<module>,P2,"print(f""   半耦合同频: {r3:.4f} (期望 =0.5)"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,596,<module>,P2,"print(""   ✅ 耦合强度正确"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,599,<module>,P2,"print(""\n3. 频率-相位锁定"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,604,<module>,P2,"print(f""   同频率锁定: {locked} (期望 True)"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,606,<module>,P2,"print(""   ✅ 同频率锁定正确"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,610,<module>,P2,"print(f""   A的配对: {partner} (期望 organ_B)"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,612,<module>,P2,"print(""   ✅ 配对查询正确"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,617,<module>,P2,"print(f""   大频率差锁定: {locked2} (期望 False)"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,619,<module>,P2,"print(""   ✅ 大频率差不锁定正确"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,622,<module>,P2,"print(""\n4. 节点注册"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,625,<module>,P2,"print(f""   注册节点数: {len(field._nodes)} (期望 2)"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,627,<module>,P2,"print(""   ✅ 节点注册正确"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,630,<module>,P2,"print(f""   移除后节点数: {len(field._nodes)} (期望 1)"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,632,<module>,P2,"print(""   ✅ 节点移除正确"")",自测块调试打印：删除,1,1,1
+nucleus/field/OscillonField.py,635,<module>,P2,"print(""\n5. 能量→场强度映射"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ConvergenceEvaluator.py,390,<module>,P2,"print(""=== ConvergenceEvaluator 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ConvergenceEvaluator.py,396,<module>,P2,"print(""1. 采集快照（模拟收敛过程）:"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ConvergenceEvaluator.py,411,<module>,P2,"print(f""   快照#{i+1}: 知识密度={snapshot['knowledge_density']:.2%}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ConvergenceEvaluator.py,414,<module>,P2,"print(""\n2. 收敛评估:"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ConvergenceEvaluator.py,416,<module>,P2,"print(f""   状态: {result['status']}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ConvergenceEvaluator.py,417,<module>,P2,"print(f""   消息: {result['message']}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ConvergenceEvaluator.py,418,<module>,P2,"print(f""   当前值: {result['current_values']}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ConvergenceEvaluator.py,419,<module>,P2,"print(f""   趋势: {result['trends']}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ConvergenceEvaluator.py,420,<module>,P2,"print(f""   收敛维度: {result['converging_dimensions']}/{result['total_dimensions']}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ConvergenceEvaluator.py,423,<module>,P2,"print(""\n3. 收敛速度:"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ConvergenceEvaluator.py,427,<module>,P2,"print(f""   {metric}: 速度={data['speed']:.6f}/s, """,自测块调试打印：删除,1,1,1
+nucleus/genesis/ConvergenceEvaluator.py,432,<module>,P2,"print(f""\n4. 统计: 评估{stats['total_evaluations']}次, """,自测块调试打印：删除,1,1,1
+nucleus/genesis/ConvergenceEvaluator.py,436,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/genesis/EvolutionTracker.py,302,<module>,P2,"print(""=== EvolutionTracker 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/EvolutionTracker.py,316,<module>,P2,"print(f""1. 成功变异: {r1['mutation_id']}, 参数={r1['param']}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/EvolutionTracker.py,327,<module>,P2,"print(f""2. 失败变异: {r2['mutation_id']}, 状态={'回滚' if not r2['success'] else '成功'}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/EvolutionTracker.py,346,<module>,P2,"print(f""\n3. node_001 演化路径: {len(path)} 步"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/EvolutionTracker.py,348,<module>,P2,"print(f""   {step['from_level']} → {step['to_level']} ({step['reason']})"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/EvolutionTracker.py,352,<module>,P2,"print(f""\n4. 演化评估: {evaluation['direction']} - {evaluation['assessment']}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/EvolutionTracker.py,353,<module>,P2,"print(f""   成功率: {evaluation['success_rate']:.1%}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/EvolutionTracker.py,354,<module>,P2,"print(f""   回滚率: {evaluation['rollback_rate']:.1%}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/EvolutionTracker.py,359,<module>,P2,"print(""\n5. 演化建议:"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/EvolutionTracker.py,361,<module>,P2,"print(f""   - {s}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/EvolutionTracker.py,365,<module>,P2,"print(f""\n6. 统计: 变异{stats['total_mutations']}次, """,自测块调试打印：删除,1,1,1
+nucleus/genesis/EvolutionTracker.py,369,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/genesis/HebbianLearner.py,352,<module>,P2,"print(""=== HebbianLearner 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/HebbianLearner.py,358,<module>,P2,"print(""1. 模拟节点共现:"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/HebbianLearner.py,369,<module>,P2,"print(f""   A-B 权重: {w_ab:.4f} (应 > 0)"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/HebbianLearner.py,370,<module>,P2,"print(f""   A-C 权重: {w_ac:.4f} (应 > 0)"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/HebbianLearner.py,371,<module>,P2,"print(f""   B-C 权重: {w_bc:.4f} (应 > 0)"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/HebbianLearner.py,373,<module>,P2,"print(""   ✅ 共现权重增强正确"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/HebbianLearner.py,376,<module>,P2,"print(""\n2. 孤立节点:"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/HebbianLearner.py,383,<module>,P2,"print(f""   D-A 权重: {w_da:.4f} (应 ≈ 0)"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/HebbianLearner.py,384,<module>,P2,"print(f""   D-B 权重: {w_db:.4f} (应 ≈ 0)"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/HebbianLearner.py,385,<module>,P2,"print(""   ✅ 孤立节点无连接正确"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/HebbianLearner.py,388,<module>,P2,"print(""\n3. 衰减测试:"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/HebbianLearner.py,393,<module>,P2,"print(f""   衰减前连接数: {old_count}, 衰减后: {new_count}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/HebbianLearner.py,394,<module>,P2,"print(""   ✅ 衰减机制正常"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/HebbianLearner.py,398,<module>,P2,"print(f""\n4. node_A的连接: {[(k, round(v, 4)) for k, v in connections.items()]}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/HebbianLearner.py,402,<module>,P2,"print(f""\n5. 统计: 激活{stats['total_activations']}次, """,自测块调试打印：删除,1,1,1
+nucleus/genesis/HebbianLearner.py,407,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ProtocolManager.py,407,<module>,P2,"print(""=== ProtocolManager 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ProtocolManager.py,413,<module>,P2,"print(""1. 核心协议:"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ProtocolManager.py,416,<module>,P2,"print(f""   {name}: v{info['version']} - {info['description']}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ProtocolManager.py,420,<module>,P2,"print(f""\n2. 同版本兼容性: {result['compatible']} - {result['reason']}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ProtocolManager.py,422,<module>,P2,"print(""   ✅ 同版本兼容正确"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ProtocolManager.py,426,<module>,P2,"print(f""3. MAJOR不同兼容性: {result['compatible']} - {result['reason']}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ProtocolManager.py,428,<module>,P2,"print(""   ✅ MAJOR不兼容正确"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ProtocolManager.py,432,<module>,P2,"print(f""\n4. 版本解析: 9.0.1 → major={major}, minor={minor}, patch={patch}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ProtocolManager.py,434,<module>,P2,"print(""   ✅ 版本解析正确"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ProtocolManager.py,438,<module>,P2,"print(f""\n5. 协议升级: {result['protocol']} {result['old_version']} → {result['new_version']}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ProtocolManager.py,443,<module>,P2,"print(f""\n6. 节点握手: 兼容={handshake['compatible']}, 冲突={len(handshake['conflicts'])}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/ProtocolManager.py,447,<module>,P2,"print(f""\n7. 统计: 协议{stats['total_protocols']}个, """,自测块调试打印：删除,1,1,1
+nucleus/genesis/ProtocolManager.py,451,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/genesis/StreamMiner.py,1141,<module>,P2,"print(""=== StreamMiner 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/StreamMiner.py,1147,<module>,P2,"print(""1. 喂入事件:"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/StreamMiner.py,1171,<module>,P2,"print(f""   总计喂入: {miner._total_events_processed} 条"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/StreamMiner.py,1174,<module>,P2,"print(""\n2. 模式发现:"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/StreamMiner.py,1177,<module>,P2,"print(f""   [{p['discovery_type']}] {p.get('message', '')[:80]}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/StreamMiner.py,1180,<module>,P2,"print(""\n3. 事件频率摘要:"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/StreamMiner.py,1183,<module>,P2,"print(f""   {etype}: {f:.1%}"")",自测块调试打印：删除,1,1,1
+nucleus/genesis/StreamMiner.py,1187,<module>,P2,"print(f""\n4. 统计: 处理{stats['total_events_processed']}条, """,自测块调试打印：删除,1,1,1
+nucleus/genesis/StreamMiner.py,1191,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/identity/SelfModel.py,280,<module>,P2,"print(f""身份: {snap['identity']}"")",自测块调试打印：删除,1,1,1
+nucleus/identity/SelfModel.py,281,<module>,P2,"print(f""状态: {snap['current_state']}"")",自测块调试打印：删除,1,1,1
+nucleus/identity/SelfModel.py,282,<module>,P2,"print(f""体感: {snap['feelings']}"")",自测块调试打印：删除,1,1,1
+nucleus/identity/SelfModel.py,283,<module>,P2,"print(f""健康: {snap['health']}"")",自测块调试打印：删除,1,1,1
+nucleus/identity/SelfModel.py,284,<module>,P2,"print(f""历史: {snap['history']}"")",自测块调试打印：删除,1,1,1
+nucleus/identity/SelfModel.py,285,<module>,P2,"print(f""\n我是谁: {model.who_am_i()}"")",自测块调试打印：删除,1,1,1
+nucleus/identity/SelfModel.py,286,<module>,P2,"print(f""我感觉: {model.how_am_i()}"")",自测块调试打印：删除,1,1,1
+nucleus/identity/SelfModel.py,287,<module>,P2,"print(f""我在做: {model.what_am_i_doing()}"")",自测块调试打印：删除,1,1,1
+nucleus/knowledge/KnowledgeQualityScorer.py,227,<module>,P2,"print(f""高质量内容: {r1['total_score']}分 ({r1['level']}) - {r1['suggestion']}"")",自测块调试打印：删除,1,1,1
+nucleus/knowledge/KnowledgeQualityScorer.py,236,<module>,P2,"print(f""低质量内容: {r2['total_score']}分 ({r2['level']}) - 临时={r2['is_temporary']} - {r2['suggestion']}"")",自测块调试打印：删除,1,1,1
+nucleus/knowledge/PollutionTagger.py,442,<module>,P2,"print(""=== PollutionTagger 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/knowledge/PollutionTagger.py,469,<module>,P2,"print(f""  {'✅' if _good else '❌'} {_node['node_id']}: 期望={_expect} 实际={_flag} ({_reason})"")",自测块调试打印：删除,1,1,1
+nucleus/knowledge/PollutionTagger.py,475,<module>,P2,"print(f""\n降权系数: clean={_f_clean}, suspect={_f_sus}, polluted={_f_pol}"")",自测块调试打印：删除,1,1,1
+nucleus/knowledge/PollutionTagger.py,480,<module>,P2,"print(f""扫描统计: { {k: v for k, v in _stats.items() if k != 'factors'} }"")",自测块调试打印：删除,1,1,1
+nucleus/knowledge/PollutionTagger.py,484,<module>,P2,"print(f""\n✅ 自测全部通过（{_ok}/{len(_cases)} 分类用例）"")",自测块调试打印：删除,1,1,1
+nucleus/knowledge/RssCollector.py,440,<module>,P2,print(_c.get_stats()),自测块调试打印：删除,1,1,1
+nucleus/knowledge/SynonymExpander.py,178,<module>,P2,"print(f""同义词表: {exp.get_stats()}"")",自测块调试打印：删除,1,1,1
+nucleus/knowledge/SynonymExpander.py,179,<module>,P2,"print(f""扩展['电力', '工程']: {exp.expand(['电力', '工程'])}"")",自测块调试打印：删除,1,1,1
+nucleus/knowledge/SynonymExpander.py,180,<module>,P2,"print(f""扩展['造价', '预算']: {exp.expand(['造价', '预算'])}"")",自测块调试打印：删除,1,1,1
+nucleus/knowledge/SynonymExpander.py,181,<module>,P2,"print(f""匹配度: {exp.match_score(['电力', '工程'], '/技术/电气工程/施工'):.2f}"")",自测块调试打印：删除,1,1,1
+nucleus/knowledge/WebTimeExtractor.py,319,<module>,P2,"print(""=== WebTimeExtractor 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/knowledge/WebTimeExtractor.py,345,<module>,P2,"print(f""  {_flag} 期望={_expect_kind} 实际={_got} {_detail}"")",自测块调试打印：删除,1,1,1
+nucleus/knowledge/WebTimeExtractor.py,347,<module>,P2,"print(f""\n统计: {_e.get_stats()}"")",自测块调试打印：删除,1,1,1
+nucleus/knowledge/WebTimeExtractor.py,349,<module>,P2,"print(f""✅ 自测全部通过（{_ok}/{len(_cases)}）"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/IndexStore.py,259,<module>,P2,"print(""=== IndexStore 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/IndexStore.py,273,<module>,P2,"print(""落盘结果:"", _res)",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/IndexStore.py,279,<module>,P2,"print(""level 读回一致:"", _l2 == _level)",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/IndexStore.py,280,<module>,P2,"print(""path 读回一致:"", _p2 == _path)",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/IndexStore.py,281,<module>,P2,"print(""semantic 读回一致:"", _s2 == _semantic)",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/IndexStore.py,285,<module>,P2,"print(""对账一致:"", _verify[""consistent""])",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/IndexStore.py,292,<module>,P2,"print(""异步加载完成:"", _store2.is_loaded, ""键:"", sorted(_done.keys()))",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/IndexStore.py,294,<module>,P2,"print(""\n=== 自测通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/KnowledgeTree.py,597,<module>,P2,"print(""=== KnowledgeTree 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/KnowledgeTree.py,615,<module>,P2,"print(f""1. 注册路径: {len(paths)} 条"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/KnowledgeTree.py,616,<module>,P2,"print(f""   根节点计数: {tree._path_stats['/']['count']} (应为 {len(paths)})"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/KnowledgeTree.py,623,<module>,P2,"print(f""2. 最优父节点: {result}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/KnowledgeTree.py,625,<module>,P2,"print(""   ✅ 归属正确"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/KnowledgeTree.py,629,<module>,P2,"print(f""3. /技术/编程 集群: {len(cluster)} 条路径"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/KnowledgeTree.py,631,<module>,P2,"print(f""   - {c} ({tree._path_stats[c]['count']} 节点)"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/KnowledgeTree.py,635,<module>,P2,"print(f""4. 注销后 /技术/编程/Python/库 计数: {tree._path_stats['/技术/编程/Python/库']['count']}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/KnowledgeTree.py,640,<module>,P2,"print(f""5. 碎片合并: {merged} 个 (Go集群计数≤3，应被合并)"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/KnowledgeTree.py,644,<module>,P2,"print(f""6. 拓扑健康: {health['score']}分 - {health['status']}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/KnowledgeTree.py,645,<module>,P2,"print(f""   详情: {health['details']}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/KnowledgeTree.py,649,<module>,P2,"print(f""7. 统计: {stats['total_paths']}路径 {stats['active_paths']}活跃 """,自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/KnowledgeTree.py,652,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseInstinctSnapshot.py,213,<module>,P2,"print(""=== PulseInstinctSnapshot v9.5 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseInstinctSnapshot.py,243,<module>,P2,"print(""1. 保存本能快照:"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseInstinctSnapshot.py,245,<module>,P2,"print(f""   保存结果: {'✅ 成功' if ok else '❌ 失败'}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseInstinctSnapshot.py,246,<module>,P2,"print(f""   节点数: {snapshot._last_save_count}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseInstinctSnapshot.py,249,<module>,P2,"print(""\n2. 加载本能快照:"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseInstinctSnapshot.py,251,<module>,P2,"print(f""   加载节点数: {len(loaded)} (预期2)"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseInstinctSnapshot.py,253,<module>,P2,"print(f""   - {node.value[:50]}... (instinct={node.instinct})"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseInstinctSnapshot.py,257,<module>,P2,"print(""\n3. 统计:"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseInstinctSnapshot.py,258,<module>,P2,"print(f""   文件大小: {stats['file_size_bytes']} 字节"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseInstinctSnapshot.py,259,<module>,P2,"print(f""   保存次数: {stats['total_saves']}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseInstinctSnapshot.py,265,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,931,<module>,P2,"print(""=== PulseNode v9.5 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,943,<module>,P2,"print(f""✅ L1节点: {node1}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,944,<module>,P2,"print(f""   node_id: {node1.node_id}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,945,<module>,P2,"print(f""   可淘汰: {node1.is_obsolete()} (刚创建，不应淘汰)"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,949,<module>,P2,"print(f""✅ 激活后: count={node1.activation_count}, last={node1.last_activated:.0f}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,956,<module>,P2,"print(f""✅ 升级L2: level={node1.evol_level}, imp={node1.importance}, abst={node1.abstraction:.2f}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,960,<module>,P2,"print(f""✅ 升级L3: level={node1.evol_level}, imp={node1.importance}, state={node1.state}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,961,<module>,P2,"print(f""   可淘汰: {node1.is_obsolete()} (L3 永不淘汰)"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,962,<module>,P2,"print(f""   完整性校验: {node1.verify_integrity()}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,977,<module>,P2,"print(f""✅ L3身份节点: {node2}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,978,<module>,P2,"print(f""   频率签名: {node2.frequency_signature}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,979,<module>,P2,"print(f""   赫布权重: {node2.hebbian_weight}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,980,<module>,P2,"print(f""   可淘汰: {node2.is_obsolete()} (L3 永不淘汰)"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,985,<module>,P2,"print(f""✅ 序列化往返: id={restored.node_id}, value={str(restored.value)[:40]}..."")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,986,<module>,P2,"print(f""   校验和一致: {restored.checksum == node1.checksum}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,991,<module>,P2,"print(f""✅ 关联节点: {node1.linked_nodes}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,992,<module>,P2,"print(f""   赫布权重: {node1.hebbian_weight}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/PulseNode.py,994,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/experience_pool.py,1699,<module>,P2,"print(""=== ExperiencePool v24.0 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/experience_pool.py,1715,<module>,P2,"print(f""1. 高强度体验: id={exp1_id}, 衰减率=0.0（不衰减）"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/experience_pool.py,1729,<module>,P2,"print(f""2. 低强度体验: id={exp2_id}, 衰减率=0.05（快速衰减）"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/experience_pool.py,1733,<module>,P2,"print(f""3. 正向体验: {len(positive)}条 → {positive[0]['result_reward']['type'] if positive else '无'}"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/experience_pool.py,1737,<module>,P2,"print(f""4. 所有体验: {len(all_exp)}条"")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/experience_pool.py,1741,<module>,P2,"print(f""5. 统计: 总体验{stats['total_experiences']}条, """,自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/experience_pool.py,1749,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/mnemosyne/knowledge_count_reconcile.py,343,<module>,P2,"print(format_report(reconcile(_root, full=True)))",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,541,<module>,P2,"print(""=== FrequencyCodec v9.5 分层共振版 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,555,<module>,P2,"print(""1. 频率编码:"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,556,<module>,P2,"print(f""   '脉冲场架构v8.0' → {freq1} Hz"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,557,<module>,P2,"print(f""   'v9.0脉冲架构'   → {freq2} Hz"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,558,<module>,P2,"print(f""   'Python编程语言'  → {freq3} Hz"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,559,<module>,P2,"print(f""   '脉冲神经网络'    → {freq4} Hz"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,567,<module>,P2,"print(""\n2. 语义相近验证:"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,568,<module>,P2,"print(f""   脉冲场v8.0 vs v9.0脉冲架构: {sim_12:.4f}"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,569,<module>,P2,"print(f""   脉冲场v8.0 vs 脉冲神经网络:   {sim_14:.4f}"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,570,<module>,P2,"print(f""   脉冲场v8.0 vs Python编程:     {sim_13:.4f}"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,571,<module>,P2,"print(f""   v9.0脉冲 vs 脉冲神经网络:     {sim_24:.4f}"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,575,<module>,P2,"print(""   ✅ 语义相近性验证通过"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,581,<module>,P2,"print(""\n3. 编码确定性: ✅"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,590,<module>,P2,"print(f""\n4. 共振记忆: {len(codec.resonance_memory)} 个频率"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,592,<module>,P2,"print(f""   {t['frequency']} Hz → {t['total_resonance']}次共振"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,596,<module>,P2,"print(f""   L2层过滤: {len(top_l2)} 个频率"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,600,<module>,P2,"print(f""\n5. 解码查询 (freq={freq1}, tol=0.5): {len(results)} 条"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,604,<module>,P2,"print(f""\n6. 统计: 编码{stats['total_encoded']}次 解码{stats['total_decoded']}次 """,自测块调试打印：删除,1,1,1
+nucleus/pulse/FrequencyCodec.py,607,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/pulse/PulseCore.py,570,<module>,P2,"print(""=== PulseCore v9.5 终极版自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/PulseCore.py,577,<module>,P2,"print(f""1. 显式 L0: layer={p0['layer']} ✅"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/PulseCore.py,582,<module>,P2,"print(f""2. 自动推断 L2: event=digest.knowledge, layer={p1['layer']} ✅"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/PulseCore.py,586,<module>,P2,"print(f""3. 自动推断 L1: event=chat.message, layer={p2['layer']} ✅"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/PulseCore.py,591,<module>,P2,"print(f""4. 节拍类归 L1: event={Event.CURIOSITY_TICK}, layer={p3['layer']} ✅"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/PulseCore.py,596,<module>,P2,"print(f""5. 默认 L1: event=unknown.event, layer={p4['layer']} ✅"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/PulseCore.py,600,<module>,P2,"print(f""6. 分层统计: {stats['layer_stats']}"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/PulseCore.py,607,<module>,P2,"print(f""7. 幂等保护: {r2['status']} ✅"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/PulseCore.py,609,<module>,P2,"print(f""\n8. 总览: 发射{stats['total_emitted']} 完成{stats['total_completed']} 超时{stats['total_timeout']} 重复{stats['total_duplicated']}"")",自测块调试打印：删除,1,1,1
+nucleus/pulse/PulseCore.py,610,<module>,P2,"print(""=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/qica/QICA.py,1985,<module>,P2,"print(""=== QICA v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/qica/QICA.py,2015,<module>,P2,"print(f""{ch_status} '{text}': channel={r['channel']} (expected={expected_channel}), intent={r['intent_type']}"")",自测块调试打印：删除,1,1,1
+nucleus/qica/QICA.py,2020,<module>,P2,"print(f""\n   CLASSIFY_RESULT脉冲 layer: {classify_pulses[-1].get('layer', '未设置')} (预期L2)"")",自测块调试打印：删除,1,1,1
+nucleus/qica/QICA.py,2023,<module>,P2,"print(f""统计: 分类{s['classify_count']}次, 规则命中={s['rule_hits']}"")",自测块调试打印：删除,1,1,1
+nucleus/qica/QICA.py,2026,<module>,P2,"print(""\n=== 自测完成 ==="")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/AdaptiveDecision.py,211,<module>,P2,"print(f""初始: {ad.get_stats()}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/AdaptiveDecision.py,221,<module>,P2,"print(f""100次后: {ad.get_stats()}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/AdaptiveDecision.py,222,<module>,P2,"print(f""最优策略: {ad.get_best_strategy()}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/CausalInferrer.py,246,<module>,P2,"print(""=== CausalInferrer 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/CausalInferrer.py,287,<module>,P2,"print(f""  {'✅' if check1 else '❌'} 边A→B: verified={r['verified']} 证据={r['evidence']}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/CausalInferrer.py,293,<module>,P2,"print(f""  {'✅' if check2 else '❌'} 边B→C: verified={r2['verified']} 证据={r2['evidence']}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/CausalInferrer.py,301,<module>,P2,"print(f""  {'✅' if check3 else '❌'} 链截断: {res['report'] if res else None}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/CausalInferrer.py,308,<module>,P2,"print(f""  {'✅' if check4 else '❌'} 置信度: 全验证={res2['confidence']} """,自测块调试打印：删除,1,1,1
+nucleus/reasoning/CausalInferrer.py,316,<module>,P2,"print(f""  {'✅' if check5 else '❌'} 整链拒绝: {res3}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/CausalInferrer.py,321,<module>,P2,"print(f""  {'✅' if check6 else '❌'} 输出边全部已验证: """,自测块调试打印：删除,1,1,1
+nucleus/reasoning/FailureTracker.py,190,<module>,P2,"print(""初始失败数:"", _ft.get_failure_count(_sig))",自测块调试打印：删除,1,1,1
+nucleus/reasoning/FailureTracker.py,193,<module>,P2,"print(f""  第{_i}次 → 累计{_n}, 需升级={_ft.should_escalate(_sig)}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/FailureTracker.py,195,<module>,P2,"print(""成功后 → 累计"", _ft.get_failure_count(_sig), "", 需升级="", _ft.should_escalate(_sig))",自测块调试打印：删除,1,1,1
+nucleus/reasoning/ReasoningFeedbackLoop.py,255,<module>,P2,"print(f""should_optimize: {loop.should_optimize()}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/ReasoningFeedbackLoop.py,257,<module>,P2,"print(f""optimization: {result}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/ReasoningFeedbackLoop.py,258,<module>,P2,"print(f""stats: {loop.get_stats()}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/SelfCorrector.py,268,<module>,P2,"print(f""should_correct: {sc.should_correct(ver, 0)}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/SelfCorrector.py,270,<module>,P2,"print(f""correction: {corr}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/SelfCorrector.py,273,<module>,P2,"print(f""stats: {sc.get_stats()}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/StrategySelector.py,383,<module>,P2,"print(f""简单问题: {r1['strategy']} (置信度={r1['confidence']})"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/StrategySelector.py,387,<module>,P2,"print(f""复杂问题: {r2['strategy']} (置信度={r2['confidence']})"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/StrategySelector.py,391,<module>,P2,"print(f""stats: {sel.get_stats()}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/StrategySelector.py,393,<module>,P2,"print(f""复杂度估算: {sel.estimate_complexity('比较分析两种架构的优劣')}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/SymbolicReasoner.py,1388,<module>,P2,"print(f""[{status}] {q[:26]} => type={res.task_type} solved={res.solved} answer={res.answer}"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/SymbolicReasoner.py,1389,<module>,P2,"print(""\nALL PASS"" if ok else ""\nSOME FAILED"")",自测块调试打印：删除,1,1,1
+nucleus/reasoning/evolution_worker.py,254,<module>,P2,"print(""Usage: python evolution_worker.py <input_json> <output_json>"")",自测块调试打印：删除,1,1,1
+nucleus/runtime/Interoception.py,339,<module>,P2,"print(f""推理体感: {snap['reasoning']}"")",自测块调试打印：删除,1,1,1
+nucleus/runtime/Interoception.py,340,<module>,P2,"print(f""器官体感: {snap['organ']}"")",自测块调试打印：删除,1,1,1
+nucleus/runtime/Interoception.py,341,<module>,P2,"print(f""资源体感: {snap['resource']}"")",自测块调试打印：删除,1,1,1
+nucleus/runtime/Interoception.py,342,<module>,P2,"print(f""情绪体感: {snap['emotion']}"")",自测块调试打印：删除,1,1,1
+nucleus/runtime/Interoception.py,343,<module>,P2,"print(f""轨迹体感: {snap['trajectory']}"")",自测块调试打印：删除,1,1,1
+nucleus/runtime/Interoception.py,344,<module>,P2,"print(f""综合体感: {snap['overall']}"")",自测块调试打印：删除,1,1,1
+nucleus/runtime/RuntimeTrajectory.py,375,<module>,P2,"print(f""stats: {trj.get_stats()}"")",自测块调试打印：删除,1,1,1
+nucleus/runtime/RuntimeTrajectory.py,376,<module>,P2,"print(""\n最近2条:"")",自测块调试打印：删除,1,1,1
+nucleus/runtime/RuntimeTrajectory.py,378,<module>,P2,"print(f""  [{r['datetime']}] {r['event_type']}/{r['source']}: {r['content'][:40]} → {r['result']}"")",自测块调试打印：删除,1,1,1
+nucleus/runtime/RuntimeTrajectory.py,379,<module>,P2,"print(""\n查询 self_correction:"")",自测块调试打印：删除,1,1,1
+nucleus/runtime/RuntimeTrajectory.py,381,<module>,P2,"print(f""  {r['content']} (原因: {r['reason']})"")",自测块调试打印：删除,1,1,1
+nucleus/self_inspector.py,9800,<module>,P2,"print(""=== SelfInspector v9.5 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/self_inspector.py,9804,<module>,P2,"print(""1. 公开信息:"")",自测块调试打印：删除,1,1,1
+nucleus/self_inspector.py,9805,<module>,P2,"print(inspector.get_self_description(""public"")[:300])",自测块调试打印：删除,1,1,1
+nucleus/self_inspector.py,9807,<module>,P2,"print(""\n2. 受限信息:"")",自测块调试打印：删除,1,1,1
+nucleus/self_inspector.py,9809,<module>,P2,print(desc[:400]),自测块调试打印：删除,1,1,1
+nucleus/self_inspector.py,9811,<module>,P2,"print(""\n3. 器官数量:"")",自测块调试打印：删除,1,1,1
+nucleus/self_inspector.py,9812,<module>,P2,"print(f""   {inspector.get_info_by_field('organ_count')}个器官"")",自测块调试打印：删除,1,1,1
+nucleus/self_inspector.py,9814,<module>,P2,"print(""\n4. 器官分类:"")",自测块调试打印：删除,1,1,1
+nucleus/self_inspector.py,9815,<module>,P2,"print(f""   {inspector.get_info_by_field('organ_categories')}"")",自测块调试打印：删除,1,1,1
+nucleus/self_inspector.py,9817,<module>,P2,"print(""\n=== 自测完成 ==="")",自测块调试打印：删除,1,1,1
+nucleus/self_probe.py,509,<module>,P2,"print(json.dumps(_r, ensure_ascii=False, indent=2)[:3000])",自测块调试打印：删除,1,1,1
+nucleus/synapsys/OrganProtocol.py,439,<module>,P2,"print(""=== OrganProtocol 自测（P3补齐版） ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/OrganProtocol.py,452,<module>,P2,"print(f""1. 注册: {result['status']} v{result.get('version', '?')}"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/OrganProtocol.py,456,<module>,P2,"print(f""2. 幂等注册: {result_idem['status']} - {result_idem.get('note', '')}"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/OrganProtocol.py,461,<module>,P2,"print(f""3. 升级: {result2['status']} v{result2.get('new_version', '?')}"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/OrganProtocol.py,470,<module>,P2,"print(f""4. 依赖注册: {result_dep['status']}"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/OrganProtocol.py,474,<module>,P2,"print(f""5. 注销阻塞: {result_block['status']} - 依赖者: {result_block.get('dependents', [])}"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/OrganProtocol.py,478,<module>,P2,"print(f""6. 强制注销: {result_force['status']}"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/OrganProtocol.py,482,<module>,P2,"print(f""7. 统计: 注册{stats['total_registered']} 注销{stats['total_unregistered']} """,自测块调试打印：删除,1,1,1
+nucleus/synapsys/OrganProtocol.py,486,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/ResonanceDetector.py,261,<module>,P2,"print(""=== ResonanceDetector 自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/ResonanceDetector.py,277,<module>,P2,"print(f""1. 心脏共振统计: 总响应{heart_stats['total_resonances']}次, 事件类型{heart_stats['event_types']}种"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/ResonanceDetector.py,281,<module>,P2,"print(f""2. 最佳协同对: {top_pairs}"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/ResonanceDetector.py,284,<module>,P2,"print(f""3. 检测器统计: 总检测{stats['total_detections']}次, 追踪器官{stats['tracked_organs']}个"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/ResonanceDetector.py,287,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/ResonanceEngine.py,1417,<module>,P2,"print(""=== ResonanceEngine 自测 ==="")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/ResonanceEngine.py,1422,<module>,P2,"print(f""✅ 五维权重: {engine.WEIGHTS}"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/ResonanceEngine.py,1424,<module>,P2,"print(f""✅ 权重总和: {sum(engine.WEIGHTS.values())}"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/ResonanceEngine.py,1472,<module>,P2,"print(f""✅ 频率索引大小: {len(engine._freq_index)}"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/ResonanceEngine.py,1473,<module>,P2,"print(f""✅ 空间索引大小: {len(engine._space_index)}"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/ResonanceEngine.py,1484,<module>,P2,"print(f""✅ 共振结果数: {len(results)}"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/ResonanceEngine.py,1486,<module>,P2,"print(f""   #{i+1}: {r['node']['value'][:40]}... (score={r['score']})"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/VotingEngine.py,253,<module>,P2,"print(""=== VotingEngine 三层投票引擎自测 ===\n"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/VotingEngine.py,266,<module>,P2,"print(f""1. 提案创建: {proposal['proposal_id']}"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/VotingEngine.py,275,<module>,P2,"print(f""2. 计票结果: {result['status']} - {result['result']['winning_option']}"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/VotingEngine.py,276,<module>,P2,"print(f""   票数分布: {result['result']['tallies']}"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/VotingEngine.py,280,<module>,P2,"print(f""3. 统计: 提案{stats['total_proposals']} 已解决{stats['total_resolved']}"")",自测块调试打印：删除,1,1,1
+nucleus/synapsys/VotingEngine.py,283,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+nucleus/tooling/ToolRegistry.py,402,<module>,P2,"print(f""已注册工具: {len(reg.list_tools())}个"")",自测块调试打印：删除,1,1,1
+nucleus/tooling/ToolRegistry.py,404,<module>,P2,"print(f""  - {t['name']}: {t['description'][:50]}"")",自测块调试打印：删除,1,1,1
+nucleus/tooling/ToolRegistry.py,405,<module>,P2,"print(f""\n查找'代码检查': {[t['name'] for t in reg.find_tool('代码检查')]}"")",自测块调试打印：删除,1,1,1
+nucleus/tooling/ToolRegistry.py,406,<module>,P2,"print(f""查找'安全扫描': {[t['name'] for t in reg.find_tool('安全扫描')]}"")",自测块调试打印：删除,1,1,1
+nucleus/tooling/ToolRegistry.py,407,<module>,P2,"print(f""最佳工具'代码质量': {reg.get_best_tool('代码质量')}"")",自测块调试打印：删除,1,1,1
+organs/body/PulseLung.py,3917,<module>,P2,"print(""=== PulseLung v9.5 分层脉冲自测（P0重构版） ===\n"")",自测块调试打印：删除,1,1,1
+organs/body/PulseLung.py,3938,<module>,P2,"print(f""1. 查询模型（无prompt）: {r1['status']}"")",自测块调试打印：删除,1,1,1
+organs/body/PulseLung.py,3939,<module>,P2,"print(f""   本地模型: {r1.get('available_models', 'N/A')}"")",自测块调试打印：删除,1,1,1
+organs/body/PulseLung.py,3955,<module>,P2,"print(f""\n2. 无本地模型: {r2['status']}"")",自测块调试打印：删除,1,1,1
+organs/body/PulseLung.py,3958,<module>,P2,"print(f""   兜底回复: {reply_pulses[0]['payload']['content'][:60]}..."")  # type: ignore[possibly-unbound]",自测块调试打印：删除,1,1,1
+organs/body/PulseLung.py,3959,<module>,P2,"print(f""   SPEAK脉冲 layer: {reply_pulses[0].get('layer', '未设置')} (预期L1)"")  # type: ignore[possibly-unbound]",自测块调试打印：删除,1,1,1
+organs/body/PulseLung.py,3965,<module>,P2,"print(""\n3. 模型选择逻辑:"")",自测块调试打印：删除,1,1,1
+organs/body/PulseLung.py,3973,<module>,P2,"print(f""   从 {test_models} 中选择: {best}"")",自测块调试打印：删除,1,1,1
+organs/body/PulseLung.py,3976,<module>,P2,"print(""   ✅ 模型选择逻辑正常"")",自测块调试打印：删除,1,1,1
+organs/body/PulseLung.py,3981,<module>,P2,"print(f""\n4. 无聊天模型回退: 从 {no_chat_models} 中选择: {best2}"")",自测块调试打印：删除,1,1,1
+organs/body/PulseLung.py,3983,<module>,P2,"print(""   ✅ 回退逻辑正常"")",自测块调试打印：删除,1,1,1
+organs/body/PulseLung.py,3991,<module>,P2,"print(f""\n5. 统计: 请求{s['selection_count']}次, 成功{s['call_success_count']}次, 失败{s['call_fail_count']}次"")",自测块调试打印：删除,1,1,1
+organs/body/PulseLung.py,3994,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInitiative.py,648,<module>,P2,"print(""=== PulseInitiative v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInitiative.py,672,<module>,P2,"print(""1. 刚启动，静默短:"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInitiative.py,674,<module>,P2,"print(f""   结果: {result} (应为None)"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInitiative.py,676,<module>,P2,"print(""\n2. 模拟长时间静默:"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInitiative.py,680,<module>,P2,"print(f""   状态: {result2['status']}"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInitiative.py,681,<module>,P2,"print(f""   问候: {result2['greeting']}"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInitiative.py,682,<module>,P2,"print(f""   静默: {result2['silence_seconds']}s"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInitiative.py,684,<module>,P2,"print(""   结果: None (未触发)"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInitiative.py,689,<module>,P2,"print(f""   INITIATIVE脉冲 layer: {initiative_pulses[-1].get('layer', '未设置')} (预期L1)"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInitiative.py,691,<module>,P2,"print(""\n3. 记录交互后检查:"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInitiative.py,694,<module>,P2,"print(f""   静默时长: {silence:.1f}s (应<1s)"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInitiative.py,697,<module>,P2,"print(f""\n4. 统计: 交互{stats['interaction_count']}次, 静默{stats['silence_seconds']}s"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInitiative.py,700,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInterestModel.py,829,<module>,P2,"print(""=== PulseInterestModel v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInterestModel.py,857,<module>,P2,"print(""1. 初始兴趣值:"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInterestModel.py,859,<module>,P2,"print(f""   人文哲学: {stats['interests']['人文哲学']:.2f}"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInterestModel.py,860,<module>,P2,"print(f""   技术架构: {stats['interests']['技术架构']:.2f}"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInterestModel.py,862,<module>,P2,"print(""\n2. 普通技术对话增强:"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInterestModel.py,869,<module>,P2,"print(f""   技术架构: {stats['interests']['技术架构']:.2f} (+0.05)"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInterestModel.py,874,<module>,P2,"print(f""   CHANGED脉冲 layer: {change_pulses[-1].get('layer', '未设置')} (预期L2)"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInterestModel.py,876,<module>,P2,"print(""\n3. 前额叶洞察驱动增强（身份违规）:"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInterestModel.py,888,<module>,P2,"print(f""   人文哲学: {stats['interests']['人文哲学']:.2f} (+{model._insight_boost_amount})"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInterestModel.py,889,<module>,P2,"print(f""   洞察增强次数: {stats['insight_boost_count']}"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInterestModel.py,894,<module>,P2,"print(f""   CHANGED脉冲 layer: {last.get('layer', '未设置')} (预期L2)"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInterestModel.py,895,<module>,P2,"print(f""   兴趣变化脉冲: boosted={last['payload']['boosted']}, reason={last['payload'].get('reason')}"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInterestModel.py,897,<module>,P2,"print(""\n4. 多重问题洞察（技术+关系）:"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseInterestModel.py,908,<module>,P2,"print(f""   技术架构: {stats['interests']['技术架构']:.2f}"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseSubconscious.py,5256,<module>,P2,"print(""=== PulseSubconscious v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseSubconscious.py,5287,<module>,P2,"print(f""1. 启动: {boot['status']}, 间隔={boot['explore_interval']}s"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseSubconscious.py,5289,<module>,P2,"print(""\n2. 好奇心触发（验证L3层级标记）:"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseSubconscious.py,5291,<module>,P2,"print(f""   状态: {tick['status']}"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseSubconscious.py,5296,<module>,P2,"print(f""   KNOWLEDGE脉冲 layer: {digest_pulses[0].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseSubconscious.py,5301,<module>,P2,"print(f""   CURIOSITY_TICK脉冲 layer: {tick_pulses[0].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseSubconscious.py,5303,<module>,P2,"print(""\n3. 统计:"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseSubconscious.py,5305,<module>,P2,"print(f""   探索{s['exploration_count']}次, 深度队列={s['deep_exploration_queue_size']}"")",自测块调试打印：删除,1,1,1
+organs/brain/PulseSubconscious.py,5309,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/core/PulseDeviceManager.py,563,<module>,P2,"print(""=== PulseDeviceManager v9.5.1 硬件能力枚举自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/core/PulseDeviceManager.py,596,<module>,P2,"print(""1. 启动并构建能力表:"")",自测块调试打印：删除,1,1,1
+organs/core/PulseDeviceManager.py,598,<module>,P2,"print(f""   状态: {boot_result['status']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseDeviceManager.py,600,<module>,P2,"print(f""   CPU: {caps.get('compute.cpu.model')}, {caps.get('compute.cpu.cores')}核"")",自测块调试打印：删除,1,1,1
+organs/core/PulseDeviceManager.py,601,<module>,P2,"print(f""   GPU: 可用={caps.get('compute.gpu.available')}, 型号={caps.get('compute.gpu.model')}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseDeviceManager.py,602,<module>,P2,"print(f""   计算等级: {caps.get('compute.level')}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseDeviceManager.py,607,<module>,P2,"print(f""   CAPABILITY_UPDATE 脉冲已发射 (layer={cap_pulses[-1].get('layer', '未设置')})"")",自测块调试打印：删除,1,1,1
+organs/core/PulseDeviceManager.py,611,<module>,P2,"print(f""\n2. 自动分配视觉任务: 设备={r2['device']} (预期=gpu)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseDeviceManager.py,614,<module>,P2,"print(f""3. 自动分配对话任务: 设备={r3['device']} (预期=cpu)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseDeviceManager.py,618,<module>,P2,"print(f""\n4. 收到硬件快照: 状态={r4['status']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseDeviceManager.py,621,<module>,P2,"print(f""\n5. 状态: 分配{s['allocation_count']}次, GPU可用={s['devices']['gpu']['available']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseDeviceManager.py,624,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/core/PulseEmergencyHandler.py,534,<module>,P2,"print(""=== PulseEmergencyHandler v9.5 分层脉冲自测（含SILENT_ORGAN） ===\n"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEmergencyHandler.py,543,<module>,P2,"print(f""1. L3告警: {eh.on_pulse({'event_type': SystemEvent.ALARM, 'payload': {'level': 'L3', 'type': 'energy_critical'}, 'priority': 9})['status']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEmergencyHandler.py,547,<module>,P2,"print(f""   RECOVERY_ATTEMPT脉冲 layer: {recovery_pulses[-1].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEmergencyHandler.py,548,<module>,P2,"print(f""2. L4灾难: {eh.on_pulse({'event_type': SystemEvent.ALARM, 'payload': {'level': 'L4', 'type': 'kernel_panic'}, 'priority': 10})['status']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEmergencyHandler.py,552,<module>,P2,"print(f""   SAFE_MODE脉冲 layer: {safe_pulses[-1].get('layer', '未设置')} (预期L0)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEmergencyHandler.py,553,<module>,P2,"print(f""3. L1轻微: {eh.on_pulse({'event_type': SystemEvent.ALARM, 'payload': {'level': 'L1', 'type': 'minor_warning'}, 'priority': 5})['status']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEmergencyHandler.py,555,<module>,P2,"print(f""4. 沉默器官告警: {r4['status']}, 沉默={r4['silent_organs']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEmergencyHandler.py,558,<module>,P2,"print(""\n5. 硬件告警测试:"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEmergencyHandler.py,559,<module>,P2,"print(f""   告警前 load_level: {m._load_level}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEmergencyHandler.py,561,<module>,P2,"print(f""   hardware_critical 后 load_level: {m._load_level} (预期 critical)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEmergencyHandler.py,567,<module>,P2,"print(""\n6. 熔断告警测试:"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEmergencyHandler.py,568,<module>,P2,"print(f""   告警前 load_level: {m._load_level}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEmergencyHandler.py,570,<module>,P2,"print(f""   organ_fused 后 load_level: {m._load_level} (预期 heavy)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEmergencyHandler.py,573,<module>,P2,"print(f""\n7. 统计: 紧急{s['emergency_count']}次, 安全模式={s['safe_mode']}, 恢复{s['successful_recoveries']}次, 沉默告警{s['silent_organ_alerts']}条"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEmergencyHandler.py,574,<module>,P2,"eh.stop(); print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/core/PulseEnergyMetabolism.py,203,<module>,P2,"print(""=== PulseEnergyMetabolism v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEnergyMetabolism.py,222,<module>,P2,"print(f""1. 评估: 综合={r['overall']}, 能量={r['energy_level']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEnergyMetabolism.py,226,<module>,P2,"print(f""   METABOLISM_SNAPSHOT脉冲 layer: {snapshot_pulses[-1].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEnergyMetabolism.py,228,<module>,P2,"print(f""2. 状态: {s['profile']}, 代谢={s['metabolic_state']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseEnergyMetabolism.py,230,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/core/PulseGlobalLearner.py,715,<module>,P2,"print(""=== PulseGlobalLearner v24.0 自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/core/PulseGlobalLearner.py,760,<module>,P2,"print(f""统计: 心跳={stats['heartbeat_count']}, 漂移告警={stats['drift_alert_count']}, """,自测块调试打印：删除,1,1,1
+organs/core/PulseGlobalLearner.py,762,<module>,P2,"print(f""体验池记录: {len(mock_pool.experiences)}条"")",自测块调试打印：删除,1,1,1
+organs/core/PulseGlobalLearner.py,765,<module>,P2,"print(""\n=== 自测完成 ==="")",自测块调试打印：删除,1,1,1
+organs/core/PulseHardwareLauncher.py,184,<module>,P2,"print(""=== PulseHardwareLauncher v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/core/PulseHardwareLauncher.py,193,<module>,P2,"print(f""1. 评估: {r['status']}, 等级={r['tier']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseHardwareLauncher.py,197,<module>,P2,"print(f""   LAUNCH_PLAN脉冲 layer: {launch_pulses[-1].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseHardwareLauncher.py,199,<module>,P2,"print(f""2. 加载计划: 核心{s['load_plan']['core']}, 功能{s['load_plan']['functional']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseHardwareLauncher.py,200,<module>,P2,"h.stop(); print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/core/PulseHealthMonitor.py,158,<module>,P2,"print(""=== PulseHealthMonitor v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/core/PulseHealthMonitor.py,169,<module>,P2,"print(f""1. 异常检查: 状态={r['status']}, 告警={r['alarms']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseHealthMonitor.py,173,<module>,P2,"print(f""   ALARM脉冲 layer: {alarm_pulses[-1].get('layer', '未设置')} (预期L0)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseHealthMonitor.py,177,<module>,P2,"print(f""   REPORT脉冲 layer: {report_pulses[-1].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseHealthMonitor.py,179,<module>,P2,"print(f""2. 统计: 检查{s['check_count']}次, 告警{s['alarm_count']}次"")",自测块调试打印：删除,1,1,1
+organs/core/PulseHealthMonitor.py,180,<module>,P2,"h.stop(); print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/core/PulseInferenceEngine.py,108,<module>,P2,"print(""=== PulseInferenceCache v9.5 分层脉冲自测（452刀5 改名）===\n"")",自测块调试打印：删除,1,1,1
+organs/core/PulseInferenceEngine.py,114,<module>,P2,"print(f""1. 首次推理: {r1['status']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseInferenceEngine.py,118,<module>,P2,"print(f""   RESULT脉冲 layer: {result_pulses[-1].get('layer', '未设置')} (预期L2)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseInferenceEngine.py,120,<module>,P2,"print(f""2. 缓存命中: {r2['status']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseInferenceEngine.py,122,<module>,P2,"print(f""3. 统计: 推理{s['inference_count']}次, 缓存命中{s['cache_hit_count']}次"")",自测块调试打印：删除,1,1,1
+organs/core/PulseInferenceEngine.py,123,<module>,P2,"e.stop(); print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/core/PulseMetricsCollector.py,5139,<module>,P2,"print(""=== PulseMetricsCollector v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/core/PulseMetricsCollector.py,5166,<module>,P2,"print(f""1. 缓存器官数: {len(c._cached_organ_stats)}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseMetricsCollector.py,5171,<module>,P2,"print(f""2. 可观测性快照: 状态={r['status']}, 心跳={r['beat']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseMetricsCollector.py,5176,<module>,P2,"print(f""3. 扁平输出: pulse_emitted={payload.get('pulse_emitted')}, nodes_total={payload.get('nodes_total')}, organs_running={payload.get('organs_running')}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseMetricsCollector.py,5177,<module>,P2,"print(f""   ObservabilityEvent.SNAPSHOT脉冲 layer: {flat_pulses[-1].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseMetricsCollector.py,5179,<module>,P2,"print(f""4. 统计: 采集{s['snapshot_count']}次, 可观测={'启用' if s['obs_enabled'] else '关闭'}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseMetricsCollector.py,5181,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/core/PulseMotivationCycle.py,733,<module>,P2,"print(""=== PulseMotivationCycle v24.0 自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/core/PulseMotivationCycle.py,783,<module>,P2,"print(f""循环{i+1}: {result['status']}, 压力={result['pressure']}, 动机数={result['active_motivations']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseMotivationCycle.py,786,<module>,P2,"print(f""统计: 循环{stats['cycle_count']}次, 生成动机{stats['motivation_generated']}, 奖赏{stats['reward_issued']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseMotivationCycle.py,788,<module>,P2,"print(""\n=== 自测完成 ==="")",自测块调试打印：删除,1,1,1
+organs/core/PulseProprioception.py,762,<module>,P2,"print(""=== PulseProprioception v9.5 分层脉冲自测（音频检测版） ===\n"")",自测块调试打印：删除,1,1,1
+organs/core/PulseProprioception.py,796,<module>,P2,"print(""1. 音频设备检测:"")",自测块调试打印：删除,1,1,1
+organs/core/PulseProprioception.py,798,<module>,P2,"print(f""   输入设备: {len(audio['input_devices'])} 个, 可用={audio['has_input']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseProprioception.py,799,<module>,P2,"print(f""   输出设备: {len(audio['output_devices'])} 个, 可用={audio['has_output']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseProprioception.py,801,<module>,P2,"print(f""     - 输入: {dev.get('name', 'unknown')[:50]}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseProprioception.py,803,<module>,P2,"print(f""     - 输出: {dev.get('name', 'unknown')[:50]}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseProprioception.py,806,<module>,P2,"print(""\n2. 生成控制台报告:"")",自测块调试打印：删除,1,1,1
+organs/core/PulseProprioception.py,812,<module>,P2,"print(f""   健康评分: {report['health_score']}%"")",自测块调试打印：删除,1,1,1
+organs/core/PulseProprioception.py,813,<module>,P2,"print(f""   在线器官: {report['total_organs']} 个"")",自测块调试打印：删除,1,1,1
+organs/core/PulseProprioception.py,814,<module>,P2,"print(f""   缺失能力: {len(report['missing_capabilities'])} 项"")",自测块调试打印：删除,1,1,1
+organs/core/PulseProprioception.py,815,<module>,P2,"print(f""   升级路径: {len(report['upgrade_path'])} 条"")",自测块调试打印：删除,1,1,1
+organs/core/PulseProprioception.py,820,<module>,P2,"print(f""   REPORT脉冲 layer: {report_pulses[-1].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseProprioception.py,823,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/core/PulseSpinalCord.py,127,<module>,P2,"print(""=== PulseSpinalCord v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/core/PulseSpinalCord.py,134,<module>,P2,"print(f""1. 巡检: 状态={r['status']}, 总数={r['total_organs']}, 失联={r['missing']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseSpinalCord.py,138,<module>,P2,"print(f""   ALARM脉冲 layer: {alarm_pulses[-1].get('layer', '未设置')} (预期L0)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseSpinalCord.py,142,<module>,P2,"print(f""   INSPECTION_REPORT脉冲 layer: {report_pulses[-1].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseSpinalCord.py,144,<module>,P2,"print(f""2. 统计: 巡检{s['inspection_count']}次, 已知器官{s['known_organs']}个"")",自测块调试打印：删除,1,1,1
+organs/core/PulseSpinalCord.py,145,<module>,P2,"sc.stop(); print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/core/PulseStressAxis.py,97,<module>,P2,"print(""=== PulseStressAxis v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/core/PulseStressAxis.py,103,<module>,P2,"print(f""1. 激活: 应激={r1['stress_level']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseStressAxis.py,107,<module>,P2,"print(f""   激活 LEVEL_CHANGED脉冲 layer: {activate_pulses[-1].get('layer', '未设置')} (预期L0)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseStressAxis.py,109,<module>,P2,"print(f""2. 再次激活: 应激={r2['stress_level']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseStressAxis.py,112,<module>,P2,"print(f""3. 恢复: 应激={r3['stress_level']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseStressAxis.py,116,<module>,P2,"print(f""   恢复 LEVEL_CHANGED脉冲 layer: {recover_pulses[-1].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseStressAxis.py,118,<module>,P2,"print(f""4. 统计: 应激={s['stress_level']}, 激活{s['activation_count']}次""); sa.stop()",自测块调试打印：删除,1,1,1
+organs/core/PulseStressAxis.py,119,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/core/PulseSystemManager.py,686,<module>,P2,"print(""=== PulseSystemManager v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/core/PulseSystemManager.py,701,<module>,P2,"print(""1. 启动完成"")",自测块调试打印：删除,1,1,1
+organs/core/PulseSystemManager.py,702,<module>,P2,"print(f""   服务状态: {boot['services']}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseSystemManager.py,703,<module>,P2,"print(f""   硬件状态: CPU={boot['hardware'].get('cpu_percent', '?')}%, 内存={boot['hardware'].get('memory_percent', '?')}%"")",自测块调试打印：删除,1,1,1
+organs/core/PulseSystemManager.py,708,<module>,P2,"print(f""   SYSTEM_READY脉冲 layer: {ready_pulses[-1].get('layer', '未设置')} (预期L0)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseSystemManager.py,713,<module>,P2,"print(f""   ALARM脉冲 layer: {alarm_pulses[-1].get('layer', '未设置')} (预期L0)"")",自测块调试打印：删除,1,1,1
+organs/core/PulseSystemManager.py,717,<module>,P2,"print(f""2. 健康检查: {'健康' if health['healthy'] else '需关注'}"")",自测块调试打印：删除,1,1,1
+organs/core/PulseSystemManager.py,721,<module>,P2,"print(f""3. 统计: 检查{s['check_count']}次, 修复{s['repair_count']}次"")",自测块调试打印：删除,1,1,1
+organs/core/PulseSystemManager.py,725,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseBonding.py,115,<module>,P2,"print(""=== PulseBonding v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseBonding.py,124,<module>,P2,"print(f""1. 记录事件: {r1['status']}"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseBonding.py,128,<module>,P2,"print(f""2. 状态: {r2['bonds']}"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseBonding.py,130,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseConsent.py,128,<module>,P2,"print(""=== PulseConsent v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseConsent.py,137,<module>,P2,"print(f""1. 提议: {r1['status']}"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseConsent.py,139,<module>,P2,"print(f""2. 决策: {r2['status']}"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseConsent.py,143,<module>,P2,"print(f""   RESULT脉冲 layer: {result_pulses[-1].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseConsent.py,145,<module>,P2,"print(f""3. 状态: 提议{s['proposal_count']}次, 接受{s['accepted_count']}次"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseConsent.py,147,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseDNARepair.py,199,<module>,P2,"print(""=== PulseDNARepair v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseDNARepair.py,219,<module>,P2,"print(f""1. 超时修复: {r1['status']}, 方案={r1.get('solution', '')[:40]}..."")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseDNARepair.py,224,<module>,P2,"print(f""   SOLUTION_GENERATED脉冲 layer: {solution_pulses[-1].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseDNARepair.py,232,<module>,P2,"print(f""2. 重复错误: {r2['status']}, 方法={r2.get('method', '')}"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseDNARepair.py,240,<module>,P2,"print(f""3. 统计: 修复{s['fix_count']}次, 成功{s['success_count']}次, 经验{s['experience_size']}条"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseDNARepair.py,243,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseEvolution.py,210,<module>,P2,"print(""=== PulseEvolution v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseEvolution.py,230,<module>,P2,"print(f""1. 心跳加速: {r1['status']}, {r1['old']}→{r1['new']}"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseEvolution.py,235,<module>,P2,"print(f""   MUTATION_SUCCESS脉冲 layer: {success_pulses[-1].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseEvolution.py,243,<module>,P2,"print(f""2. 越界测试: {r2['status']}, 回滚到={r2.get('old_value')}"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseEvolution.py,251,<module>,P2,"print(f""3. 保存蓝图: {r3['status']}, 参数数={r3['parameters']}"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseEvolution.py,259,<module>,P2,"print(f""4. 统计: 变异{s['mutation_count']}次, 成功{s['success_count']}次"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseEvolution.py,262,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseNurture.py,105,<module>,P2,"print(""=== PulseNurture v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseNurture.py,114,<module>,P2,"print(f""1. 进阶: {r1['status']}, 阶段={r1['stage']}"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseNurture.py,118,<module>,P2,"print(f""2. 状态: {s['current_stage']}, 进阶{s['advance_count']}次"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseNurture.py,120,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseReproductionEthics.py,99,<module>,P2,"print(""=== PulseReproductionEthics v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseReproductionEthics.py,108,<module>,P2,"print(f""1. 伦理审查: {r1['status']}"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseReproductionEthics.py,112,<module>,P2,"print(f""   ETHICS_RESULT脉冲 layer: {result_pulses[-1].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseReproductionEthics.py,114,<module>,P2,"print(f""2. 状态: 审查{s['review_count']}次, 原则{s['principles']}"")",自测块调试打印：删除,1,1,1
+organs/genetic/PulseReproductionEthics.py,116,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/identity/PulseSelfAwareness.py,3301,<module>,P2,"print(""=== PulseSelfAwareness v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/identity/PulseSelfAwareness.py,3316,<module>,P2,"print(f""1. 小林: 关系={r1['relationship_type']}, 维度={r1['dimensions']}"")",自测块调试打印：删除,1,1,1
+organs/identity/PulseSelfAwareness.py,3320,<module>,P2,"print(f""2. 星轨: 关系={r2['relationship_type']}, 信任={r2['dimensions']['trust']}"")",自测块调试打印：删除,1,1,1
+organs/identity/PulseSelfAwareness.py,3330,<module>,P2,"print(f""3. 8次深度合作后星轨: 关系={r3['relationship_type']}, 维度={r3['dimensions']}"")",自测块调试打印：删除,1,1,1
+organs/identity/PulseSelfAwareness.py,3335,<module>,P2,"print(f""   RELATION_CHANGED脉冲 layer: {relation_pulses[-1].get('layer', '未设置')} (预期L2)"")",自测块调试打印：删除,1,1,1
+organs/identity/PulseSelfAwareness.py,3339,<module>,P2,"print(f""4. 路人甲: 关系={r4['relationship_type']}"")",自测块调试打印：删除,1,1,1
+organs/identity/PulseSelfAwareness.py,3344,<module>,P2,"print(f""5. 小林指导: 语气={g_father['suggested_tone']}, 表达深度={g_father['self_disclosure_level']}, 信任={g_father['composite_trust']}"")",自测块调试打印：删除,1,1,1
+organs/identity/PulseSelfAwareness.py,3345,<module>,P2,"print(f""   路人指导: 语气={g_stranger['suggested_tone']}, 表达深度={g_stranger['self_disclosure_level']}, 信任={g_stranger['composite_trust']}"")",自测块调试打印：删除,1,1,1
+organs/identity/PulseSelfAwareness.py,3354,<module>,P2,"print(f""6. 路人甲情绪分享后: 关系={r6['relationship_type']}, 情感羁绊={r6['dimensions']['emotional_bond']:.2f}"")",自测块调试打印：删除,1,1,1
+organs/identity/PulseSelfAwareness.py,3357,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/immune/PulseBoneMarrow.py,181,<module>,P2,"print(""=== PulseBoneMarrow v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/immune/PulseBoneMarrow.py,211,<module>,P2,"print(f""1. 生成结果: 新模式{result['new_patterns']}个, 新规则{result['new_rules']}个, 类别{result['pattern_categories']}个"")",自测块调试打印：删除,1,1,1
+organs/immune/PulseBoneMarrow.py,216,<module>,P2,"print(f""   GENERATE_RESULT脉冲 layer: {generate_pulses[-1].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/immune/PulseBoneMarrow.py,224,<module>,P2,"print(f""2. 统计: 生成{status['generate_count']}次, 类别{status['pattern_categories']}个, 规则{status['preventive_rules']}条"")",自测块调试打印：删除,1,1,1
+organs/immune/PulseBoneMarrow.py,227,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/immune/PulseThymus.py,283,<module>,P2,"print(""=== PulseThymus v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/immune/PulseThymus.py,314,<module>,P2,"print(f""1. 训练结果: 晋升{result['promoted']}个, 淘汰{result['eliminated']}个, 精英{result['elite_count']}个"")",自测块调试打印：删除,1,1,1
+organs/immune/PulseThymus.py,319,<module>,P2,"print(f""   TRAIN_RESULT脉冲 layer: {train_pulses[-1].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/immune/PulseThymus.py,327,<module>,P2,"print(f""2. 统计: 训练{status['train_count']}次, 精英策略{status['elite_strategies']}个"")",自测块调试打印：删除,1,1,1
+organs/immune/PulseThymus.py,330,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/motor/PulseController.py,5425,<module>,P2,"print(""=== PulseController v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/motor/PulseController.py,5426,<module>,P2,"print(""=== 自测通过 ==="")",自测块调试打印：删除,1,1,1
+organs/motor/PulseLegs.py,1883,<module>,P2,"print(""=== PulseLegs v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/motor/PulseLegs.py,1911,<module>,P2,"print(f""1. 抓取: {result1['status']}"")",自测块调试打印：删除,1,1,1
+organs/motor/PulseLegs.py,1916,<module>,P2,"print(f""   KNOWLEDGE脉冲 layer: {digest_pulses[-1].get('layer', '未设置')} (预期L2)"")",自测块调试打印：删除,1,1,1
+organs/motor/PulseLegs.py,1925,<module>,P2,"print(f""2. 熔断: {result2['status']} (剩余{result2.get('remaining_seconds', 0)}秒)"")",自测块调试打印：删除,1,1,1
+organs/motor/PulseLegs.py,1935,<module>,P2,"print(f""3. 统计: 抓取{status['fetch_count']}次 成功{status['success_count']}次"")",自测块调试打印：删除,1,1,1
+organs/motor/PulseLegs.py,1938,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/senses/PulseTouch.py,988,<module>,P2,"print(""=== PulseTouch v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/senses/PulseTouch.py,1005,<module>,P2,"print(f""1. 硬件检测: CPU={cpu.get('cores', '?')}核 内存={mem.get('total_gb', '?')}GB GPU={'有' if gpu.get('available') else '无'}"")",自测块调试打印：删除,1,1,1
+organs/senses/PulseTouch.py,1012,<module>,P2,"print(f""2. 快照发射: {result['status']}, ID={result['snapshot_id']}"")",自测块调试打印：删除,1,1,1
+organs/senses/PulseTouch.py,1017,<module>,P2,"print(f""   HARDWARE_SNAPSHOT脉冲 layer: {snapshot_pulses[-1].get('layer', '未设置')} (预期L3)"")",自测块调试打印：删除,1,1,1
+organs/senses/PulseTouch.py,1024,<module>,P2,"print(f""3. 启动: {boot_result['status']}"")",自测块调试打印：删除,1,1,1
+organs/senses/PulseTouch.py,1031,<module>,P2,"print(f""4. 状态: 快照{status['snapshot_count']}次 psutil={'有' if status['has_psutil'] else '无'}"")",自测块调试打印：删除,1,1,1
+organs/senses/PulseTouch.py,1033,<module>,P2,"print(f""5. 硬件快照脉冲: {len(snapshot_pulses)} 条"")",自测块调试打印：删除,1,1,1
+organs/senses/PulseTouch.py,1040,<module>,P2,"print(""6. 停止: 定时器已取消"")",自测块调试打印：删除,1,1,1
+organs/senses/PulseTouch.py,1043,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+organs/senses/PulseVisualCortex.py,1247,<module>,P2,"print(""=== PulseVisualCortex v9.5 分层脉冲自测 ===\n"")",自测块调试打印：删除,1,1,1
+organs/senses/PulseVisualCortex.py,1268,<module>,P2,"print(""1. 处理 CAMERA_FRAME 脉冲:"")",自测块调试打印：删除,1,1,1
+organs/senses/PulseVisualCortex.py,1279,<module>,P2,"print(f""   分辨率: {result1.get('resolution')}"")",自测块调试打印：删除,1,1,1
+organs/senses/PulseVisualCortex.py,1281,<module>,P2,"print(""\n2. 模拟本地不存在图片:"")",自测块调试打印：删除,1,1,1
+organs/senses/PulseVisualCortex.py,1287,<module>,P2,"print(f""   文件异常: {'error' in result2}"")",自测块调试打印：删除,1,1,1
+organs/senses/PulseVisualCortex.py,1290,<module>,P2,"print(f""3. 统计: 处理{stats['frame_count']}帧, OpenCV={'有' if stats['has_opencv'] else '无'}"")",自测块调试打印：删除,1,1,1
+organs/senses/PulseVisualCortex.py,1293,<module>,P2,"print(""\n=== 自测全部通过 ==="")",自测块调试打印：删除,1,1,1
+main.py,173,_m482_safe_startup_blank_line,P3,print(),保留，统一前缀,0,1,0
+main.py,209,_m49366_safe_print,P3,"print(*args, **kwargs)",保留，统一前缀,0,1,0

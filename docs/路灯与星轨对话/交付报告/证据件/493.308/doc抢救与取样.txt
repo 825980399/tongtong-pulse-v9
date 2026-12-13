@@ -1,0 +1,8 @@
+493.308 沙盘（快照 tmp/v307/snapshot_meta_state.json，2752921B，mtime 2026-12-11 10:20:08，sha1前12 3ac8fe9f211d）
+
+[493.300] 器官覆盖: 66/66（pending 器官 777 个，补入 2075 条（有doc 2069，回填doc 5312，跳过已存在 7313），旧 total 参考 11735，pending 实长 11736，耗时 2691ms）
+[493.307] 取样: 有doc 5358 条优先（带正文 5315），无doc 0 条垫后，本批 20 个（有doc 20）
+[493.303] 结局汇总: created=20 already=0 nodoc=0 nofetch=0 throttle=0 exception=0 timeout=0 rotated=0 rotated_miss=0 合计=20 批次=20 等式=PASS 新增理解=20 口差=0
+[493.300] 器官覆盖: 66/66（pending 器官 777 个，补入 0 条（有doc 0，回填doc 0，跳过已存在 9388），旧 total 参考 11736，pending 实长 11736，耗时 101ms）
+[493.307] 取样: 有doc 5338 条优先（带正文 5295），无doc 0 条垫后，本批 20 个（有doc 20）
+[493.303] 结局汇总: created=20 already=0 nodoc=0 nofetch=0 throttle=0 exception=0 timeout=0 rotated=0 rotated_miss=0 合计=20 批次=20 等式=PASS 新增理解=20 口差=0

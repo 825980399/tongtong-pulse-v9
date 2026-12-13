@@ -1,0 +1,18 @@
+493.304 刀3：异常出口（注入 get_method_body 抛异常）
+
+获取方法详情失败(patch_verification_split.is_split_override_locked): m304 sandbox injected exception
+获取方法详情失败(task_ledger.ledger_path): m304 sandbox injected exception
+获取方法详情失败(task_ledger._pid_state): m304 sandbox injected exception
+获取方法详情失败(InfoField.resolve_l2_config): m304 sandbox injected exception
+获取方法详情失败(InfoField._trace_route_matched): m304 sandbox injected exception
+获取方法详情失败(neo4j_store.connect): m304 sandbox injected exception
+获取方法详情失败(neo4j_store.add_node): m304 sandbox injected exception
+获取方法详情失败(call_pattern_analyzer.analyze_records): m304 sandbox injected exception
+获取方法详情失败(call_recorder.trace_evolution_call): m304 sandbox injected exception
+获取方法详情失败(ChannelConcurrency.acquire): m304 sandbox injected exception
+获取方法详情失败(ChannelConcurrency.set_max): m304 sandbox injected exception
+获取方法详情失败(ChannelConcurrency.max_value): m304 sandbox injected exception
+[493.303] 结局汇总: created=0 already=0 nodoc=0 nofetch=0 throttle=0 exception=12 timeout=0 rotated=0 rotated_miss=0 合计=12 批次=12 等式=PASS 新增理解=0 口差=0
+
+条目标记（沙盘 stdout）：('CompanionBridge','__init__', m292_nodoc=True, understood=False)
+汇总：新增理解=0 / exception=12 / 合计=12 / 等式=PASS。

@@ -1,0 +1,8 @@
+493.308 刀3 反证（M302_NO_MODULE_FALLBACK=1 强制取不到）
+
+[493.307] 取样: 有doc 5358 条优先（带正文 5315），无doc 0 条垫后，本批 20 个（有doc 20）
+[493.303] 结局汇总: created=0 already=0 nodoc=0 nofetch=20 throttle=0 exception=0 timeout=0 rotated=0 rotated_miss=0 合计=20 批次=20 等式=PASS 新增理解=0 口差=0
+[493.308] nofetch 标记 20 条（不删条目，mtime 变化自动解除）
+[493.307] 取样: 有doc 5338 条优先（带正文 5295），无doc 0 条垫后，本批 20 个（有doc 20）
+[493.303] 结局汇总: created=0 already=0 nodoc=0 nofetch=20 throttle=0 exception=0 timeout=0 rotated=0 rotated_miss=0 合计=20 批次=20 等式=PASS 新增理解=0 口差=0
+[493.308] nofetch 标记 20 条（不删条目，mtime 变化自动解除）

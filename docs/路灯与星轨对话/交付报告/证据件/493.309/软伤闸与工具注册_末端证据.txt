@@ -1,0 +1,12 @@
+493.309 末端产物（沙盘：路径改到 tmp/v309，不写生产 data）
+
+[静默异常可见化] 309probe RuntimeError: probe
+JSONL行: {'schema': '49388.soft_injury.v1', 'source': 'silent_exc', 'class': 'soft_observe', 'evidence': 'RuntimeError @309probe', 'state': 'observing'}
+_ROWS绝对: True D:\xinrenlei\tongtong-pulse-v9\tmp\v309\soft_injuries.jsonl
+RETAIN: 行数 500 最新在 True
+注册工具: ['bandit_check', 'compile_check', 'mypy_check', 'ruff_check']
+external_command 在表: False
+跳过日志: ['[309] 跳过 external_command 注册：external_executor.execute 不存在 + shell 面未评审']
+注册表文件存在: True
+reload: 4 tools
+405? True

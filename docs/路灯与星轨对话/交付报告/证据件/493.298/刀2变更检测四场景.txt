@@ -1,0 +1,10 @@
+493.298 刀2：清边进盘（edges_dirty）四场景实测（tests/test_m298_edges_dirty.py，4 条）
+
+2-1 清边（purge）后：linked_nodes/semantic_relations 已剔、edges_dirty=True   ✅
+2-2 checksum 相同但 edges_dirty=True ⇒ _get_changed_nodes 仍收录该节点      ✅（核心）
+2-3 保存成功路径调 _update_saved_nodes_map ⇒ edges_dirty 被清              ✅
+2-4 保存失败路径不调该函数 ⇒ edges_dirty 保持 True                        ✅（代码结构保证）
+2-5 未改边的干净节点：checksum 未变、edges_dirty=False ⇒ 不进变更列表       ✅
+2-6 安全阀：purge 前后 node.checksum 逐位相同（未改公式）                   ✅
+
+实测：purge 后 checksum 不变，占位断言通过。

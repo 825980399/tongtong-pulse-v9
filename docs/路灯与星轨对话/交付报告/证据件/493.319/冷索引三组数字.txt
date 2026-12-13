@@ -1,0 +1,21 @@
+[树外logger根治] 已点亮 18/18 个树外生产 logger 文件通道
+[装配计数] 本窗已点亮=18 累计装配=18 树外通道总数=18
+冷存启动检查: parquet文件数=1，无需合并
+[493.209A] 冷索引重建: parquet=2296 白名单=old_only 2296（跳过孤儿 0，其中墓碑 0）healed=0 refreshed=0 promoted=0
+[493.240R3] 启动同步: index_before=2296 index_after=2296 healed=0 refreshed=0 promoted=0 compacted=False
+[493.231C r3.3c-r4b] lazy_cold: skip_existing=2296 skip_tombstone=0 written_missing=0 cold_files_before=1 cold_files_after=1 waited_ms=0
+[338冷化] 召回 类=batch 请求=2296 命中=2296 命中率=1.0000 回载=可用
+[493.190A] 差集诊断 mem=0 blanked=0 index=2296 extra=2296 recalled=2296 missed=0 evicted=2296 buf=0
+[338冷化] 召回 类=batch 请求=2296 命中=2296 命中率=1.0000 回载=可用
+[493.190A] 差集诊断 mem=0 blanked=0 index=2296 extra=2296 recalled=2296 missed=0 evicted=2296 buf=0
+[338冷化] 召回 类=batch 请求=2296 命中=2296 命中率=1.0000 回载=可用
+[493.190A] 差集诊断 mem=0 blanked=0 index=2296 extra=2296 recalled=2296 missed=0 evicted=2296 buf=0
+cold parquet: ['D:\\xinrenlei\\tongtong-pulse-v9\\tmp\\v319\\cold\\8ba2edb645334336a8a8c1b4c3d9fe29-0.parquet']
+main parquet files: 3
+冷盘节点: 2296
+load_batch_lazy: {'in_memory': 0, 'in_cold_disk': 0, 'skipped_existing': 2296, 'skipped_tombstone': 0, 'written_missing': 0}
+len(_cold_index): 2296
+cold.index.json exists: True entries: 2296
+get_all #1: 2296 条 0.604s
+get_all #2: 2296 条 0.602s
+get_all #3: 2296 条 0.613s

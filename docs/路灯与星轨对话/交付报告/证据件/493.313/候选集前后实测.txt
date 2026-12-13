@@ -1,0 +1,14 @@
+493.313 候选集条数实测（直接跑 _m306_scan_candidates，非估算）
+
+== 改造前 ==
+改造前候选总数 9539 base候选 0
+[311] 候选集 9539 条（含根文件 149 条）
+
+== 改造后 ==
+改造后候选总数 9581 base候选 42 基线 9539 增量 42
+base文件: ['D:////xinrenlei////tongtong-pulse-v9////base////BasePulseOrgan.py']
+[311] 候选集 9581 条（含根文件 149 条）
+
+== 测试 ==
+tests/test_m49313_base_scan.py + test_m49311_root_files.py → 3 passed
+（场景1：organs/nucleus/base 三文件都被扫到；场景2：无 base 目录不崩）

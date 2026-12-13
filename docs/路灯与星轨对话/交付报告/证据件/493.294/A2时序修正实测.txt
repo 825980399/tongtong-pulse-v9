@@ -1,0 +1,18 @@
+493.294 实测输出（内存打桩，不落盘；解释器 3.14t；取数 2026-12-10 14:56）
+===== 刀A 墓碑互斥（模拟池，非生产数据） =====
+[节点池] [WARNING] [493.294] 墓碑拦截回灌 node_id=node:m294t1 reason=m198_purge chash=ab1c9bd3a8db4f23 source=PulseX 累计=1  pid=54136 gen=pid54136@20261210-145529
+[WriteGuard] [WARNING] [写盘守卫] 拒写生产目录（组件=AlertLogBridge, 进程=script, 路径=D:\xinrenlei\tongtong-pulse-v9\data\reports\alerts.jsonl, 原因=非可信写入者(进程=script) 默认只读；如需写入请设 PULSE_FRAMEWORK=1 或 explicit=True）  pid=54136 gen=pid54136@20261210-145529
+1) 同内容+m198_purge → add 返回 '' | blocked= 1 | samples= [{'node_id': 'node:m294t1', 'reason': 'm198_purge', 'chash': 'ab1c9bd3a8db4f23', 'source_organ': 'PulseX'}]
+2) chash 不同 → gate= False | 墓碑条目已删= True | revived= 1
+3) 历史条目无 chash → gate= False | 放行
+4) reason!=m198_purge 同 chash → gate= False | 放行
+5) 不在墓碑 → gate= False | 放行
+
+===== 刀B A2 时序（内存打桩，不落盘） =====
+无API: 时间戳 0.0 -> 0.0 | 不变= True | emit次数= 0
+有API: 时间戳 0.0 -> 1796885729.568 | 已更新= True | emit= ['lungs.select_model'] | trigger= self_understanding.code_analysis:PulseX.foo
+节流: 时间戳不变= True | 日志= ['代码分析节流: 跳过 PulseX.foo (距上次提交仅0.1s)']
+
+===== 刀C understood 口径推演 =====
+改前同一时点: 批次开始已理解=16758, 落盘 understood=8951, total=8951, 差=7807 (87.2%)
+改后重算: progress['understood'] = min(max(mem=16758, kb=8951), total=8951) = 8951 → 与落盘一致

@@ -1,0 +1,13 @@
+493.304 刀2：超时剩余量单列（_batch_timeout_seconds=0.001，连跑 3 批）
+
+代码学习批次超时(已处理0/12, 耗时>0.001s)，剩余12个将在下一批次处理
+[493.304] 批次超时，剩余 12 个计入 timeout（不计入其他五类）
+[493.303] 结局汇总: created=0 already=0 nodoc=0 nofetch=0 throttle=0 exception=0 timeout=12 rotated=0 rotated_miss=0 合计=12 批次=12 等式=PASS 新增理解=0 口差=0
+代码学习批次超时(已处理0/12, 耗时>0.001s)，剩余12个将在下一批次处理
+[493.304] 批次超时，剩余 12 个计入 timeout（不计入其他五类）
+[493.303] 结局汇总: created=0 already=0 nodoc=0 nofetch=0 throttle=0 exception=0 timeout=12 rotated=0 rotated_miss=0 合计=12 批次=12 等式=PASS 新增理解=0 口差=0
+代码学习批次超时(已处理0/12, 耗时>0.001s)，剩余12个将在下一批次处理
+[493.304] 批次超时，剩余 12 个计入 timeout（不计入其他五类）
+[493.303] 结局汇总: created=0 already=0 nodoc=0 nofetch=0 throttle=0 exception=0 timeout=12 rotated=0 rotated_miss=0 合计=12 批次=12 等式=PASS 新增理解=0 口差=0
+
+三批均 timeout=12 / 合计=12 / 等式=PASS（timeout 不入其他五类）。

@@ -1,0 +1,6 @@
+﻿入口,文件:行,写入条件,实测条数
+胃·代码学习落库,organs/body/PulseStomach.py:518,_is_code_learning → space_path='/自我理解/代码',"代码学习 7,027 条位于 /自我理解/*"
+胃·路径推断,organs/body/PulseStomach.py:1820,代码类内容 → /自我理解/代码,同上（共用路径族）
+肝·消化知识,organs/body/PulseLiver.py:342,m272_ext 为真 → /外部参考/，否则 /自我理解/消化知识,"肝 4,033 条位于 /自我理解/*"
+肝·合并前缀,organs/body/PulseLiver.py:3094,prefix 以 /自我理解/代码 开头时的合并分支,"含于肝 4,033"
+肺·外脑结果,organs/body/PulseLung.py（外脑返回经胃落库）,272 刀2 判据,肺 67 条位于 /自我理解/*（判据仅命中此族）

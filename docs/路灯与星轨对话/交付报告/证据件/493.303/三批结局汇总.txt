@@ -1,0 +1,14 @@
+493.303 刀1：三批沙盘（快照 tmp/v302/snapshot_meta_state.json，mtime 22:16:44；pid=沙盘进程，2026-12-10 23:3x）
+
+代码学习批次开始: 12个方法, 已理解=965
+代码学习批次完成: 新增理解=12个, 取不到跳过=0个, 耗时=9098ms
+[493.303] 结局汇总: created=12 already=0 nodoc=0 nofetch=0 throttle=0 exception=0 合计=12 批次=12 等式=PASS 新增理解=12 口差=0
+代码学习批次开始: 12个方法, 已理解=1024
+代码学习批次完成: 新增理解=12个, 取不到跳过=0个, 耗时=3056ms
+[493.303] 结局汇总: created=12 already=0 nodoc=0 nofetch=0 throttle=0 exception=0 合计=12 批次=12 等式=PASS 新增理解=12 口差=0
+代码学习批次开始: 12个方法, 已理解=1036
+代码学习批次完成: 新增理解=12个, 取不到跳过=0个, 耗时=3032ms
+[493.303] 结局汇总: created=12 already=0 nodoc=0 nofetch=0 throttle=0 exception=0 合计=12 批次=12 等式=PASS 新增理解=12 口差=0
+
+等式计算：created 12 + already 0 + nodoc 0 + nofetch 0 + throttle 0 + exception 0 = 12 = len(_batch) → PASS；
+口差 = (created+already) - 新增理解 = 12 - 12 = 0。

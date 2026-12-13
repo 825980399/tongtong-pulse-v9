@@ -1,0 +1,5 @@
+493.300 刀1：边只落在第 8,000 个源
+
+构造：8,000 个源，前 7,999 个干净，第 8,000 个指向死靶 X（linked+sem 各 1 条）
+一次 sweep(dry_run=False) → cleared=2、edges_after=0、rounds=16、loop_rounds=17
+结论：后段源的边能清到（299 的"首轮 0 即退"只会看前 1,000 源）。

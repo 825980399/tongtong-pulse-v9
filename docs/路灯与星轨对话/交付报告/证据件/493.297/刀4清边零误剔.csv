@@ -1,0 +1,9 @@
+﻿类别,条目,期望,实测,判定
+A→B semantic_relations,1（target=node:b）,删 B 后消失,消失,正确
+A→B linked_nodes,1（target=node:b）,删 B 后消失,消失,正确
+A→C semantic_relations,1（target=node:c）,一条不许少,保留,零误剔
+A→C linked_nodes,1（target=node:c）,一条不许少,保留,零误剔
+日志,[493.297] 入边清理(批量): 剔除=2 源=1,命中,命中,正确
+性能-300 连续 remove,总耗时,不卡顿,261ms（首调最坏 191.9ms / 均值<1ms）,可接受
+doomed 容量,300,≤2000,300,正常
+剩余边指向已删,0,0,0,清干净

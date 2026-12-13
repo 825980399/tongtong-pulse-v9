@@ -1,0 +1,10 @@
+﻿环节,文件:行,实测计数,是否断,依据
+生成·灵感涌现,organs/brain/PulseSubconscious.py:868（生成）/ :4710（概念变异文本）,主库 94；快照 53,否,产物已作为知识节点落库
+生成·推理失败模式,organs/brain/PulseCortex.py:2494 → nucleus/reasoning/ReasoningExperienceIndexer.py:565-581,主库 21,否,value 前缀『推理失败模式｜』
+生成·跨域联想,未定位（全仓无『跨域联想』生成点）,0（本口径）,未知,洞鉴 181 条口径含『联想』类，本批未复现
+生成·学习缺口,未定位,0,未知,洞鉴亦为 0
+入队,"无对应队列（data/reports/evolution/intake_journal.jsonl 1,569 行）",0 条产物入队,是（第一处为 0）,日志 [450刀1]『生成侧入队 0』；产物只是知识节点，无队列条目
+审批,无审批表引用产物 id,0,是,全库无 product_id/approval 记录
+消费·节点级,PulseNode 无 consumed_by 字段（PulseNode.py:168-200 字段表）,"0 / 14,269 节点",是,consumed_by 属报告总线（report_envelope.py:108）
+消费·报告级,nucleus/reporting/report_bus.py:317-321（写）/ consumers.py:235-275（读）,114 报中 12 非空,否（但仅异常认领）,evolution_anomaly_consumer 仅在 rate 低于阈值或 P0/P1 异常时 accepted=True
+消费·对话检索,organs/brain/pulse_inner_world_knowledge.py:1609-1610（L1/L2 query）,不标记消费,是（口径）,检索不写任何消费标记，无法计入闭环

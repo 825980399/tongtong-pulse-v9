@@ -1,0 +1,7 @@
+493.310 刀2 第0步闸：self_inspector 接收变异产物接口核查
+
+grep -n "mutation|变异" nucleus/self_inspector.py → 0 条
+grep -n "def .*(ingest|consume|receive|enqueue|queue)" nucleus/self_inspector.py →
+  8529: _m339_consumer_connected(...)   # 3xx 死代码 verdict 的连接检查，不接收变异产物
+  9514: consume_dead_code_verdicts(...)  # 只消费死代码判定，与变异无关
+结论：**无接收接口** ⇒ 按任务书 §3.1 停，不建队列/不建消费者/不改 PulseLiver。

@@ -1,0 +1,10 @@
+493.299 刀5：BOM 门禁自测
+
+299-16 造 tmp/v299/bom_test.py 带 BOM 并 git add -f：
+  python tools/ci/check_py_bom.py → exit=1，输出 "以下 .py 以 UTF-8 BOM(EF BB BF) 开头（1 个）：tmp/v299/bom_test.py"
+  去 BOM 后 → exit=0（"[BOM] OK：暂存 1 个 .py 均无 BOM"）
+299-17 install_precommit_hook.py --check：
+  pre-commit SAME 270 行 / 15399 B；commit-msg SAME；结论 PASS 2/2
+299-18 check_py_bom.py --all：
+  [BOM] OK：全库 3930 个 .py 均无 BOM（exit=0）
+钩子位置：cw2 之后新增 GATE_BOM 段（GATE_PATH_SPLIT 纯文档提交自动跳过）

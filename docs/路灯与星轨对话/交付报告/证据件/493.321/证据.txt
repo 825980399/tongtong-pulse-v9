@@ -1,0 +1,36 @@
+493.321 证据
+
+== 刀1 4 条同键补丁字段 ==
+#2 patch_llm_1796889655_990f 16:01:10 nucleus/mnemosyne/PulseSnapshot.py entry_source=llm_auto_fix dedup_key_status=filled
+#3 patch_llm_1796892109_990f 16:42:03 同上 同上
+#6 patch_llm_1796902940_c84f 19:42:34 同上 同上
+#8 patch_llm_1796905468_ca58 20:24:43 nucleus\mnemosyne\PulseSnapshot.py（反斜杠）同上
+全部 dedup_key=ce1ff6015398c002、repair_source=None、status=verified、verified_at=None。
+
+== 日志时间覆盖 ==
+logs/pulse.log.5 起 2026-12-12 00:22；pulse.log.1 2026-12-12 06:22；pulse.log 12-12。
+→ 12-10 15:51–20:35 的写入日志已轮转，无 [356单写者] 行可查（缺档）。
+
+== 代码事实 ==
+PatchManager.save_pending_patch:4384 是唯一写 dedup_key_status 的地方（filled/recomputed）；
+PatchManager._patch_dedup_key:1306-1310 返回 (file, method, repair_source)，file 未做 normcase/normpath；
+#8 的 file 带反斜杠 ⇒ 元组与正斜杠三条不同 ⇒ 去重必失配。
+#2/#3/#6 元组完全相同；save_pending_patch:4423 每次重新读盘，按理应命中，日志缺档无法实证为何未命中。
+
+== 刀2 输出 ==
+生成侧无产出；但队列 8 条积压待推进（今日作废/入队/落地均为 0）
+生成侧无产出
+
+== 刀3 终态 ==
+            _out["state_reason"] = f"apply=0 但队列={_qu}"
+                    f"（作废={_out.get('gen_voided')} 入队={_out.get('gen_pending')} "
+                    f"落地={_out.get('gen')} 审批={_out.get('approved')} "
+_m450_sig = "|".join(str(x) for x in (
+    _out.get("state_reason"), _out.get("gen_voided"),
+    _out.get("gen_pending"), _out.get("gen"), _qu,
+    _out.get("approved"), _ap, _out.get("ledger")))
+
+== 门禁 ==
+pytest m231c + m450_k1..k6 → 91 passed（302s）
+zero_claim_gate → OK
+import main（314t）→ exit=0

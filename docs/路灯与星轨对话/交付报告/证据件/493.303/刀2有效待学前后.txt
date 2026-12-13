@@ -1,0 +1,9 @@
+493.303 刀2：有效待学口径
+
+[493.301] 队列瘦身: 标记 64 条无doc为跳过（不删条目），有效待学 516 条，pending 实长 6224
+[493.303] 有效待学: 277 条（回填后真值，has_doc 且未理解且未标 nodoc）
+[493.303] 结局汇总: created=12 already=0 nodoc=0 nofetch=0 throttle=0 exception=0 合计=12 批次=12 等式=PASS 新增理解=12 口差=0
+
+thin 阶段（understood 尚未回填）：516（只是当时口径，与修正前相同）；
+回填后真值：277 = has_doc 且未 understood 且未 m292_nodoc（≤516 ✅）。
+分母不变：total_methods = 6224 = len(pending)。

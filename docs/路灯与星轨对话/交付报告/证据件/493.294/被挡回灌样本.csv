@@ -1,0 +1,2 @@
+﻿node_id,reason,chash,source_organ,来源说明
+node:m294t1,m198_purge,ab1c9bd3a8db4f23,PulseX,单函数实测样本（模拟池，非生产数据）；生产样本待重启后由 pool.m294_blocked_samples() 导出

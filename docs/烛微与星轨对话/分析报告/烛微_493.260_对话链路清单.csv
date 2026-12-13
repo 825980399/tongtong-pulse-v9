@@ -1,0 +1,14 @@
+﻿环节,函数:行,函数,输入→输出,缺陷
+控制台输入,functions/chat/chat_service.py:214,_on_global_event,控制台事件 → 文本,入口无自身知识短路
+发问脉冲,functions/chat/chat_service.py:293/304,emit + publish,文本 → INQUIRY 脉冲,走事件总线异步
+分派,PulseCortex（日志实证 14s 超时）,委派,INQUIRY → 内在世界,超时无兜底即空答
+沉思入口,organs/brain/PulseInnerWorld.py:813/876/1161/1298/2169,_contemplative_reason 调用点,问题 → 沉思,5 个分支都可能落到模板
+关键词抽取,pulse_inner_world_knowledge.py:1545-1561,_contemplative_reason 步骤1,问题 → 2-4字片段 top5,含自称词「曈曈」；无停用词表覆盖
+候选池,pulse_inner_world_knowledge.py:1567-1568,"query(L3,30)+query(L2,50)",→ 80 条,不查 L1；query 迭代 set（无序）
+打分,pulse_inner_world_knowledge.py:1576-1601,"kw_overlap*3 + min(content/5,3)",80 → scored,阈值 kw>0 或 content>3（极低）
+截断,pulse_inner_world_knowledge.py:1607,top_nodes[:3],scored → 3,硬取 3，无语义相似度
+因果/假设,pulse_inner_world_knowledge.py:1640-1690,_infer_causal_chain / 假设句,3 节点 → 假设文本,伪因果来源于共现
+模板分支,pulse_inner_world_knowledge.py:1697/1718/1726/1732,4 分支,问题类型 → 模板,「怎么/为什么/如何」必走因果模板
+补充,pulse_inner_world_knowledge.py:1760,len<50 补节点内容,模板 → 拼接,—
+特例,pulse_inner_world_knowledge.py:1770-1780,数学/身份/问候,正则/关键词,仅 <30 字时触发
+日志,pulse_inner_world_knowledge.py:1745,内在沉思: 相关概念/节点数,—,三次相同=候选池固定

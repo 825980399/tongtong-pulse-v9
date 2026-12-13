@@ -1,0 +1,11 @@
+493.297 刀2：7a 扩到冷索引/冷驱逐/L4（判据 2-1 ~ 2-4 单测实测）
+
+2-1 只在 _cold_index（假索引）+ 墓碑同 chash → gate 返回 False、墓碑条目被删、_m295_self_healed=1  ✅
+2-2 只在 _cold_evicted                         → 同上                                              ✅
+2-3 只在 _instinct（L4）                        → 同上                                              ✅
+2-4 三处都没有 + 墓碑同 chash                   → gate 返回 True、_m294_blocked_replay=1（原行为不回归）✅
+2-5 重启现场「墓碑错账自愈 > 0」                → 待重启观测（不停框批不能重启）
+
+实现：`_m297_node_alive(node_id)` = _hot ∪ _warm ∪ _cold ∪ _instinct ∪ _cold_evicted ∪ _cold_index；
+全是 dict/set 成员判断，`_cold_index` 未加载（None）时不强制加载。
+测试文件：tests/test_m297_gate_pools.py（4 条全绿）

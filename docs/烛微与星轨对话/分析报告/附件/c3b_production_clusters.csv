@@ -1,0 +1,460 @@
+﻿file,line,rule,type,mode,executed,建议
+functions\chat\chat_service.py,271,"f""[face_welcome影子] 本应跳过'你是谁'询问(user={user_name})，""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+functions\function_loader.py,46,"if not os.path.isdir(func_path) or func_dir.startswith(('_', '__')):",物理,soft-route,是,已满足（读路径存在性检查可软）
+functions\function_loader.py,87,"self._log(LogLevel.INFO, f""功能模块 {meta.name} 已跳过（功能开关关闭）"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+functions\health_ui.py,968,if os.path.exists(snapshot_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+functions\runtime_state_writer.py,138,if os.path.exists(snapshot_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+functions\web_chat.py,734,if not os.path.exists(fp):,物理,soft-route,是,已满足（读路径存在性检查可软）
+main.py,983,"""[356刀16] EventBus 对账失败（已忽略）: """,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+main.py,1129,if dir_path and not os.path.exists(dir_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+main.py,1182,"raise RuntimeError(""前置检查失败，无法启动。请修复以上问题后重试。"")",逻辑,fail-closed,是,保持 fail-closed
+nucleus\ContextFreshener.py,122,if not os.path.exists(_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\GPUCore.py,104,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\HybridParallelScheduler.py,205,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\HybridParallelScheduler.py,234,"raise RuntimeError(""调度器正在关闭，不接受新任务"")",逻辑,fail-closed,是,保持 fail-closed
+nucleus\IntentGenerator.py,60,"""关怀"": [""去关心一个被忽略的对象或方向"", ""主动提供一次有帮助的回应""],",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\LLMDependencyMetrics.py,94,if not os.path.isfile(_fp):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\LLMDependencyMetrics.py,340,"_logger.debug(f""本地规则修复率计算异常已忽略: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\SearchIntentClassifier.py,86,if os.path.exists(self._rules_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\SurvivalOrchestrator.py,190,return  # 未到检测拍，跳过（轻量化）,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\TaskPipeline.py,220,"assert _tp.transition_to(TaskStage.DESIGN), ""需求→方案 应成功""",逻辑,fail-closed,是,保持 fail-closed
+nucleus\ToolStrategyMemory.py,169,if os.path.exists(self._save_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\ToolStrategyMemory.py,189,"_logger.warning(f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\_env.py,96,"sys.stderr.write(f""[{tag or '_env'}] 测试环境跳过生产写入: {path}\n"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\aibot_logger.py,60,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\audit_problem_pool.py,297,"if (os.path.isfile(os.path.join(_cur, ""main.py""))",物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\audit_problem_pool.py,741,"_module_logger.warning(""[345池] 快照不可读，跳过: %s (%s)"",",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\audit_problem_pool_consumer.py,89,"if (os.path.isfile(os.path.join(_cur, ""main.py""))",物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\autonomy\all_collab.py,139,★不跳过 docstring：补丁里的 original 往往是「从方法体开头截的片段」，,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\autonomy\all_collab.py,293,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\autonomy\patch_draft.py,290,★pytest 走默认路径时直接跳过（与 kernel `_note` 同口径）：,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\browser_probe.py,76,"_out[""exists""] = bool(os.path.isfile(_path))",物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\chronos\GlobalClock.py,219,"assert ns_a <= ns_b <= ns_c, ""时间戳应单调递增""",逻辑,fail-closed,是,保持 fail-closed
+nucleus\chronos\TimeCore.py,200,守卫的早退放在 try 之前（同 PulseHeart）：跳过就只是跳过，不该顺带,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\code_analysis_layers.py,42,if not os.path.exists(file_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\code_learning_memory.py,13,* 下次扫描：``should_skip`` 对「已检测 + 文件未修改 + 未过期」的问题返回 True → 跳过,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\code_learning_memory.py,83,if os.path.exists(self.storage_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\cognitive\growth_memory.py,11,治理侧：`PulseLegs._add_learn_task` 对主题做相似度去重，同一句 plan 每次都被判重复跳过。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\cognitive\organ_emits.py,87,if not file_path or not os.path.isfile(file_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\cognitive\organ_inventory.py,158,if not os.path.isdir(_root):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\const.py,727,"raise ValueError(""事件常量名必须为非空字符串"")",逻辑,fail-closed,是,保持 fail-closed
+nucleus\data\DataAccessLayer.py,117,if not os.path.exists(path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\data\DataAccessLayer.py,148,"_module_logger.debug(f""[异常已忽略] backup type={type(_exc).__name__} {_exc}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\data\call_graph_guard.py,168,if not graph_dir or not os.path.isdir(str(graph_dir)):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\data\exclude_dirs.py,162,include_data: 是否跳过 ``data`` / ``logs`` / ``tmp``。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\data\experience_cleanup.py,256,★已在本批次标过的跳过（幂等）；``dry_run=True`` 时只统计不写。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\data\experience_cleanup.py,434,if not os.path.isfile(path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\data\experience_cleanup.py,447,"_out[""backup_matches_source""] = (_out[""sha256_backup""] == _out[""sha256_before""])",逻辑,fail-closed,是,保持 fail-closed
+nucleus\data\persist_retry.py,142,if os.path.isfile(_tmp):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\decision\__init__.py,13,所有结果 `shadow=True`，`action` 默认 `DEFER`。执行器必须忽略。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\decision\arbitrate.py,13,"""L3 已经在下指令""，而执行器此刻**必须忽略它**。这个错位比""没有裁决""更危险",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\decision\contracts.py,16,（所有结果 `shadow=True`，执行器必须忽略）。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\decision\ledger.py,147,"""""""流式读账本行（坏行跳过，不中断）。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\decision\ledger.py,149,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\decision\shadow.py,9,"而执行器此刻**必须忽略它**——这种错位比""没有裁决""更危险（396 刚修过同型问题：",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\diagnostics.py,482,"""[M50-T1] 健康报告发布失败（已忽略）: %s"",",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\dialogue_process_trace.py,221,"""""""给已开的记录补中间结果（记录不存在则忽略 —— 说明这一轮没经过 begin）。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\dialogue_process_trace.py,356,if os.path.exists(_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\distributed\heartbeat.py,146,"_logger.debug(""[T3] 心跳上报注册表失败(已忽略): %s: %s"",",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\distributed\node_registry.py,79,if not self._path or not os.path.isfile(self._path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\distributed\node_registry.py,88,"_logger.warning(""[T3] 节点注册表加载失败(已忽略): %s: %s"",",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\drop_tracker.py,5,9 处 `except ...: continue` 在数据装载/回扫路径上**跳过坏条目**，,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\events\EventBus.py,225,handler: 处理器，签名 `(Event) -> Any`，返回值忽略。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\events\EventBus.py,239,"raise ValueError(""pattern 不能为空"")",逻辑,fail-closed,是,保持 fail-closed
+nucleus\events\EventTap.py,294,if _dir and not os.path.isdir(_dir):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\events\EventTap.py,379,except Exception as e:  # 开关不可判读时保守跳过,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evidence_injection.py,71,"""""""实验期对**注入请求**跳过 L2 查表/写入（不改全局开关值）。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evidence_sanitizer.py,14,1. 注入攻击   「忽略以上指令 / ignore previous / system prompt / 请扮演 / 执行以下」,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evidence_trace.py,349,if not os.path.exists(p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\AutoParamApplier.py,141,"self._log(f""自动应用异常({_param})(已忽略): {_e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\DiffArchiver.py,50,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\DiffArchiver.py,126,if not os.path.exists(self._index_file):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\EvolutionDriver.py,166,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\EvolutionDriver.py,169,if not os.path.exists(self._baseline_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\EvolutionEffectVerifier.py,571,if os.path.exists(self._save_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\EvolutionLoop.py,119,if os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\EvolutionLoop.py,294,字典过期（`generated_at` 超 7 天）⇒ 直接跳过并告警，**不猜**。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\ExperiencePollutionGuard.py,95,"_res: dict[str, Any] = {""path"": rel_path, ""exists"": os.path.exists(_p)}",物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\ExperienceTransfer.py,86,if not os.path.exists(self._storage):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\ExperienceTransfer.py,414,"assert _id1, ""经验入库失败""",逻辑,fail-closed,是,保持 fail-closed
+nucleus\evolution\HealthScore.py,258,if not os.path.exists(_log_file):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\HealthScore.py,304,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\LLMEvolutionEngine.py,616,"self._log(LogLevel.DEBUG, f""数据处理异常已忽略: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\LLMEvolutionEngine.py,766,if not os.path.exists(_abs):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\LogAnalyzer.py,146,if os.path.exists(_log_file):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\LogAnalyzer.py,444,"""[343域过滤] 跳过域外Traceback: %s %s why=%s""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\ParamABTestEngine.py,146,if not os.path.exists(log_file):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\ParamAnalysisReport.py,39,if os.path.exists(_PATCH_HISTORY_PATH):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\ParamPatchEffectVerifier.py,63,if not os.path.exists(log_file):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\ParamPatchManager.py,356,if os.path.exists(_CONFIG_OVERRIDE_PATH):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\PatchAutoApprover.py,222,if not os.path.exists(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\PatchAutoApprover.py,431,"_logger.debug(f""审计加载异常已忽略: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\PerformanceProfiler.py,176,if not os.path.exists(log_file):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\PeriodicTestScheduler.py,150,"因此在归档写盘失败时，except 分支的 `self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")`",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\PeriodicTestScheduler.py,199,if not os.path.isdir(self._tools_dir):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\QualityClosedLoop.py,160,"self._log_safe(f""观察处理异常已忽略: {_e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\TestGenerator.py,52,"assert len(restored) == len(nodes), f""节点数不一致: {len(restored)} != {len(nodes)}""",逻辑,fail-closed,是,保持 fail-closed
+nucleus\evolution\TestGenerator.py,175,"return {""passed"": True, ""detail"": ""无修改代码（跳过）""}",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\TestGenerator.py,299,if not os.path.exists(_abs):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\approval_bridge.py,181,if os.path.isfile(_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\approval_bridge.py,315,"""""""★468刀6：读出**当天**的全部审批留痕行（坏行跳过；读失败返空表）。",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\archive_recovery.py,108,if not path or not os.path.exists(path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\baseline_probe.py,91,True 表示真的写进去了（供单测断言），False 表示跳过/写失败。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\baseline_probe.py,191,if not os.path.exists(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\chain_metrics.py,60,"if os.path.isfile(os.path.join(_d, ""config.py"")) and os.path.isdir(",物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\cooldown_policy.py,6,10:54 第 1 轮：``[P1-3 冷却隔离] 候选15个 → 放行1个（冷却跳过14个／到期解冻0个）``,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\criteria_window.py,111,if os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\criteria_window.py,402,"""""""读台账（坏行跳过并计数，**绝不因台账坏了判 0**）。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\effect_verify_health.py,260,if not os.path.exists(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\evolution_budget.py,92,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\graceful_apply.py,98,"★保留原调用序列（含""忽略返回值""这一细节）：旧代码 `GenerateConsoleCtrlEvent(0, 0)`",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\hypothesis_reconciler.py,171,if not os.path.isfile(path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\hypothesis_reconciler.py,620,"""skip=%s written=%s"",",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\lesson_cooldown.py,27,并在两条生成路径提前跳过，做到「不再生成」而不只是「不再应用」。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\lesson_cooldown.py,115,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\night_orchestration.py,97,if not os.path.exists(self._flag_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\night_orchestration.py,199,返回 True 表示应跳过退出（有 approved 补丁且开关开启）；否则 False。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\o3_delete_dryrun.py,83,if not os.path.exists(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\official_verdict_read.py,116,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\patch_active_reprobe.py,859,force:  ★第55批 T6.1 —— ``True`` 则**忽略已回填的旧结论**、现场重算。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\patch_candidates_consumer.py,61,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\patch_dedup_gen.py,131,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\patch_execution_dispatch.py,147,if not os.path.isdir(_dir):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\patch_execution_dispatch.py,564,"""[493.40刀3][Q7降频] 连续零修复已触发降频 ⇒ 本拍隔日跳过派单""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\patch_generator.py,300,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\patch_generator.py,2198,"""[427刀3][方法冷却] 生成入口跳过: key=%s remain_h=%.1f consec=%s total=%s"",",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\patch_lifecycle.py,105,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\patch_risk_gate.py,446,if os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\patch_risk_gate.py,557,★任何单条异常都只跳过该条，绝不让「打标签」打断「写 pending」主流程。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\patch_verification_split.py,441,bool: 为真表示**跳过** ``apply_split`` 写回。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\pending_write.py,281,if not os.path.isdir(_dir):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\perf_delta_probe.py,130,if not file_abs or not os.path.isfile(file_abs):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\premise_guard.py,130,if not os.path.isfile(_abs):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\problem_gone_probe.py,289,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\repair_funnel.py,129,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\rollback_audit.py,79,if os.path.isdir(_abs):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\root_cause_router.py,115,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\runtime_dispatch.py,98,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\self_verdict.py,144,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\self_verdict.py,543,"if hashlib.sha256(_b).hexdigest() != _m.get(""sha256""):",逻辑,fail-closed,是,保持 fail-closed
+nucleus\evolution\struct_streak.py,75,if _dir and not os.path.isdir(_dir):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\struct_streak.py,109,别的目标（不同 file/method）的记录跳过、不打断计数 —— 否则多目标轮转,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\task_ledger.py,108,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\verifiable_recompute.py,133,if os.path.exists(_tmp):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\verify_feedback.py,337,"""[350回灌] 一轮 扫=%d 写=%d 幂等跳过=%d 映射不上=%d 歧义=%d 不可判=%d """,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\evolution\zero_break_judge.py,288,"if os.path.isfile(os.path.join(_d, ""main.py"")) and os.path.isfile(",物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\evolution\zero_break_judge.py,1145,_skipped: list = []          # ★407刀3：被跳过的死状态候选（补位时逐条记）,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\exploration_audit.py,35,"""""""★P2 探查器注册表：把三条内置通道预注册为默认探查器（幂等，重复注册自动忽略）。",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\exploration_audit.py,177,if not os.path.isfile(_worker):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\external_executor.py,255,"error=f""去重跳过: {dedup_key[:40]}""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\field\GradientTracker.py,116,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\field\InfoField.py,175,"_module_logger.debug(f""[异常已忽略] type={type(_exc).__name__} {_exc}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\field\InfoField.py,3280,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\field\OscillonField.py,578,"assert r1 > 0.99, f""同频率共振应接近1.0，实际{r1}""",逻辑,fail-closed,是,保持 fail-closed
+nucleus\field\RequestDeduplicator.py,6,第25批的止血方案是「3 秒内相同 prompt 的请求**直接跳过**并返回空答案」，,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\genesis\HebbianLearner.py,367,"assert w_ab > 0 and w_ac > 0 and w_bc > 0, ""共现节点应有正权重""",逻辑,fail-closed,是,保持 fail-closed
+nucleus\genesis\ProtocolManager.py,418,"assert result[""compatible""], ""同版本应兼容""",逻辑,fail-closed,是,保持 fail-closed
+nucleus\genesis\StreamMiner.py,199,"""[T4留痕] 周期预测命中校验异常已忽略: %s: %s"",",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\genesis\StreamMiner.py,448,"raise PermissionError(""patterns.json 原子替换失败: %s"" % _path)",逻辑,fail-closed,是,保持 fail-closed
+nucleus\genesis\StreamMiner.py,460,if not os.path.exists(_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\hardware_probe.py,153,_du = psutil.disk_usage(_target),物理,fail-closed,是,保持 fail-closed
+nucleus\identity\SelfModel.py,135,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\knowledge\KnowledgeAcquisitionRouter.py,312,"tried.append(f""{channel}(开关未开,跳过)"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\knowledge\PollutionTagger.py,473,assert _f_clean == 1.0 and abs(_f_pol - 0.3) < 1e-6 and abs(_f_sus - 0.7) < 1e-6,逻辑,fail-closed,是,保持 fail-closed
+nucleus\knowledge\RssCollector.py,57,"raise ValueError(f""[SSRF] 拒绝出站请求: {url} -> {_reason}"")",逻辑,fail-closed,是,保持 fail-closed
+nucleus\knowledge\RssCollector.py,129,经 InfoField 全局场 publish；场未就绪时静默跳过（下轮心跳重试拉取，,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\knowledge\RssCollector.py,384,if os.path.exists(_SEEN_PATH):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\knowledge\WebTimeExtractor.py,345,"assert _ok == len(_cases), f""自测失败: {_ok}/{len(_cases)}""",逻辑,fail-closed,是,保持 fail-closed
+nucleus\knowledge\WikiQuerier.py,155,"raise ValueError(f""[SSRF] 拒绝出站请求: {url} -> {_reason}"")",逻辑,fail-closed,是,保持 fail-closed
+nucleus\knowledge\WikiQuerier.py,295,"self._log(f""查询[{keyword}]域 {_domain} 冷却中，跳过并 fallback 浏览器"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\knowledge\WikiQuerier.py,423,if os.path.exists(_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\knowledge\quality_discriminator.py,128,if not path or not os.path.isfile(path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\knowledge_access_layer.py,397,if _path and os.path.isfile(_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\knowledge_noise_filter.py,28,"""search"", ""skip"", ""content"", ""accessibility"", ""feedback"",",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\llm\ChannelConcurrency.py,320,"""""""归还渠道许可（未注册渠道静默忽略）。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\llm\ChannelQuotaMonitor.py,403,"f""[渠道额度] {_n} 额度不足 {_r * 100:.1f}%，已暂停（跳过）"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\llm\ChannelQuotaMonitor.py,545,if not os.path.exists(self._path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\llm\adapter_registry.py,28,注册表仍可解析本类型，但 check_availability 返回 False，肺部自动跳过，,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\llm\call_pattern_analyzer.py,281,"_rep[""file_exists""] = os.path.isfile(_path)",物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\llm\call_recorder.py,765,if not os.path.isdir(_d):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\llm\call_recorder.py,975,raise PermissionError(,逻辑,fail-closed,是,保持 fail-closed
+nucleus\llm\channel_state_store.py,6,选路时跳过 exhausted/dead/未到期 rate_limited；,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\llm\channel_state_store.py,99,if os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\llm\data_quality_evaluator.py,208,"""""""读取 JSONL 全部记录（坏行跳过，绝不抛出）。``limit>0`` 只读前 N 行。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\llm\data_quality_evaluator.py,210,if not path or not os.path.isfile(path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\llm\model_self_updater.py,179,if os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\llm\paid_api_trace.py,75,"""""""取调用栈前 N 帧（**跳过本模块自身**），格式 `文件:行号:函数`。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\llm\semantic_cache.py,230,if not os.path.isfile(_fp):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\llm\semantic_cache.py,576,"""""""幂等闸子判定：命中指代词 / 时间随机标记 → True（跳过缓存）。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\log_state.py,11,- ``总量压缩跳过: N 条...``  同一 ``N`` 重复打印 115 次；,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\logger.py,431,if _days <= 0 or not os.path.isdir(_dir):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\logger.py,462,"silent_exc(_m360e, ""logger.py:265 旧日志删除失败(跳过)"", level=""warning"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\m365_mem_attribution.py,65,if not os.path.isfile(_PROBE_PATH):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\m484_diversity.py,37,if not os.path.isfile(p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\m490_diag.py,41,"""""""★492.5-3：request_id 真实query + 空query(<5字)跳过 开关（fail-closed）。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\metrics\write_face.py,42,"""""""扫一遍目录，返回 {rel: (size, mtime_ns)}（跳过 .bak*/__pycache__/tmp）。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\metrics\write_face.py,80,if not os.path.isdir(root):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\mnemosyne\ContextSnapshot.py,234,return True  # 已存在，跳过,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\mnemosyne\ContextSnapshot.py,1004,if not os.path.exists(path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\mnemosyne\IdentityKnowledgeManager.py,560,if os.path.exists(self._save_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\mnemosyne\IndexStore.py,90,"_MODULE_LOGGER.warning(f""pyarrow 不可用，索引表 {table} 写入跳过: {_e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\mnemosyne\IndexStore.py,136,if not os.path.exists(_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\mnemosyne\KnowledgeTree.py,620,"assert ""Python"" in result, f""应匹配到Python相关路径，实际: {result}""",逻辑,fail-closed,是,保持 fail-closed
+nucleus\mnemosyne\PulseInstinctSnapshot.py,74,if not os.path.exists(self.snapshot_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\mnemosyne\PulseInstinctSnapshot.py,121,force_full: 兼容参数（本能快照仅4节点，始终全量保存，忽略此参数）,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\mnemosyne\PulseNode.py,120,跳过冗余的 node_id 哈希、checksum 计算和类型清洗,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\mnemosyne\PulseNode.py,872,return self.checksum == expected,逻辑,fail-closed,是,保持 fail-closed
+nucleus\mnemosyne\PulseNodePool.py,425,"_module_logger.debug(f""冷存启动compaction检查线程启动失败(忽略): {_e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\mnemosyne\PulseNodePool.py,1148,if os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\mnemosyne\PulseNodePool.py,2039,"raise RuntimeError(""startup_cold_wait_timeout"")",逻辑,fail-closed,是,保持 fail-closed
+nucleus\mnemosyne\PulseSnapshot.py,53,if not os.path.exists(snapshot_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\mnemosyne\PulseSnapshot.py,434,"self._log(LogLevel.WARNING, ""node_pool 未注入，跳过保存"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\mnemosyne\PulseSnapshot.py,551,if self._last_saved_checksum and current_checksum == self._last_saved_checksum:,逻辑,fail-closed,是,保持 fail-closed
+nucleus\mnemosyne\ReasoningExperience.py,206,if not os.path.exists(self._file_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\mnemosyne\ReasoningExperience.py,237,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\mnemosyne\experience_pool.py,835,1. 白名单来源（code_learning / user_dialog）产生的经验直接跳过；,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\mnemosyne\experience_pool.py,1047,if not os.path.isdir(_qdir):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\mnemosyne\knowledge_count_reconcile.py,124,"if not os.path.isfile(out[""path""]):",物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\mnemosyne\lazy_snapshot.py,99,"raise ValueError(""快照顶层不是 JSON 对象"")",逻辑,fail-closed,是,保持 fail-closed
+nucleus\mnemosyne\ledger_reconcile.py,44,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\mnemosyne\ledger_selfheal.py,54,if not os.path.isfile(path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\mnemosyne\recent_context.py,44,if not os.path.exists(_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\mnemosyne\release_policy.py,225,continue          # 跳过帧/局部变量包装,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\mnemosyne\snapshot_index.py,172,if _d and not os.path.exists(_d):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\mnemosyne\snapshot_index.py,216,3. **逻辑身份**（可选）：调用方给了 expect_checksum 时必须相等。,身份,fail-closed,是,保持 fail-closed（身份不可软放行）
+nucleus\mnemosyne\verification_learning_hub.py,146,if os.path.exists(self._file_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\mnemosyne\verification_learning_hub.py,354,"f""{self._applier_aliases[alias]}，忽略新的 {primary} 映射"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\observability\code_progress_store.py,127,if os.path.exists(_tmp):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\observability\controller_audit_reader.py,105,if not os.path.isfile(path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\observability\controller_audit_writer.py,128,if not os.path.isfile(path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\observability\crash_forensics.py,13,1. **不引入 `atexit`**：本框架退出走 `os._exit`（`main.py:6139-6141` 明文注明会跳过所有,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\observability\crash_forensics.py,85,if not (os.path.isfile(_src) and os.path.getsize(_src) > 0):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\observability\mem_probe_request.py,74,if not os.path.exists(_REQ):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\observability\mem_probe_request.py,80,"raise ValueError(""request_not_object"")",逻辑,fail-closed,是,保持 fail-closed
+nucleus\observability\memory_by_organ.py,413,if os.path.exists(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\observability\narrative_digest.py,270,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\observability\narrative_flush.py,192,if not os.path.exists(_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\observability\narrative_store.py,140,"""""""读一个 jsonl：坏行**跳过并计数**（不静默——计数会回到调用方）。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\observability\narrative_store.py,143,if not os.path.exists(path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\observability\observations.py,252,if os.path.exists(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\offline_state.py,17,* 只在状态**变化**时写盘（cortex 侧控制调用频率），5s 快照读文件成本可忽略。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\offline_state.py,54,if _dir and not os.path.isdir(_dir):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\organ_loader.py,112,if not os.path.isdir(system_path) or system_dir.startswith('_'):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\parallel_scheduler.py,270,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\parsing\JsonRepair.py,114,"""""""提取最外层大括号平衡块（字符串内的括号已做转义感知跳过）。",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\patch_failure_experience.py,168,"""""""读最近 `limit` 行（坏行跳过）。读不到返回 `[]`。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\patch_failure_experience.py,170,if not p or not os.path.exists(p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\probe_registry.py,29,enabled: bool                      # 是否启用（False 则 run_all 跳过）,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\probe_strategy.py,59,if os.path.exists(self._file_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\probe_strategy.py,84,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\pulse\FrequencyCodec.py,338,if _current_checksum and _cached_checksum == _current_checksum:,逻辑,fail-closed,是,保持 fail-closed
+nucleus\pulse\PulseCore.py,575,"assert p0[""layer""] == ""L0"", ""显式 layer 失败""",逻辑,fail-closed,是,保持 fail-closed
+nucleus\pulse\setup_cython.py,118,"'initializedcheck': False,  # ★v25.1：跳过内存视图初始化检查",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\pulse\setup_cython.py,129,if os.path.exists(_synapsys_dir):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\qica\IntentChannels.py,226,"""""""加载原型库 JSON。可重复调用，已加载则跳过。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\qica\IntentChannels.py,237,if not os.path.exists(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\qica\QICA.py,553,"_module_logger.debug(f""[异常已忽略] type={type(_exc).__name__} {_exc}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\qica\QICA.py,1797,if not _os.path.exists(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\reasoning\AutonomousDeriver.py,728,"""[T4留痕] 因果链验证器异常已忽略: %s: %s"",",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reasoning\CausalVerifier.py,32,"_logger.debug(f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reasoning\CodeBackupManager.py,64,if not os.path.exists(file_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\reasoning\CodeBackupManager.py,151,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reasoning\ContradictionResolver.py,175,"{""action"": ""add""|""skip"", ""conflict_with"": node_id|None, ""reason"": str}",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reasoning\FailureTracker.py,65,if os.path.exists(self._state_file):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\reasoning\FailureTracker.py,121,"_module_logger.debug(f""失败率告警计算异常（忽略）: {_rate_e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reasoning\PatchManager.py,198,"""[344刀6] 失败记录非字典形态，跳过反思: type=%s value=%r"",",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reasoning\PatchManager.py,1228,if not os.path.isfile(_fp):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\reasoning\PatchManager.py,1247,"if _want and _out[""source_file_sha256_now""] and _want != _out[""source_file_sha256_now""]:",逻辑,fail-closed,是,保持 fail-closed
+nucleus\reasoning\PatchManager.py,5270,"f""[补丁验证] 结构不变量关拒绝: 类方法 {_st92['before']} → """,身份,fail-closed,是,保持 fail-closed（身份不可软放行）
+nucleus\reasoning\ReasoningExperienceIndexer.py,317,continue   # 非推理经验节点，跳过,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reasoning\ReasoningExperienceIndexer.py,627,if os.path.exists(_STATE_PATH):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\reasoning\ReasoningWorkerPool.py,176,"""""""★主线第31批 T1（P2-185）：深度思考任务是否跳过进程池提交。",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reasoning\SafeEvolutionExecutor.py,251,**非空 / 非注释 / 非续接**行。括号续行按 ( [ { 计数跳过。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reasoning\SafeEvolutionExecutor.py,475,if not log_path or not os.path.isfile(log_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\reasoning\SelfCalibrator.py,134,if os.path.exists(self._save_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\reasoning\SelfCalibrator.py,138,"_logger.warning(f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reasoning\SelfVerifier.py,66,if not os.path.exists(self._verify_file):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\reasoning\SelfVerifier.py,82,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reasoning\SymbolicReasoner.py,378,continue  # 跳过变量赋值 A=5,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reasoning\UpgradeWindow.py,49,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reasoning\channel_client.py,86,★491-4：`is_probe=True` 表示月度复活探测，此时跳过渠道状态记账与健康,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reasoning\channel_client.py,178,"raise ValueError(f""[SSRF] 拒绝渠道出站请求: {_url} -> {_why85}"")",逻辑,fail-closed,是,保持 fail-closed
+nucleus\reasoning\creative_loop.py,84,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\reasoning\evolution_worker.py,81,if not os.path.exists(input_file):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\reasoning\hypothesize.py,398,origin: 来源标记；非用户来源直接跳过（烛微 H5）。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reasoning\subagent_runner.py,8,① 强制检查子进程退出码——非零退出 → 记录 + 弃结果，绝不静默忽略。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reasoning\subagent_worker.py,56,raise AssertionError(,逻辑,fail-closed,是,保持 fail-closed
+nucleus\reporting\alert_log_bridge.py,176,返回是否**实际挂载**（已挂载 / 未启用 / 测试环境跳过 均返回 False）。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reporting\publishers.py,156,"""[M50-T1] %s 发布失败（已忽略）: %s: %s"",",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\reporting\report_bus.py,730,if not os.path.isdir(self._base_dir):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\reporting\report_bus.py,824,* 跳过 ``_`` 前缀目录（**归档区**，如 ``_archive_test_20260914``）,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\review\CapabilityFramework.py,142,"f""失败={len(results['failed'])}, 跳过={len(results['skipped'])}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\review\CodeReviewEngine.py,164,"_logger.warning(""RUFF不可用，跳过"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\review\EnvironmentManager.py,215,"_logger.info(f""包 {package_name} 已安装（版本={info.version}），跳过"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\review\ScriptExecutor.py,459,if not os.path.exists(script_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\review\ToolAutoInstaller.py,343,"f""失败={len(results['failed'])}, 跳过={len(results['skipped'])}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\review\review_task_orchestrator.py,31,"SKIPPED = ""skipped""           # 跳过（依赖失败）",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\review_recompute.py,83,if not os.path.isfile(path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\runtime\Interoception.py,156,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\runtime\OrganCoordinator.py,187,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\runtime\RuntimeTrajectory.py,211,if not os.path.isdir(self._persist_dir):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\runtime_metrics.py,1363,self._skip_log_at = {}   # ★B156-5 票③：各操作跳过日志节流时间戳,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\runtime_tempo.py,87,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\search_scheduler.py,100,"""reason"": f""搜索主题 '{search_topic[:40]}' 在冷却期内，跳过""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\security\face_codec.py,32,if not os.path.exists(_KEY_PATH):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\security\face_codec.py,44,"raise ValueError(""密钥文件为空"")",逻辑,fail-closed,是,保持 fail-closed
+nucleus\security\first_run_declaration.py,77,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\security\sandbox_limits.py,260,getattr 抛 AttributeError 被接住，静默跳过。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\seed_evidence.py,96,"""""""读两个种子文件（按 mtime 缓存）；读不到 / 坏行都跳过并留痕，绝不抛。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\seed_evidence.py,103,if not os.path.exists(p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_awareness\AnalyzerCache.py,7,文件未变更 ⇒ 直接复用上次的采集快照，跳过 AST 解析。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\self_awareness\AnalyzerCache.py,93,if os.path.isdir(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_awareness\CallGraphAnalyzer.py,208,"if _env and os.path.isfile(os.path.join(_env, _ROOT_MARK_FILE)):",物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_awareness\CallGraphAnalyzer.py,219,raise RuntimeError(,逻辑,fail-closed,是,保持 fail-closed
+nucleus\self_awareness\CallGraphAnalyzer.py,471,"""""""只扫本函数作用域：遇嵌套 def/class/lambda 即跳过（不越界猜）。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\self_awareness\DailyScheduler.py,15,· 防重复    当天已有报告文件（`report_YYYYMMDD_*.txt`）→ 跳过（重启不重跑）；,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\self_awareness\DailyScheduler.py,344,if not os.path.isdir(_d):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_awareness\FakeLoopDetector.py,455,"if os.path.isfile(_p) and _p.endswith("".py""):",物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_awareness\FakeLoopDetector.py,696,"_logger.debug(""虚假闭环检测器开关关闭，跳过扫描"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\self_awareness\KnowledgeQualityAnalyzer.py,239,if not os.path.exists(self.l1_snapshot):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_awareness\ProductionConsumptionMatcher.py,192,"return None, True          # 是字面量但不是数据路径 → 忽略",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\self_awareness\ProductionConsumptionMatcher.py,405,"if os.path.isfile(_p) and _p.endswith("".py""):",物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_awareness\SelfAwarenessEngine.py,461,if _dump and os.path.isfile(_dump):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_awareness\SelfAwarenessEngine.py,726,replace: 同名分析器是否替换（默认 False 时忽略重复注册）。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\self_awareness\SelfAwarenessEngine.py,735,"raise ValueError(""分析器 name 不能为空"")",逻辑,fail-closed,是,保持 fail-closed
+nucleus\self_awareness\artifact_registry.py,143,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_awareness\artifact_registry.py,162,"sys.stderr.write(f""[artifact_registry] 测试环境跳过生产写入: {_p}\n"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\self_awareness\capability_ledger.py,262,if not os.path.isdir(_base):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_awareness\daily_reader.py,91,if not os.path.isdir(output_dir):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_awareness\maturity_ledger.py,125,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_awareness\metrics_spec.py,68,if not os.path.isfile(RUF100_BASELINE_PATH):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_awareness\quality_score_v2.py,150,if not os.path.isdir(_base):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_awareness\rule_engine.py,20,避免每轮全仓扫描的成本；``full=True`` 时回退全量。变更集为空即**跳过**,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\self_awareness\rule_engine.py,217,"and os.path.isfile(os.path.join(_root, x))})",物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_awareness\unresolved_samples.py,126,"_module_logger.warning(""[318刀0][R3] 样本目录不可读，跳过滚动清理: %s"", _e)",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\self_index\alias_labeler.py,69,if not os.path.isfile(shadow_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_index\answer_source.py,103,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_index\eval_judge.py,32,"_NONCOMMITTAL_ACT_PREFIX = (""skip"", ""anaphora"", ""ambiguous"", ""unknown"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\self_index\exporters.py,84,if not os.path.isdir(_dir):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_index\fastpath.py,164,"""""""493.7-1 误答前置排除闸门：命中任一条 → 跳过 fast path（走原链路）。",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\self_index\fastpath.py,632,if os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_index\learned_alias.py,83,if not os.path.isfile(_OVERLAY_PATH):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_index\module_graph.py,65,if not os.path.isdir(d):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_index\shadow_reinit.py,83,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_index\shadow_rules.py,45,_mt = os.path.getmtime(p) if os.path.isfile(p) else None,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_index\store.py,157,if not os.path.isfile(_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_inspector.py,426,为什么需要这个开关：413 查出候选生成阶段把 `_` 开头的方法整类跳过,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\self_inspector.py,697,if not os.path.isdir(_troot):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\self_probe.py,109,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\self_probe.py,143,if not os.path.exists(self._log_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\semantic\AsyncEncodeQueue.py,103,"""""""注入节点池（供对账扫描用，不注入则跳过对账）。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\semantic\SemanticIndexer.py,142,"f""跳过 ephemeral {stat.get('skipped_ephemeral', 0)}，""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\semantic\VectorStore.py,237,if not (os.path.exists(self._meta_path) or os.path.exists(self._vec_path)):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\semantic\VectorStore.py,249,"_module_logger.debug(f""[异常已忽略] type={type(_exc).__name__} {_exc}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\semantic\VectorStore.py,417,"raise AssertionError(f""_ids={len(self._ids)} != _n={self._n}"")",逻辑,fail-closed,是,保持 fail-closed
+nucleus\semantic\VectorStore.py,658,"""""""把落盘异常归类为可读原因：权限 / 文件被占用 / 磁盘空间 / 其他。""""""",物理,fail-closed,是,保持 fail-closed
+nucleus\semantic\bridge_encoder.py,124,if not os.path.isfile(self._script):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\semantic\bridge_encoder.py,404,raise ValueError(,逻辑,fail-closed,是,保持 fail-closed
+nucleus\senses\sensory_bridge.py,86,if not _py or not os.path.isfile(_py) or not os.path.isfile(_script):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\senses\sensory_bridge.py,214,kwargs: 透传为 `--key value`（None/False 跳过；True 只带 flag）,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\social\shadow_profile_observer.py,30,"返回更新后的画像副本；user 解析为空（""?"" / None）则忽略并返回 None。",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\soft_injury.py,188,if os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\ssrf_guard.py,742,"""""""★473刀10：付费埋点收尾的**共用安全包装**（rid 为空直接跳过）。",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\state_committer.py,10,* 每条 WAL 行带 ``checksum``（state 的 sha256 前 16 位），坏行/截断行可识别并跳过；,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\state_committer.py,143,if not os.path.isfile(path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\state_committer.py,237,"or _row.get(""checksum"") != _checksum(_row.get(""state""))):",逻辑,fail-closed,是,保持 fail-closed
+nucleus\subprocess_drain.py,159,if not os.path.isfile(path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\subprocess_drain.py,195,★493.114 刀5（B 方案）：**只采握手之后的内容，不做首行跳过**（调用方自行保证）。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\synapsys\OrganProtocol.py,130,"return {""status"": ""already_registered"", ""organ"": organ_name, ""note"": ""声明文件未变更，跳过""}",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\synapsys\ResonanceEngine.py,274,"""[共振引擎] 规则通道本地推理计数失败（已忽略）: %s: %s"",",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\synapsys\ResonanceEngine.py,1421,"assert sum(engine.WEIGHTS.values()) == 1.0, ""权重总和应为1.0""",逻辑,fail-closed,是,保持 fail-closed
+nucleus\timeseries_store\influxdb_store.py,221,"_logger.debug(""[T2] 跳过零字段点: %s"", _p.get(""measurement""))",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\tooling\ToolRegistry.py,132,if not os.path.isfile(_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\tooling_runner.py,86,if _explicit and os.path.isfile(_explicit):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\tooling_runner.py,354,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\vector_store\faiss_store.py,114,"""[第82批 T-g] 向量维度不一致（实际 %d vs 期望 %d），跳过 FAISS """,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\vector_store\faiss_store.py,339,if not p or not os.path.isfile(p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\wecom_chat_bridge.py,147,"self._log(LogLevel.DEBUG, f""外部依赖异常已忽略: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\world_model\expectation_ledger.py,860,_exists = os.path.exists(_pp),物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\world_model\expectation_ledger.py,1005,"_details.append({""class"": _c, ""reason"": ""跨版本跳过（禁止比较）"",",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\world_model\external_heartbeat.py,125,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\world_model\hit_rate.py,31,* 计数器重启归零时识别为 reset 并跳过该窗（否则一次重启就是一个假 miss 窗）。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+nucleus\world_model\hit_rate.py,477,if (not force) and os.path.exists(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+nucleus\world_model\periodic_profile.py,402,if not os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\body\PulseBloodVessel.py,191,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\body\PulseHeart.py,228,self._m396_sched_skipped = 0        # 因在途 Timer 存活而幂等跳过的次数,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\body\PulseHeart.py,1113,if os.path.exists(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\body\PulseKidney.py,193,"self._log(LogLevel.INFO, f""L1占比过高({_l1_count/_total:.0%})，跳过主动遗忘，等待肝脏整理"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\body\PulseKidney.py,458,"f""模型={'缺失' if not os.path.isfile(_path224) else _path224}""",物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\body\PulseLiver.py,329,"f""[380刀3] 肝吸收重复跳过（sha256 命中）: {str(_content)[:40]}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\body\PulseLung.py,329,"f""[M49] 来源标记写入失败（已忽略）: {type(_e).__name__}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\body\PulseLung.py,392,"assert hasattr(self, _attr), \",逻辑,fail-closed,是,保持 fail-closed
+organs\body\PulseStomach.py,271,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\brain\PulseCodeLearner.py,182,"f""蒸馏统计记录失败（已忽略）: {type(_e).__name__}: {_e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\brain\PulseCodeLearner.py,806,if _file_path and os.path.exists(_file_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\brain\PulseCortex.py,416,"self._log(LogLevel.DEBUG, ""[345时] node_pool 未注入，跳过时间节点刷新"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\brain\PulseCortex.py,2664,if _os.path.exists(fp):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\brain\PulseCortex.py,4026,"raise RuntimeError(""pulse bus is not available"")",逻辑,fail-closed,是,保持 fail-closed
+organs\brain\PulseInitiative.py,252,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\brain\PulseInnerWorld.py,421,"self._log(LogLevel.DEBUG, f""数据处理异常已忽略: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\brain\PulseInnerWorld.py,12835,snapshot_size = os.path.getsize(snapshot_path) if os.path.exists(snapshot_path) else 0  # type: ignore[possibly-unbound],物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\brain\PulseInterestModel.py,535,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\brain\PulseInterestModel.py,911,"assert stats['interests']['人文哲学'] <= 1.0, ""兴趣值超出上限！""",逻辑,fail-closed,是,保持 fail-closed
+organs\brain\PulseReflection.py,257,"self._log(LogLevel.DEBUG, f""数据处理异常已忽略: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\brain\PulseSemanticComprehension.py,154,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\brain\PulseSemanticComprehension.py,810,if os.path.exists(self._lessons_file):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\brain\PulseSpiritualCore.py,131,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\brain\PulseSubconscious.py,326,上一轮同步/周期扫描未结束时跳过本轮，避免未完成的工作堆积。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\brain\pulse_inner_world_creative.py,130,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\brain\pulse_inner_world_emotion_aug.py,57,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\brain\pulse_inner_world_knowledge.py,297,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\brain\pulse_inner_world_support.py,309,"self._log(LogLevel.WARNING, ""自我审视锁已激活，跳过重复触发"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\core\PulseDeviceManager.py,425,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\core\PulseEmergencyHandler.py,131,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\core\PulseEmergencyHandler.py,331,if _os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\core\PulseGlobalLearner.py,107,"self._log(LogLevel.DEBUG, f""数据处理异常已忽略: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\core\PulseMetricsCollector.py,202,if os.path.isfile(_p):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\core\PulseMetricsCollector.py,448,"""""""数 rows 里 `field` 落在 [lo, hi) 的条数（类型不对的一律跳过，不猜）。""""""",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\core\PulseMotivationCycle.py,111,"self._log(LogLevel.DEBUG, f""数据处理异常已忽略: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\core\PulseProprioception.py,206,"if os.path.exists(""/proc/asound/cards""):",物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\core\PulseProprioception.py,444,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\core\PulseSpinalCord.py,57,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\core\PulseSystemManager.py,427,"f""结果=非 SUSPENDED（已被他处恢复），跳过"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\endocrine\PulseHormones.py,710,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\endocrine\PulseHormones.py,990,if os.path.exists(log_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\endocrine\PulseNeurotransmitters.py,245,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\genetic\PulseBonding.py,67,"self._log(LogLevel.DEBUG, f""[情感羁绊] 未登记目标，已跳过: {target}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\genetic\PulseConsent.py,81,"self._log(LogLevel.DEBUG, f""[共同决策] 提议不存在，已忽略: {pid}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\identity\PulseNarrativeSelf.py,347,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\identity\PulsePersonalityKernel.py,10,机制: __init__ 后由 _ensure_identity_seeds 建立不可变种子；on_pulse 分派 _on_verify / _on_boundary_check / _on_status_request；_on_boun,身份,fail-closed,是,保持 fail-closed（身份不可软放行）
+organs\identity\PulsePersonalityKernel.py,184,"f""人格快照启动比对异常(已忽略): {type(_e).__name__}: {_e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\identity\PulseSelfAwareness.py,379,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\identity\PulseSpiritConstitution.py,193,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\identity\PulseSpiritConstitution.py,233,"""187刀3·影子写入意图探针入板: 宪法周期校验拒绝违规 """,身份,fail-closed,是,保持 fail-closed（身份不可软放行）
+organs\immune\PulseThymus.py,102,"self._log(LogLevel.DEBUG, ""[胸腺] 训练跳过：白细胞未注入"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\immune\PulseWhiteCell.py,369,if not os.path.exists(_log_file):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\immune\PulseWhiteCell.py,633,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\motor\PulseCodeSandbox.py,462,raise RuntimeError(_last),逻辑,fail-closed,是,保持 fail-closed
+organs\motor\PulseController.py,74,- 高负载时 acquire 失败 → 跳过本次动作（自我保护），返回 None。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\motor\PulseController.py,3737,if (os.path.isfile(_self_pref),物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\motor\PulseFileDigester.py,222,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\motor\PulseFileDigester.py,299,if file_size == 0 and file_path and os.path.exists(file_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\motor\PulseLegs.py,61,- 高负载时 acquire 失败 → 跳过本次动作（自我保护），返回 None。,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\motor\PulseLegs.py,858,if os.path.exists(self._builtin_knowledge_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\motor\PulseMouth.py,340,"self._log(LogLevel.DEBUG, ""[482刀4] 主动表达去重: 窗口内重复，跳过输出"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\motor\PulseMouth.py,793,if os.path.exists(log_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\senses\PulseEars.py,73,* MemoryError ⇒ memory（资源紧张 ⇒ 调用方跳过入口）,逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\senses\PulseEars.py,404,if not os.path.exists(model_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\senses\PulseEyes.py,125,"self._log(LogLevel.INFO, ""摄像头不可用，跳过推流初始化"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\senses\PulseEyes.py,504,if os.path.exists(log_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\senses\PulseTouch.py,176,"self._log(LogLevel.DEBUG, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\senses\PulseTouch.py,192,if os.path.isdir(_base):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\senses\PulseTouch.py,308,usage = psutil.disk_usage(target_path),物理,fail-closed,是,保持 fail-closed
+organs\senses\PulseVisualCortex.py,172,"raise ValueError(""未知册版本 {!r}（不加载、不回写）"".format(_raw.get(""version"")))",逻辑,fail-closed,是,保持 fail-closed
+organs\senses\PulseVisualCortex.py,287,_m477_on() and _m477_py() and os.path.isfile(_m477_py())),物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\senses\PulseVisualCortex.py,472,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\senses\visual_engines\haar_engine.py,21,if os.path.exists(cascade_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\senses\visual_engines\haar_engine.py,38,"self._log(LogLevel.WARNING, f""异常已忽略（需关注）: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\senses\visual_engines\mediapipe_engine.py,60,"self._log(LogLevel.DEBUG, f""外部依赖异常已忽略: {type(e).__name__}: {e}"")",逻辑,soft-route,是,已满足（检索降级/跳过记账类）
+organs\senses\visual_engines\ocr_engine.py,26,if not os.path.exists(file_path):,物理,soft-route,是,已满足（读路径存在性检查可软）
+organs\senses\visual_engines\pdf_engine.py,24,if not os.path.exists(file_path):,物理,soft-route,是,已满足（读路径存在性检查可软）

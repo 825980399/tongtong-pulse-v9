@@ -1,0 +1,7 @@
+493.297 刀3：授权消费「先判做成、再判过期」（tests/test_m297_auth_order.py，4 条全绿）
+
+3-1 deleted 全不在 L1 且已过期 → consumed_at 有值、invalidated_reason=None   ✅（本次核心）
+3-2 1 条仍在 L1 且已过期      → invalidated_reason=expired、consumed_at 有值 ✅
+3-3 1 条仍在 L1 且未过期      → consumed_at=None（不提前消费）               ✅
+3-4 全不在 L1 且未过期        → consumed_at 有值                              ✅
+3-5 原 m236 用例              → 回归通过（test_m236_tailcuts 全绿，含 295 加的 3 条）

@@ -1,0 +1,6 @@
+493.310 §四：tools/ 与 functions/ 为什么是 0
+
+306 刀1 的 `_m306_scan_candidates` 只 walk 两棵树：
+  _dirs = [organs, nucleus]
+⇒ tools/、functions/、根文件从未进入候选集，也不是被 organ 过滤掉的；是**扫描没覆盖**。
+（队列里 2,215 条 0% 的条目是历史遗留：早期扩展扫描/根文件路径曾入队，但 306 之后不再补入新条目。）

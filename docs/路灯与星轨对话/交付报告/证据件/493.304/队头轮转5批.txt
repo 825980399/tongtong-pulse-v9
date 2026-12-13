@@ -1,0 +1,19 @@
+493.304 刀1：队头轮转（沙盘：生产快照 22:16:44 副本，M304_ROTATE=1 把 40 条无doc放队头；批间 sleep 2.1s）
+
+每批首个结局（队头）：
+  批1: CompanionBridge.__init__ = nodoc
+  批2: HybridParallelScheduler._monitor_loop = nodoc
+  批3: ResourceBudget.is_high_load = nodoc
+  批4: ValuePreference.__init__ = nodoc
+  批5: neo4j_store.add_node = created
+不同队头方法数 = 5（304-1b 要求 ≥3）
+
+各批汇总：
+  [493.303] 结局汇总: created=0 already=0 nodoc=1 nofetch=0 throttle=11 exception=0 timeout=0 rotated=11 rotated_miss=0 合计=12 批次=12 等式=PASS 新增理解=0 口差=0
+  [493.303] 结局汇总: created=0 already=0 nodoc=1 nofetch=0 throttle=11 exception=0 timeout=0 rotated=11 rotated_miss=0 合计=12 批次=12 等式=PASS 新增理解=0 口差=0
+  [493.303] 结局汇总: created=0 already=0 nodoc=1 nofetch=0 throttle=11 exception=0 timeout=0 rotated=11 rotated_miss=0 合计=12 批次=12 等式=PASS 新增理解=0 口差=0
+  [493.303] 结局汇总: created=6 already=0 nodoc=1 nofetch=0 throttle=5 exception=0 timeout=0 rotated=5 rotated_miss=0 合计=12 批次=12 等式=PASS 新增理解=6 口差=0
+  [493.303] 结局汇总: created=11 already=0 nodoc=1 nofetch=0 throttle=0 exception=0 timeout=0 rotated=0 rotated_miss=0 合计=12 批次=12 等式=PASS 新增理解=11 口差=0
+
+created+already 累计 = 17（304-1c 要求 ≥2）
+每批 rotated == throttle：11/11, 11/11, 11/11, 5/5, 0/0（304-1a）

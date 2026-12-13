@@ -1,0 +1,19 @@
+﻿file,line,rule,mode,生产面,建议
+config.py,838,"""value"": ""五维共振指记忆维0.40、空间维0.30、逻辑维0.15、时间维0.10、状态维0.05的加权打分机制（由宪法规则1.3永久固定，权重和恒为1.0，不可修改），用于对知识节点进行五维打分排序。"",",fail-closed,否,保持 fail-closed
+nucleus\mnemosyne\snapshot_index.py,216,3. **逻辑身份**（可选）：调用方给了 expect_checksum 时必须相等。,fail-closed,是,保持 fail-closed
+nucleus\reasoning\PatchManager.py,5270,"f""[补丁验证] 结构不变量关拒绝: 类方法 {_st92['before']} → """,fail-closed,是,保持 fail-closed
+organs\identity\PulsePersonalityKernel.py,10,机制: __init__ 后由 _ensure_identity_seeds 建立不可变种子；on_pulse 分派 _on_verify / _on_boundary_check / _on_status_request；_on_boun,fail-closed,是,保持 fail-closed
+organs\identity\PulseSpiritConstitution.py,233,"""187刀3·影子写入意图探针入板: 宪法周期校验拒绝违规 """,fail-closed,是,保持 fail-closed
+tests\test_identity_seed_m159b.py,105,"""""""刀C②：_load_core_identity_keywords() 必须被调用（封死活代码）。""""""",fail-closed,否,保持 fail-closed
+tests\test_m354_batch.py,90,"""""""v2 表落盘，且锚点是**重锚后的 HEAD 行号**（v1 已漂移 6/15，禁止再用）。""""""",fail-closed,否,保持 fail-closed
+tests\test_m363_a_batch.py,4,纪律：测试只守**不变量与判据语义**，不锁易变总行数、不写生产 data/。,fail-closed,否,保持 fail-closed
+tests\test_m364_a4_fuse_backoff.py,89,★守不变量：若因应急回滚置 False，须同步改本例并留独立 commit，不得静默关闸。,fail-closed,否,保持 fail-closed
+tests\test_m364_a5_dual_judge.py,2,"""""""364 刀 A5 前置：新旧判据对比工具定向单测（只守不变量，不锁易变总数）。",fail-closed,否,保持 fail-closed
+tests\test_m365_b3_silent_ledger.py,4,只守不变量：台账字段齐／分档合法／身份可由现仓复算（抽样 3 文件，不锁总行数）。,fail-closed,否,保持 fail-closed
+tests\test_m371a5_gate_five_tuple.py,101,"self.assertNotIn(7, ident, ""identity 不得再含 nth"")",fail-closed,否,保持 fail-closed
+tests\test_m479_snippet_indent.py,115,"""""""★核心不变量：读出来的片段必须 parse_ok 且 full_method。""""""",fail-closed,否,保持 fail-closed
+tests\test_m94_tokens_usage.py,486,"""""""★回归不变量：一旦记录带 `usage`（本批之后），tokens 必须 == total。""""""",fail-closed,否,保持 fail-closed
+tests\test_m96_followups.py,652,改为守现态不变量：**在池渠道的 quota_limit 必须是正整数**，,fail-closed,否,保持 fail-closed
+tests\test_personality_versioning_m184.py,5,- 哈希恒等：两个独立构造的核实例对 L3 锚点哈希结果完全一致，且等于锁定的,fail-closed,否,保持 fail-closed
+tools\archive\patch_template_helper.py,188,* 唯一锚点：每个 old 必须全库唯一（count==1），否则整体不写盘（防部分落盘）,fail-closed,否,保持 fail-closed
+tools\verify_semantic_kernel.py,41,"(""P15"", ""pos"", ""十四条永久稳态宪法规则约束所有改动，核心规则禁止修改""),",fail-closed,否,保持 fail-closed

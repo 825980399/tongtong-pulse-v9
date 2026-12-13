@@ -1,0 +1,5 @@
+﻿写边入口,文件:行,写入前校验目标存在,频次
+PulseNode.add_semantic_relation,nucleus/mnemosyne/PulseNode.py:891-910,无（仅按 target+type 去重）,被所有写边方调用
+肝·知识关联图（主来源）,organs/body/PulseLiver.py:2710 def _build_knowledge_association_graph；写点 :2793/:2795、:2821/:2823、:2855/:2856、:2898/:2899、:2972/:2973,无（目标取自本批 _scan_batch，仅查重）,"_MAX_ASSOCIATIONS = min(400, max(100, 总量//8))（:2724），每轮 100–400 条"
+肝·语义关联扫描,organs/body/PulseLiver.py:990 def _semantic_association_scan；写点 :1071-1076,无,中（扫描周期性）
+肝·L2 摘要关系,organs/body/PulseLiver.py:515 附近（_top_relations 仅作文本，不写边）,不适用（非边）,—

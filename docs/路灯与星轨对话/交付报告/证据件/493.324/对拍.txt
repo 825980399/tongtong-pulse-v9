@@ -1,0 +1,14 @@
+samples 111
+same/diff: {'#1': [98, 13], '#2': [98, 13], '#3': [73, 38], '#4': [64, 47], '#5': [73, 38], '#6': [36, 75]}
+DIFF ('#6', "'D:\\\\xinrenlei\\\\tongtong-pulse-v9\\\\organs\\\\body\\\\PulseLiver.py'", "'D:/xinrenlei/tongtong-pulse-v9/organs/body/PulseLiver.py'", "'organs/body/PulseLiver.py'")
+DIFF ('#6', "'D:\\\\xinrenlei\\\\tongtong-pulse-v9/organs/body/PulseLiver.py'", "'D:/xinrenlei/tongtong-pulse-v9/organs/body/PulseLiver.py'", "'organs/body/PulseLiver.py'")
+DIFF ('#6', "'D:\\\\xinrenlei\\\\tongtong-pulse-v9\\\\nucleus\\\\mnemosyne\\\\PulseSnapshot.py'", "'D:/xinrenlei/tongtong-pulse-v9/nucleus/mnemosyne/PulseSnapshot.py'", "'nucleus/mnemosyne/PulseSnapshot.py'")
+DIFF ('#6', "'D:\\\\xinrenlei\\\\tongtong-pulse-v9/nucleus/mnemosyne/PulseSnapshot.py'", "'D:/xinrenlei/tongtong-pulse-v9/nucleus/mnemosyne/PulseSnapshot.py'", "'nucleus/mnemosyne/PulseSnapshot.py'")
+DIFF ('#6', "'D:\\\\xinrenlei\\\\tongtong-pulse-v9\\\\tests\\\\test_x.py'", "'D:/xinrenlei/tongtong-pulse-v9/tests/test_x.py'", "'tests/test_x.py'")
+DIFF ('#6', "'D:\\\\xinrenlei\\\\tongtong-pulse-v9/tests/test_x.py'", "'D:/xinrenlei/tongtong-pulse-v9/tests/test_x.py'", "'tests/test_x.py'")
+DIFF ('#6', "'D:\\\\xinrenlei\\\\tongtong-pulse-v9\\\\organs\\\\test_x.py'", "'D:/xinrenlei/tongtong-pulse-v9/organs/test_x.py'", "'organs/test_x.py'")
+DIFF ('#6', "'D:\\\\xinrenlei\\\\tongtong-pulse-v9/organs/test_x.py'", "'D:/xinrenlei/tongtong-pulse-v9/organs/test_x.py'", "'organs/test_x.py'")
+DIFF ('#6', "'D:\\\\xinrenlei\\\\tongtong-pulse-v9\\\\PulseLiver.py'", "'D:/xinrenlei/tongtong-pulse-v9/PulseLiver.py'", "'PulseLiver.py'")
+DIFF ('#6', "'D:\\\\xinrenlei\\\\tongtong-pulse-v9/PulseLiver.py'", "'D:/xinrenlei/tongtong-pulse-v9/PulseLiver.py'", "'PulseLiver.py'")
+DIFF ('#6', "'D:\\\\xinrenlei\\\\tongtong-pulse-v9\\\\x.py'", "'D:/xinrenlei/tongtong-pulse-v9/x.py'", "'x.py'")
+DIFF ('#6', "'D:\\\\xinrenlei\\\\tongtong-pulse-v9/x.py'", "'D:/xinrenlei/tongtong-pulse-v9/x.py'", "'x.py'")

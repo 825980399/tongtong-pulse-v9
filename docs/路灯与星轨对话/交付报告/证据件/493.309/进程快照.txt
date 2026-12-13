@@ -1,0 +1,5 @@
+回归时进程快照（tasklist | grep -i python，2026-12-11 13:4x）：
+python.exe 35760（曈曈，3,031,752 K）
+python.exe 51844 / 55148 / 54268（曈曈子进程/工具）
+
+说明：本批无任何「偶发失败」归因；m49390_GHOST 那条是预存红（config 值自 bcaefbbb 即为 True，非本批引入）。

@@ -1,0 +1,21 @@
+493.295 刀7（294 补修）三项实测
+
+===== 刀7a/7-1 节点仍在池中 + 墓碑同 chash =====
+add 返回: 'node:m295t1' | 非空= True | 墓碑条目已删= True | self_healed= 1
+===== 7-2 池中没有 + 同 chash + m198_purge =====
+[节点池] [WARNING] [493.294] 墓碑拦截回灌 node_id=node:m295t1 reason=m198_purge chash=ab1c9bd3a8db4f23 source=PulseX 累计=1  pid=46104 gen=pid46104@20261210-152049
+[WriteGuard] [WARNING] [写盘守卫] 拒写生产目录（组件=AlertLogBridge, 进程=script, 路径=D:\xinrenlei\tongtong-pulse-v9\data\reports\alerts.jsonl, 原因=非可信写入者(进程=script) 默认只读；如需写入请设 PULSE_FRAMEWORK=1 或 explicit=True）  pid=46104 gen=pid46104@20261210-152049
+add 返回: '' | blocked= 1 | 仍在墓碑= True
+===== 7-3 复活后读墓碑文件 =====
+复活前文件里有没有: True
+gate 返回: False | revived= 0
+复活后文件里有没有: False | 文件条目数= 0
+===== 7c get_stats 三种输入 =====
+7-4 mem=16758/total=20000, pending 20000(8000 understood) → understood= 8000 total= 20000
+7-5 mem=16758/total=8951, pending 8951 全 understood → understood= 8951 total= 8951
+7-5b pending 为空 → understood= 8951 total= 8951
+
+===== 7-3 复测（池中无该节点，走复活分支而非 7a 自愈） =====
+复活前文件含该 id: True
+gate(不同 chash, 池中无该节点) → False | revived= 1
+复活后文件含该 id: False | 条目数= 0

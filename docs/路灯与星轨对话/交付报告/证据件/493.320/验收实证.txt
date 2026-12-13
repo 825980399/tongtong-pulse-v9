@@ -1,0 +1,30 @@
+493.320 回退验收实证
+
+== load_batch_lazy 函数范围内关键词计数（代码标识符全零） ==
+_m319_rows 0
+_need_persist319 0
+319 刀1 1（仅留痕注释）
+318 刀4 1（仅留痕注释）
+_m343_persist_cold_index 0
+
+== skip-existing 分支终态 ==
+                    if _nid in _disk231c:
+                        if str(getattr(node, "checksum", "") or "") in _disk231c[_nid]:
+                            # ★493.320：此处曾两次尝试补登记冷索引（318 刀4 挂 IndexStore、
+                            #   319 刀1 直接写 _cold_index），均已回退。原因：冷盘行数 − 索引条数
+                            #   的差集全是墓碑（实测 2,296−1,691=605，∩墓碑=605，非墓碑=0），
+                            #   活节点已 100% 在索引内，无需补；且本分支之前已有墓碑拦截。勿再补。
+                            _skip_existing += 1
+                            self._cold_evicted.add(_nid)
+                            continue
+
+== 门禁 ==
+pytest three files → 40 passed（139.66s）
+zero_claim_gate → [zero-claim-gate] OK
+import main → exit=0 / stdout 0B / stderr 0B
+BOM → 全库 3961 .py 无 BOM
+
+== _cold_rows_with_files 调用点（回退后 load_batch_lazy 内 0 次） ==
+2426 _m231c_cold_disk_index
+2454 startup postcheck
+5136 compaction/rebuild

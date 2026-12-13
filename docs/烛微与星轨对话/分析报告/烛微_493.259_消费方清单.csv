@@ -1,0 +1,10 @@
+﻿文件,行,函数,读法,悬空影响,容错
+nucleus/mnemosyne/PulseNodePool.py,3030,_ensure_semantic_index,从 sem + linked 建反向索引（每条悬空边都会入索引）,"内存占用：448,877 条悬空 sem 全数入索引",无（索引不判断存在性）
+nucleus/mnemosyne/PulseNodePool.py,3058,get_related_nodes,前向读 sem/linked + 反向读索引，逐个 id 解析,_resolve 为 None 时 _append 返回 False（3080-3085）,静默跳过，不抛错
+organs/brain/PulseInnerWorld.py,6782,_expand_by_semantic_relations,沿语义关系扩展检索，优先 get_related_nodes，回退读 rel.target_node_id,直接候选为空或全悬空时返回 None,静默降级
+organs/brain/pulse_inner_world_knowledge.py,358,内在沉思·候选收集,筛出带 semantic_relations 的节点并调用扩展,无悬空判断,容错（列表过滤）
+config.py,555,ENABLE_CAUSAL_INFERENCE 边存在性校验,因果链每条 A→B 必须在 sem/横向索引/词法真实存在,悬空边不能通过校验 ⇒ 因果链被截断,不抛错，改为截断+标注
+nucleus/reasoning/AutonomousDeriver.py,149,因果推理边校验（注释）,同上，链上边必须在框架自有图谱,同上,同上
+nucleus/mnemosyne/PulseSnapshot.py,4597,快照落盘前剔除悬空（M102 守卫）,写入前过滤 target 不存在的 sem/linked,守卫开启（ENABLE_M102_DANGLING_EDGE_GUARD=True）,自动清理（写侧）
+nucleus/mnemosyne/PulseNode.py,377,linked_nodes 由 sem 派生（投影）,linked 是 sem 的子集投影,解释了 linked 悬空 ⊆ sem 悬空,派生逻辑
+tools/m102_data_governance.py,165,离线清理工具（读+改）,可批量剔悬空 sem/linked,运维工具，不在运行链路,不适用

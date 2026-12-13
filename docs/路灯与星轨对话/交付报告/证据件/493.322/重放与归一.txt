@@ -1,0 +1,32 @@
+== 归一函数七例 ==
+'D:\\xinrenlei\\tongtong-pulse-v9\\nucleus\\mnemosyne\\PulseSnapshot.py' → 'nucleus/mnemosyne/PulseSnapshot.py'
+'D:/xinrenlei/tongtong-pulse-v9/nucleus/mnemosyne/PulseSnapshot.py' → 'nucleus/mnemosyne/PulseSnapshot.py'
+'nucleus/mnemosyne/PulseSnapshot.py' → 'nucleus/mnemosyne/PulseSnapshot.py'
+'nucleus\\mnemosyne\\PulseSnapshot.py' → 'nucleus/mnemosyne/PulseSnapshot.py'
+'' → ''
+None → None
+'C:\\other\\x.py' → 'C:\\other\\x.py'
+== 4 条按序 == ['patch_llm_1796889655_990f', 'patch_llm_1796892109_990f', 'patch_llm_1796902940_c84f', 'patch_llm_1796905468_ca58']
+[补丁管理] [WARNING] [372刀1] 未登记族 fail-closed: issue_type='code_review.SIM115' file=nucleus/mnemosyne/PulseSnapshot.py method=_m183_clear_wal ⇒ risk_level='中'（自动档关闭，转人工）  pid=58872 gen=pid58872@20261212-162523
+[WriteGuard] [WARNING] [写盘守卫] 拒写生产目录（组件=AlertLogBridge, 进程=script, 路径=D:\xinrenlei\tongtong-pulse-v9\data\reports\alerts.jsonl, 原因=非可信写入者(进程=script) 默认只读；如需写入请设 PULSE_FRAMEWORK=1 或 explicit=True）  pid=58872 gen=pid58872@20261212-162523
+#1 patch_llm_1796889655_990f return=True pending=1 key=('nucleus/mnemosyne/PulseSnapshot.py', '_m183_clear_wal', '') 两侧键同=True
+[补丁管理] [WARNING] [372刀1] 未登记族 fail-closed: issue_type='code_review.SIM115' file=nucleus/mnemosyne/PulseSnapshot.py method=_m183_clear_wal ⇒ risk_level='中'（自动档关闭，转人工）  pid=58872 gen=pid58872@20261212-162523
+[补丁管理] [WARNING] 同题择优保留: nucleus/mnemosyne/PulseSnapshot.py:_m183_clear_wal 已有方案综合分 57.6 >= 新方案 57.6，保留已有  pid=58872 gen=pid58872@20261212-162523
+#2 patch_llm_1796892109_990f return=False pending=1 key=('nucleus/mnemosyne/PulseSnapshot.py', '_m183_clear_wal', '') 两侧键同=True
+[补丁管理] [WARNING] [372刀1] 未登记族 fail-closed: issue_type='code_review.SIM115' file=nucleus/mnemosyne/PulseSnapshot.py method=_m183_clear_wal ⇒ risk_level='中'（自动档关闭，转人工）  pid=58872 gen=pid58872@20261212-162523
+[补丁管理] [WARNING] 同题择优保留: nucleus/mnemosyne/PulseSnapshot.py:_m183_clear_wal 已有方案综合分 57.6 >= 新方案 57.6，保留已有  pid=58872 gen=pid58872@20261212-162523
+#3 patch_llm_1796902940_c84f return=False pending=1 key=('nucleus/mnemosyne/PulseSnapshot.py', '_m183_clear_wal', '') 两侧键同=True
+[补丁管理] [WARNING] [372刀1] 未登记族 fail-closed: issue_type='code_review.SIM115' file=nucleus\mnemosyne\PulseSnapshot.py method=_m183_clear_wal ⇒ risk_level='中'（自动档关闭，转人工）  pid=58872 gen=pid58872@20261212-162523
+[补丁管理] [WARNING] 同题择优保留: nucleus\mnemosyne\PulseSnapshot.py:_m183_clear_wal 已有方案综合分 57.6 >= 新方案 57.6，保留已有  pid=58872 gen=pid58872@20261212-162523
+#4 patch_llm_1796905468_ca58 return=False pending=1 key=('nucleus/mnemosyne/PulseSnapshot.py', '_m183_clear_wal', '') 两侧键同=True
+== 否证四例 ==
+[补丁管理] [WARNING] [372刀1] 未登记族 fail-closed: issue_type='code_review.SIM115' file=nucleus/mnemosyne/PulseSnapshot.py method=other_method ⇒ risk_level='中'（自动档关闭，转人工）  pid=58872 gen=pid58872@20261212-162523
+[补丁管理] [WARNING] [352去重] dedup_key 不自洽，已按可复算值重算 id=n1 原值=ce1ff6015398c002 新值=053edf1ae61e00cf（原值留 dedup_key_raw）  pid=58872 gen=pid58872@20261212-162523
+n1 nucleus/mnemosyne/PulseSnapshot.py other_method None return= True pending= 1
+[补丁管理] [WARNING] [372刀1] 未登记族 fail-closed: issue_type='code_review.SIM115' file=tests/test_x.py method=_m183_clear_wal ⇒ risk_level='中'（自动档关闭，转人工）  pid=58872 gen=pid58872@20261212-162523
+[补丁管理] [WARNING] [352去重] dedup_key 不自洽，已按可复算值重算 id=n2 原值=ce1ff6015398c002 新值=07a85eacc438211a（原值留 dedup_key_raw）  pid=58872 gen=pid58872@20261212-162523
+n2 tests/test_x.py _m183_clear_wal None return= True pending= 1
+[补丁管理] [WARNING] [372刀1] 未登记族 fail-closed: issue_type='code_review.SIM115' file=nucleus/mnemosyne/PulseSnapshot.py method=_m183_clear_wal ⇒ risk_level='中'（自动档关闭，转人工）  pid=58872 gen=pid58872@20261212-162523
+n3 nucleus/mnemosyne/PulseSnapshot.py _m183_clear_wal local_rule return= True pending= 1
+[补丁管理] [WARNING] [372刀1] 未登记族 fail-closed: issue_type='code_review.SIM115' file=nucleus/mnemosyne/PulseSnapshot.py method=_m183_clear_wal ⇒ risk_level='中'（自动档关闭，转人工）  pid=58872 gen=pid58872@20261212-162523
+n4 nucleus/mnemosyne/PulseSnapshot.py _m183_clear_wal local_rule return= True pending= 1

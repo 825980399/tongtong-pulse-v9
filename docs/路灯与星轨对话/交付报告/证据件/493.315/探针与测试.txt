@@ -1,0 +1,16 @@
+493.315 探针输出（纯内存构造，未写 data）
+
+[AsyncEncodeQueue] [WARNING] [编码队列] 主队列与溢出区均已满（1/2），累计丢弃=1 最近任务=D（此后每 20 条汇总一次）  pid=56444 gen=pid56444@20261211-194722
+[WriteGuard] [WARNING] [写盘守卫] 拒写生产目录（组件=AlertLogBridge, 进程=script, 路径=D:\xinrenlei\tongtong-pulse-v9\data\reports\alerts.jsonl, 原因=非可信写入者(进程=script) 默认只读；如需写入请设 PULSE_FRAMEWORK=1 或 explicit=True）  pid=56444 gen=pid56444@20261211-194722
+A True B True C True D True
+溢出区: ['C', 'D'] queued_ids: ['A', 'C', 'D']
+B 被挤出后仍挂队列标记? False
+再次 submit(B) 返回 True 且 B 在溢出区: True
+未满用例 queued_ids: ['A', 'B', 'C'] 溢出: ['B', 'C']
+节流计数: 2
+无API计数: 1 时间戳仍为0: True
+
+
+== 测试 ==
+python -m pytest tests/test_m300_organ_coverage.py tests/test_m49390.py tests/test_m493150_ledger_tail.py → 41 passed
+相关回归（ssrf/parquet/comparison/49388/49394 等 10 文件）→ 131 passed

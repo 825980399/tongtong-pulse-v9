@@ -1,0 +1,25 @@
+493.306 沙盘（基线快照 tmp/v304p/snap.json，2100303B，mtime 2026-12-11 09:02:54，sha1前12 f27d0ee097c4）
+
+[493.300] 器官覆盖: 66/66（pending 器官 777 个，补入 5637 条（有doc 4835，跳过已存在 3750），旧 total 参考 6224，pending 实长 11793，耗时 2827ms）
+[493.301] 队列瘦身: 标记 802 条无doc为跳过（不删条目），有效待学 5194 条，pending 实长 11793
+[493.301] 分母归真: total_methods=11793（= len(pending)，掌握率分母只用它）
+[493.297] pending 回填已理解: 2126/11793（读库对齐，不写库）
+[493.299] 已理解对齐: 2079/11793（pending 真值，重排后）
+[493.303] 有效待学: 3838 条（回填后真值，has_doc 且未理解且未标 nodoc）
+代码学习批次开始: 20个方法, 已理解=2079
+[493.303] 结局汇总: created=7 already=4 nodoc=1 nofetch=0 throttle=8 exception=0 timeout=0 rotated=8 rotated_miss=0 合计=20 批次=20 等式=PASS 新增理解=11 口差=0
+[493.300] 器官覆盖: 66/66（pending 器官 777 个，补入 0 条（有doc 0，跳过已存在 9387），旧 total 参考 11793，pending 实长 11793，耗时 98ms）
+[493.301] 队列瘦身: 标记 47 条无doc为跳过（不删条目），有效待学 3834 条，pending 实长 11793
+[493.301] 分母归真: total_methods=11793（= len(pending)，掌握率分母只用它）
+[493.297] pending 回填已理解: 47/11793（读库对齐，不写库）
+[493.299] 已理解对齐: 2136/11793（pending 真值，重排后）
+[493.303] 有效待学: 3826 条（回填后真值，has_doc 且未理解且未标 nodoc）
+代码学习批次开始: 20个方法, 已理解=2136
+[493.303] 结局汇总: created=4 already=0 nodoc=0 nofetch=16 throttle=0 exception=0 timeout=0 rotated=0 rotated_miss=0 合计=20 批次=20 等式=PASS 新增理解=4 口差=0
+[493.300] 器官覆盖: 66/66（pending 器官 777 个，补入 0 条（有doc 0，跳过已存在 9387），旧 total 参考 11793，pending 实长 11793，耗时 100ms）
+[493.301] 队列瘦身: 标记 0 条无doc为跳过（不删条目），有效待学 3806 条，pending 实长 11793
+[493.301] 分母归真: total_methods=11793（= len(pending)，掌握率分母只用它）
+[493.299] 已理解对齐: 2140/11793（pending 真值，重排后）
+[493.303] 有效待学: 3806 条（回填后真值，has_doc 且未理解且未标 nodoc）
+代码学习批次开始: 20个方法, 已理解=2140
+[493.303] 结局汇总: created=0 already=0 nodoc=0 nofetch=20 throttle=0 exception=0 timeout=0 rotated=0 rotated_miss=0 合计=20 批次=20 等式=PASS 新增理解=0 口差=0

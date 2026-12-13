@@ -1,0 +1,16 @@
+493.298 刀3：understood 两口径合一
+
+改前（297 遗留）：
+  _m297_backfill_pending_understood 只置 pending[i].understood
+  progress["understood"] 仍由老路径 max(快照, 知识库 limit5000) 写 → 初始化日志 3,0xx
+  下一批 get_stats 按 pending 算 → 2,1xx（同一批两个数）
+
+改后：
+  回填 helper 末尾直接 progress["understood"] = sum(p.understood)
+  老路径两处写入退役（仅打印参考），初始化日志改打 progress["understood"]
+
+实测（test_m298_understood_unify.py）：
+  3-1 3 条 pending（1 真/1 占位/1 无）→ progress["understood"] == 1       ✅
+  3-2 get_stats()["understood"] == progress["understood"]（同源）          ✅
+  3-3 git grep "max(_restored" 参与赋值 = 0；max(_mem = 0                 ✅
+  3-4/3-5 待重启（预期初始化与落盘同为 2,1xx，且只增不减）

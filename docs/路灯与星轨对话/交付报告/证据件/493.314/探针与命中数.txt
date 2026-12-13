@@ -1,0 +1,20 @@
+493.314 探针输出（全部在本机 tmp / 只读副本上跑，未写生产 data）
+
+== 刀1 run_tool_checks（构造 tool_flags 非空） ==
+刀1 旧遍历: AttributeError → 外层 except 返回 []
+刀1 修复后 run_tool_checks 长度: 1 首条: {'file': 'x.py', 'line': 1, 'msg': 'e', 'organ': 'x', 'method': ''}
+刀2 深层首行片段 issues: 1 (1=命中)
+刀2 反向: 仍抛 SyntaxError (真语法错不会被当合法)
+刀3 8.8.8.8 → True
+刀3 2001:4860:4860::8888 → True
+刀3 www.baidu.com → False
+刀4 nt 下 _fsync_dir: 未抛异常（直接返回）
+刀5 200 条比对不一致: 0 | 样本: '[自我理解·StreamMiner.register_typed_predic '[自我理解·StreamMiner.sweep_typed_predictio
+
+
+== 日志命中数（改动前，现有 logs/*.log） ==
+_check_comparison_with_none.parse 共 11 条；其中 IndentationError(PulseMetricsCollector...) 2 条。
+（运行中进程仍会继续刷旧代码的错，重启后按 0 复核。）
+
+== 刀6 假账 ==
+grep "class _M303Ctrl" 全仓 = 0 命中；set_level 可检索到 5 处（阳性对照通过）。

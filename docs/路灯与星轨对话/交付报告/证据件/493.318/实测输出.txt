@@ -1,0 +1,36 @@
+493.318 实测输出
+
+== 刀1 B-1/B-2 行号映射（tmp/v317/probe_b.py） ==
+B-1 首空行+次行无缩进+三行缩进
+  应为 = [101, 102]   实际 = [101, 102]
+B-2 首空行+两行
+  应为 = [102, 103]   实际 = [102, 103]
+
+== 刀1 C/D（tmp/v317/probe_cd.py） ==
+  应为行号(start_line=100) = [102]
+  实际给出          = [102]   OK
+  应为行号(start_line=100) = [103]
+  实际给出          = [103]   OK
+
+== 刀4 分支级探针（tmp/v318/probe_index.py：构造 skip-existing 分支） ==
+返回= {'in_memory': 0, 'in_cold_disk': 0, 'skipped_existing': 1, 'skipped_tombstone': 0, 'written_missing': 0}
+index_store 调用= [('add', 'level_index', {'evol_level': 'L1', 'node_id': 'n1', 'evicted': True})]
+cold_evicted= {'n1'}
+
+
+== 刀4 真实沙盘（tmp/v318/probe_cold_real.py：生产 cold 盘复制到 tmp） ==
+冷盘文件: ['8ba2edb645334336a8a8c1b4c3d9fe29-0.parquet']
+冷盘节点数: 2296
+[节点池] [ERROR] [493.231C r3.3 I15] rebuild 放弃：主库 checksum 不可用  pid=42880 gen=pid42880@20261212-133407
+[WriteGuard] [WARNING] [写盘守卫] 拒写生产目录（组件=AlertLogBridge, 进程=script, 路径=D:\xinrenlei\tongtong-pulse-v9\data\reports\alerts.jsonl, 原因=非可信写入者(进程=script) 默认只读；如需写入请设 PULSE_FRAMEWORK=1 或 explicit=True）  pid=42880 gen=pid42880@20261212-133407
+load_batch_lazy: {'in_memory': 0, 'in_cold_disk': 0, 'skipped_existing': 2296, 'skipped_tombstone': 0, 'written_missing': 0}
+index_ids: 0
+cold_evicted: 2296
+get_all_including_evicted #1: 2296 条 0.569s
+get_all_including_evicted #2: 2296 条 0.614s
+get_all_including_evicted #3: 2296 条 0.588s
+
+
+== 刀2 353 结构自验（tmp/v318/probe_353.txt） ==
+空池 keys ['cold', 'cold_storage_enabled', 'growth_to_trigger', 'hot', 'max_warm', 'reachable', 'verdict', 'warm'] verdict blocked:max_warm_unreachable warm 0
+10条 keys ['cold', 'cold_storage_enabled', 'growth_to_trigger', 'hot', 'max_warm', 'reachable', 'verdict', 'warm'] warm 0 hot 0 cold 10 max_warm 15000 growth 15001

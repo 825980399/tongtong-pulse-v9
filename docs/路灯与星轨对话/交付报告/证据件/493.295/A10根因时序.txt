@@ -1,0 +1,27 @@
+493.295 刀6：L1 授权消费回执断点（根因与实测）
+取数：2026-12-10 16:0x，HEAD 起工作区代码（未重启，线上仍是旧代码）
+
+== 根因（三选一里的"调用条件不满足"） ==
+生成：main.py:4198-4226 开机噪音清理把这 3 条从 L1 收缩后写授权（deleted_ids=3, expected_l1=2663, consumed_at=null）
+这 3 条已不在 L1（星轨 15:45 实测在冷盘在册；本窗 16:4x 复测：冷索引不在册、已在墓碑——两次都落 trace 分支）
+下一次保存：
+  PulseSnapshot._save_locked -> _m231c_classify_missing(missing)
+    分支顺序：promoted(L2/L3) -> compacted(15min 内) -> ★trace(在墓碑/冷盘) -> unaccepted
+  被删的 3 条命中 trace ⇒ _unacc 为空
+  ⇒ `if _unacc231c: _ok, _why = _m231c_authorized_shrink(...)` 不执行
+  ⇒ `self._m231c_pending_auth` 永不置位
+  ⇒ `_save_locked:680` 的 `if _m231c_pending_auth: _m231c_consume_auth(...)` 永不执行
+  ⇒ consumed_at 永远 null（直到有人动 unaccepted 缺口的另一批）
+过期归档也没人跑：_m231c_release_auth 只被 _m231c_authorized_shrink 调用，同样被 trace 分支绕过。
+
+结论：不是"时机不对"、不是"异常被吞"，是**消费条件挂在 _unacc 分支上，而墓碑登记的删除被判为 traceable**。
+
+== 改后判据实测 ==
+== 场景1：deleted 全不在 L1 → 应消费 ==
+consumed_at 有值: True
+== 场景2：1 条仍在 L1 → 不消费 ==
+consumed_at 仍为 None: True
+== 场景3：过期且未消费 → 归档 expired ==
+invalidated_reason: expired | invalidated_at 有值: True
+== 场景4：现有测试口径（authorized_shrink 过期分支）仍成立 ==
+ok= False why= expired | consumed: True | reason: expired

@@ -1,0 +1,4 @@
+493.295 刀4 解释器探测实测（3.14t 执行，取数 2026-12-10 16:0x）
+A 无env → semantic: D:\Program Files\Python312\python.exe
+B env=存在文件 → D:\PythonEnv\tmp\tmpn54691iz.exe
+C env=不存在 → rc=1, 末行=RuntimeError: SEMANTIC_BRIDGE_PYTHON: 环境变量 PULSE_SEMANTIC_BRIDGE_PYTHON='D:/no/such/python.exe' 指向的解释器不存在

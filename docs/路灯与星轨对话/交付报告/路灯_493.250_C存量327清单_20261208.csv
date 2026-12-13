@@ -1,0 +1,328 @@
+﻿node_id,level,len_before,len_after,old_tail,new_tail
+node:fb0b1ccc35a239e2,L1,283,282,"d, get, get_info_field, items。","d, get, get_info_field, items。"
+node:b7b216849c72f815,L1,112,111,）。。参数: name。内部调用: _clean_name。,成）。参数: name。内部调用: _clean_name。
+node:95f418f09986faee,L1,223,222," info, reset_stats, scan_pool。"," info, reset_stats, scan_pool。"
+node:4bb4125f4cd15b2a,L1,252,251," 不消化""的断链。。参数: emitter。内部调用: 无。","t 不消化""的断链。参数: emitter。内部调用: 无。"
+node:19e86f0409702b92,L1,184,183,"get_min_interval, sleep, time。","get_min_interval, sleep, time。"
+node:03f8b59bb5dfcdb9,L1,236,235,"nd, get, isinstance, pop, str。","nd, get, isinstance, pop, str。"
+node:2af1fb4feb77a47c,L1,301,300,"bspath, append, dirname, dump。","bspath, append, dirname, dump。"
+node:62d89711fb77b6af,L1,250,249,"d, enumerate, setdefault, str。","d, enumerate, setdefault, str。"
+node:736a82e5858467d8,L1,264,263,"l, get, isinstance, len, list。","l, get, isinstance, len, list。"
+node:4cfeafa9a6a99935,L1,157,156,f但从未注入。。参数: framework。内部调用: 无。,ef但从未注入。参数: framework。内部调用: 无。
+node:ba33d84bfdbbea3e,L1,245,244,"337_image_mb, float, get, max。","337_image_mb, float, get, max。"
+node:29d29a232e2dcab1,L1,265,264,"g, active_count, append, bool。","g, active_count, append, bool。"
+node:6ff30776c940467d,L1,173,172,"at, get, len, min, silent_exc。","at, get, len, min, silent_exc。"
+node:43501db684fb43fc,L1,227,226,", probe_gpu, silent_exc, type。",", probe_gpu, silent_exc, type。"
+node:2e3515113a33dcff,L1,189,188,", compute, get, gpu_available。",", compute, get, gpu_available。"
+node:ed0554377f54920e,L1,144,143,"load_probe, get, sum, warning。","load_probe, get, sum, warning。"
+node:8dd362b4b6101b79,L1,200,199,"scheduler, silent_exc, submit。","scheduler, silent_exc, submit。"
+node:27be6d81c46316be,L1,215,214,"che_l2, silent_exc, telemetry。","che_l2, silent_exc, telemetry。"
+node:959da74f645cfe05,L1,269,268," get_insight_board, len, post。"," get_insight_board, len, post。"
+node:8885d891adc3852b,L1,77,76,"。。参数: result。内部调用: dict, time。","）。参数: result。内部调用: dict, time。"
+node:b50b90ae1eba774f,L1,115,114,_id）。。参数: patch_id。内部调用: time。,h_id）。参数: patch_id。内部调用: time。
+node:431f6cc9970df741,L1,131,130,整字符串前 8 字。。参数: task。内部调用: str。,完整字符串前 8 字。参数: task。内部调用: str。
+node:00db48a7878a8c6c,L1,162,161,逻辑、异常由调用方降级为空串。。参数: 无。内部调用: 无。,分逻辑、异常由调用方降级为空串。参数: 无。内部调用: 无。
+node:046929f3ab5c4189,L1,181,180," join, open, silent_exc, time。"," join, open, silent_exc, time。"
+node:2f9c409977b63d37,L1,180,179,"s, open, silent_exc, strftime。","s, open, silent_exc, strftime。"
+node:7fb8abbdd6260b8e,L1,192,191,"调用: len, set, splitlines, sum。","调用: len, set, splitlines, sum。"
+node:94ea266f94e58674,L1,116,115,荡场模式积累数据。。参数: monitor。内部调用: 无。,振荡场模式积累数据。参数: monitor。内部调用: 无。
+node:f0876af3c79b8ab8,L1,129,128,注册的器官。。参数: field_data。内部调用: 无。,已注册的器官。参数: field_data。内部调用: 无。
+node:5973a522686a23f4,L1,139,138,同收敛程度。。参数: field_data。内部调用: 无。,协同收敛程度。参数: field_data。内部调用: 无。
+node:112e468624b45f78,L1,133,132,现演化趋势。。参数: field_data。内部调用: 无。,发现演化趋势。参数: field_data。内部调用: 无。
+node:460d2b1e2c2c5d89,L1,206,205,"内部调用: append, keys, list, pop。","内部调用: append, keys, list, pop。"
+node:7770a5e524997346,L1,137,136,和增强连接。。参数: field_data。内部调用: 无。,成和增强连接。参数: field_data。内部调用: 无。
+node:ab344811b1b4b048,L1,133,132,配兼容协议。。参数: field_data。内部调用: 无。,匹配兼容协议。参数: field_data。内部调用: 无。
+node:09dd886672660cf7,L1,124,123,析发现模式。。参数: field_data。内部调用: 无。,分析发现模式。参数: field_data。内部调用: 无。
+node:b91d8e03ddea2f25,L1,223,222,"ex。内部调用: clear, len, save_all。","ex。内部调用: clear, len, save_all。"
+node:236921666033f1c4,L1,164,163,"path, debug, join, len, range。","path, debug, join, len, range。"
+node:d716a0cde4a8c827,L1,150,149,"path, append, info, join, len。","path, append, info, join, len。"
+node:76879c26edcca8c6,L1,128,127," join, len, max, range, split。"," join, len, max, range, split。"
+node:d4e123c82842dade,L1,154,153,"e_path。内部调用: startswith, time。","e_path。内部调用: startswith, time。"
+node:f6192a57b8dd8930,L1,147,146,"ump, exists, fdopen, makedirs。","ump, exists, fdopen, makedirs。"
+node:98234ce646b95ab2,L1,154,153,": _update_checksum, min, time。",": _update_checksum, min, time。"
+node:61bd3a3cb18c3d2e,L1,117,116,": _update_checksum, max, time。",": _update_checksum, max, time。"
+node:4de662a6969ff56d,L1,136,135,: target_node_id。内部调用: append。,: target_node_id。内部调用: append。
+node:4d2bfc4049c55479,L1,233,232,内部调用: _materialize_lazy_batch。,内部调用: _materialize_lazy_batch。
+node:f88b59db9f836f04,L1,229,228,"tance, loads, silent_exc, str。","tance, loads, silent_exc, str。"
+node:5ee3493417e2a655,L1,222,221,"get, getattr, int, silent_exc。","get, getattr, int, silent_exc。"
+node:0667e6ff4121951e,L1,117,116,改）时调用此方法。。参数: node_id。内部调用: 无。,修改）时调用此方法。参数: node_id。内部调用: 无。
+node:5224a8507fff6d55,L1,98,97,"freq_a, freq_b。内部调用: abs, max。","freq_a, freq_b。内部调用: abs, max。"
+node:1455d79bd9cd5828,L1,248,247,", _m484_registry_on, get, str。",", _m484_registry_on, get, str。"
+node:ff9015dd3cee42e5,L1,240,239,"ncode, get, hexdigest, sha256。","ncode, get, hexdigest, sha256。"
+node:066f35657ef486ef,L1,161,160,"ribution, items, sorted, type。","ribution, items, sorted, type。"
+node:1f23c6ee641eb549,L1,73,72,"始阈值。。参数: value。内部调用: max, min。","初始阈值。参数: value。内部调用: max, min。"
+node:ac37df24e5e58146,L1,254,253,"val_a, val_b, pairs。内部调用: any。","val_a, val_b, pairs。内部调用: any。"
+node:83cce5684a55bf02,L1,231,230,"_common_cjk_words, len, lower。","_common_cjk_words, len, lower。"
+node:b026148b891d1ea3,L1,229,228,"words, findall, len, set, sub。","words, findall, len, set, sub。"
+node:753a795577c715b9,L1,103,102,取后注入）。。参数: enabled。内部调用: bool。,读取后注入）。参数: enabled。内部调用: bool。
+node:cf5342e01f752a1d,L1,164,163,"s。内部调用: bool, get, lower, str。","s。内部调用: bool, get, lower, str。"
+node:a6f91debc795b597,L1,230,229,"ine, abspath, append, dirname。","ine, abspath, append, dirname。"
+node:a52bb78519376754,L1,111,110,调用: run_verification_detailed。,调用: run_verification_detailed。
+node:d7172c01d4376aa6,L1,137,136,"on。内部调用: len, max, min, round。","on。内部调用: len, max, min, round。"
+node:f5599b0aa5b97337,L1,177,176,"ybe_compact, dumps, join, len。","ybe_compact, dumps, join, len。"
+node:eb982e263b9c01a8,L1,172,171,"n_scc, add, append, enumerate。","n_scc, add, append, enumerate。"
+node:3eeb28cb5e46a092,L1,180,179,"stance, join, silent_exc, str。","stance, join, silent_exc, str。"
+node:b5aab902f790da36,L1,186,185,"oaded, _maybe_flush, pop, str。","oaded, _maybe_flush, pop, str。"
+node:d6f99cf3954a5505,L1,86,85,）。。参数: 无。内部调用: _ensure_loaded。,含）。参数: 无。内部调用: _ensure_loaded。
+node:3771c66d932a5761,L1,128,127,并同步协议。。参数: field_data。内部调用: 无。,现并同步协议。参数: field_data。内部调用: 无。
+node:6ef502924f5e4997,L1,142,141,为最终决议。。参数: field_data。内部调用: 无。,换为最终决议。参数: field_data。内部调用: 无。
+node:4da1a006497031f4,L1,178,177, 无。内部调用: _save_parquet_locked。, 无。内部调用: _save_parquet_locked。
+node:4dc717b3124ac462,L1,252,251,": val_a, val_b, pairs。内部调用: 无。",": val_a, val_b, pairs。内部调用: 无。"
+node:64b0cbdb942986b7,L1,187,186,"d()。。参数: 无。内部调用: list, values。","ed()。参数: 无。内部调用: list, values。"
+node:6e99f1803593f3a3,L1,167,166,计数器换成非原子类型时埋雷）。。参数: 无。内部调用: 无。,把计数器换成非原子类型时埋雷）。参数: 无。内部调用: 无。
+node:ad97c259e058ea90,L1,264,263,"bug, get, get_aesthetic_judge。","bug, get, get_aesthetic_judge。"
+node:e00d15ddc84cd3ce,L1,239,238,"get, getattr, isinstance, set。","get, getattr, isinstance, set。"
+node:fa8db4838dc6c4d2,L2,256,255," 不消化""的断链。。参数: emitter。内部调用: 无。","t 不消化""的断链。参数: emitter。内部调用: 无。"
+node:5eb5321859ac7e9b,L2,184,183,"get_min_interval, sleep, time。","get_min_interval, sleep, time。"
+node:521f5dc0e1b9c27a,L2,113,112,"部调用: load_profile, silent_exc。","部调用: load_profile, silent_exc。"
+node:bc8f39a9ef54c046,L2,225,224,"d_node, append, get_all, list。","d_node, append, get_all, list。"
+node:ec85330a302db306,L2,122,121,"dirname, dump, exists, fdopen。","dirname, dump, exists, fdopen。"
+node:f06a02f75a7259b9,L2,169,168,"quet_columns, dirname, exists。","quet_columns, dirname, exists。"
+node:8a13ac20e7571232,L2,270,269,"无。内部调用: LazySnapshotView, get。","无。内部调用: LazySnapshotView, get。"
+node:6891407f3d73c1f7,L2,315,314,"d, discard, flush_cold_buffer。","d, discard, flush_cold_buffer。"
+node:06a143c236f038f4,L2,237,236," _log, add, get, getattr, len。"," _log, add, get, getattr, len。"
+node:d5611265bd2d7d20,L2,267,266,"get, getattr, isinstance, str。","get, getattr, isinstance, str。"
+node:e76296e73e3b0dac,L2,264,263,"less_config, bool, silent_exc。","less_config, bool, silent_exc。"
+node:409d04c7ccb405ac,L2,239,238,"d_json, safe_write_json, type。","d_json, safe_write_json, type。"
+node:117bdde37c77da1f,L2,273,272,"调用: bool, getattr, silent_exc。","调用: bool, getattr, silent_exc。"
+node:7148e07632ed7735,L2,253,252,"tion_learning_hub, int, round。","tion_learning_hub, int, round。"
+node:4b0dc1c48f9ec285,L2,317,316," get_dependency_snapshot, int。"," get_dependency_snapshot, int。"
+node:b35edec8cd8f88f4,L2,184,183,timestamp。内部调用: build_episode。,timestamp。内部调用: build_episode。
+node:b5e8af63474628f9,L2,264,263,"ame。内部调用: getattr, isinstance。","ame。内部调用: getattr, isinstance。"
+node:7819798bbc6f7c00,L2,276,275,"get, items, setdefault, split。","get, items, setdefault, split。"
+node:fdd5e37d24acd560,L2,206,205,"切。。参数: rc。内部调用: get, len, str。","刀切。参数: rc。内部调用: get, len, str。"
+node:98d6c3693da7cefa,L2,204,203,"ndent, get, parse, silent_exc。","ndent, get, parse, silent_exc。"
+node:571073d49dbbc707,L2,209,208,"nged_nodes, _incremental_save。","nged_nodes, _incremental_save。"
+node:425598383ca43dba,L2,114,113,。。参数: patch。内部调用: _m339_is_o3。,）。参数: patch。内部调用: _m339_is_o3。
+node:0f2f11943475d443,L2,309,308,", float, get, int, isinstance。",", float, get, int, isinstance。"
+node:2ba2a43e94e8dc21,L2,285,284,"cie, _log, _pgs, _rsp, append。","cie, _log, _pgs, _rsp, append。"
+node:f7bd7312002ad8fe,L2,219,218,"_cfg, bool, is_tracing, lower。","_cfg, bool, is_tracing, lower。"
+node:f256707c259fe75b,L2,226,225,"mes, _m386_pulse_sample_every。","mes, _m386_pulse_sample_every。"
+node:5530d31c71e9dbc7,L2,132,131,"部调用: getattr, int, silent_exc。","部调用: getattr, int, silent_exc。"
+node:ad2334c7242f1009,L2,204,203,"参数: 无。内部调用: localtime, mktime。","参数: 无。内部调用: localtime, mktime。"
+node:4bf03f26b3620127,L2,142,141,"r, salt: str = ""m458""。内部调用: 无。","r, salt: str = ""m458""。内部调用: 无。"
+node:a7aa522077b7e49d,L2,238,237,"nd, get, isinstance, pop, str。","nd, get, isinstance, pop, str。"
+node:50987b957c6af663,L2,225,224,"e_look, silent_exc, str, type。","e_look, silent_exc, str, type。"
+node:a0226a81263c438a,L2,263,262,"next_beat, getattr, int, type。","next_beat, getattr, int, type。"
+node:af7f208530e0e9cc,L2,242,241,"t_state_committer, silent_exc。","t_state_committer, silent_exc。"
+node:0c0d782156a3a5f6,L2,293,292,"nt_exc, total_allocated_bytes。","nt_exc, total_allocated_bytes。"
+node:a5696902ff24cb56,L2,311,310,"bspath, append, dirname, dump。","bspath, append, dirname, dump。"
+node:0089700c8918641b,L2,274,273,"l, get, isinstance, len, list。","l, get, isinstance, len, list。"
+node:5df59f786017ced2,L2,115,114,() 写入本地。。参数: snapshot。内部调用: 无。,e() 写入本地。参数: snapshot。内部调用: 无。
+node:0715100fc2973cc2,L2,257,256,"mer, bool, cancel, float, get。","mer, bool, cancel, float, get。"
+node:67aac416dc612405,L2,283,282,"spath, dirname, dump, getsize。","spath, dirname, dump, getsize。"
+node:14b2b0cb4828d0e6,L2,145,144,"dd, get, getattr, rsplit, set。","dd, get, getattr, rsplit, set。"
+node:ad3c8c69f90729d1,L2,141,140,"eedProfiler, hasattr, profile。","eedProfiler, hasattr, profile。"
+node:cec283f37cec7351,L2,143,142,"ath, dirname, join, self._log。","ath, dirname, join, self._log。"
+node:b85d63a7562454ee,L2,187,186,"oot, copy2, exists, get, info。","oot, copy2, exists, get, info。"
+node:67f90eb863e70ed7,L2,252,251,"用: _get_headless_config, bool。","用: _get_headless_config, bool。"
+node:89444e5577c1a2d3,L2,271,270,"_executor, _log, submit, type。","_executor, _log, submit, type。"
+node:c77ca6d3c8a0bbc0,L2,286,285,"solver, get, isinstance, list。","solver, get, isinstance, list。"
+node:d46deaa33a31d144,L2,109,108,"liver, get, is_set, task_done。","liver, get, is_set, task_done。"
+node:fe2728775740f1a5,L2,139,138,2c 提取出的候选块。。参数: text。内部调用: _M。,略2c 提取出的候选块。参数: text。内部调用: _M。
+node:a93033576c2b65b9,L2,260,259," _sweep, get, max, notify_all。"," _sweep, get, max, notify_all。"
+node:9585d16a4c612b16,L2,284,283,"ed, _warn_once, append, debug。","ed, _warn_once, append, debug。"
+node:81229631a2e0a8f2,L2,224,223,"ing, _m68_json_backup_enabled。","ing, _m68_json_backup_enabled。"
+node:95f71ca04e49b0d8,L2,266,265,"d, enumerate, setdefault, str。","d, enumerate, setdefault, str。"
+node:e058694e3888fd80,L2,157,156,f但从未注入。。参数: framework。内部调用: 无。,ef但从未注入。参数: framework。内部调用: 无。
+node:9e08b3979f26b236,L2,156,155,", append, deque, getattr, int。",", append, deque, getattr, int。"
+node:082db77707613a59,L2,168,167,"ttr, isfile, isinstance, load。","ttr, isfile, isinstance, load。"
+node:dbdcb919f8c0f025,L2,155,154,"_locked, get, get_check_stats。","_locked, get, get_check_stats。"
+node:6700a5d88ed4b80f,L2,203,202,"rint, get, len, popitem, time。","rint, get, len, popitem, time。"
+node:a406f20926d78e03,L2,153,152," hasattr, profile, silent_exc。"," hasattr, profile, silent_exc。"
+node:100959a535397901,L2,131,130,"_mod。内部调用: append, silent_exc。","_mod。内部调用: append, silent_exc。"
+node:3c05090e3edee194,L2,173,172,"at, get, len, min, silent_exc。","at, get, len, min, silent_exc。"
+node:1997c3e368e6f323,L2,227,226,", probe_gpu, silent_exc, type。",", probe_gpu, silent_exc, type。"
+node:17f3e75dff522dd2,L2,189,188,", compute, get, gpu_available。",", compute, get, gpu_available。"
+node:0449a96bce10af79,L2,144,143,"load_probe, get, sum, warning。","load_probe, get, sum, warning。"
+node:1f73b624571be11d,L2,200,199,"scheduler, silent_exc, submit。","scheduler, silent_exc, submit。"
+node:bf9de7c59ba06037,L2,215,214,"che_l2, silent_exc, telemetry。","che_l2, silent_exc, telemetry。"
+node:1be9a4999ea159f9,L2,124,123,"w, _degrade, _log, _log_error。","w, _degrade, _log, _log_error。"
+node:30a3bcff8d5fb380,L2,269,268," get_insight_board, len, post。"," get_insight_board, len, post。"
+node:798dcac167965dcd,L2,243,242,"调用: _log_error, _post_insight。","调用: _log_error, _post_insight。"
+node:ace0761d0e4c281f,L2,77,76,"。。参数: result。内部调用: dict, time。","）。参数: result。内部调用: dict, time。"
+node:6d2a0704e52a67b6,L2,115,114,_id）。。参数: patch_id。内部调用: time。,h_id）。参数: patch_id。内部调用: time。
+node:9476a0af3adf98e3,L2,131,130,整字符串前 8 字。。参数: task。内部调用: str。,完整字符串前 8 字。参数: task。内部调用: str。
+node:3fad2e6057dca662,L2,166,165,计数器换成非原子类型时埋雷）。。参数: 无。内部调用: 无。,把计数器换成非原子类型时埋雷）。参数: 无。内部调用: 无。
+node:18cff1e0548717c6,L2,88,87," 无。内部调用: bool, get, probe_gpu。"," 无。内部调用: bool, get, probe_gpu。"
+node:526664a156612d0e,L2,115,114,"参数: value, strength。内部调用: get。","参数: value, strength。内部调用: get。"
+node:8cea39ddd69cc14c,L2,143,142," float, max, setdefault, time。"," float, max, setdefault, time。"
+node:7c9dc27ba67ea068,L2,102,101,侵入：不注入则静默。。参数: logger。内部调用: 无。,零侵入：不注入则静默。参数: logger。内部调用: 无。
+node:7dd5620ee9d981e9,L2,82,81,"对调用）。。参数: name。内部调用: get, max。","成对调用）。参数: name。内部调用: get, max。"
+node:a180e282b9a31642,L2,123,122,"xists, get, load, open, print。","xists, get, load, open, print。"
+node:509bed337d68cace,L2,121,120,"p, makedirs, open, silent_exc。","p, makedirs, open, silent_exc。"
+node:fa61b86ef9a95ee3,L2,101,100,。参数: 无。内部调用: _save_user_rules。,。参数: 无。内部调用: _save_user_rules。
+node:079a2eabdb53a45c,L2,125,124,pi 的封装）。。参数: callback。内部调用: 无。,api 的封装）。参数: callback。内部调用: 无。
+node:d2feb0b48c4ea2f5,L2,137,136,"ntent。内部调用: append, len, time。","ntent。内部调用: append, len, time。"
+node:65fbfafc60089aa9,L2,144,143,"_save_user_rules, extend, get。","_save_user_rules, extend, get。"
+node:d8494dcdf48eb23b,L2,116,115,"igh。。参数: layer, organ。内部调用: 无。","high。参数: layer, organ。内部调用: 无。"
+node:4f079b718a6276ec,L2,132,131,_state）。。参数: provider。内部调用: 无。,l_state）。参数: provider。内部调用: 无。
+node:ce193dcca8fbc230,L2,146,145,"_lock_state, _log, _log_error。","_lock_state, _log, _log_error。"
+node:16802f13c409d1cf,L2,153,152,"_lock_state, _log, _log_error。","_lock_state, _log, _log_error。"
+node:cd57b22c46a4d35e,L2,87,86,期内不二次切换。。参数: level。内部调用: time。,周期内不二次切换。参数: level。内部调用: time。
+node:cf3652721ef23fab,L2,84,83,tern（容错）。。参数: value。内部调用: get。,ttern（容错）。参数: value。内部调用: get。
+node:8405a60c271a7113,L2,91,90,"key, value。内部调用: append, time。","key, value。内部调用: append, time。"
+node:d96fa5dc464f8d90,L2,69,68,段字符串（便于日志/序列化）。。参数: 无。内部调用: 无。,阶段字符串（便于日志/序列化）。参数: 无。内部调用: 无。
+node:e3f15905c6a63b94,L2,65,64, 是否已到达终态（知识沉淀）。。参数: 无。内部调用: 无。,: 是否已到达终态（知识沉淀）。参数: 无。内部调用: 无。
+node:d99a4ee2a3aa6c14,L2,162,161,逻辑、异常由调用方降级为空串。。参数: 无。内部调用: 无。,分逻辑、异常由调用方降级为空串。参数: 无。内部调用: 无。
+node:1dadfe11474c850e,L2,181,180," join, open, silent_exc, time。"," join, open, silent_exc, time。"
+node:34d186c1495b1c98,L2,180,179,"s, open, silent_exc, strftime。","s, open, silent_exc, strftime。"
+node:192547fbbda68b4c,L2,192,191,"调用: len, set, splitlines, sum。","调用: len, set, splitlines, sum。"
+node:bdc11a356d43ff4e,L2,116,115,荡场模式积累数据。。参数: monitor。内部调用: 无。,振荡场模式积累数据。参数: monitor。内部调用: 无。
+node:7d31c6f25aa3dec3,L2,129,128,注册的器官。。参数: field_data。内部调用: 无。,已注册的器官。参数: field_data。内部调用: 无。
+node:212b5d1826865ea5,L2,153,152,"er_pools_by_level, info, time。","er_pools_by_level, info, time。"
+node:08f1458de139825c,L2,133,132,"。。参数: strength。内部调用: max, min。","节。参数: strength。内部调用: max, min。"
+node:08f17df9fa1afcbc,L2,147,146,"用: get, get_stats, max, round。","用: get, get_stats, max, round。"
+node:d7ed49e65a62fbf7,L2,155,154,"stats, is_enabled, max, round。","stats, is_enabled, max, round。"
+node:49b53bb048087611,L2,155,154,"_direction, is_enabled, round。","_direction, is_enabled, round。"
+node:b3f57541ea745024,L2,139,138,同收敛程度。。参数: field_data。内部调用: 无。,协同收敛程度。参数: field_data。内部调用: 无。
+node:64c31595fa70e6bb,L2,133,132,现演化趋势。。参数: field_data。内部调用: 无。,发现演化趋势。参数: field_data。内部调用: 无。
+node:e511221c1c551176,L2,206,205,"内部调用: append, keys, list, pop。","内部调用: append, keys, list, pop。"
+node:bc8f84220fb386eb,L2,137,136,和增强连接。。参数: field_data。内部调用: 无。,成和增强连接。参数: field_data。内部调用: 无。
+node:ea1a3aeba35faceb,L2,133,132,配兼容协议。。参数: field_data。内部调用: 无。,匹配兼容协议。参数: field_data。内部调用: 无。
+node:3379adf963f19b2e,L2,124,123,析发现模式。。参数: field_data。内部调用: 无。,分析发现模式。参数: field_data。内部调用: 无。
+node:d0b150c079dfc82e,L2,223,222,"ex。内部调用: clear, len, save_all。","ex。内部调用: clear, len, save_all。"
+node:d32f34d2512dbdbb,L2,164,163,"path, debug, join, len, range。","path, debug, join, len, range。"
+node:56547687ca169544,L2,150,149,"path, append, info, join, len。","path, append, info, join, len。"
+node:029046150a11752c,L2,128,127," join, len, max, range, split。"," join, len, max, range, split。"
+node:8dee9464766a3aba,L2,154,153,"e_path。内部调用: startswith, time。","e_path。内部调用: startswith, time。"
+node:51022a10f66819dc,L2,147,146,"ump, exists, fdopen, makedirs。","ump, exists, fdopen, makedirs。"
+node:2d6ca392600f7e22,L2,154,153,": _update_checksum, min, time。",": _update_checksum, min, time。"
+node:ee4be09e10010aae,L2,117,116,": _update_checksum, max, time。",": _update_checksum, max, time。"
+node:2f4a3d2ef1f1665d,L2,136,135,: target_node_id。内部调用: append。,: target_node_id。内部调用: append。
+node:5f83b1ca29114b1d,L2,76,75,满分，过大/过小线性衰减。。参数: n。内部调用: max。,得满分，过大/过小线性衰减。参数: n。内部调用: max。
+node:9e08229c38c7a0ed,L2,113,112," len, lstrip, max, startswith。"," len, lstrip, max, startswith。"
+node:cbe946241a925005,L2,106,105,"。内部调用: max, startswith, strip。","。内部调用: max, startswith, strip。"
+node:c1f7c4ccc8b5a105,L2,98,97,": lines。内部调用: len, max, strip。",": lines。内部调用: len, max, strip。"
+node:f01c3527f71fd228,L2,107,106,"ll, len, max, startswith, sum。","ll, len, max, startswith, sum。"
+node:620b87e88caefc7d,L2,122,121," append, get, safe_write_json。"," append, get, safe_write_json。"
+node:d86ca19855a4d9ff,L2,124,123,ensions。内部调用: update_baseline。,ensions。内部调用: update_baseline。
+node:e46ab7c8b32d43d1,L2,154,153,"s, get_p1_issues, len, review。","s, get_p1_issues, len, review。"
+node:e99efb01f650e091,L2,155,154," dict, get, items, setdefault。"," dict, get, items, setdefault。"
+node:6052ff5d1a726fe9,L2,116,115,count。内部调用: request_apply_now。,count。内部调用: request_apply_now。
+node:224098161041b914,L2,146,145,"t_aesthetic_judge, silent_exc。","t_aesthetic_judge, silent_exc。"
+node:3590469ff163dab7,L2,99,98,"chain。内部调用: append, get, join。","chain。内部调用: append, get, join。"
+node:a882ee140cc6e6e8,L2,177,176,"_issue, _log, _m343_in_domain。","_issue, _log, _m343_in_domain。"
+node:433493b4ef3f2ec5,L2,171,170,"og_locate_v2_on, findall, get。","og_locate_v2_on, findall, get。"
+node:02d6c144f5beb3df,L2,96,95,"无。内部调用: is_alive, join, print。","无。内部调用: is_alive, join, print。"
+node:23af409544d7cc92,L2,193,192,"ch_conflicts, generate_report。","ch_conflicts, generate_report。"
+node:7d4c54ffd676f310,L2,112,111,"dump, getattr, join, makedirs。","dump, getattr, join, makedirs。"
+node:57f1e045848567f8,L2,112,111,"ndswith, join, replace, split。","ndswith, join, replace, split。"
+node:f1f0e50b478d1558,L2,131,130,", type, update_field_snapshot。",", type, update_field_snapshot。"
+node:24386de2a515ef88,L2,166,165,"nce, items, round, silent_exc。","nce, items, round, silent_exc。"
+node:1ea1405543234348,L2,134,133,"timing_on, items, list, round。","timing_on, items, list, round。"
+node:efc1678d23507b51,L2,121,120,"float, get, int, items, split。","float, get, int, items, split。"
+node:2cdc8d40f1a189f2,L2,142,141,"Child, getLogger, items, join。","Child, getLogger, items, join。"
+node:fb976fee0cadee18,L2,156,155,"races_for_storage, error, len。","races_for_storage, error, len。"
+node:c35d6868187cd327,L2,156,155,"for_storage, error, get, keys。","for_storage, error, get, keys。"
+node:7f55b53c4dfc272c,L2,148,147,"ror, table_from_rows, warning。","ror, table_from_rows, warning。"
+node:ef2dd5d363d1b181,L2,163,162,"th_index, load_semantic_index。","th_index, load_semantic_index。"
+node:515730cf649bef67,L2,112,111,": op, table, row。内部调用: append。",": op, table, row。内部调用: append。"
+node:dfe9d36bb5da63ef,L2,103,102,"ys()）。。参数: 无。内部调用: keys, list。","eys()）。参数: 无。内部调用: keys, list。"
+node:2d8c1a20ff1f7af6,L2,129,128,"arm。。参数: 无。内部调用: list, values。","warm。参数: 无。内部调用: list, values。"
+node:01ab1d74d1aa5efb,L2,208,207,"pace_path。内部调用: append, split。","pace_path。内部调用: append, split。"
+node:05efa110956f2664,L2,305,304,"pend, dumps, float, get, info。","pend, dumps, float, get, info。"
+node:c62da0a33b96aee9,L2,121,120,参数: saved_nodes。内部调用: getattr。,参数: saved_nodes。内部调用: getattr。
+node:c145ae2d54458356,L2,117,116,改）时调用此方法。。参数: node_id。内部调用: 无。,修改）时调用此方法。参数: node_id。内部调用: 无。
+node:cef7267fcf4d7a36,L2,98,97,"freq_a, freq_b。内部调用: abs, max。","freq_a, freq_b。内部调用: abs, max。"
+node:13e14e243c08bdbe,L2,248,247,", _m484_registry_on, get, str。",", _m484_registry_on, get, str。"
+node:e97051b89f748260,L2,240,239,"ncode, get, hexdigest, sha256。","ncode, get, hexdigest, sha256。"
+node:a686c8a1c789728c,L2,248,247,": add, any, append, dict, get。",": add, any, append, dict, get。"
+node:f72ce479a2ecde86,L2,171,170,"。内部调用: discard, get, len, str。","。内部调用: discard, get, len, str。"
+node:4b27bf56e23b3125,L2,194,193,"ent_rule, append, deque, dict。","ent_rule, append, deque, dict。"
+node:d93f68f25e80a39b,L2,174,173,": len, lower, range, set, str。",": len, lower, range, set, str。"
+node:4a34d2bbe76d5302,L2,149,148," b, n。内部调用: _char_ngrams, len。"," b, n。内部调用: _char_ngrams, len。"
+node:f08a7f9f4219923c,L2,161,160,"ribution, items, sorted, type。","ribution, items, sorted, type。"
+node:059ed13a9d843955,L2,73,72,"始阈值。。参数: value。内部调用: max, min。","初始阈值。参数: value。内部调用: max, min。"
+node:486f7e7748348719,L2,254,253,"val_a, val_b, pairs。内部调用: any。","val_a, val_b, pairs。内部调用: any。"
+node:7bd81c14b25fad1f,L2,231,230,"_common_cjk_words, len, lower。","_common_cjk_words, len, lower。"
+node:789782a3655c3deb,L2,229,228,"words, findall, len, set, sub。","words, findall, len, set, sub。"
+node:3689ae32f6c05e73,L2,103,102,取后注入）。。参数: enabled。内部调用: bool。,读取后注入）。参数: enabled。内部调用: bool。
+node:8ec92eed31a9c189,L2,164,163,"s。内部调用: bool, get, lower, str。","s。内部调用: bool, get, lower, str。"
+node:a24dc2fd4d0f406e,L2,230,229,"ine, abspath, append, dirname。","ine, abspath, append, dirname。"
+node:827d55c7e3c0c570,L2,111,110,调用: run_verification_detailed。,调用: run_verification_detailed。
+node:8eb03dd38b23b5d8,L2,197,196,"调用: get, info, round, warning。","调用: get, info, round, warning。"
+node:e001ad03f5129a25,L2,137,136,"on。内部调用: len, max, min, round。","on。内部调用: len, max, min, round。"
+node:bf26b0140fe15c1a,L2,177,176,"ybe_compact, dumps, join, len。","ybe_compact, dumps, join, len。"
+node:afd0dc52007c3ef9,L2,184,183,"stance, join, silent_exc, str。","stance, join, silent_exc, str。"
+node:06c67ac3afcc5e89,L2,186,185,"oaded, _maybe_flush, pop, str。","oaded, _maybe_flush, pop, str。"
+node:2d85568d8c8c33e9,L2,90,89,）。。参数: 无。内部调用: _ensure_loaded。,含）。参数: 无。内部调用: _ensure_loaded。
+node:0b42ed5ab78e0f20,L2,128,127,并同步协议。。参数: field_data。内部调用: 无。,现并同步协议。参数: field_data。内部调用: 无。
+node:34f5a1f9b722d9cb,L2,265,264,关键词）。。参数: provider。内部调用: info。,纯关键词）。参数: provider。内部调用: info。
+node:f64e043ee48df93d,L2,212,211,"et, info, silent_exc, warning。","et, info, silent_exc, warning。"
+node:ab31a49b15733c72,L2,244,243,"debug, evaluate, get, warning。","debug, evaluate, get, warning。"
+node:d8074f826c965e54,L2,221,220,"emory_dim_cy, get, log10, max。","emory_dim_cy, get, log10, max。"
+node:f0f9d8a9c85efa0f,L2,146,145,的核心机制。。参数: phase_lock。内部调用: 无。,同的核心机制。参数: phase_lock。内部调用: 无。
+node:e9069a34c0800feb,L2,142,141,为最终决议。。参数: field_data。内部调用: 无。,换为最终决议。参数: field_data。内部调用: 无。
+node:0a6f4b619e79e2c1,L2,148,147,冲正常接收。。参数: info_field。内部调用: 无。,脉冲正常接收。参数: info_field。内部调用: 无。
+node:ebcdc9831d9eb968,L2,186,185,"用: get_insight_board, getattr。","用: get_insight_board, getattr。"
+node:bed763d95265c6b6,L2,179,178,"rue）。。参数: 无。内部调用: start, stop。","True）。参数: 无。内部调用: start, stop。"
+node:439a75d5bf310979,L2,154,153,于审计日志）。。参数: reason。内部调用: _log。,用于审计日志）。参数: reason。内部调用: _log。
+node:faba478a47216420,L2,153,152,行，避免误覆盖其他状态。。参数: 无。内部调用: _log。,执行，避免误覆盖其他状态。参数: 无。内部调用: _log。
+node:702852879ebfda96,L2,159,158,"ld_index_ids, set, silent_exc。","ld_index_ids, set, silent_exc。"
+node:261705f7a53aac4d,L2,172,171,"ble_cold_ids, silent_exc, str。","ble_cold_ids, silent_exc, str。"
+node:f444749e3b78996f,L2,170,169,"load_tombstone, add, get, set。","load_tombstone, add, get, set。"
+node:8ed9e7808f08d41e,L2,150,149,": RuntimeError, getattr, wait。",": RuntimeError, getattr, wait。"
+node:a16a5b638cc576ae,L2,221,220,"bstone, _m231c_main_checksums。","bstone, _m231c_main_checksums。"
+node:73ed221f49c03901,L2,157,156,", get, glob, join, read_table。",", get, glob, join, read_table。"
+node:9e08fdf83eb6ca19,L2,177,176,"basename, endswith, enumerate。","basename, endswith, enumerate。"
+node:20f8c97b9a919598,L2,203,202,"odes, _incremental_save, _log。","odes, _incremental_save, _log。"
+node:89ca6ca1a222459f,L2,146,145,", hasattr, isfile, isinstance。",", hasattr, isfile, isinstance。"
+node:439224c7bb485248,L2,164,163,"1_guard, set, silent_exc, str。","1_guard, set, silent_exc, str。"
+node:3f9005f7b652faf1,L2,159,158,"t, getattr, isinstance, items。","t, getattr, isinstance, items。"
+node:66604cb1ee8dba31,L2,147,146,"ids, add, dirname, float, get。","ids, add, dirname, float, get。"
+node:77de89e5d3b671e9,L2,193,192,"_release_auth, dirname, float。","_release_auth, dirname, float。"
+node:db078eeaa337329d,L2,154,153,"ath, dump, isfile, load, open。","ath, dump, isfile, load, open。"
+node:3ceac5614f315dbd,L2,73,72,匹配还是子串匹配）。。参数: text。内部调用: all。,词匹配还是子串匹配）。参数: text。内部调用: all。
+node:6e2858f40991bbf5,L2,128,127,"lear, hasattr, lcut, len, set。","lear, hasattr, lcut, len, set。"
+node:de95c7cdd1365569,L2,119,118,"ords。内部调用: _is_chinese, lower。","ords。内部调用: _is_chinese, lower。"
+node:beb398a012e71d76,L2,114,113,": items, len, replace, sorted。",": items, len, replace, sorted。"
+node:318fc1610ef3b44f,L2,83,82,号，避免意图误判）。。参数: text。内部调用: any。,信号，避免意图误判）。参数: text。内部调用: any。
+node:ed2527e8df52c56b,L2,75,74,重高，短词宽泛权重低）。。参数: kw。内部调用: len。,权重高，短词宽泛权重低）。参数: kw。内部调用: len。
+node:307cdf2e4f1ec3c0,L2,108,107,"调用: any, endswith, startswith。","调用: any, endswith, startswith。"
+node:c1f1d767bb3739a2,L2,73,72,IX: 辅助意图判断）。。参数: text。内部调用: 无。,FIX: 辅助意图判断）。参数: text。内部调用: 无。
+node:e7d4028141a4a3a0,L2,94,93,"数: a, b。内部调用: len, min, range。","数: a, b。内部调用: len, min, range。"
+node:15cf3d94c11ce371,L2,147,146,"stance, _is_chinese, len, max。","stance, _is_chinese, len, max。"
+node:4ee414e2070aa5e7,L2,64,63,ld] 功能: 获取当前阈值。。参数: 无。内部调用: 无。,old] 功能: 获取当前阈值。参数: 无。内部调用: 无。
+node:1c4cdc6bcd0efbbf,L2,123,122," append, items, len, max, min。"," append, items, len, max, min。"
+node:83e3f38cc9aa1bd8,L2,122,121,"l_b, limit。内部调用: findall, set。","l_b, limit。内部调用: findall, set。"
+node:62e28bb06757ba38,L2,122,121,"部调用: getattr, isinstance, str。","部调用: getattr, isinstance, str。"
+node:cf52d8c68a677a1b,L2,126,125," _save, debug, get, max, time。"," _save, debug, get, max, time。"
+node:f55188718189ba7a,L2,90,89,"ext。内部调用: bool, evaluate, get。","ext。内部调用: bool, evaluate, get。"
+node:4f00e01fbfb17c3b,L2,85,84,"进行参数优化。。参数: 无。内部调用: len, time。","该进行参数优化。参数: 无。内部调用: len, time。"
+node:5f5102d6a4d82c4f,L2,105,104,"。内部调用: float, items, max, min。","。内部调用: float, items, max, min。"
+node:d8b4de201f4c8807,L2,252,251,_extract_functional_relations。,_extract_functional_relations。
+node:a5801b594a997703,L2,172,171,"t_num, _safe_eval, _solve_csp。","t_num, _safe_eval, _solve_csp。"
+node:98c4b0bb67709368,L2,133,132,"ppend, deque, popleft, sorted。","ppend, deque, popleft, sorted。"
+node:f01e713b23566ddd,L2,99,98,", is_integer, isinstance, str。",", is_integer, isinstance, str。"
+node:19caa154a900b0fc,L2,102,101,"rajectory。内部调用: get, max, min。","rajectory。内部调用: get, max, min。"
+node:afbea352dfca517a,L2,111,110,"xis_level。内部调用: get, max, min。","xis_level。内部调用: get, max, min。"
+node:624dbcecad998521,L2,87,86,参数: 无。内部调用: get_body_snapshot。,参数: 无。内部调用: get_body_snapshot。
+node:61f8c890af2a1711,L2,71,70,（不清空持久化文件）。。参数: 无。内部调用: clear。,冲（不清空持久化文件）。参数: 无。内部调用: clear。
+node:218140c32f2a7db1,L2,88,87,则跳过对账）。。参数: node_pool。内部调用: 无。,入则跳过对账）。参数: node_pool。内部调用: 无。
+node:b1d6216f8b44e6a2,L2,140,139,"batch, append, debug, discard。","batch, append, debug, discard。"
+node:f1cdbda231af3a72,L2,130,129," _node_text, add, bool, debug。"," _node_text, add, bool, debug。"
+node:2c67921dc116d0f3,L2,70,69,作式，下一批开始前退出）。。参数: 无。内部调用: set。,协作式，下一批开始前退出）。参数: 无。内部调用: set。
+node:d87eef0dae2a52e8,L2,87,86,。。参数: 无。内部调用: _ensure_loading。,道。参数: 无。内部调用: _ensure_loading。
+node:eea379b24d07dd6e,L2,100,99,"调用: Thread, silent_exc, start。","调用: Thread, silent_exc, start。"
+node:73f6e0c100c30894,L2,178,177,"idge_reason, _m479_try_bridge。","idge_reason, _m479_try_bridge。"
+node:22061348009cb6fc,L2,107,106,"ebug, dirname, flush, getattr。","ebug, dirname, flush, getattr。"
+node:8604a52ce1e22a17,L2,119,118,"_loaded, _text_hash, get, str。","_loaded, _text_hash, get, str。"
+node:ccf90d719f544788,L2,186,185,"_to_backup, _is_config_golden。","_to_backup, _is_config_golden。"
+node:2a0437ad86409d7a,L2,131,130,"stance, join, silent_exc, str。","stance, join, silent_exc, str。"
+node:63b75064bc67e439,L2,125,124,"调用: join, replace, split, str。","调用: join, replace, split, str。"
+node:7b3f1b65cb1b3612,L2,105,104,"node。内部调用: get, len, min, set。","node。内部调用: get, len, min, set。"
+node:d5362d91f6c5dade,L2,81,80,"ame。内部调用: pop, remove, values。","ame。内部调用: pop, remove, values。"
+node:e14561725e691195,L2,85,84,"数: query。内部调用: find_tool, len。","数: query。内部调用: find_tool, len。"
+node:17b94ca10fb045b8,L2,85,84,始化时调用。。参数: pulse_core。内部调用: 无。,初始化时调用。参数: pulse_core。内部调用: 无。
+node:39c8c09141c8e8b5,L2,118,117,": get_self_inspector, getattr。",": get_self_inspector, getattr。"
+node:7533df92bbee86be,L2,123,122,"et_evolution_sandbox, getattr。","et_evolution_sandbox, getattr。"
+node:98ec615402be50e0,L2,107,106,: name。内部调用: get_organ_logger。,: name。内部调用: get_organ_logger。
+node:48372bf8376f925e,L2,125,124,ds 的私有写入）。。参数: ids。内部调用: list。,ids 的私有写入）。参数: ids。内部调用: list。
+node:ba7edf0ad27fb413,L2,100,99,"副本。。参数: 无。内部调用: getattr, list。"," 副本。参数: 无。内部调用: getattr, list。"
+node:02c058c2f528c603,L2,87,86,：清空已注册的共振条件 ID。。参数: 无。内部调用: 无。,1：清空已注册的共振条件 ID。参数: 无。内部调用: 无。
+node:5e11303fe1f77302,L2,81,80,返回此器官订阅的共振条件列表。。参数: 无。内部调用: 无。, 返回此器官订阅的共振条件列表。参数: 无。内部调用: 无。
+node:86d6d1ce94a83884,L2,91,90,"ge, error_code。内部调用: get, log。","ge, error_code。内部调用: get, log。"
+node:10b535212daaf1ba,L2,80,79,uper().start()。。参数: 无。内部调用: 无。,super().start()。参数: 无。内部调用: 无。
+node:116b8caf4bedd30b,L2,78,77,super().stop()。。参数: 无。内部调用: 无。, super().stop()。参数: 无。内部调用: 无。
+node:9bafdba7bae5b861,L3,127,126,"。。参数: ctx。内部调用: get, self._cac","）。参数: ctx。内部调用: get, self._cac"

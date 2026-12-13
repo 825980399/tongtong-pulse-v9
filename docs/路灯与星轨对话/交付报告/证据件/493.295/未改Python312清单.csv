@@ -1,0 +1,32 @@
+﻿文件,行,片段,不改理由
+tests/test_cold_hot_faiss_freq_kal_m69.py,385,"ruff = r""D:\Program Files\Python312\Scripts\ruff.exe""",测试代码（历史断言/示例，不改）
+tests/test_distributed_dualwrite_import_m71.py,542,"ruff = r""D:\Program Files\Python312\Scripts\ruff.exe""",测试代码（历史断言/示例，不改）
+tests/test_distributed_neo4j_influx_m70.py,397,"ruff = r""D:\Program Files\Python312\Scripts\ruff.exe""",测试代码（历史断言/示例，不改）
+tests/test_e402_guard_m14.py,26,"for cand in (r""D:\Program Files\Python312\Scripts\ruff.exe"",",测试代码（历史断言/示例，不改）
+tests/test_e402_guard_m14.py,27,"r""D:\Program Files\Python312\Scripts\ruff"",",测试代码（历史断言/示例，不改）
+tests/test_evolution_backup_filter_m60.py,54,"assert _issue_filter_reason(""C:/Python312/Lib/ssl.py"", ROOT) == ""stdlib""",测试代码（历史断言/示例，不改）
+tests/test_evolution_backup_filter_m60.py,79,"assert _issue_file_out_of_scope(""C:/Python312/Lib/ssl.py"", ROOT) is True",测试代码（历史断言/示例，不改）
+tests/test_evolution_issue_path_filter_m59.py,28,"""C:/Python312/Lib/ssl.py"",",测试代码（历史断言/示例，不改）
+tests/test_evolution_issue_path_filter_m59.py,29,"""C:\\Python312\\Lib\\socket.py"",",测试代码（历史断言/示例，不改）
+tests/test_evolution_issue_path_filter_m59.py,89,"{""type"": ""print_instead_of_log"", ""file"": ""C:/Python312/Lib/ssl.py""},",测试代码（历史断言/示例，不改）
+tests/test_framework_probe_psutil_m82.py,30,# 框架实际启动：`D:/Program Files/Python312/python.exe main.py`,测试代码（历史断言/示例，不改）
+tests/test_framework_probe_psutil_m82.py,32,"[""D:/Program Files/Python312/python.exe"", ""main.py""]",测试代码（历史断言/示例，不改）
+tests/test_framework_running_guard_m57.py,78,"[""D:\\Program Files\\Python312\\python.exe"", ""main.py""]) is True",测试代码（历史断言/示例，不改）
+tests/test_log_governance_m37.py,301,"_ruff = shutil.which(""ruff"") or r""D:\Program Files\Python312\Scripts\ruff.exe""",测试代码（历史断言/示例，不改）
+tests/test_m343_batch.py,83,"""D:/repo/tools/xx.bak_batch207/a.py"", ""C:/Python312/Lib/json/__init__.py"",",测试代码（历史断言/示例，不改）
+tests/test_m493144_sensory_daemon.py,67,"_py312 = r""D://Program Files//Python312//python.exe""",测试代码（历史断言/示例，不改）
+tests/test_up031_m186.py,24,"RUFF = ""D:/Program Files/Python312/Scripts/ruff.exe""",测试代码（历史断言/示例，不改）
+tools/archive/update_chapter163_164_and_archive.py,25,- faiss-cpu 1.15.0安装到框架运行环境（D:\\Program Files\\Python312）——路灯只装在了managed 3.13.12环境，导致4个测试skip,测试/工具自检脚本（断言或 argv 示例，不改）
+tools/archive/update_chapter165_166_and_archive.py,33,1. faiss已装到D:\\Python312→属实（1.15.0），星轨补全生效，第69批4个skip已消失,测试/工具自检脚本（断言或 argv 示例，不改）
+tools/ci/hooks/commit-msg,24,"PY=""D:/Program Files/Python312/python.exe""",测试/工具自检脚本（断言或 argv 示例，不改）
+tools/ci/hooks/pre-commit,23,"PY=""D:/Program Files/Python312/python.exe""",测试/工具自检脚本（断言或 argv 示例，不改）
+tools/ci/install_precommit_hook.py,11,"""D:/Program Files/Python312/python.exe"" tools/ci/install_precommit_hook.py",测试/工具自检脚本（断言或 argv 示例，不改）
+tools/ci/install_precommit_hook.py,14,"""D:/Program Files/Python312/python.exe"" tools/ci/install_precommit_hook.py --check",测试/工具自检脚本（断言或 argv 示例，不改）
+tools/ci/install_precommit_hook.py,17,"""D:/Program Files/Python312/python.exe"" tools/ci/install_precommit_hook.py --check --diff",测试/工具自检脚本（断言或 argv 示例，不改）
+tools/ci/install_precommit_hook.py,20,"""D:/Program Files/Python312/python.exe"" tools/ci/install_precommit_hook.py --check pre-commit",测试/工具自检脚本（断言或 argv 示例，不改）
+tools/m49337_register_daily_task.ps1,6,"#   -Time 09:30 -TaskName ""TongTong_DailyReview_49337"" -Python ""D:\Program Files\Python312\python.exe""",测试/工具自检脚本（断言或 argv 示例，不改）
+tools/pre_commit_selfcheck.py,13,"""D:/Program Files/Python312/python.exe"" tools/pre_commit_selfcheck.py",测试/工具自检脚本（断言或 argv 示例，不改）
+tools/pytest_shard.py,180,"_r = run_shard(r""D:\Program Files\Python312\Scripts\pytest.exe"",",测试/工具自检脚本（断言或 argv 示例，不改）
+tools/quality_audit.py,185,"r""D:\Program Files\Python312\Scripts\ruff"",",测试/工具自检脚本（断言或 argv 示例，不改）
+tools/quality_audit.py,186,"""/d/Program Files/Python312/Scripts/ruff"",",测试/工具自检脚本（断言或 argv 示例，不改）
+tools/unsup_probe/probe_outlier.py,5,"""D:\\Program Files\\Python312\\python.exe"" tools/unsup_probe/probe_outlier.py",测试/工具自检脚本（断言或 argv 示例，不改）

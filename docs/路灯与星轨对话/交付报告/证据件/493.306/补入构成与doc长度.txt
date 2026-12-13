@@ -1,0 +1,8 @@
+候选总数 9387 有doc 7405
+候选 doc长度 max 200 超过200: 0
+补入 5637 有doc 4835 doc非空 4835
+补入 by root {'organs': 974, 'nucleus': 4663}
+补前 by root {'nucleus': 2242, 'other': 2268, 'organs': 1646}
+补后 by root {'nucleus': 6905, 'other': 2268, 'organs': 2620}
+跳过已存在 3708
+sha1前12 f27d0ee097c4 size 2100303

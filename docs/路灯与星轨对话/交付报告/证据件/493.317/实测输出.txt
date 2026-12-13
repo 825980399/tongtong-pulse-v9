@@ -1,0 +1,21 @@
+493.317 实测输出
+
+== 刀1：星轨五例（tmp/probe_316_knife1.py，start_line=100） ==
+A 平铺               检出=1 行号=[101]  OK
+B 有嵌套              检出=1 行号=[102]  OK
+C 首行更深             检出=1 行号=[101]  OK
+D 首行更深+嵌套          检出=1 行号=[103]  OK
+E 真语法错             检出=0 行号=[]  OK
+
+== 刀3 A7：SNAPSHOT_SAVE_JSON_BACKUP=False + os.rename 抛异常（tmp/v317/probe_a7c.py） ==
+save1 True
+health1 {'ok': True, 'files': 3, 'rows': 10, 'bad': [], 'reason': ''}
+files1 3
+save2 False
+health2 {'ok': True, 'files': 3, 'rows': 10, 'bad': [], 'reason': ''}
+files2 3
+prev exists False
+failed files []
+
+（完整日志含 [493.185A-2] CRITICAL「无 prev 可回滚」与 [493.216C] save() 返回 False；
+ 正式 parquet 3 文件/10 行在崩溃前后完全相同；无 parquet_prev、无 .failed（JSON 路径已停写）。）

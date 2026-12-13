@@ -1,0 +1,28 @@
+493.316 探针输出（全部在 tmp/，未写生产 data）
+
+== 刀1 五例（A/B/C/D 检出=1；E 真语法错走 WARNING） ==
+A 平铺 检出= 1
+B 有嵌套 检出= 1
+C 首行更深 检出= 1
+D 首行更深+嵌套 检出= 1
+[静默异常] [WARNING] [静默异常可见化] self_inspector::_check_comparison_with_none.parse:p.py SyntaxError: invalid syntax (p.py, line 1)  pid=50208 gen=pid50208@20261212-111423
+[WriteGuard] [WARNING] [写盘守卫] 拒写生产目录（组件=AlertLogBridge, 进程=script, 路径=D:\xinrenlei\tongtong-pulse-v9\data\reports\alerts.jsonl, 原因=非可信写入者(进程=script) 默认只读；如需写入请设 PULSE_FRAMEWORK=1 或 explicit=True）  pid=50208 gen=pid50208@20261212-111423
+E 真语法错 检出= 0
+
+
+== 刀2 诊断 / 刀3 归一 / 刀4 连续拒绝 ==
+刀2 unacc= ['lower', 'notinpool', 'space'] promoted= ['prom']
+刀2 日志: ['[493.316 诊断] L1无法解释缺失 unacc=3 guard=4 l1=1 样本=[{\'id\': \'lower\', \'in_pool\': True, \'lv\': "\'l1\'", \'blanked\': False, \'in_tomb\': False, \'in_cold\': False}, {\'id\': \'notinpool\', \'in_pool\': False, \'lv\': None, \'blanked\': None, \'in_tomb\': False, \'in_cold\': False}, {\'id\': \'space\', \'in_pool\': True, \'lv\': "\'L1 \'", \'blanked\': False, \'in_tomb\': False, \'in_cold\': False}]']
+刀3 归一后= 6 改动前严格= 3
+刀4 连续拒绝= 6 blocked= True
+刀4 stalled存在= True
+刀4 stalled内容= {
+ "since": 1797045264.5503764,
+ "consecutive": 6,
+ "unacc": 2,
+ "guard": 10,
+ "l1": 9
+}
+刀4 成功后 计数= 0 blocked= False stalled存在= False
+刀4 ERROR日志: ['ERROR:[493.316] L1保存已连续拒绝 3 次，知识库自 2026-12-12 11:14:24 起未落盘', 'ERROR:[493.316] 连续拒绝 6 次，已写 D:\\xinrenlei\\tongtong-pulse-v9\\tmp\\v316\\snapshot_stalled.json']
+刀4b 返回= False DQG日志= ['[DataQualityGuard] 快照保存前健康度: 累计检查0次, 异常0个 写入状态=BLOCKED']
