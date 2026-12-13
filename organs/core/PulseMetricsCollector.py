@@ -1172,21 +1172,22 @@ def _m401_gc_callback(phase, info):
 
 
 
-def _m493336_fanout_judge(stats: dict) -> tuple[int, int, float]:
+def _m493336_fanout_judge(stats: dict) -> tuple[int, int, float, int]:
     """★493.336：fanout 判定三档（可单测，不依赖实例）。
 
-    返回 (fanout_n, fanout_zero_n, frac)：
+    返回 (fanout_n, fanout_zero_n, frac, fanout_nobase_n)：
       · emitted < 5 ⇒ 出池（本进程未跑热，不进分母）；
       · emitted >= 5 且 current == 0 ⇒ 真归零：进分母并计超限；
       · emitted >= 5 且 current > 0 ⇒ 正常比 [0.6, 1.6]。
     """
-    _bad = _tot = _zero = 0
+    _bad = _tot = _zero = _nobase = 0
     for _v in (stats or {}).values():
         _em = int(_v.get("emitted") or 0)
         if _em < 5:
             continue
         _bas = float(_v.get("baseline_ewma") or 0.0)
         if _bas <= 0:
+            _nobase += 1      # 从未建过 baseline：不判超限，但必须可见
             continue
         _cur = float(_v.get("current") or 0.0)
         _tot += 1
@@ -1196,7 +1197,7 @@ def _m493336_fanout_judge(stats: dict) -> tuple[int, int, float]:
             continue
         if _cur / _bas < 0.6 or _cur / _bas > 1.6:
             _bad += 1
-    return _tot, _zero, (_bad / _tot) if _tot else 0.0
+    return _tot, _zero, (_bad / _tot) if _tot else 0.0, _nobase
 
 class PulseMetricsCollector(BasePulseOrgan):
     """脉冲驱动多层级指标采集器（v9.5 分层脉冲版）"""
@@ -3494,11 +3495,12 @@ class PulseMetricsCollector(BasePulseOrgan):
             _m493114_fanout_frac = 0.0
             _m493114_fanout_n = 0
             _m493114_zero_n = 0
+            _m493114_nobase_n = 0
             try:
                 if self.info_field and hasattr(self.info_field, "get_fanout_stats"):
                     _m493114_fs = self.info_field.get_fanout_stats() or {}
                     (_m493114_tot_n, _m493114_zero_n,
-                     _m493114_frac_tmp) = _m493336_fanout_judge(_m493114_fs)
+                     _m493114_frac_tmp, _m493114_nobase_n) = _m493336_fanout_judge(_m493114_fs)
                     if _m493114_tot_n:
                         _m493114_fanout_n = _m493114_tot_n
                         _m493114_fanout_frac = _m493114_frac_tmp
@@ -3536,6 +3538,7 @@ class PulseMetricsCollector(BasePulseOrgan):
                 "fanout_frac": round(_m493114_fanout_frac, 4),
                 "fanout_n": int(_m493114_fanout_n),
                 "fanout_zero_n": int(_m493114_zero_n),
+                "fanout_nobase_n": int(_m493114_nobase_n),
                 "fanout_baseline": (round(_m493114_fanout_base, 4)
                                     if _m493114_fanout_base is not None else None),
                 "reason": _m493114_note,

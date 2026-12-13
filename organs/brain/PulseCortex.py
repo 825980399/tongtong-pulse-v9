@@ -3805,6 +3805,21 @@ class PulseCortex(BasePulseOrgan):
             self._log(LogLevel.DEBUG, f"看门狗超时配置非法，回退 60s: {type(e).__name__}: {e}")
             return 60
 
+    @staticmethod
+    def _m337_timeout_fallback(question: str, rounds: int = 0) -> str:
+        """★493.337 刀4：partial 为空时的 3 路兜底（问题指纹+轮次决定；无具体数字）。"""
+        import hashlib as _h
+        _fb = (
+            "这个问题比我预想的要复杂，我还没能把它想透。你可以换个问法，"
+            "或者补充一点背景，我再往里想一想。",
+            "我暂时没有形成完整的答案。要是你愿意，可以把它拆成更小的一问，"
+            "我先从最有把握的那部分说起。",
+            "我还在消化这个问题，眼下给不出可靠的回答。你可以提醒我最在意的那一点，"
+            "我沿着它继续想。",
+        )
+        _k = int(_h.md5((str(question) + "|" + str(rounds)).encode("utf-8")).hexdigest()[:8], 16)
+        return _fb[_k % len(_fb)]
+
     def _m27_partial_of(self, question: str) -> dict:
         """★主线第27批 T1：向内在世界取「部分思考结果」（取不到时返回空 dict）。
 
@@ -3874,10 +3889,7 @@ class PulseCortex(BasePulseOrgan):
                     f"如果方向不对，你可以补充些细节，我再往深处想一想。"
                 )
             else:
-                _content = (
-                    "我认真想了一下，但这个问题比我预想的要复杂，暂时没能给出完整的回答。"
-                    "你可以换一种问法，或者补充一点背景，我再想想。"
-                )
+                _content = self._m337_timeout_fallback(question, _rounds)
             _payload: dict[str, Any] = {
                 "content": _content,
                 "source": "cortex_watchdog",

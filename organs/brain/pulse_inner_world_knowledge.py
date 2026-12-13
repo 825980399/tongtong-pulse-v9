@@ -46,6 +46,16 @@ _M49399_TRUST_STATS = {
 _M493105_PENALIZED_TOTAL = 0
 
 
+
+def _m337_is_relative_time(q: str) -> bool:
+    """★493.337 刀3：只有「最近 + 时间量词/动作短语」才算相对时间指向。"""
+    _s = str(q or "")
+    _weak = ("昨天", "前天", "上周", "上个月", "刚才", "这几天", "最近几天",
+             "多久", "多长时间", "现在")
+    _verbs = ("在做什么", "干了什么", "忙什么", "怎么样")
+    return (any(k in _s for k in _weak)
+            or ("最近" in _s and any(k in _s for k in _weak + _verbs)))
+
 def m493105_note_penalized(n: int) -> None:
     """★493.105 刀2：累计实际降权的条目数（供 knowledge_trust 观测）。"""
     global _M493105_PENALIZED_TOTAL
@@ -1613,8 +1623,9 @@ class PulseInnerWorldKnowledgeMixin:
                     "每一次对话都让我更加了解自己和这个世界。你最近怎么样？")
 
         # C2：相对时间窗口（created_at 真实统计，不许答“现在是 2026 年”）
-        _rel = ("昨天", "前天", "最近", "上周", "上个月", "刚才", "这几天", "最近几天")
-        if any(k in _q for k in _rel):
+        # ★493.337 刀3：「最近」单独出现不算时间指向，必须与时间量词/动作短语共现。
+        _is_rel = _m337_is_relative_time(_q)
+        if _is_rel:
             _all = (self.node_pool.query(evol_level="L1", limit=5000)
                     + self.node_pool.query(evol_level="L2", limit=20000)
                     + self.node_pool.query(evol_level="L3", limit=5000))

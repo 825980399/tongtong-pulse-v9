@@ -7819,7 +7819,7 @@ class PatchManager:
         if not isinstance(data, list):
             return
         for _it in data:
-            if isinstance(_it, dict) and not _it.get("origin"):
+            if isinstance(_it, dict) and (_it.get("origin") in (None, "", "unknown")):
                 _it["origin"] = cls._m336_origin_for(_it.get("file"))
 
     def _m336_audit_pending(self, before: list, after: list, reason: str) -> None:

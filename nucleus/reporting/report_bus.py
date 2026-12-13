@@ -55,6 +55,15 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 
 
+def _m337_ts(value) -> float:
+    """★493.337 小件1：历史信封 generated_at 可能是 str；比较/排序前统一转 float。"""
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError) as _e337t:
+        silent_exc(_e337t, "report_bus._m337_ts", level="debug")
+        return 0.0
+
+
 def _is_explicit_base_dir(base_dir: str) -> bool:
     """★第50批：调用方是否**显式注入**了落盘目录。
 
@@ -691,7 +700,7 @@ class ReportBus:
             if len(self._envelopes) <= self._max_reports:
                 return 0
             _ordered = sorted(self._envelopes.values(),
-                              key=lambda e: e.generated_at)
+                              key=lambda e: _m337_ts(e.generated_at))
             _drop = len(self._envelopes) - self._max_reports
             for _e in _ordered[:_drop]:
                 self._envelopes.pop(_e.report_id, None)
@@ -851,7 +860,12 @@ class ReportBus:
                     continue
                 with self._lock:
                     self._envelopes[_e.report_id] = _e
-                if not _e.consumed_by and _e.generated_at < _LEGACY_WITHOUT_CONSUMED_CUTOFF:
+                try:
+                    _ga337 = float(_e.generated_at or 0)
+                except (TypeError, ValueError) as _e337:
+                    silent_exc(_e337, "report_bus.load_from_disk:generated_at非数值", level="debug")
+                    _ga337 = 0.0
+                if not _e.consumed_by and _ga337 < _LEGACY_WITHOUT_CONSUMED_CUTOFF:
                     # ★第286批 刀4：仅修复时刻之前落盘且 consumed_by 为空才算 legacy
                     #   （消费状态已不可恢复）；修复后落盘但真没人消费的，是"真未消费"，
                     #   不再计入 legacy，避免 211 被系统性高估、"真未消费"被吞。

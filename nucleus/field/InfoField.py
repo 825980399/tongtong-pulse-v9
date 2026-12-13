@@ -1577,7 +1577,10 @@ class InfoField(SilentLogMixin):
             else:
                 self._total_unmatched += 1
             # ★登顶路线图-协调层：审计统计（零侵入，仅计数）
-            self._event_publish_count[event_type] = self._event_publish_count.get(event_type, 0) + 1
+            # ★493.337 刀5：写端与读端（get_fanout_stats）同源 _m488_lock，收口 A16。
+            with self._m488_lock:
+                self._event_publish_count[event_type] = (
+                    self._event_publish_count.get(event_type, 0) + 1)
             if not matched_organs:
                 self._event_unmatched_count[event_type] = self._event_unmatched_count.get(event_type, 0) + 1
             for _cid in matched_cond_ids:

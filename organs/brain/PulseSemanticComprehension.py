@@ -79,6 +79,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
             'data', 'semantic_lessons.json'
         )
         self._lessons: dict[str, Any] = {}
+        # ★493.337：意图枚举（由 intent_hierarchy.json 生成；缺失回落 10 个并 WARNING）
+        self._intent_enum: list[str] | None = None
         self._lessons_lock = threading.Lock()
 
         # ★主线第25批 T1/P2-160 第二道防线：同一 cid 只分类一次
@@ -291,13 +293,26 @@ class PulseSemanticComprehension(BasePulseOrgan):
                     self._record_lesson(content, local_intent, local_method, local_paths,
                                         llm_result, confidence, reason)
                     # 根据大模型结果增强（如果大模型结果有效）
-                    if llm_result.get("intent") and llm_result["intent"] != local_intent:
-                        local_intent = llm_result["intent"]
+                    # ★493.337 刀2：覆盖三闸（枚举合法 / 置信差 / 留痕）
+                    _llm_intent = llm_result.get("intent")
+                    _llm_conf = float(llm_result.get("confidence") or 0.0)
+                    _enum337 = self._get_intent_enum()
+                    if _llm_intent and _llm_intent not in _enum337:
+                        self._log(LogLevel.WARNING,
+                                  f"[493.337] LLM 意图 {_llm_intent!r} 不在本轮枚举内 ⇒ 丢弃，"
+                                  f"保留本地 {local_intent!r} conf={confidence:.3f}")
+                    elif self._m337_override_allowed(
+                            local_intent, confidence, _llm_intent, _llm_conf, _enum337)[0]:
+                        _old_intent = local_intent
+                        local_intent = _llm_intent
                         local_method = llm_result.get("method", local_method)
                         local_paths = llm_result.get("paths", local_paths)
-                        confidence = max(confidence, 0.75)
-                    elif llm_result.get("confidence", 0) > confidence:
-                        confidence = llm_result["confidence"]
+                        # ★不伪造置信：采用 LLM 自评，不写 max(conf,0.75)
+                        confidence = _llm_conf
+                        self._record_semantic_override(
+                            content, _old_intent, _llm_intent, confidence, _llm_conf)
+                    elif _llm_intent == local_intent and _llm_conf > confidence:
+                        confidence = _llm_conf
 
             # ★178批 刀4：外部依赖度埋点——语义理解判定（need_llm 即是否外部 LLM）计数
             from nucleus.field.external_dependency_observe import observe_semantic_decision
@@ -620,7 +635,7 @@ class PulseSemanticComprehension(BasePulseOrgan):
             return None
 
         # 构建提示词
-        prompt = self._build_semantic_prompt(content)
+        prompt = self._build_semantic_prompt(content, self._get_intent_enum())
 
         # ★v25.0修复：通过肺的公开接口调用，替代直调私有方法 _call_remote_api
         try:
@@ -633,12 +648,39 @@ class PulseSemanticComprehension(BasePulseOrgan):
             self._log(LogLevel.DEBUG, f"大模型语义理解调用失败: {e}")
             return None
 
-    def _build_semantic_prompt(self, content: str) -> str:
-        """构建语义理解提示词，要求大模型输出结构化结果"""
+    #: ★493.337：json 缺失时的内置兜底（与旧硬编码 10 个逐字一致）
+    _INTENT_FALLBACK = ["身份确认", "关系查询", "知识查询", "概念解释", "规则查阅",
+                        "技术推理", "创造性思考", "情感问候", "系统命令", "一般对话"]
+
+    def _get_intent_enum(self) -> list[str]:
+        """从 intent_hierarchy.json 取叶子意图（只读）；失败回落 10 + WARNING。"""
+        if self._intent_enum is not None:
+            return self._intent_enum
+        _p = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+            "data", "qica", "intent_hierarchy.json")
+        try:
+            with open(_p, encoding="utf-8") as _f:
+                _d = json.load(_f)
+            _leaves = list((_d.get("intent_to_l1") or {}).keys())
+            if not _leaves:
+                raise ValueError("intent_to_l1 为空")
+            self._intent_enum = [str(x) for x in _leaves]
+        except Exception as _e:
+            self._log(LogLevel.WARNING,
+                      f"[493.337] intent_hierarchy.json 读取失败({type(_e).__name__}: {_e}) "
+                      f"⇒ 回落内置 10 个意图枚举")
+            self._intent_enum = list(self._INTENT_FALLBACK)
+        return self._intent_enum
+
+    def _build_semantic_prompt(self, content: str, intents: list[str] | None = None) -> str:
+        """构建语义理解提示词（意图枚举由刀1 注入，不再硬编码 10 个）。"""
+        _ints = intents or self._get_intent_enum()
+        _enum_txt = ",".join("'%s'" % _i for _i in _ints)
         prompt = (
             "你是语义理解模块，请分析以下用户输入的意图，并输出JSON格式（不要其他文字）。\n"
             "要求：\n"
-            "1. intent: 从['身份确认','关系查询','知识查询','概念解释','规则查阅','技术推理','创造性思考','情感问候','系统命令','一般对话']中选择一个最合适的。\n"
+            f"1. intent: 从[{_enum_txt}]中选择一个最合适的。\n"
             "2. method: 从['rule_reason','knowledge_retrieve','cognitive_compute','deep_think','multi_branch_deep_think','multi_step_execute']中选择一个推荐方法。\n"
             "3. paths: 推荐的知识路径列表，如[\"/技术/架构\",\"/知识\"]，最多3个。\n"
             "4. confidence: 你的置信度(0-1)。\n"
@@ -677,6 +719,36 @@ class PulseSemanticComprehension(BasePulseOrgan):
         except Exception as e:
             print(f"[WARNING] PulseSemanticComprehension.py:603: {type(e).__name__}: {e}")
             return None
+
+    @staticmethod
+    def _m337_override_allowed(local_intent: str, local_conf: float,
+                               llm_intent, llm_conf: float,
+                               enum: list[str]) -> tuple[bool, str]:
+        """★493.337 刀2 三闸：枚举合法 + 置信差（+ 调用方留痕）。"""
+        if not llm_intent or llm_intent not in enum:
+            return False, "enum_invalid"
+        if llm_intent == local_intent:
+            return False, "same_intent"
+        if float(llm_conf) >= float(local_conf) + 0.15 or float(local_conf) < 0.40:
+            return True, "ok"
+        return False, "conf_gap"
+
+    def _record_semantic_override(self, content: str, local_intent: str,
+                                  llm_intent: str, local_conf: float,
+                                  llm_conf: float) -> None:
+        """★493.337 刀2：覆盖留痕（lessons: semantic_override）。"""
+        import hashlib
+        _key = "override:" + hashlib.md5(content.encode("utf-8")).hexdigest()[:10]
+        with self._lessons_lock:
+            self._lessons[_key] = {
+                "type": "semantic_override",
+                "local_intent": local_intent,
+                "llm_intent": llm_intent,
+                "local_conf": round(float(local_conf), 3),
+                "llm_conf": round(float(llm_conf), 3),
+                "question": content[:200],
+                "timestamp": time.time(),
+            }
 
     def _record_lesson(self, content: str, local_intent: str, local_method: str,
                        local_paths: list, llm_result: dict, local_confidence: float,

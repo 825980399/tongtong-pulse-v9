@@ -80,7 +80,7 @@ def _m336_tag_origin(payload: Any) -> None:
     if not isinstance(_lst, list):
         return
     for _it in _lst:
-        if isinstance(_it, dict) and not _it.get("origin"):
+        if isinstance(_it, dict) and (_it.get("origin") in (None, "", "unknown")):
             _it["origin"] = _m336_origin_for(_it.get("file"))
 
 

@@ -32,18 +32,18 @@ def test_j1_1_stats_carry_emitted():
 def test_j1_2_all_cold_no_judgement():
     stats = {"a": {"current": 0.0, "baseline_ewma": 23.0, "emitted": 0},
              "b": {"current": 0.0, "baseline_ewma": 2.0, "emitted": 0}}
-    n, zero, frac = _m493336_fanout_judge(stats)
+    n, zero, frac, _nb = _m493336_fanout_judge(stats)
     assert (n, zero, frac) == (0, 0, 0.0)
 
 
 def test_j1_3_true_zero_is_counted():
     stats = {"a": {"current": 0.0, "baseline_ewma": 23.0, "emitted": 10}}
-    n, zero, frac = _m493336_fanout_judge(stats)
+    n, zero, frac, _nb = _m493336_fanout_judge(stats)
     assert (n, zero, frac) == (1, 1, 1.0)
 
 
 def test_j1_4_normal_event_not_flagged():
     # ★基线取 1.0：current=1.0 ⇒ 比值 1.0（任务书此处沿用 23.0 与"正常"自相矛盾）
     stats = {"a": {"current": 1.0, "baseline_ewma": 1.0, "emitted": 10}}
-    n, zero, frac = _m493336_fanout_judge(stats)
+    n, zero, frac, _nb = _m493336_fanout_judge(stats)
     assert (n, zero, frac) == (1, 0, 0.0)

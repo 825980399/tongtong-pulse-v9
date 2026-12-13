@@ -1975,7 +1975,10 @@ class PulseFramework:
                 _declared_names.discard(None)
                 _wired_names = set(getattr(self, "organs", {}) or {})
                 _missing = sorted(_declared_names - _wired_names)
-                _extra = sorted(_wired_names - _declared_names)
+                # ★493.337 小件2：QICA 是 Phase 0 组件（FRAMEWORK_QUASI_ORGANS），
+                #   不应被当成"未声明却装配"的缺口报出来。
+                from nucleus.organ_assembler import FRAMEWORK_QUASI_ORGANS as _quasi337
+                _extra = sorted(_wired_names - _declared_names - set(_quasi337))
                 if _missing or _extra:
                     self._logger.warning(
                         f"[装配自检][C-7b 声明-实例差集] 声明={len(_declared_names)} "
