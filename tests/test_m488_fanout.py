@@ -30,10 +30,13 @@ def test_fanout_coefficient(monkeypatch):
 def test_fanout_real_publish(monkeypatch):
     f = _field(monkeypatch, fanout=True)
     f.register_condition("f_org", event_types=["heart.beat"], handler=lambda p: None)
-    f.publish({"pulse_id": "p5", "event_type": "heart.beat", "layer": "L1", "priority": 5})
+    # ★493.335：判定池有最小样本门槛（5），小样本不进 current
+    for _i in range(5):
+        f.publish({"pulse_id": f"p{_i}", "event_type": "heart.beat",
+                   "layer": "L1", "priority": 5})
     time.sleep(0.3)
     f._m488_compute_fanout()
-    # heart.beat 匹配 1 个器官、发布 1 次 ⇒ 系数应为 1.0
+    # heart.beat 匹配 1 个器官、发布 5 次 ⇒ 系数应为 1.0
     assert f._fanout_current.get("heart.beat") == 1.0
 
 

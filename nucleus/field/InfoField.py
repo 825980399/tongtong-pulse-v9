@@ -444,6 +444,9 @@ class InfoField(SilentLogMixin):
         self._fanout_current: dict[str, float] = {}
         self._fanout_baseline: dict[str, float] = {}
         self._fanout_high_since: dict[str, float] = {}
+        # ★493.335：baseline 更新/落盘节流时间戳（更新 600s、落盘 3600s）
+        self._m335_last_baseline_update = 0.0
+        self._m335_last_baseline_persist = 0.0
         self._m488_fanout_lock = threading.Lock()
         self._m488_load_fanout_baseline()
         self._m488_start_ledger_timer()
@@ -4385,34 +4388,64 @@ class InfoField(SilentLogMixin):
             silent_exc(_e, where="InfoField::_m488_top_subscribers", level="debug")
             return []
 
+    #: ★493.335：判定池最小样本（本进程该事件 emit 次数）。实测 112 事件中 53 个
+    #: current=0（本进程尚未 emit/尚未匹配）而 baseline>0，正是 frac≈47% 的来源；
+    #: 低频事件（baseline 2~7）也在小样本下抖动。取 5：小于最小基线 7 的一半，
+    #: 既不误杀低频事件，又能把"刚启动还没跑热"的样本挡在判定池外。
+    _M335_MIN_FANOUT_SAMPLES = 5
+    _M335_BASELINE_UPDATE_SEC = 600.0
+    _M335_BASELINE_PERSIST_SEC = 3600.0
+
     def _m488_compute_fanout(self) -> None:
-        """★488-2：每事件平均扇出系数 = matched/emitted；维护 7 天滑动基线（EWMA），
-        当前超基线 2 倍且持续 ≥10 分钟 ⇒ WARNING（附新增订阅者）。"""
+        """★488-2 每事件扇出系数 = matched/emitted，维护 EWMA 滑动基线。
+
+        ★493.335 口径正名：
+          · `baseline` 不是"7 天基线"，而是 **EWMA 滑动基线（半衰期 ≈ 100 次采样）**；
+          · `current` 是 **自本进程启动的累计** matched/emitted，**不是窗口值**；
+          · 二者量纲不同 ⇒ 只有 `emitted >= _M335_MIN_FANOUT_SAMPLES` 且 current>0
+            的事件才进判定池（get_fanout_stats），低频/未跑热事件只更新 baseline
+            或保持原值，不参与超限占比。
+          · baseline 更新降频到 600s、落盘降频到 3600s（原每拍写盘纯浪费 IO）。
+        """
         with self._m488_lock:
             _matched = dict(self._event_matched_count)
         _emitted = dict(self._event_publish_count)
         _now = time.time()
         _events = set(_matched) | set(_emitted)
+        _do_update = (_now - float(getattr(self, "_m335_last_baseline_update", 0.0) or 0.0)
+                      >= self._M335_BASELINE_UPDATE_SEC)
+        if _do_update:
+            self._m335_last_baseline_update = _now
         with self._m488_fanout_lock:
             for _et in _events:
                 _m = _matched.get(_et, 0)
                 _e = _emitted.get(_et, 0)
                 _coef = (_m / _e) if _e > 0 else 0.0
-                _base = self._fanout_baseline.get(_et)
-                _base = _coef if _base is None else _base * 0.99 + _coef * 0.01
-                self._fanout_baseline[_et] = _base
-                self._fanout_current[_et] = _coef
-                if _base > 0 and _coef > 2.0 * _base:
+                _eligible = (_e >= self._M335_MIN_FANOUT_SAMPLES and _coef > 0)
+                if _eligible:
+                    self._fanout_current[_et] = _coef
+                else:
+                    # 低样本/零匹配 ⇒ 移出判定池（不拿小样本比稳态）
+                    self._fanout_current.pop(_et, None)
+                if _do_update and _eligible:
+                    _base = self._fanout_baseline.get(_et)
+                    _base = _coef if _base is None else _base * 0.99 + _coef * 0.01
+                    self._fanout_baseline[_et] = _base
+                _base = self._fanout_baseline.get(_et) or 0.0
+                if _eligible and _base > 0 and _coef > 2.0 * _base:
                     if self._fanout_high_since.get(_et) is None:
                         self._fanout_high_since[_et] = _now
                     elif _now - self._fanout_high_since[_et] >= 600:
                         _subs = self._m488_top_subscribers(_et)
                         _module_logger.warning(
-                            f"[扇出统计·翻倍告警] {_et}: 当前扇出 {_coef:.2f} 超 7天基线 "
+                            f"[扇出统计·翻倍告警] {_et}: 当前扇出 {_coef:.2f} 超 EWMA 基线 "
                             f"{_base:.2f} 的 2 倍，持续≥10分钟。新增订阅者(前若干): {_subs}"
                         )
                 else:
                     self._fanout_high_since.pop(_et, None)
+        if _now - float(getattr(self, "_m335_last_baseline_persist", 0.0) or 0.0) < self._M335_BASELINE_PERSIST_SEC:
+            return
+        self._m335_last_baseline_persist = _now
         try:
             from nucleus.data.write_guard import guard_write
             _bpath = os.path.join("data", "monitor", "fanout_baseline.json")

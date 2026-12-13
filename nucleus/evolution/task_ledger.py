@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import time
 from typing import Any
@@ -114,26 +115,38 @@ def load_ledger(path: str | None = None) -> dict[str, Any]:
         silent_exc(_e, where="nucleus.evolution.task_ledger::load_ledger", level="warning")
         return _empty_ledger()
     if not isinstance(_d, dict) or not isinstance(_d.get("tasks"), dict):
-        # ★333批刀6（运行异常收口）：缺 `tasks` 时**容错但说清楚**。
-        #   旧写法 `silent_exc(ValueError("账本结构非法（缺 tasks）"))` 在日志里
-        #   长得像"未捕获异常"（`ValueError: 账本结构非法`），而实际行为是
-        #   **容错返回空账** —— 一个看得见的假异常，比静默更容易误导排查
-        #   （331 运行验证就是照着这条 ERROR 去查了一个不存在的中断）。
-        #   现改为结构化 WARNING：说清路径/体积/键名/是否旧版结构。
+        # ★493.335 刀3：旧版结构（有 patches/history 等键但缺 tasks）**兼容读取**，
+        #   不再当"结构非法"报 WARNING；先备份一次 .bak，再保留旧键（不丢 patches），
+        #   后续 register/save 不会用空账覆盖原数据。
         _keys = sorted(_d.keys()) if isinstance(_d, dict) else [type(_d).__name__]
         _legacy = [k for k in ("patches", "history", "entries", "records")
                    if isinstance(_d, dict) and k in _d]
+        if _legacy:
+            _bak = _p + ".bak"
+            if not os.path.isfile(_bak):
+                try:
+                    shutil.copy2(_p, _bak)
+                except OSError as _be:
+                    silent_exc(_be, where="nucleus.evolution.task_ledger::load_ledger[bak]",
+                               level="warning")
+            _module_logger.info(
+                "[493.335][task_ledger] 旧版结构（legacy），已按空 tasks 兼容读取并备份："
+                "path=%s size=%s keys=%s legacy_keys=%s bak=%s",
+                _p, os.path.getsize(_p) if os.path.isfile(_p) else -1, _keys[:8],
+                _legacy, _bak)
+            _d.setdefault("tasks", {})
+            _d.setdefault("version", TASK_LEDGER_VERSION)
+            return _d
+        _size = -1
         try:
             _size = os.path.getsize(_p) if os.path.isfile(_p) else -1
         except OSError as _se:
             silent_exc(_se, where="nucleus.evolution.task_ledger::load_ledger[size]",
                        level="debug")
-            _size = -1
         _module_logger.warning(
-            "[333刀6][task_ledger] 账本结构非法（缺 tasks）⇒ **空账初始化，不抛**："
-            "path=%s size=%s keys=%s legacy_keys=%s"
-            "（旧版结构请归档后重建，勿直删）",
-            _p, _size, _keys[:8], _legacy)
+            "[493.335][task_ledger] 账本结构非法（缺 tasks 且无 legacy 键）⇒ 内存空账，"
+            "不落盘覆盖：path=%s size=%s keys=%s",
+            _p, _size, _keys[:8])
         return _empty_ledger()
     _d.setdefault("version", TASK_LEDGER_VERSION)
     return _d
