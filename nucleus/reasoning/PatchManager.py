@@ -2633,7 +2633,7 @@ class PatchManager:
 
     @staticmethod
     def _m346_risk_rank(risk_level) -> int | None:
-        """风险档位 → 权重（1低/2中/3高）；
+        """风险档位 → 权重（1 极低 / 2 低 / 3 中 / 4 高）；
         **不认识返回 None**（不猜）。
 
         ★346刀 5：下游**一律走这里**，

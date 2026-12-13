@@ -225,7 +225,7 @@ class ToolingRunner(SilentLogMixin):
     def _scan_targets(self, files: list[str] | None) -> tuple[list[str], str]:
         """★342刀2：解析本次扫描域，返回 `(targets, domain)`。
 
-        `domain ∈ {"explicit","config","default","fallback_root"}`，写进 `_tool_flags`。
+        `domain ∈ {"explicit","config","default","fallback_default","unavailable"}`，写进 `_tool_flags`。
         显式传 files ⇒ 尊重调用方；否则读 `config.TOOL_SCAN_ROOTS`，缺/空用内建默认域。
         **绝不默认扫全库**：全库扫会进 data/（GB 级产物）并触发 Ruff 在仓库根 panic。
         """
@@ -244,11 +244,19 @@ class ToolingRunner(SilentLogMixin):
             _roots = _TOOL_SCAN_ROOTS_DEFAULT
             _src = "default"
         _t = [str(r) for r in _roots if os.path.exists(os.path.join(self._project_root, str(r)))]
+        # ★493.334：fallback 不再退项目根（全仓实测 362.86s/rc=1，且 -x 的 ^ 锚点
+        #   对绝对路径无效）。改为退内建默认域里实际存在的相对路径；再空则不可用。
         if not _t:
-            self._log(LogLevel.WARNING,
-                      "[342tool] 配置的扫描域一个都不存在，退回项目根"
-                      "（可能触发 Ruff panic，已记账 domain=fallback_root）")
-            return [self._project_root], "fallback_root"
+            _t = [str(r) for r in _TOOL_SCAN_ROOTS_DEFAULT
+                  if os.path.exists(os.path.join(self._project_root, str(r)))]
+            if _t:
+                self._log(LogLevel.WARNING,
+                          "[342tool] 配置域全不存在，退回内建默认域（不退项目根：全仓扫实测 "
+                          "362.86s/rc=1，且 -x 挡不住绝对路径）⇒ domain=fallback_default")
+                return _t, "fallback_default"
+            self._log(LogLevel.ERROR,
+                      "[342tool] 配置域与内建默认域全部不存在 ⇒ 扫描域不可用（domain=unavailable）")
+            return [], "unavailable"
         return _t, _src
 
     def _tool_json(self, tool: str, rec: dict[str, Any],
@@ -330,6 +338,17 @@ class ToolingRunner(SilentLogMixin):
         try:
             # ★493.331 刀1：固定扫描域（与 ruff/bandit 同源），不再扫全仓。
             _targets, _domain = self._scan_targets(None)
+            if not _targets:
+                self._tool_flags["compileall"] = {
+                    "degraded": True, "reason": "empty_domain", "rc": None,
+                    "timeout": False, "domain": _domain, "targets": [],
+                }
+                self._log(LogLevel.ERROR,
+                          f"[360tool] 扫描域为空（domain={_domain}）⇒ 本通道不可用（非「零语法错误」）")
+                return issues
+            # ★493.334：本正则只兜 __pycache__。目录级排除由 `_scan_targets` 的相对路径
+            #   白名单保证（见 fallback_default）。**不要再往这里加 ^tmp/^docs 之类** ——
+            #   目标若是绝对路径，`^` 锚点全失效；目标是相对路径时这些段本就不会出现。
             _rec331 = self._run_cmd_split([
                 self._runtime_py, "-m", "compileall", "-q", "-f",
                 "-x", r"^(\.venv|\.git|tmp|docs|logs|data)([\\/]|$)|[\\/]__pycache__([\\/]|$)",
@@ -384,6 +403,14 @@ class ToolingRunner(SilentLogMixin):
         issues = []
         try:
             _targets, _domain = self._scan_targets(files)
+            if not _targets:
+                self._tool_flags["ruff"] = {
+                    "degraded": True, "reason": "empty_domain", "rc": None,
+                    "timeout": False, "domain": _domain, "targets": [],
+                }
+                self._log(LogLevel.ERROR,
+                          f"[360tool] 扫描域为空（domain={_domain}）⇒ ruff 通道不可用")
+                return issues
             # ★342刀2：`--no-cache` 不是性能选项，是**正确性**选项。
             #   实测：即便把扫描域限到代码面，ruff 仍会 rc=2 并在 stderr 打
             #   `error: Panic during linting` + `Different package root in cache:
@@ -428,6 +455,14 @@ class ToolingRunner(SilentLogMixin):
                        for _dp, _dn, _fn in os.walk(os.path.join(self._project_root, _t))
                        for _f in _fn)
             ]
+            if not _targets:
+                self._tool_flags["mypy"] = {
+                    "degraded": True, "reason": "empty_domain", "rc": None,
+                    "timeout": False, "domain": _domain, "targets": [],
+                }
+                self._log(LogLevel.ERROR,
+                          f"[360tool] 扫描域为空（domain={_domain}）⇒ mypy 通道不可用")
+                return issues
             _rec331 = self._run_cmd_split([
                 self._py, "-m", "mypy", "--ignore-missing-imports", "--no-error-summary",
                 "--explicit-package-bases",
@@ -471,6 +506,14 @@ class ToolingRunner(SilentLogMixin):
         issues = []
         try:
             _targets, _domain = self._scan_targets(files)
+            if not _targets:
+                self._tool_flags["bandit"] = {
+                    "degraded": True, "reason": "empty_domain", "rc": None,
+                    "timeout": False, "domain": _domain, "targets": [],
+                }
+                self._log(LogLevel.ERROR,
+                          f"[360tool] 扫描域为空（domain={_domain}）⇒ bandit 通道不可用")
+                return issues
             _rec = self._run_cmd_split([
                 self._py, "-m", "bandit", "-r", "-q", "-f", "json",
                 "-x", ".venv,__pycache__",
