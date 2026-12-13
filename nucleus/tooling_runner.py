@@ -328,11 +328,28 @@ class ToolingRunner(SilentLogMixin):
         """语法编译检查（compileall，标准库，零依赖）。"""
         issues = []
         try:
-            _out = self._run_cmd([
+            # ★493.331 刀1：固定扫描域（与 ruff/bandit 同源），不再扫全仓。
+            _targets, _domain = self._scan_targets(None)
+            _rec331 = self._run_cmd_split([
                 self._runtime_py, "-m", "compileall", "-q", "-f",
-                "-x", r"\.venv|__pycache__|\.git",
-                self._project_root,
+                "-x", r"\.venv|__pycache__|\.git|tmp|docs|logs|data",
+                *_targets,
             ], tool="compileall")
+            _out = ((_rec331.get("stdout") or "") + "\n" + (_rec331.get("stderr") or ""))
+            _degraded331 = bool(_rec331.get("err") or _rec331.get("timeout"))
+            self._tool_flags["compileall"] = {
+                "degraded": _degraded331,
+                "reason": str(_rec331.get("err") or ""),
+                "rc": _rec331.get("rc"), "timeout": bool(_rec331.get("timeout")),
+                "stdout_bytes": len(_rec331.get("stdout") or ""),
+                "stderr_bytes": len(_rec331.get("stderr") or ""),
+                "targets": list(_targets), "domain": _domain,
+            }
+            self._log(LogLevel.INFO,
+                      f"[342tool] compileall ok items={len(issues)} rc={_rec331.get('rc')} "
+                      f"stdout={len(_rec331.get('stdout') or '')}B "
+                      f"stderr={len(_rec331.get('stderr') or '')}B "
+                      f"domain={_domain} degraded={_degraded331}")
             if _out.startswith("[工具执行失败]"):
                 # ★360刀14：编译通道跑不起来必须看得见，不能与「零语法错误」同形
                 self._log(LogLevel.ERROR,
@@ -401,11 +418,23 @@ class ToolingRunner(SilentLogMixin):
         """类型检查（mypy）。"""
         issues = []
         try:
-            _out = self._run_cmd([
+            # ★493.331 刀2：固定扫描域（同 ruff/bandit），不再全仓。
+            _targets, _domain = self._scan_targets(None)
+            # mypy 遇到"目录内无 .py"会 rc=2 直接报错（pulses 即此类）⇒ 只留有 py 的目标
+            _targets = [
+                _t for _t in _targets
+                if os.path.isfile(os.path.join(self._project_root, _t))
+                or any(_f.endswith(".py")
+                       for _dp, _dn, _fn in os.walk(os.path.join(self._project_root, _t))
+                       for _f in _fn)
+            ]
+            _rec331 = self._run_cmd_split([
                 self._py, "-m", "mypy", "--ignore-missing-imports", "--no-error-summary",
-                "--exclude", "\\.venv",
-                self._project_root,
+                "--explicit-package-bases",
+                "--exclude", "\\.venv|__pycache__",
+                *_targets,
             ], tool="mypy")
+            _out = ((_rec331.get("stdout") or "") + "\n" + (_rec331.get("stderr") or ""))
             if _out.startswith("[工具执行失败]"):
                 self._log(LogLevel.ERROR,
                           "[360tool] mypy 通道不可用 ⇒ 本通道 0 条（非「零类型错误」）")
@@ -418,6 +447,21 @@ class ToolingRunner(SilentLogMixin):
                     "tool": "mypy",
                     "message": _m.group(4).strip(),
                 })
+            # ★493.331 刀3：mypy 记账对齐 ruff/bandit（成功也写 _tool_flags + INFO）
+            _degraded331 = bool(_rec331.get("err") or _rec331.get("timeout"))
+            self._tool_flags["mypy"] = {
+                "degraded": _degraded331,
+                "reason": str(_rec331.get("err") or ""),
+                "rc": _rec331.get("rc"), "timeout": bool(_rec331.get("timeout")),
+                "stdout_bytes": len(_rec331.get("stdout") or ""),
+                "stderr_bytes": len(_rec331.get("stderr") or ""),
+                "targets": list(_targets), "domain": _domain,
+            }
+            self._log(LogLevel.INFO,
+                      f"[342tool] mypy ok items={len(issues)} rc={_rec331.get('rc')} "
+                      f"stdout={len(_rec331.get('stdout') or '')}B "
+                      f"stderr={len(_rec331.get('stderr') or '')}B "
+                      f"domain={_domain} degraded={_degraded331}")
         except Exception as e:
             self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
         return issues
