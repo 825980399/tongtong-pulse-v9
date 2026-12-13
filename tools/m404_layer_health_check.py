@@ -693,9 +693,13 @@ def run_all(ctx=None):
     _n_pass = sum(1 for _c in _checks if _c["status"] == PASS)
     _n_fail = sum(1 for _c in _checks if _c["status"] == FAIL)
     _n_skip = sum(1 for _c in _checks if _c["status"] == SKIP)
+    # ★493.340 刀8：运行期层（L4-L7）停机时 SKIP 视为 N/A，不拖累代码层结论
+    _runtime_layers = {"L4", "L5", "L6", "L7"}
+    _skip_layers = {_c.get("layer") for _c in _checks if _c["status"] == SKIP}
+    _non_runtime_skip = _skip_layers - _runtime_layers
     if _n_fail:
         _overall = FAIL
-    elif _n_skip:
+    elif _non_runtime_skip:
         _overall = "PARTIAL"
     else:
         _overall = PASS

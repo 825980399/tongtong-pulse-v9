@@ -3639,7 +3639,7 @@ class PulseFramework:
         global_id = registry.get("global_personality_id", "TTP-001")
         self._log(LogLevel.INFO, f"数字生命标识: 全局人格={global_id}, 实例={instance_id}")
         try:
-            self._inject_default_user()
+            # ★493.340 刀5：注入点后移到 function_loader.load_all() 之后（监听器已注册）
             from nucleus.mnemosyne.ContextSnapshot import get_context_snapshot as _gcs338
             _gcs338().start_periodic_flush(
                 getattr(self, "inner_world", None),
@@ -5494,11 +5494,77 @@ def _m367_pool_consume_sources():
     return _every, _esrc, _on, _osrc
 
 
+def _m340_sync_log(line: str) -> None:
+    """★493.340：终局/指纹同步落盘（不走异步队列，进程即将终止时也要写出）。"""
+    try:
+        _p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs", "pulse.log")
+        os.makedirs(os.path.dirname(_p), exist_ok=True)
+        with open(_p, "a", encoding="utf-8") as _f:
+            _f.write(line.rstrip("\n") + "\n")
+    except Exception as _e:
+        silent_exc(_e, "main._m340_sync_log", level="debug")
+
+
+def _m340_startup_fingerprint() -> None:
+    """★493.340 刀2：启动第一行业务日志——pid/ppid/cmdline。"""
+    import datetime as _dt
+    _pid = os.getpid()
+    _ppid = os.getppid()
+    _gen = "pid%d@%s" % (_pid, _dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
+    _line = ("[启动指纹] pid=%d ppid=%d cmdline=%s ts=%s gen=%s"
+             % (_pid, _ppid, " ".join(sys.argv), _dt.datetime.now().isoformat(timespec="seconds"), _gen))
+    _m340_sync_log(_line)
+    try:
+        print(_line, flush=True)
+    except Exception as _e:
+        silent_exc(_e, "main._m340_startup_fingerprint.print", level="debug")
+    # 刀3：读上次存活标记，判异常死亡
+    try:
+        _ap = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "runtime", "alive.json")
+        if os.path.isfile(_ap):
+            _d = json.load(open(_ap, encoding="utf-8"))
+            _old_pid = int(_d.get("pid") or 0)
+            _boot = float(_d.get("boot_ts") or 0)
+            _alive = False
+            try:
+                import psutil
+                _alive = bool(_old_pid and psutil.pid_exists(_old_pid))
+            except Exception as _e340p:
+                silent_exc(_e340p, "main._m340_startup_fingerprint.psutil", level="debug")
+                _alive = False
+            if (not _alive and _old_pid != _pid and (time.time() - _boot) < 86400
+                    and not _d.get("clean_exit")):
+                _m340_sync_log("[异常死亡] 上次 pid=%s 于 %s 静默消失，未留终局行"
+                               % (_old_pid, _d.get("ts")))
+    except Exception as _e:
+        silent_exc(_e, "main._m340_startup_fingerprint.alive_read", level="debug")
+
+
+def _m340_install_ctrl_handlers() -> None:
+    """★493.340 刀1：注册控制台关闭/中断处理器，关窗留痕。"""
+    try:
+        import ctypes
+        _k = ctypes.windll.kernel32  # type: ignore[attr-defined]
+
+        def _handler(_ctrl):
+            _line = ("[终局] 收到 %s pid=%d 时间=%s"
+                     % ("CTRL_CLOSE_EVENT" if _ctrl == 2 else "CTRL_BREAK_EVENT",
+                        os.getpid(), time.time()))
+            _m340_sync_log(_line)
+            return True
+        _k.SetConsoleCtrlHandler(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_uint)(_handler), True)
+    except Exception as _e:
+        silent_exc(_e, "main._m340_install_ctrl_handlers", level="debug")
+
+
 def main():
     """
     主入口函数（v9.5）。
     """
     framework = None
+    # ★493.340：启动指纹 + 控制台终局处理（第一件事，早于任何业务）
+    _m340_startup_fingerprint()
+    _m340_install_ctrl_handlers()
     # ★主线往期批次 相关任务（Dxxx）：启动即把 pulse.* 的 ERROR/CRITICAL 桥接进 error_snapshots，
     #   故障面板/HTTP 从此可见（"9类故障全盲"治理）；下次重启生效。
     try:
@@ -5948,6 +6014,11 @@ def main():
     # 启动功能模块加载器
     framework.function_loader = FunctionLoader(framework)
     framework.function_loader.load_all()
+    # ★493.340 刀5：load_all 之后发 SWITCHED，此时 chat_service 监听器已注册
+    try:
+        framework._inject_default_user()
+    except Exception as _e340u:
+        silent_exc(_e340u, "main[340 inject after load_all]", level="warning")
 
     # ★P1: 注册各器官的热重载回调（配置变更后自动刷新参数）
     try:

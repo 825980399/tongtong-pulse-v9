@@ -48,7 +48,7 @@ FUNCTION_META = {
 }
 
 
-def _m188_safe_print(msg: str) -> None:
+def _m188_safe__m188_safe_print(msg: str) -> None:
     """★493.188T2：启动横幅安全输出 —— 无控制台（pythonw / sys.stdout=None）下绝不抛。
 
     优先 stdout（保持原交互可见性），失败退 stderr；两层都 try 住，自身永不抛。
@@ -161,14 +161,21 @@ class ChatService:
         """
         self._running = True
         self._register_global_listener()  # 启动时就注册一个持久的回复监听器
+        # ★493.340 刀6：主动取一次默认用户（事件边缘时序的冗余保险）
+        try:
+            import config as _c340
+            self._current_user_name = str(getattr(_c340, "PULSE_DEFAULT_USER", "访客"))
+        except Exception as _e340c:
+            silent_exc(_e340c, "chat_service[340 default user]", level="debug")
+        self._log(LogLevel.INFO, f"[ChatService] 身份切换 访客→{self._current_user_name}")
         self._log(LogLevel.INFO, "对话服务已启动（异步双向模式）")
 
-        _m188_safe_print("\n" + "=" * 50)
-        _m188_safe_print("  💫 曈曈已就绪，可以开始对话")
-        _m188_safe_print("  输入 'quit' 或 'exit' 退出")
-        _m188_safe_print("  输入 'status' 查看系统状态")
-        _m188_safe_print("  输入 'help', 查看帮助")
-        _m188_safe_print("=" * 50 + "\n")
+        _m188_safe__m188_safe_print("\n" + "=" * 50)
+        _m188_safe__m188_safe_print("  💫 曈曈已就绪，可以开始对话")
+        _m188_safe__m188_safe_print("  输入 'quit' 或 'exit' 退出")
+        _m188_safe__m188_safe_print("  输入 'status' 查看系统状态")
+        _m188_safe__m188_safe_print("  输入 'help', 查看帮助")
+        _m188_safe__m188_safe_print("=" * 50 + "\n")
         self._reset_silence_timer() # 启动初始计时
         # ★373刀1：重复 start() 不叠线程（旧线程可能正卡在 input() 里，
         #   再起一条会出现两条线程抢同一个 stdin，输入被随机吞掉）。
@@ -229,10 +236,10 @@ class ChatService:
                 self._current_user_name = user_name
             # ★第80批 T6：emoji print 包 try-except 降级，不阻断后续计时器重置与脉冲发射
             try:
-                print(f"\n👁️ 曈曈看到你回来了，{user_name}！")
+                _m188_safe_print(f"\n👁️ 曈曈看到你回来了，{user_name}！")
             except UnicodeEncodeError:
                 try:
-                    print(f"\n[图标] 曈曈看到你回来了，{user_name}！")
+                    _m188_safe_print(f"\n[图标] 曈曈看到你回来了，{user_name}！")
                 except Exception as _e:
                     silent_exc(_e, "chat_service.py:148", level="debug")
             self._reset_silence_timer()
@@ -307,10 +314,10 @@ class ChatService:
             user_name = payload.get("user_name", "用户")
             # ★第80批 T6：emoji print 包 try-except 降级，不阻断后续身份重置与脉冲发射
             try:
-                print(f"\n👁️ 曈曈看到你离开了，{user_name}。")
+                _m188_safe_print(f"\n👁️ 曈曈看到你离开了，{user_name}。")
             except UnicodeEncodeError:
                 try:
-                    print(f"\n[图标] 曈曈看到你离开了，{user_name}。")
+                    _m188_safe_print(f"\n[图标] 曈曈看到你离开了，{user_name}。")
                 except Exception as _e:
                     silent_exc(_e, "chat_service.py:203", level="debug")
             self._current_user_name = "访客"  # ← 新增：人离开后重置身份
@@ -351,7 +358,7 @@ class ChatService:
 
         # 为了不打断用户正在输入的内容，先换行
         try:
-            print()
+            _m188_safe_print()
         except UnicodeEncodeError as _e:
             silent_exc(_e, "chat_service.py:235", level="debug")
 
@@ -380,10 +387,10 @@ class ChatService:
         # 显示回复（包 try-except，GBK 场景降级 ASCII 占位，不中断 handler）
         _head = (f"{'[异步]' if _is_unbound else ''}{_icon}{_prefix}").strip()
         try:
-            print(f"{_head} 曈曈: {content}\n")
+            _m188_safe_print(f"{_head} 曈曈: {content}\n")
         except UnicodeEncodeError:
             try:
-                print(f"[图标]{_prefix} 曈曈: {content}\n")
+                _m188_safe_print(f"[图标]{_prefix} 曈曈: {content}\n")
             except Exception as _e:
                 silent_exc(_e, "chat_service.py:253", level="debug")
         # ★493.23 刀1：A/B 链路补全——emit 点真实观测主笔实际回答落盘。
@@ -400,7 +407,7 @@ class ChatService:
 
         # 重新显示输入提示符（如果用户正在输入，输入内容不会丢失）
         try:
-            print("💬 你: ", end="", flush=True)
+            _m188_safe_print("💬 你: ", end="", flush=True)
         except UnicodeEncodeError as _e:
             silent_exc(_e, "chat_service.py:259", level="debug")
 
@@ -453,7 +460,7 @@ class ChatService:
                     continue
 
                 if user_input.lower() in ("quit", "exit"):
-                    print("👋 曈曈: 再见，小林。")
+                    _m188_safe_print("👋 曈曈: 再见，小林。")
                     self._running = False
                     break
 
@@ -466,12 +473,12 @@ class ChatService:
                 self._process_message(user_input)
 
             except KeyboardInterrupt:
-                print("\n👋 曈曈: 再见，小林。")
+                _m188_safe_print("\n👋 曈曈: 再见，小林。")
                 self._running = False
                 break
             except Exception as e:
                 self._log(LogLevel.ERROR, f"对话循环异常: {e}")
-                print("💭 曈曈: 抱歉，我走神了。可以再说一次吗？")
+                _m188_safe_print("💭 曈曈: 抱歉，我走神了。可以再说一次吗？")
 
     # ========== 系统命令处理 ==========
 
@@ -539,38 +546,38 @@ class ChatService:
             from nucleus import m365_mem_attribution as _ma
         except Exception as _e:
             silent_exc(_e, where="chat_service::_m365_mem_probe import", level="warning")
-            print(f"\n❌ 内存归属采样模块不可用：{type(_e).__name__}: {_e}\n")
+            _m188_safe_print(f"\n❌ 内存归属采样模块不可用：{type(_e).__name__}: {_e}\n")
             return
         _arg = cmd.split(None, 1)[1].strip().lower() if " " in cmd.strip() else "status"
         try:
             if _arg.startswith(("start", "开始")):
                 _r = _ma.start()
                 if _r.get("ok"):
-                    print(f"\n✅ 同进程内存归属采样已启动 pid={_r.get('pid')}"
+                    _m188_safe_print(f"\n✅ 同进程内存归属采样已启动 pid={_r.get('pid')}"
                           f" duration={_r.get('duration')}s interval={_r.get('interval')}s"
                           f" warmup={_r.get('warmup')}s\n   产物：{_r.get('out')}\n")
                 else:
-                    print(f"\n⚠️ 未启动：{_r.get('why')}"
+                    _m188_safe_print(f"\n⚠️ 未启动：{_r.get('why')}"
                           f"（已有采样在跑，samples={_r.get('samples')}）\n")
             elif _arg.startswith(("stop", "停止")):
                 _r = _ma.stop()
-                print(f"\n{'✅ 已置停止（下一拍退出）' if _r.get('ok') else '⚠️ 当前没有在跑的采样'}"
+                _m188_safe_print(f"\n{'✅ 已置停止（下一拍退出）' if _r.get('ok') else '⚠️ 当前没有在跑的采样'}"
                       f" samples={_r.get('samples')}\n")
             else:
                 _st = _ma.status()
-                print(f"\n📈 内存归属采样：running={_st.get('running')} "
+                _m188_safe_print(f"\n📈 内存归属采样：running={_st.get('running')} "
                       f"samples={_st.get('samples')} pid={_st.get('pid')}")
                 if _st.get("last"):
                     _l = _st["last"]
-                    print(f"   最近一拍：rss={_l.get('rss_mb')}MB "
+                    _m188_safe_print(f"   最近一拍：rss={_l.get('rss_mb')}MB "
                           f"objects={_l.get('obj_total')} "
                           f"in_warmup={_l.get('in_warmup')} elapsed={_l.get('elapsed')}s")
                 if _st.get("error"):
-                    print(f"   ⚠️ 线程异常：{_st['error']}")
-                print(f"   产物：{_st.get('out') or '-'}（note={_st.get('note') or '-'}）\n")
+                    _m188_safe_print(f"   ⚠️ 线程异常：{_st['error']}")
+                _m188_safe_print(f"   产物：{_st.get('out') or '-'}（note={_st.get('note') or '-'}）\n")
         except Exception as _e:
             silent_exc(_e, where="chat_service::_m365_mem_probe run", level="warning")
-            print(f"\n❌ 采样命令执行失败：{type(_e).__name__}: {_e}\n")
+            _m188_safe_print(f"\n❌ 采样命令执行失败：{type(_e).__name__}: {_e}\n")
 
     def _show_pending_patches(self):
         """显示待审批补丁列表（★FIX: 人工审批入口）
@@ -600,26 +607,26 @@ class ChatService:
             _mgr = PatchManager(_project_root)
             _pending = _mgr.list_pending_patches()
             if not _pending:
-                print("\n📋 待审批补丁: 无\n")
+                _m188_safe_print("\n📋 待审批补丁: 无\n")
                 return
             # 统计已验证/已批准数量，帮助快速决策
             _verified_count = sum(1 for _p in _pending if _p.get("status") == "verified")
             _approved_count = sum(1 for _p in _pending if _p.get("status") == "approved")
-            print(f"\n📋 待审批补丁: 共{len(_pending)}个 "
+            _m188_safe_print(f"\n📋 待审批补丁: 共{len(_pending)}个 "
                   f"(✅已验证 {_verified_count} | 🟢已批准 {_approved_count})\n")
             for _i, _p in enumerate(_pending):
                 _status = _p.get("status", "pending")
                 _icon, _label = _STATUS_MAP.get(_status, ("❓", _status))
                 _file = os.path.basename(_p.get("file", "?"))
                 _reason = (_p.get("reason", "") or "")[:60]
-                print(f"  [{_i}] {_icon}{_label} | {_file} | {_reason}")
-            print("\n输入 `approve <索引>` 批准单个，或 `approve all` 批准全部。")
+                _m188_safe_print(f"  [{_i}] {_icon}{_label} | {_file} | {_reason}")
+            _m188_safe_print("\n输入 `approve <索引>` 批准单个，或 `approve all` 批准全部。")
             # ★363刀A1：O3（判死类）条目走专用口，普通口对 O3 一律 fail-closed 拒
-            print("判死类（O3）条目请用 `approve_o3 <索引>`：需四项审核齐"
+            _m188_safe_print("判死类（O3）条目请用 `approve_o3 <索引>`：需四项审核齐"
                   "（evidence_tier / probe_out_of_graph / misjudge_sample / god_file）。")
-            print("建议优先批准 ✅已验证 的补丁（已通过副本验证）。\n")
+            _m188_safe_print("建议优先批准 ✅已验证 的补丁（已通过副本验证）。\n")
         except Exception as _e:
-            print(f"\n读取补丁列表失败: {_e}\n")
+            _m188_safe_print(f"\n读取补丁列表失败: {_e}\n")
 
     @staticmethod
     def _m363_o3_basis_of(patch: dict) -> dict:
@@ -672,39 +679,39 @@ class ChatService:
                     break
             _parts = _arg.split()
             if not _parts:
-                print("\n❌ 用法：`approve_o3 <索引> [signer]`，索引见 `patches`\n")
+                _m188_safe_print("\n❌ 用法：`approve_o3 <索引> [signer]`，索引见 `patches`\n")
                 return
             _idx = int(_parts[0])
             _signer = _parts[1] if len(_parts) > 1 else "human:console"
             if not str(_signer).startswith("human:"):
-                print(f"\n❌ signer 必须以 human: 开头（当前={_signer}）\n")
+                _m188_safe_print(f"\n❌ signer 必须以 human: 开头（当前={_signer}）\n")
                 return
             _mgr = PatchManager(_project_root)
             _pending = _mgr._load_patch_list(_mgr._pending_file)
             if not isinstance(_pending, list) or not (0 <= _idx < len(_pending)):
-                print(f"\n❌ 索引越界，共 "
+                _m188_safe_print(f"\n❌ 索引越界，共 "
                       f"{len(_pending) if isinstance(_pending, list) else 0} 个待审批补丁\n")
                 return
             _p = _pending[_idx] if isinstance(_pending[_idx], dict) else {}
             _basis = self._m363_o3_basis_of(_p)
             _ok, _why, _miss = PatchManager._m339_review_items_ok(_basis)
             if not _ok:
-                print(f"\n❌ O3 审核四项不齐 ⇒ 不放行：{_why}")
-                print(f"   缺失项：{_miss}")
-                print("   四项 = evidence_tier / probe_out_of_graph / "
+                _m188_safe_print(f"\n❌ O3 审核四项不齐 ⇒ 不放行：{_why}")
+                _m188_safe_print(f"   缺失项：{_miss}")
+                _m188_safe_print("   四项 = evidence_tier / probe_out_of_graph / "
                       "misjudge_sample / god_file；补齐后重试。\n")
                 return
             _res = _mgr.approve_o3_patch(_idx, _signer, _basis, judged_by="human")
             if _res.get("ok"):
-                print(f"\n✅ 已批准 O3 条目 [{_idx}]"
+                _m188_safe_print(f"\n✅ 已批准 O3 条目 [{_idx}]"
                       f"（o3_auto_dispatch_ready=True，将在下次派单窗口自动派单）\n")
             else:
-                print(f"\n❌ 批准失败：{_res.get('reason', '未知')}"
+                _m188_safe_print(f"\n❌ 批准失败：{_res.get('reason', '未知')}"
                       f"（missing={_res.get('missing') or []}）\n")
         except ValueError:
-            print("\n❌ 索引格式错误，请输入 `approve_o3 <数字>`\n")
+            _m188_safe_print("\n❌ 索引格式错误，请输入 `approve_o3 <数字>`\n")
         except Exception as _e:
-            print(f"\n批准 O3 补丁失败: {type(_e).__name__}: {_e}\n")
+            _m188_safe_print(f"\n批准 O3 补丁失败: {type(_e).__name__}: {_e}\n")
 
     def _approve_patch(self, cmd: str):
         """批准补丁（★FIX: 人工审批入口，verified→approved）"""
@@ -721,20 +728,20 @@ class ChatService:
             if _arg in ("all", "全部", ""):
                 _res = _mgr.approve_all_patches()
                 if _res.get("ok"):
-                    print(f"\n✅ 已批准 {_res.get('approved', 0)} 个补丁（将在下次退出时应用并重启验证）\n")
+                    _m188_safe_print(f"\n✅ 已批准 {_res.get('approved', 0)} 个补丁（将在下次退出时应用并重启验证）\n")
                 else:
-                    print(f"\n❌ 批准失败: {_res.get('reason', '未知')}\n")
+                    _m188_safe_print(f"\n❌ 批准失败: {_res.get('reason', '未知')}\n")
                 return
             _idx = int(_arg)
             _res = _mgr.approve_patch(_idx)
             if _res.get("ok"):
-                print(f"\n✅ 已批准补丁 [{_idx}] {_res.get('file', '')}（将在下次退出时应用）\n")
+                _m188_safe_print(f"\n✅ 已批准补丁 [{_idx}] {_res.get('file', '')}（将在下次退出时应用）\n")
             else:
-                print(f"\n❌ 批准失败: {_res.get('reason', '未知')}\n")
+                _m188_safe_print(f"\n❌ 批准失败: {_res.get('reason', '未知')}\n")
         except ValueError:
-            print("\n❌ 索引格式错误，请输入 `approve <数字>` 或 `approve all`\n")
+            _m188_safe_print("\n❌ 索引格式错误，请输入 `approve <数字>` 或 `approve all`\n")
         except Exception as _e:
-            print(f"\n批准补丁失败: {_e}\n")
+            _m188_safe_print(f"\n批准补丁失败: {_e}\n")
 
     def _show_param_status(self):
         """显示参数补丁状态"""
@@ -742,24 +749,24 @@ class ChatService:
             from nucleus.evolution.ParamAnalysisReport import ParamAnalyzer
             analyzer = ParamAnalyzer()
             stats = analyzer.get_statistics()
-            print("\n⚙️ 参数补丁状态:")
-            print(f"   总补丁数: {stats.get('total_patches', 0)}")
-            print(f"   已应用: {stats.get('applied', 0)}")
-            print(f"   已回滚: {stats.get('rolled_back', 0)}")
-            print(f"   失败: {stats.get('failed', 0)}")
-            print(f"   效果验证: {stats.get('effect_verified', 0)}")
-            print(f"   正向效果: {stats.get('effect_positive', 0)}")
-            print(f"   涉及参数: {stats.get('unique_params', 0)}个")
-            print(f"   配置变更: {stats.get('total_config_changes', 0)}次")
+            _m188_safe_print("\n⚙️ 参数补丁状态:")
+            _m188_safe_print(f"   总补丁数: {stats.get('total_patches', 0)}")
+            _m188_safe_print(f"   已应用: {stats.get('applied', 0)}")
+            _m188_safe_print(f"   已回滚: {stats.get('rolled_back', 0)}")
+            _m188_safe_print(f"   失败: {stats.get('failed', 0)}")
+            _m188_safe_print(f"   效果验证: {stats.get('effect_verified', 0)}")
+            _m188_safe_print(f"   正向效果: {stats.get('effect_positive', 0)}")
+            _m188_safe_print(f"   涉及参数: {stats.get('unique_params', 0)}个")
+            _m188_safe_print(f"   配置变更: {stats.get('total_config_changes', 0)}次")
             # 最有效参数
             most_effective = stats.get("most_effective", [])
             if most_effective:
-                print("\n   最有效参数 Top5:")
+                _m188_safe_print("\n   最有效参数 Top5:")
                 for param, effect in most_effective[:5]:
-                    print(f"     - {param}: {effect:.2f}")
-            print()
+                    _m188_safe_print(f"     - {param}: {effect:.2f}")
+            _m188_safe_print()
         except Exception as e:
-            print(f"\n⚙️ 参数状态获取失败: {e}\n")
+            _m188_safe_print(f"\n⚙️ 参数状态获取失败: {e}\n")
 
     def _handle_preset(self, cmd: str):
         """处理预设方案命令"""
@@ -773,11 +780,11 @@ class ChatService:
                     break
             if not arg or arg == "list" or arg == "列表":
                 preset_list = presets.list_presets()
-                print("\n🎯 预设方案列表:")
+                _m188_safe_print("\n🎯 预设方案列表:")
                 for p in preset_list:
-                    print(f"   - {p['name']}: {p['description']} ({len(p.get('params', {}))}个参数)")
-                print("\n使用 `preset <名称>` 应用预设方案")
-                print()
+                    _m188_safe_print(f"   - {p['name']}: {p['description']} ({len(p.get('params', {}))}个参数)")
+                _m188_safe_print("\n使用 `preset <名称>` 应用预设方案")
+                _m188_safe_print()
                 return
             # 尝试匹配预设名称
             preset_list = presets.list_presets()
@@ -787,33 +794,33 @@ class ChatService:
                     matched = p
                     break
             if not matched:
-                print(f"\n❌ 未找到预设方案: {arg}\n")
+                _m188_safe_print(f"\n❌ 未找到预设方案: {arg}\n")
                 return
             result = presets.apply_preset(matched['key'])
             if result.get("success"):
-                print(f"\n✅ 已应用预设方案 '{matched['name']}'")
-                print(f"   应用了 {result.get('params_applied', 0)} 个参数")
-                print("   将在5秒内热加载生效\n")
+                _m188_safe_print(f"\n✅ 已应用预设方案 '{matched['name']}'")
+                _m188_safe_print(f"   应用了 {result.get('params_applied', 0)} 个参数")
+                _m188_safe_print("   将在5秒内热加载生效\n")
             else:
-                print(f"\n❌ 应用失败: {result.get('error', '未知')}\n")
+                _m188_safe_print(f"\n❌ 应用失败: {result.get('error', '未知')}\n")
         except Exception as e:
-            print(f"\n预设方案操作失败: {e}\n")
+            _m188_safe_print(f"\n预设方案操作失败: {e}\n")
 
     def _generate_param_report(self):
         """生成参数分析报告"""
         try:
             from nucleus.evolution.ParamAnalysisReport import generate_report
             report_path = generate_report()
-            print("\n📊 参数分析报告已生成:")
-            print(f"   {report_path}")
-            print("   同时更新了 logs/param_reports/latest.html")
-            print("   可在浏览器中打开查看\n")
+            _m188_safe_print("\n📊 参数分析报告已生成:")
+            _m188_safe_print(f"   {report_path}")
+            _m188_safe_print("   同时更新了 logs/param_reports/latest.html")
+            _m188_safe_print("   可在浏览器中打开查看\n")
         except Exception as e:
-            print(f"\n报告生成失败: {e}\n")
+            _m188_safe_print(f"\n报告生成失败: {e}\n")
 
     def _show_status(self):
         if not self.framework:
-            print("\n📊 系统状态: 框架未初始化\n")
+            _m188_safe_print("\n📊 系统状态: 框架未初始化\n")
             return
 
         # ===== 基础数据 =====
@@ -1028,7 +1035,7 @@ class ChatService:
         _lines.append("")
 
         _status_output = "\n".join(_lines)
-        print(_status_output)
+        _m188_safe_print(_status_output)
 
         # 同时发射脉冲供Web对话窗口获取（精简版）
         if self.pulse_core and self.info_field:
@@ -1066,17 +1073,17 @@ class ChatService:
             )
             self.info_field.publish(status_pulse)
     def _show_help(self):
-        print("\n📖 可用命令:")
-        print("   status/状态   - 查看系统状态")
-        print("   knowledge/知识 - 查看知识统计")
-        print("   patches/补丁  - 查看待审批补丁")
-        print("   approve/批准  - 批准补丁（approve <索引> / approve all）")
-        print("   params/参数   - 查看参数补丁状态")
-        print("   preset/预设   - 查看/应用预设方案（preset list / preset <名称>）")
-        print("   report/报告   - 生成参数分析报告")
-        print("   help/帮助     - 显示此帮助")
-        print("   quit/exit     - 退出对话")
-        print()
+        _m188_safe_print("\n📖 可用命令:")
+        _m188_safe_print("   status/状态   - 查看系统状态")
+        _m188_safe_print("   knowledge/知识 - 查看知识统计")
+        _m188_safe_print("   patches/补丁  - 查看待审批补丁")
+        _m188_safe_print("   approve/批准  - 批准补丁（approve <索引> / approve all）")
+        _m188_safe_print("   params/参数   - 查看参数补丁状态")
+        _m188_safe_print("   preset/预设   - 查看/应用预设方案（preset list / preset <名称>）")
+        _m188_safe_print("   report/报告   - 生成参数分析报告")
+        _m188_safe_print("   help/帮助     - 显示此帮助")
+        _m188_safe_print("   quit/exit     - 退出对话")
+        _m188_safe_print()
 
     def _show_knowledge(self):
         if self.framework:
@@ -1087,14 +1094,14 @@ class ChatService:
             total = stats['total_nodes']
             l2_count = evol.get('L2', 0)
             density = round((l2_count + l3_pure + instinct_count) / max(1, total) * 100, 1)
-            print("\n🧠 知识统计:")
-            print(f"   总节点: {total}")
-            print(f"   L1感知: {evol.get('L1', 0)}")
-            print(f"   L2认知: {l2_count}")
-            print(f"   L3智慧: {l3_pure}")
-            print(f"   L4本能: {instinct_count}")
-            print(f"   知识密度: {density}%")
-            print()
+            _m188_safe_print("\n🧠 知识统计:")
+            _m188_safe_print(f"   总节点: {total}")
+            _m188_safe_print(f"   L1感知: {evol.get('L1', 0)}")
+            _m188_safe_print(f"   L2认知: {l2_count}")
+            _m188_safe_print(f"   L3智慧: {l3_pure}")
+            _m188_safe_print(f"   L4本能: {instinct_count}")
+            _m188_safe_print(f"   知识密度: {density}%")
+            _m188_safe_print()
             # 同时发射脉冲供Web对话窗口获取
             if self.pulse_core and self.info_field:
                 knowledge_text = (
@@ -1152,7 +1159,7 @@ class ChatService:
             self._send_chat_message(text, user_input, is_complex=True,
                                     code_blocks=parsed.get("code_blocks", []),
                                     file_paths=parsed.get("file_paths", []))
-            print("💭 曈曈: 让我想想...")
+            _m188_safe_print("💭 曈曈: 让我想想...")
 
         for code_block in parsed.get("code_blocks", []):
             self._send_code_execute(code_block["code"], code_block.get("language", "python"))
@@ -1190,7 +1197,7 @@ class ChatService:
             self._crisis_referral_count += 1
             self._log(LogLevel.INFO,
                       f"[169批] 危机转介短路命中 keyword={_hit} count={self._crisis_referral_count}")
-            print(f"💭 曈曈: {_text}")
+            _m188_safe_print(f"💭 曈曈: {_text}")
             if self.info_field and self.pulse_core:
                 try:
                     self.info_field.publish(self.pulse_core.emit(
@@ -1238,7 +1245,7 @@ class ChatService:
         发射聊天消息脉冲（完全非阻塞，不等待回复）。
         """
         if not self.info_field or not self.pulse_core:
-            print("💭 曈曈: 系统正在初始化，请稍候...")
+            _m188_safe_print("💭 曈曈: 系统正在初始化，请稍候...")
             return
 
         # ★432刀4：入口生成 correlation_id —— 这是一轮对话的唯一身份证，
@@ -1334,7 +1341,7 @@ class ChatService:
             layer="L1"
         )
         self.info_field.publish(exec_pulse)
-        print("⚡ 代码已提交执行...")
+        _m188_safe_print("⚡ 代码已提交执行...")
 
     # ========== 输入解析 ==========
 

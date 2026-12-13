@@ -339,9 +339,32 @@ class PulseHeart(BasePulseOrgan):
 
         return {"status": "started", "interval": self.current_interval}
 
+    def _m340_write_alive(self, now: float | None = None, clean: bool = False) -> None:
+        """★493.340 刀3：写 data/runtime/alive.json（每 10 拍；退出时 clean_exit）。"""
+        try:
+            import json as _j
+            _p = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__)))), "data", "runtime", "alive.json")
+            os.makedirs(os.path.dirname(_p), exist_ok=True)
+            _old = {}
+            if os.path.isfile(_p):
+                try:
+                    _old = _j.load(open(_p, encoding="utf-8"))
+                except Exception as _e340a:
+                    silent_exc(_e340a, "PulseHeart._m340_write_alive.read", level="debug")
+                    _old = {}
+            _j.dump({"pid": os.getpid(), "ts": now or time.time(),
+                     "gen": f"pid{os.getpid()}",
+                     "boot_ts": _old.get("boot_ts") or (now or time.time()),
+                     "clean_exit": bool(clean)},
+                    open(_p, "w", encoding="utf-8"), ensure_ascii=False)
+        except Exception as _e:
+            silent_exc(_e, "PulseHeart._m340_write_alive", level="debug")
+
     def _on_system_stop(self, payload: dict) -> dict[str, Any]:
         """系统停止：取消定时器"""
         self._cancel_timer()
+        self._m340_write_alive(clean=True)
         self._log("INFO", f"心脏停搏，总计 {self._beat_count} 次心跳")
 
         # 发射停搏信号（L0生命线层）
@@ -745,6 +768,9 @@ age=274→2704s、takeover=0）。旧实现直接 return ⇒ 链断死。
         _t0 = time.perf_counter()
         self._beat_count += 1
         now = time.time()
+        # ★493.340 刀3：每 10 拍写存活标记（异常死亡可数）
+        if self._beat_count % 10 == 0:
+            self._m340_write_alive(now)
         self._last_beat_time = now  # ★节律同步：记录最后心跳时间
 
         # ★R4阶段二：驱动存续编排器心跳检测（每5拍检测一次，非检测拍极轻量直接return）

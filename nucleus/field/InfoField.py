@@ -1360,6 +1360,13 @@ class InfoField(SilentLogMixin):
             handler = cond_data.get("handler")
             if self._match_condition(pulse, condition):
                 organ_name = condition.get("organ_name", "unknown")
+                if organ_name == "unknown":
+                    self._m340_unknown_cond_hits = int(
+                        getattr(self, "_m340_unknown_cond_hits", 0)) + 1
+                    if self._m340_unknown_cond_hits % 100 == 1:
+                        _module_logger.warning(
+                            "[493.340][unknown条件] 兜底累计=%d rule=%s",
+                            self._m340_unknown_cond_hits, cond_id)
                 matched_cond_ids.append(cond_id)  # ★审计：记录触发的条件（不受派发影响）
                 # ★493.64 刀5：per-organ 诊断计数（matched 在 handler/并发检查之前）
                 _d5 = self._m49364_d5_on()
@@ -3978,6 +3985,10 @@ class InfoField(SilentLogMixin):
                            intent_labels: list[str] | None = None,
                            min_priority: int = 0,
                            handler: Callable | None = None) -> str:
+        # ★493.340 刀4：缺 organ_name 的条件拒收（否则登记成假器官 unknown）
+        if not str(organ_name or "").strip():
+            _module_logger.warning("[注册拒收] 条件缺少 organ_name rule=%s", event_types)
+            return ""
         with self._lock:
             self._condition_counter += 1
             cond_id = f"cond:{organ_name}:{self._condition_counter}"
