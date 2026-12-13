@@ -1,126 +1,129 @@
 {
- "schema": "cw3-consistency/1",
- "anchor_rev": "HEAD",
- "anchor_sha": "df88ee3df5fabafcc03c00d47b53308abac44452",
- "observed_at": "2026-12-11T17:12:43",
- "watch": [
-  "organs/brain/PulseInnerWorld.py",
-  "organs/brain/pulse_inner_world_*"
- ],
- "files": {
-  "organs/brain/PulseInnerWorld.py": {
-   "metrics": {
-    "try": 296,
-    "except": 296,
-    "except_pass": 0,
-    "if": 2065,
-    "for": 334,
-    "while": 2,
-    "return": 1005,
-    "raise": 0,
-    "await": 0,
-    "emit_calls": 109,
-    "methods": 436,
-    "lines": 20430,
-    "ast_sha256_12": "ae0b2cc12146"
-   },
-   "priority_hist": {
-    "2": 4,
-    "3": 25,
-    "4": 10,
-    "5": 22,
-    "6": 7,
-    "7": 31,
-    "8": 6
-   },
-   "event_hist": {}
+  "schema": "cw3-consistency/1",
+  "anchor_rev": "HEAD",
+  "anchor_sha": "df88ee3df5fabafcc03c00d47b53308abac44452",
+  "observed_at": "2026-12-11T17:12:43",
+  "watch": [
+    "organs/brain/PulseInnerWorld.py",
+    "organs/brain/pulse_inner_world_*"
+  ],
+  "files": {
+    "organs/brain/PulseInnerWorld.py": {
+      "metrics": {
+        "try": 296,
+        "except": 296,
+        "except_pass": 0,
+        "if": 2065,
+        "for": 334,
+        "while": 2,
+        "return": 1005,
+        "raise": 0,
+        "await": 0,
+        "emit_calls": 109,
+        "methods": 436,
+        "lines": 20430,
+        "ast_sha256_12": "ae0b2cc12146"
+      },
+      "priority_hist": {
+        "2": 4,
+        "3": 25,
+        "4": 10,
+        "5": 22,
+        "6": 7,
+        "7": 31,
+        "8": 6
+      },
+      "event_hist": {}
+    },
+    "organs/brain/pulse_inner_world_creative.py": {
+      "metrics": {
+        "try": 7,
+        "except": 7,
+        "except_pass": 0,
+        "if": 130,
+        "for": 24,
+        "while": 0,
+        "return": 60,
+        "raise": 0,
+        "await": 0,
+        "emit_calls": 5,
+        "methods": 14,
+        "lines": 1160,
+        "ast_sha256_12": "5e677b84f461"
+      },
+      "priority_hist": {
+        "2": 1,
+        "4": 3,
+        "5": 1
+      },
+      "event_hist": {}
+    },
+    "organs/brain/pulse_inner_world_emotion_aug.py": {
+      "metrics": {
+        "try": 7,
+        "except": 7,
+        "except_pass": 0,
+        "if": 97,
+        "for": 1,
+        "while": 0,
+        "return": 49,
+        "raise": 0,
+        "await": 0,
+        "emit_calls": 0,
+        "methods": 28,
+        "lines": 661,
+        "ast_sha256_12": "d5fa99f90739"
+      },
+      "priority_hist": {},
+      "event_hist": {}
+    },
+    "organs/brain/pulse_inner_world_knowledge.py": {
+      "metrics": {
+        "try": 28,
+        "except": 28,
+        "except_pass": 0,
+        "if": 373,
+        "for": 68,
+        "while": 0,
+        "return": 156,
+        "raise": 0,
+        "await": 0,
+        "emit_calls": 2,
+        "methods": 36,
+        "lines": 2885,
+        "ast_sha256_12": "4a6be693aa98"
+      },
+      "priority_hist": {
+        "4": 1,
+        "7": 1
+      },
+      "event_hist": {}
+    },
+    "organs/brain/pulse_inner_world_support.py": {
+      "metrics": {
+        "try": 34,
+        "except": 33,
+        "except_pass": 0,
+        "if": 280,
+        "for": 27,
+        "while": 0,
+        "return": 139,
+        "raise": 0,
+        "await": 0,
+        "emit_calls": 1,
+        "methods": 42,
+        "lines": 2182,
+        "ast_sha256_12": "1f6e96e17dad"
+      },
+      "priority_hist": {
+        "2": 1
+      },
+      "event_hist": {}
+    }
   },
-  "organs/brain/pulse_inner_world_creative.py": {
-   "metrics": {
-    "try": 7,
-    "except": 7,
-    "except_pass": 0,
-    "if": 130,
-    "for": 24,
-    "while": 0,
-    "return": 60,
-    "raise": 0,
-    "await": 0,
-    "emit_calls": 5,
-    "methods": 14,
-    "lines": 1160,
-    "ast_sha256_12": "5e677b84f461"
-   },
-   "priority_hist": {
-    "2": 1,
-    "4": 3,
-    "5": 1
-   },
-   "event_hist": {}
-  },
-  "organs/brain/pulse_inner_world_emotion_aug.py": {
-   "metrics": {
-    "try": 7,
-    "except": 7,
-    "except_pass": 0,
-    "if": 97,
-    "for": 1,
-    "while": 0,
-    "return": 49,
-    "raise": 0,
-    "await": 0,
-    "emit_calls": 0,
-    "methods": 28,
-    "lines": 661,
-    "ast_sha256_12": "d5fa99f90739"
-   },
-   "priority_hist": {},
-   "event_hist": {}
-  },
-  "organs/brain/pulse_inner_world_knowledge.py": {
-   "metrics": {
-    "try": 28,
-    "except": 28,
-    "except_pass": 0,
-    "if": 373,
-    "for": 68,
-    "while": 0,
-    "return": 156,
-    "raise": 0,
-    "await": 0,
-    "emit_calls": 2,
-    "methods": 36,
-    "lines": 2885,
-    "ast_sha256_12": "4a6be693aa98"
-   },
-   "priority_hist": {
-    "4": 1,
-    "7": 1
-   },
-   "event_hist": {}
-  },
-  "organs/brain/pulse_inner_world_support.py": {
-   "metrics": {
-    "try": 34,
-    "except": 33,
-    "except_pass": 0,
-    "if": 280,
-    "for": 27,
-    "while": 0,
-    "return": 139,
-    "raise": 0,
-    "await": 0,
-    "emit_calls": 1,
-    "methods": 42,
-    "lines": 2182,
-    "ast_sha256_12": "1f6e96e17dad"
-   },
-   "priority_hist": {
-    "2": 1
-   },
-   "event_hist": {}
+  "delta_reason": "493.337 新增 _m337_is_relative_time 辅助函数（+1 return/+1 method，纯判定抽出）",
+  "expected_delta": {
+    "return": 1,
+    "methods": 1
   }
- },
- "delta_reason": "493.277 重新锚定：肝吸收三内容门（问句/纯标题/自身输出前缀）、编号标题方括号剥、残句连接词清理。",
- "expected_delta": {}
 }
