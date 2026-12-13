@@ -65,7 +65,7 @@ def test_j6_1_old_name_scan_runs():
 def test_j7_1_keywords_still_zero():
     import subprocess
     for kw in ("initiative_silence_timeout", "d2a9bf"):
-        r = subprocess.run(["git", "grep", "-n", kw, "--", "*.py"],
+        r = subprocess.run(["git", "grep", "-n", kw, "--", "*.py", ":!tests"],
                            cwd=ROOT, capture_output=True, text=True)
         assert r.returncode != 0 or not r.stdout
 

@@ -121,9 +121,10 @@
       "event_hist": {}
     }
   },
-  "delta_reason": "493.337 新增 _m337_is_relative_time 辅助函数（+1 return/+1 method，纯判定抽出）",
+  "delta_reason": "493.339 净化器统一：删尾部裁剪分支(if -1/return -1)；337 辅助方法 methods +1 仍有效",
   "expected_delta": {
-    "return": 1,
+    "if": -1,
+    "return": -1,
     "methods": 1
   }
 }
