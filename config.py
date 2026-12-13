@@ -1786,7 +1786,9 @@ REMOTE_API_CHANNELS = {
             # ★493.71 刀3（2026-11-19 小林裁决）：qwen3.7-max-2026-06-08 也耗尽 → 换
             #   百炼满额 qwen3.7-max-preview（1M/1M）。★493.325：该模型已死，不回改（原恢复假设作废）。
             #   "model": "qwen3.7-max-2026-06-08",
-            "model": "decision-model",
+            # ★493.327：decision-model 实测 HTTP 400（端点 url error），非额度问题，模型不可用；
+            #   换 qwen-plus-latest（1M/12-13）救急。TokenHub 长命池见 326/327 刀3。
+            "model": "qwen-plus-latest",
             "quota_type": "monthly_free",
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -1898,7 +1900,7 @@ REMOTE_API_CHANNELS = {
             "quota_limit": 1000000,
             "api_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
             "api_key": os.environ.get("DASHSCOPE_API_KEY", ""),
-            "priority": 2,
+            "priority": 8,
             "enabled": True,
             "adapter": "openai_compatible",
             "max_concurrent": 4,
@@ -2216,6 +2218,156 @@ REMOTE_API_CHANNELS = {
             "api_url": "https://api-maas.teleai.com.cn/v1/chat/completions",
             "api_key": os.environ.get("TELEAI_API_KEY", ""),
             "priority": 9,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 2,
+        },
+        {
+            # ★493.326/327（2026-12-12）：TokenHub 免费体验包，1M token/1 年（到期 2027-12-10），
+            #   限流 1M/60。控制台实况：已领取、余量 100%。
+            "name": "tokenhub-glm54",
+            "model": "glm-5.4",
+            "quota_type": "one_shot_90d",
+            "quota_limit": 1000000,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 11,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 2,
+        },
+        {
+            # ★493.326/327（2026-12-12）：TokenHub 免费体验包，1M token/1 年（到期 2027-11-08），
+            #   限流 1M/60。控制台实况：已领取、余量 100%。
+            "name": "tokenhub-kimi-k31",
+            "model": "kimi-k3.1-pro",
+            "quota_type": "one_shot_90d",
+            "quota_limit": 1000000,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 11,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 2,
+        },
+        {
+            # ★493.326/327（2026-12-12）：TokenHub 免费体验包，1M token/1 年（到期 2027-10-23），
+            #   限流 1M/60。控制台实况：已领取、余量 100%。
+            "name": "tokenhub-dsv41",
+            "model": "deepseek-v4.1-flash-1017",
+            "quota_type": "one_shot_90d",
+            "quota_limit": 1000000,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 11,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 2,
+        },
+        {
+            # ★493.326/327（2026-12-12）：TokenHub 免费体验包，1M token/1 年（到期 2027-10-23），
+            #   限流 1M/60。控制台实况：已领取、余量 100%。
+            "name": "tokenhub-glm53-flash",
+            "model": "glm-5.3-flash",
+            "quota_type": "one_shot_90d",
+            "quota_limit": 1000000,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 12,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 2,
+        },
+        {
+            # ★493.326/327（2026-12-12）：TokenHub 免费体验包，1M token/1 年（到期 2027-10-23），
+            #   限流 1M/60。控制台实况：已领取、余量 100%。
+            "name": "tokenhub-glm53-flashx",
+            "model": "glm-5.3-flashx",
+            "quota_type": "one_shot_90d",
+            "quota_limit": 1000000,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 12,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 2,
+        },
+        {
+            # ★493.326/327（2026-12-12）：TokenHub 免费体验包，1M token/1 年（到期 2027-10-23），
+            #   限流 1M/60。控制台实况：已领取、余量 100%。
+            "name": "tokenhub-minimax-m31f",
+            "model": "minimax-m3.1-flash",
+            "quota_type": "one_shot_90d",
+            "quota_limit": 1000000,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 12,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 2,
+        },
+        {
+            # ★493.326/327（2026-12-12）：TokenHub 免费体验包，1M token/1 年（到期 2027-10-23），
+            #   限流 1M/60。控制台实况：已领取、余量 100%。
+            "name": "tokenhub-dsv4pro-0813",
+            "model": "deepseek-v4-pro-0813",
+            "quota_type": "one_shot_90d",
+            "quota_limit": 1000000,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 12,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 2,
+        },
+        {
+            # ★493.326/327（2026-12-12）：TokenHub 免费体验包，1M token/1 年（到期 2027-10-23），
+            #   限流 1M/60。控制台实况：已领取、余量 100%。
+            "name": "tokenhub-minimax-m3",
+            "model": "minimax-m3",
+            "quota_type": "one_shot_90d",
+            "quota_limit": 1000000,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 11,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 2,
+        },
+        {
+            # ★493.326/327（2026-12-12）：TokenHub 免费体验包，1M token/1 年（到期 2027-10-23），
+            #   限流 1M/60。控制台实况：已领取、余量 100%。
+            "name": "tokenhub-mimo-pro",
+            "model": "mimo-v2.6-pro",
+            "quota_type": "one_shot_90d",
+            "quota_limit": 1000000,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 12,
+            "enabled": True,
+            "adapter": "openai_compatible",
+            "max_concurrent": 2,
+        },
+        {
+            # ★493.326/327（2026-12-12）：TokenHub 免费体验包，1M token/1 年（到期 2027-10-23），
+            #   限流 1M/60。控制台实况：已领取、余量 100%。
+            "name": "tokenhub-mimo-flash",
+            "model": "mimo-v2.6-flash",
+            "quota_type": "one_shot_90d",
+            "quota_limit": 1000000,
+            "api_url": "https://tokenhub.tencentmaas.com/v1/chat/completions",
+            "api_key": (os.environ.get("TOKENHUB_API_KEY")
+                        or os.environ.get("TENCENT_TOKENHUB_API_KEY", "")),
+            "priority": 11,
             "enabled": True,
             "adapter": "openai_compatible",
             "max_concurrent": 2,

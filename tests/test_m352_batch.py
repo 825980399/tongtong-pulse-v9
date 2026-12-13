@@ -398,8 +398,10 @@ def test_刀9_三新增渠道齐备():
         assert ch[n]["enabled"] is True
     # ★487-4 新增的 3 条满额百炼渠道必须齐备
     # ★493.152 对齐当前事实：qwen3.6-flash→qwen3.6-plus-2026-04-02、qwen3.5-flash→qwen3.5-397b-a17b
-    for n, pri, model in (("bailian-qwen36-flash", 2, "qwen3.6-plus-2026-04-02"),
-                          ("bailian-qwen35-flash", 3, "qwen3.5-397b-a17b"),
+    # ★493.327 对齐 325/327 现态：qwen3.6-plus-2026-04-02 → qwen3.6-flash-2026-04-16；
+    #   qwen3.5-397b-a17b → qwen4-35b-a3b；qwen36 的 p2 与 qwen38 重号 ⇒ 调 p8（D3）。
+    for n, pri, model in (("bailian-qwen36-flash", 8, "qwen3.6-flash-2026-04-16"),
+                          ("bailian-qwen35-flash", 3, "qwen4-35b-a3b"),
                           ("bailian-kimi-k31-pro", 4, "kimi-k3.1-pro")):
         assert n in ch, f"缺 487-4 新增渠道 {n}"
         assert ch[n]["priority"] == pri
@@ -432,14 +434,15 @@ def test_刀9_优先级与ark已移除():
     assert "ark-seed-evolving-new" not in ch, "493.285ch 已删除"
     # ★493.152 对齐当前事实：487-4 时 18 条，此后 478/479/493.71/493.151 陆续新增
     #   （百炼补位、tokenhub、scnet、天翼星辰）⇒ 当前 28 条。
-    assert len(ch) == 29, "池内应为 29 条，实际 %d 条" % len(ch)
+    # ★493.327：池长由硬编码改为下限（新增渠道是常态，硬编码必然过期）
+    assert len(ch) >= 29, "池内应至少 29 条，实际 %d 条" % len(ch)
     # ★478：魔搭恢复启用顶替 siliconflow
     assert ch["modelscope"]["priority"] == 5
     assert ch["modelscope"]["enabled"] is True
     assert ch["modelscope"]["model"] == "Qwen/Qwen3.8-Flash-Next"
     assert "siliconflow-qwen2-7b" not in ch, "493.285ch 已删除（402 账户级）"
     # ★487-4 新增 3 条满额百炼渠道的优先级/启用
-    assert ch["bailian-qwen36-flash"]["priority"] == 2
+    assert ch["bailian-qwen36-flash"]["priority"] == 8
     assert ch["bailian-qwen36-flash"]["enabled"] is True
     assert ch["bailian-qwen35-flash"]["priority"] == 3
     assert ch["bailian-qwen35-flash"]["enabled"] is True

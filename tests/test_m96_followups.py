@@ -568,14 +568,14 @@ class TestM96ChannelPriority(unittest.TestCase):
         #   守的仍是「阶梯与配置表逐条一致」。
         want = [
             (1, "zhipu-47-flash", "glm-4.7-flash"),
-            (2, "bailian-qwen38-flash", "qwen3.7-flash-2026-07-15"),
-            (3, "bailian-deepseek-v41-flash", "qwen3.7-max-2026-05-20"),
-            (4, "bailian-glm53", "deepseek-v4-flash-0731"),
+            (2, "bailian-qwen38-flash", "qwen-flash"),
+            (3, "bailian-deepseek-v41-flash", "qwen-plus-latest"),
+            (4, "bailian-glm53", "glm-5.4"),
             (5, "modelscope", "Qwen/Qwen3.8-Flash-Next"),
             (6, "modelscope-qwen-plus", "Qwen/Qwen3.5-27B"),
             (7, "bailian-kimi-k3", "kimi-k3"),
             (8, "zhipu", "glm-4-flash"),
-            (9, "bailian-deepseek-v4-pro", "qwen3.5-flash-2026-02-23"),
+            (9, "bailian-deepseek-v4-pro", "kimi-k2.7-code"),
             (10, "bailian-qwen38-max", "qwen3.8-max-0902"),
             (11, "volcengine-doubao-pro", "doubao-seed-2-1-pro-260915"),
             (12, "tokenhub-glm53", "deepseek-v4-pro"),
