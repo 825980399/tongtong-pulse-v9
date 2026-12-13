@@ -258,7 +258,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 context_organ=_ctx_organ,
                 context_organ_age=_ctx_organ_age,
                 context_organ_confidence=_ctx_organ_conf)
-            local_intent = local_result.get("intent_type", "一般对话")
+            # ★493.338 刀1：QICA.classify_internal 返回 task_type，消费方原先只读 intent_type
+            local_intent = self._m338_local_intent(local_result)
             local_method = local_result.get("suggested_method", "knowledge_retrieve")
             local_paths = local_result.get("knowledge_paths", ["/知识"])
 
@@ -366,6 +367,16 @@ class PulseSemanticComprehension(BasePulseOrgan):
             }, priority=7, layer="L2")
             return {"status": "fallback", "intent_type": "一般对话", "confidence": 0.3}
 
+    def _m338_local_intent(self, local_result: dict) -> str:
+        """★493.338 刀1：task_type 优先、intent_type 兼容；都缺则 WARNING 后回落。"""
+        _r = local_result if isinstance(local_result, dict) else {}
+        _v = _r.get("task_type") or _r.get("intent_type")
+        if not _v:
+            self._log(LogLevel.WARNING,
+                      "[493.338] 本地分类结果既无 task_type 也无 intent_type ⇒ 回落一般对话")
+            return "一般对话"
+        return str(_v)
+
     def _local_classify(self, content: str, user_name: str, correlation_id: str,
                         session_id: str = "", context_organ: str = None,
                         context_organ_age: int = None,
@@ -395,7 +406,11 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 "context_organ_age": context_organ_age,
                 "context_organ_confidence": context_organ_confidence,
             })
-            # result 是返回的 dict，包含 channel, intent_type 等
+            # ★493.338：classify_internal 用 task_type；这里补 intent_type 供旧消费方，
+            #   但不改 classify_internal 自身的键集合（J1-4）。
+            if isinstance(result, dict) and result.get("task_type") and not result.get("intent_type"):
+                result = dict(result)
+                result["intent_type"] = result["task_type"]
             return result
         except Exception as e:
             self._log(LogLevel.WARNING, f"QICA分类异常: {e}")

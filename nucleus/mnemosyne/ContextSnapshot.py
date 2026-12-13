@@ -67,6 +67,11 @@ class ContextSnapshot(SilentLogMixin):
         self._max_inference_trace_save = 1000        # 保存时最多保留1000条
         self._max_search_experience = 100            # 搜索经验最多100条
         self._max_learning_goals_queue = 3           # 等待队列上限
+        # ★493.338 刀4：对话记忆周期落盘（只写 conversation_memory.json）
+        self._m338_flush_thread = None
+        self._m338_flush_stop = threading.Event()
+        self._m338_flush_provider = None
+        self._m338_flush_awareness = None
 
         # 健康度遗忘阈值
         self._conversation_health_threshold = 0.3    # 对话记忆健康度低于此值淘汰
@@ -75,6 +80,57 @@ class ContextSnapshot(SilentLogMixin):
         self._search_min_attempts = 3                 # 最少尝试次数
 
     # 对话记忆持久化
+
+    def flush_conversation_memory(self, inner_world=None, self_awareness=None) -> bool:
+        """★493.338：只刷 conversation_memory.json（不触发其他大文件）。"""
+        try:
+            _iw = inner_world or self._m338_flush_provider
+            if _iw is None:
+                return False
+            _mem = _iw.get_conversation_memory() or []
+            if not _mem:
+                return False
+            _ok = self.save_conversation_memory({"memories": _mem},
+                                                self_awareness or self._m338_flush_awareness)
+            _module_logger.debug("[493.338] conversation_memory 单文件 flush ok=%s n=%d",
+                                 _ok, len(_mem))
+            return bool(_ok)
+        except Exception as _e338:
+            silent_exc(_e338, "ContextSnapshot.flush_conversation_memory", level="warning")
+            return False
+
+    def start_periodic_flush(self, inner_world, self_awareness=None,
+                             interval: float | None = None) -> bool:
+        """★493.338 刀4：60s 周期只刷对话记忆；随 stop_periodic_flush 退出。"""
+        if self._m338_flush_thread and self._m338_flush_thread.is_alive():
+            return True
+        self._m338_flush_provider = inner_world
+        self._m338_flush_awareness = self_awareness
+        _sec = float(interval or 60.0)
+        try:
+            import config as _cfg338
+            _sec = float(getattr(_cfg338, "PULSE_CONV_MEM_FLUSH_SEC", _sec) or _sec)
+        except Exception as _e338c:
+            silent_exc(_e338c, "ContextSnapshot.start_periodic_flush[cfg]", level="debug")
+        self._m338_flush_stop.clear()
+
+        def _loop338():
+            while not self._m338_flush_stop.wait(_sec):
+                self.flush_conversation_memory()
+
+        self._m338_flush_thread = threading.Thread(
+            target=_loop338, daemon=True, name="m338_conv_mem_flush")
+        self._m338_flush_thread.start()
+        _module_logger.info("[493.338] 对话记忆周期落盘已启动 interval=%.0fs（仅 conversation_memory.json）", _sec)
+        return True
+
+    def stop_periodic_flush(self) -> None:
+        """★493.338：停周期线程并等它退出（不残留）。"""
+        self._m338_flush_stop.set()
+        _t = self._m338_flush_thread
+        if _t is not None:
+            _t.join(timeout=2.0)
+        self._m338_flush_thread = None
 
     def save_conversation_memory(self, memory_data: dict[str, Any],
                                   self_awareness=None) -> bool:

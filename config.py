@@ -10679,3 +10679,7 @@ ENABLE_M271_LLM_SOURCE_GATE = True    # A6 llm_unverified 不进 direct/qica 检
 
 # ==================== ★493.272 输出层保真答案 ====================
 ENABLE_M272_WATCHDOG_KEEP_ANSWER = True   # True=超时只发进度、真答案到达后补发；False=回 492.5-7
+
+# ==================== ★493.338 默认用户（单一入口） ====================
+PULSE_DEFAULT_USER = os.environ.get("PULSE_DEFAULT_USER", "小林")
+PULSE_CONV_MEM_FLUSH_SEC = 60

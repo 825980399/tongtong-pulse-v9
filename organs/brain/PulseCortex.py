@@ -3805,9 +3805,8 @@ class PulseCortex(BasePulseOrgan):
             self._log(LogLevel.DEBUG, f"看门狗超时配置非法，回退 60s: {type(e).__name__}: {e}")
             return 60
 
-    @staticmethod
-    def _m337_timeout_fallback(question: str, rounds: int = 0) -> str:
-        """★493.337 刀4：partial 为空时的 3 路兜底（问题指纹+轮次决定；无具体数字）。"""
+    def _m337_timeout_fallback(self, question: str, rounds: int = 0) -> str:
+        """★493.337 刀4 / 338 刀2：3 路兜底，会话内轮转（排除上一条，避免 md5 碰撞）。"""
         import hashlib as _h
         _fb = (
             "这个问题比我预想的要复杂，我还没能把它想透。你可以换个问法，"
@@ -3818,7 +3817,10 @@ class PulseCortex(BasePulseOrgan):
             "我沿着它继续想。",
         )
         _k = int(_h.md5((str(question) + "|" + str(rounds)).encode("utf-8")).hexdigest()[:8], 16)
-        return _fb[_k % len(_fb)]
+        _cands = [i for i in range(len(_fb)) if i != getattr(self, "_m337_last_fb_idx", -1)]
+        _idx = _cands[_k % len(_cands)]
+        self._m337_last_fb_idx = _idx
+        return _fb[_idx]
 
     def _m27_partial_of(self, question: str) -> dict:
         """★主线第27批 T1：向内在世界取「部分思考结果」（取不到时返回空 dict）。

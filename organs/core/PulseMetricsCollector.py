@@ -779,6 +779,21 @@ def _m421_patch_chain_read(root: str | None = None) -> dict:
                 # ★450刀1：本轮**入队**条数（与 history 的"落地"分开数）
                 _out["gen_pending"] = _m421_count_today(
                     _pend, "generated_at", _lo, _hi)
+                # ★493.338 刀5：以 pending 的 status 为唯一真源统计 verified/pending
+                def _m338_ts_in(x):
+                    for _k in ("verified_at", "generated_at", "created_at"):
+                        _v = x.get(_k)
+                        if isinstance(_v, (int, float)):
+                            return _lo <= float(_v) <= _hi
+                    return True     # 无时间戳条目按"当前队列"计入，不隐藏
+                _out["verified"] = sum(
+                    1 for _x in _pend
+                    if isinstance(_x, dict) and str(_x.get("status")) == "verified"
+                    and _m338_ts_in(_x))
+                _out["pending_status"] = sum(
+                    1 for _x in _pend
+                    if isinstance(_x, dict) and str(_x.get("status")) == "pending"
+                    and _m338_ts_in(_x))
             else:
                 _errs["pending_patches"] = "读不出列表"
         else:
@@ -857,8 +872,14 @@ def _m421_patch_chain_read(root: str | None = None) -> dict:
     try:
         _ap = _out.get("apply")
         _qu = _out.get("queue")
+        _vf = _out.get("verified")
+        if (isinstance(_vf, int) and isinstance(_out.get("approved"), int)
+                and _vf != _out.get("approved")):
+            _module_logger.warning(
+                "[493.338][补丁链对账] pending.status.verified=%d ≠ approval_trace.approved=%d"
+                "（以 pending_patches.json 为准）", _vf, _out.get("approved"))
         if (_out.get("state") in ("ok", "partial") and isinstance(_ap, int) and isinstance(_qu, int)
-                and _ap == 0 and _qu > 0):
+                and _ap == 0 and _qu > 0 and not (_vf or 0)):
             _out["state"] = "degraded"
             _out["state_reason"] = f"apply=0 但队列={_qu}"
             # ★442刀2：degraded 要有告警出口 —— 441 实测"降级了没有任何程序据此动作"。

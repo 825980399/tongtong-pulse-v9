@@ -74,9 +74,10 @@ def test_j3_relative_time_four_cases():
 def test_j4_three_distinct_fallbacks_no_digits():
     import re
     outs = {}
+    _pc338 = PulseCortex.__new__(PulseCortex)
     for i in range(40):
         q = f"问题{i}"
-        outs.setdefault(PulseCortex._m337_timeout_fallback(q, 0), q)
+        outs.setdefault(_pc338._m337_timeout_fallback(q, 0), q)
         if len(outs) == 3:
             break
     assert len(outs) == 3

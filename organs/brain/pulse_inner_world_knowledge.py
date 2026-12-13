@@ -51,9 +51,12 @@ def _m337_is_relative_time(q: str) -> bool:
     """★493.337 刀3：只有「最近 + 时间量词/动作短语」才算相对时间指向。"""
     _s = str(q or "")
     _weak = ("昨天", "前天", "上周", "上个月", "刚才", "这几天", "最近几天",
-             "多久", "多长时间", "现在")
+             "多久", "多长时间")
     _verbs = ("在做什么", "干了什么", "忙什么", "怎么样")
+    # ★493.338 刀7：「现在」不再单独命中，需与 几点/什么时间/动作短语 共现。
+    _now_ctx = ("几点", "什么时间", "在做什么", "干了什么", "忙什么", "怎么样")
     return (any(k in _s for k in _weak)
+            or ("现在" in _s and any(k in _s for k in _now_ctx))
             or ("最近" in _s and any(k in _s for k in _weak + _verbs)))
 
 def m493105_note_penalized(n: int) -> None:

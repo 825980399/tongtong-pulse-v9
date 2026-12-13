@@ -1228,6 +1228,7 @@ class PulseCodeLearner(BasePulseOrgan):
             _timeout = getattr(self, '_batch_timeout_seconds', 180)
             _batch_deadline = _batch_t0 + _timeout
             _m302_nofetch = 0
+            _m338_nofetch_items = []
             # ★493.303 刀1：六个结局计数器（每批重置；nofetch 与 _m302_nofetch 同源，不另算）
             _m303_exception = 0
             _m303_throttle = 0
@@ -1600,6 +1601,12 @@ class PulseCodeLearner(BasePulseOrgan):
                       f"rotated_miss={_m303_rotated_miss} "
                       f"合计={_m303_total} 批次={len(_batch)} 等式={_m303_eq} "
                       f"新增理解={_batch_new} 口差={_m303_gap}")
+            _m338_den = max(1, _m303_total)
+            self._log(LogLevel.INFO,
+                      "[493.338][nofetch归因] nofetch=%d 分母=%d 占比=%.1f%% 条目=%s"
+                      % (_m302_nofetch, _m303_total,
+                         (_m302_nofetch / _m338_den) * 100.0,
+                         _m338_nofetch_items[:10]))
             if _m308_nofetch_marked:
                 self._log(LogLevel.INFO,
                           f"[493.308] nofetch 标记 {_m308_nofetch_marked} 条"

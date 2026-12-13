@@ -2724,6 +2724,25 @@ class PulseFramework:
     # 框架启动
     # ========================================================================
 
+    def _inject_default_user(self) -> str:
+        """★493.338 刀3：启动时注入默认用户（单一入口，复用 PersonaEvent.SWITCHED）。"""
+        try:
+            _u = str(getattr(config, "PULSE_DEFAULT_USER", "小林") or "小林")
+            from nucleus.const import PersonaEvent
+            self.info_field.publish({
+                "pulse_id": f"default_user_{int(time.time())}",
+                "event_type": PersonaEvent.SWITCHED,
+                "layer": "L1",
+                "priority": 6,
+                "payload": {"current_user": _u, "source": "config.PULSE_DEFAULT_USER"},
+            })
+            self._log(LogLevel.INFO,
+                      f"[身份] current_user={_u} 源=config.PULSE_DEFAULT_USER")
+            return _u
+        except Exception as _e338u:
+            silent_exc(_e338u, "main.PulseFramework._inject_default_user", level="warning")
+            return ""
+
     def start(self):
         """启动框架：恢复快照、注入种子记忆、启动所有器官、发布 system.boot 脉冲"""
         if getattr(self, "_running", False):
@@ -3619,6 +3638,14 @@ class PulseFramework:
         instance_id = registry.get("instance_id", "TTP-001-UNKNOWN")
         global_id = registry.get("global_personality_id", "TTP-001")
         self._log(LogLevel.INFO, f"数字生命标识: 全局人格={global_id}, 实例={instance_id}")
+        try:
+            self._inject_default_user()
+            from nucleus.mnemosyne.ContextSnapshot import get_context_snapshot as _gcs338
+            _gcs338().start_periodic_flush(
+                getattr(self, "inner_world", None),
+                getattr(self, "self_awareness", None))
+        except Exception as _e338s:
+            silent_exc(_e338s, "main.PulseFramework.start[338]", level="warning")
         self._log(LogLevel.INFO, "等待交互...")
         _m482_safe_startup_blank_line()
 
@@ -3634,6 +3661,7 @@ class PulseFramework:
         # ===== 修复：在停止器官之前先保存上下文数据 =====
         try:
             _ctx_snapshot = get_context_snapshot()
+            _ctx_snapshot.stop_periodic_flush()
             _ctx_result = _ctx_snapshot.save_all(
                 inner_world=self.inner_world if hasattr(self, 'inner_world') else None,
                 self_awareness=self.self_awareness if hasattr(self, 'self_awareness') else None
