@@ -2083,6 +2083,19 @@ class PulseNodePool(SilentLogMixin):
                     if len(results) >= limit:
                         break
 
+        # ★493.339 A8 阶段1：可选按激活衰减排序（灰度，默认关；禁止矩阵化）
+        try:
+            import config as _c339
+            if bool(getattr(_c339, "ENABLE_M339_ACTIVATION_RANK", False)) and len(results) > 1:
+                results.sort(
+                    key=lambda _n: float(getattr(_n, "last_activated", 0.0) or 0.0),
+                    reverse=True)
+                self._m339_rank_used = int(getattr(self, "_m339_rank_used", 0)) + 1
+                if self._m339_rank_used % 100 == 1:
+                    _module_logger.info("[493.339][激活排序] 生效累计=%d 本次=%d",
+                                        self._m339_rank_used, len(results))
+        except Exception as _e339:
+            silent_exc(_e339, "PulseNodePool.query[339 rank]", level="debug")
         return results
 
     # ===== [M484-NP] 484-5 sample_random（烛微细前置设计 §1）=====

@@ -1282,6 +1282,9 @@ class PulseCodeLearner(BasePulseOrgan):
                     current["m308_nofetch"] = True
                     _m308_nofetch_marked += 1
                     _m302_nofetch += 1
+                    _m338_nofetch_items.append(
+                        f"{organ_name}.{method_name}"
+                        f"@{(current or {}).get('file_path') or (current or {}).get('file', '?')}")
                     self._log(LogLevel.DEBUG,
                               f"[493.303] 结局 {organ_name}.{method_name} = nofetch")
                     continue

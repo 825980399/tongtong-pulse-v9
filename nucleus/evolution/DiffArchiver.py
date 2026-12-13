@@ -128,7 +128,7 @@ class DiffArchiver(SilentLogMixin):
         try:
             return safe_read_json(self._index_file, default={})
         except Exception as e:
-            print(f"[WARNING] DiffArchiver.py:125: {type(e).__name__}: {e}")
+            __import__("logging").getLogger(__name__).warning("DiffArchiver.py:125: %s: %s", type(e).__name__, e)
             return []
 
     # ========== 查询 ==========
@@ -141,7 +141,7 @@ class DiffArchiver(SilentLogMixin):
         try:
             return safe_read_json(_trace_file, default={})
         except Exception as e:
-            print(f"[WARNING] DiffArchiver.py:137: {type(e).__name__}: {e}")
+            __import__("logging").getLogger(__name__).warning("DiffArchiver.py:137: %s: %s", type(e).__name__, e)
             return None
 
     def list_traces(self, limit: int = 50) -> list[dict[str, Any]]:

@@ -191,7 +191,7 @@ def get_llm_call_config() -> dict:
                 _merged["timeout_by_purpose"] = {**_default["timeout_by_purpose"], **_t}
             return _merged
     except Exception as e:
-        print(f"[WARNING] api_rate_limiter.py:125: {type(e).__name__}: {e}")
+        __import__("logging").getLogger(__name__).warning("api_rate_limiter.py:125: %s: %s", type(e).__name__, e)
     return _default
 
 

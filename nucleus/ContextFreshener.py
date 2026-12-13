@@ -126,7 +126,7 @@ class ContextFreshener:
                 return {"users": {}}
             return _data
         except Exception as e:
-            print(f"[WARNING] ContextFreshener.py:118: {type(e).__name__}: {e}")
+            __import__("logging").getLogger(__name__).warning("ContextFreshener.py:118: %s: %s", type(e).__name__, e)
             return {"users": {}}
 
     # ========== 分析 ==========

@@ -10682,4 +10682,13 @@ ENABLE_M272_WATCHDOG_KEEP_ANSWER = True   # True=超时只发进度、真答案�
 
 # ==================== ★493.338 默认用户（单一入口） ====================
 PULSE_DEFAULT_USER = os.environ.get("PULSE_DEFAULT_USER", "小林")
+# ★A46（2026-12-13 小林拍板）：默认用户兜底开关。
+#   1=开：人脸识别未录入期间，把"访客/用户/空"统一归到 PULSE_DEFAULT_USER，对话可落长期记忆；
+#   0=关：恢复"访客"原语义（人脸识别启用后置 0）。
+#   覆盖点：PulseInnerWorld._record_conversation 入口（唯一落账口），不逐处改默认参数。
+PULSE_ENABLE_DEFAULT_USER = os.environ.get("PULSE_ENABLE_DEFAULT_USER", "1") == "1"
 PULSE_CONV_MEM_FLUSH_SEC = 60
+
+# ==================== ★493.339 A4/A8 ====================
+PYTHON_EXE = sys.executable
+ENABLE_M339_ACTIVATION_RANK = False
