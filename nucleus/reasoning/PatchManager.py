@@ -7809,6 +7809,62 @@ class PatchManager:
         """
         return _m433_upsert_history(rows, where="dedup_history_rows")
 
+    @staticmethod
+    def _m336_origin_for(file_val) -> str:
+        _f = str(file_val or "").replace("\\", "/").lstrip("./")
+        return "pytest" if _f.startswith("tests/") else "prod"
+
+    @classmethod
+    def _m336_annotate_origin(cls, data) -> None:
+        if not isinstance(data, list):
+            return
+        for _it in data:
+            if isinstance(_it, dict) and not _it.get("origin"):
+                _it["origin"] = cls._m336_origin_for(_it.get("file"))
+
+    def _m336_audit_pending(self, before: list, after: list, reason: str) -> None:
+        """pending 增/删/改逐条追加 data/patches/audit.jsonl（测试环境不写）。"""
+        try:
+            from nucleus._env import is_test_env
+            if is_test_env():
+                return
+        except Exception as _e336i:
+            silent_exc(_e336i, where="PatchManager._m336_audit_pending[env]", level="debug")
+            return
+        try:
+            _b = {str(x.get("id")): x for x in before if isinstance(x, dict) and x.get("id")}
+            _a = {str(x.get("id")): x for x in after if isinstance(x, dict) and x.get("id")}
+            _rows = []
+            _now = time.time()
+            for _id, _x in _a.items():
+                _old = _b.get(_id)
+                if _old is None:
+                    _act = "add"
+                elif (str(_old.get("status")) != str(_x.get("status"))
+                      or str(_old.get("origin")) != str(_x.get("origin"))):
+                    _act = "update"
+                else:
+                    continue
+                _rows.append({"ts": _now, "action": _act, "id": _id,
+                              "file": _x.get("file"), "origin": _x.get("origin"),
+                              "before_n": len(_b), "after_n": len(_a),
+                              "reason": reason})
+            for _id in set(_b) - set(_a):
+                _rows.append({"ts": _now, "action": "remove", "id": _id,
+                              "file": _b[_id].get("file"),
+                              "origin": _b[_id].get("origin"),
+                              "before_n": len(_b), "after_n": len(_a),
+                              "reason": reason})
+            if not _rows:
+                return
+            _p = os.path.join(self._project_root, "data", "patches", "audit.jsonl")
+            os.makedirs(os.path.dirname(_p), exist_ok=True)
+            with open(_p, "a", encoding="utf-8") as _f:
+                for _r in _rows:
+                    _f.write(json.dumps(_r, ensure_ascii=False) + "\n")
+        except Exception as _e336:
+            silent_exc(_e336, where="PatchManager._m336_audit_pending", level="debug")
+
     def _save_patch_list(self, path, data):
         """保存补丁列表（pending/history）并把 file 归一化为相对路径落盘。"""
         try:
@@ -7855,6 +7911,12 @@ class PatchManager:
                 silent_exc(_e, where="PatchManager::_save_patch_list 461冷却闸",
                            level="warning")
             data = self._m280_converge_pending(data)
+            self._m336_annotate_origin(data)
+            try:
+                _m336_before = self._load_patch_list(path)
+            except Exception as _e336b:
+                silent_exc(_e336b, where="PatchManager._save_patch_list[336 before]", level="debug")
+                _m336_before = []
             # ★356刀11（洞鉴DJ4-03）：pending **必须走唯一写口**。
             #   本方法背后是 9 个写点（入队/审批/收敛/归档…），加上 AutoApprover
             #   直写与 dispatch TTL 回写，共 3 写者 11 写点，原先没有共享锁：
@@ -7862,6 +7924,8 @@ class PatchManager:
             try:
                 from nucleus.evolution.pending_write import write_pending
                 _w = write_pending(data, path=path, writer="PatchManager")
+                if _w.get("ok"):
+                    self._m336_audit_pending(_m336_before, data, reason="PatchManager")
                 return bool(_w.get("ok"))
             except Exception as _pwe:
                 silent_exc(_pwe, "PatchManager._save_patch_list 单写口", level="warning")

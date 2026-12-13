@@ -4457,14 +4457,20 @@ class InfoField(SilentLogMixin):
             silent_exc(_e, where="InfoField::_m488_compute_fanout::persist", level="debug")
 
     def get_fanout_stats(self) -> dict[str, Any]:
-        """★488-2：health_snapshot 暴露每事件当前扇出系数 + 7天基线 + 翻倍持续秒数。"""
+        """★488-2/493.336：暴露每事件 current + EWMA baseline + emitted + 超限秒数。
+
+        `emitted` 是**本进程该事件发布次数**（判定端据此区分"没跑热"与"真归零"）。
+        """
         if not self._m488_fanout_on():
             return {}
+        with self._m488_lock:
+            _emit_snap = dict(self._event_publish_count)
         with self._m488_fanout_lock:
             return {
                 _et: {
                     "current": round(self._fanout_current.get(_et, 0.0), 3),
-                    "baseline_7d": round(self._fanout_baseline.get(_et, 0.0), 3),
+                    "baseline_ewma": round(self._fanout_baseline.get(_et, 0.0), 3),
+                    "emitted": int(_emit_snap.get(_et, 0) or 0),
                     "high_for_sec": int(time.time() - self._fanout_high_since[_et])
                     if self._fanout_high_since.get(_et) else 0,
                 }

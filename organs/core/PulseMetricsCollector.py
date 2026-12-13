@@ -757,10 +757,17 @@ def _m421_patch_chain_read(root: str | None = None) -> dict:
                 #   口径：终态（wont_fix/rejected/voided/abandoned/invalid）不计；
                 #   非 dict 的坏行**计入**（fail-closed，宁可多报不漏报）。
                 _M473_TERMINAL_STATUS = ("wont_fix", "rejected", "voided", "abandoned", "invalid")
+                # ★493.336：测试件（origin=pytest）单列，不进生产队列分母
+                _out["queue_pytest"] = sum(
+                    1 for _x in _pend
+                    if isinstance(_x, dict)
+                    and str(_x.get("origin") or "") == "pytest"
+                    and str(_x.get("status") or "").strip().lower() not in _M473_TERMINAL_STATUS)
                 _out["queue"] = sum(
                     1 for _x in _pend
                     if not isinstance(_x, dict)
-                    or str(_x.get("status") or "").strip().lower() not in _M473_TERMINAL_STATUS)
+                    or (str(_x.get("origin") or "") != "pytest"
+                        and str(_x.get("status") or "").strip().lower() not in _M473_TERMINAL_STATUS))
                 # ★429刀2：待审批队列里的「最后生成」——补丁入队即在这里落时间戳，
                 #   不依赖它是否走完审批（这正是原口径看不到的那段）。
                 #   三个候选键按落盘先后取：generated_at > created_at > saved_at。
@@ -864,6 +871,7 @@ def _m421_patch_chain_read(root: str | None = None) -> dict:
                 _m450_body = (
                     f"[442刀2][补丁链降级] patch_chain.state=degraded：{_out.get('state_reason')} "
                     f"（作废={_out.get('gen_voided')} 入队={_out.get('gen_pending')} "
+                    f"测试队列={_out.get('queue_pytest')} "
                     f"落地={_out.get('gen')} 审批={_out.get('approved')} "
                     f"应用={_ap} 落账={_out.get('ledger')}）｜"
                     f"瓶颈={_m450_bottleneck(_out)}｜处置：按瓶颈段查（生成质量→审批→应用→落账）")
@@ -1162,6 +1170,33 @@ def _m401_gc_callback(phase, info):
     except Exception as _e:
         silent_exc(_e, where="PulseMetricsCollector::_m401_gc_callback", level="debug")
 
+
+
+def _m493336_fanout_judge(stats: dict) -> tuple[int, int, float]:
+    """★493.336：fanout 判定三档（可单测，不依赖实例）。
+
+    返回 (fanout_n, fanout_zero_n, frac)：
+      · emitted < 5 ⇒ 出池（本进程未跑热，不进分母）；
+      · emitted >= 5 且 current == 0 ⇒ 真归零：进分母并计超限；
+      · emitted >= 5 且 current > 0 ⇒ 正常比 [0.6, 1.6]。
+    """
+    _bad = _tot = _zero = 0
+    for _v in (stats or {}).values():
+        _em = int(_v.get("emitted") or 0)
+        if _em < 5:
+            continue
+        _bas = float(_v.get("baseline_ewma") or 0.0)
+        if _bas <= 0:
+            continue
+        _cur = float(_v.get("current") or 0.0)
+        _tot += 1
+        if _cur <= 0.0:
+            _zero += 1
+            _bad += 1
+            continue
+        if _cur / _bas < 0.6 or _cur / _bas > 1.6:
+            _bad += 1
+    return _tot, _zero, (_bad / _tot) if _tot else 0.0
 
 class PulseMetricsCollector(BasePulseOrgan):
     """脉冲驱动多层级指标采集器（v9.5 分层脉冲版）"""
@@ -3452,29 +3487,21 @@ class PulseMetricsCollector(BasePulseOrgan):
                 _m493114_bad = True
                 _m493114_reasons.append(f"漏投率 {_m493114_loss:.3f} > 0.15")
             # ★493.114 刀3 返工（星轨 23:4x）：护栏必须**同量纲**。
-            #   旧实现拿「全局 completed/emitted（9.447）」去比「单事件 baseline_7d 中位（≈2.0）」，
+            #   旧实现拿「全局 completed/emitted（9.447）」去比「单事件 baseline_ewma 中位（≈2.0）」，
             #   4.72 恒超 1.6 ⇒ ok 永远 false（等于没修）。
-            #   正确做法：**逐事件**比较 `current` 与自己的 `baseline_7d`，取「超限事件占比」。
+            #   正确做法：**逐事件**比较 `current` 与自己的 `baseline_ewma`，取「超限事件占比」。
             _m493114_fanout_base = None
             _m493114_fanout_frac = 0.0
             _m493114_fanout_n = 0
+            _m493114_zero_n = 0
             try:
                 if self.info_field and hasattr(self.info_field, "get_fanout_stats"):
                     _m493114_fs = self.info_field.get_fanout_stats() or {}
-                    _m493114_bad_n = 0
-                    _m493114_tot_n = 0
-                    for _m493114_ev, _m493114_v in _m493114_fs.items():
-                        _m493114_cur = float(_m493114_v.get("current") or 0.0)
-                        _m493114_bas = float(_m493114_v.get("baseline_7d") or 0.0)
-                        if _m493114_bas <= 0:
-                            continue      # 无基线 ⇒ 不参与判定（不拿 0 当基线）
-                        _m493114_tot_n += 1
-                        _m493114_r = _m493114_cur / _m493114_bas
-                        if _m493114_r < 0.6 or _m493114_r > 1.6:
-                            _m493114_bad_n += 1
+                    (_m493114_tot_n, _m493114_zero_n,
+                     _m493114_frac_tmp) = _m493336_fanout_judge(_m493114_fs)
                     if _m493114_tot_n:
                         _m493114_fanout_n = _m493114_tot_n
-                        _m493114_fanout_frac = _m493114_bad_n / _m493114_tot_n
+                        _m493114_fanout_frac = _m493114_frac_tmp
                         _m493114_fanout_base = _m493114_fanout_frac
             except Exception as _e114a:  # noqa: BLE001
                 silent_exc(_e114a,
@@ -3508,6 +3535,7 @@ class PulseMetricsCollector(BasePulseOrgan):
                 "fanout_ratio": round(_m493114_fanout, 3),
                 "fanout_frac": round(_m493114_fanout_frac, 4),
                 "fanout_n": int(_m493114_fanout_n),
+                "fanout_zero_n": int(_m493114_zero_n),
                 "fanout_baseline": (round(_m493114_fanout_base, 4)
                                     if _m493114_fanout_base is not None else None),
                 "reason": _m493114_note,

@@ -68,6 +68,22 @@ def _replace_with_retry(tmp_path: str, target_path: str,
     raise OSError("replace failed")
 
 
+def _m336_origin_for(file_val: Any) -> str:
+    """★493.336：测试件隔离——`tests/` 目标记 pytest，其余生成记 prod。"""
+    _f = str(file_val or "").replace("\\", "/").lstrip("./")
+    return "pytest" if _f.startswith("tests/") else "prod"
+
+
+def _m336_tag_origin(payload: Any) -> None:
+    _lst = payload if isinstance(payload, list) else (
+        payload.get("patches") or payload.get("pending") if isinstance(payload, dict) else None)
+    if not isinstance(_lst, list):
+        return
+    for _it in _lst:
+        if isinstance(_it, dict) and not _it.get("origin"):
+            _it["origin"] = _m336_origin_for(_it.get("file"))
+
+
 def pending_path(root: str | None = None) -> str:
     """pending 文件路径（`root` 仅供隔离注入；不传就是生产路径）。"""
     if root:
@@ -274,6 +290,7 @@ def write_pending(payload: Any, *, path: str | None = None,
         # ★480 刀14：落盘前继承盘上已批准的审批字段（详见函数注释）。
         #   放在锁内 ⇒ 读盘与 os.replace 之间不会被别的写者插进来。
         _m480_inherited = _m480_inherit_approvals(payload, _p)
+        _m336_tag_origin(payload)   # ★493.336：所有写者统一补 origin
         _tmp = None
         _m480_tmp_status: dict = {}
         try:
