@@ -8823,9 +8823,9 @@ class SafeEvolutionExecutor:
 
             # 安全检查3：风险等级
             max_risk = evo_cfg.get("auto_apply_max_risk", 1)
-            risk_map = {"极低": 1, "低": 2, "中等": 3, "高": 4}
-            patch_risk = risk_map.get(patch.get("risk_level", "中等"), 3)
-            if patch_risk > max_risk:
+            from nucleus.reasoning.PatchManager import PatchManager as _PM332
+            patch_risk = _PM332._m346_risk_rank(patch.get("risk_level", "中等"))
+            if (patch_risk or 99) > max_risk:
                 return {"applied": False, "reason": f"风险等级过高({patch.get('risk_level', '未知')})"}
 
             # 安全检查4：冷却时间

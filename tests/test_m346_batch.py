@@ -172,8 +172,10 @@ def test_d4_security_families_are_high(family):
 
 
 @pytest.mark.parametrize("raw,expect", [
-    ("低", 1), ("low", 1), ("LOW", 1), ("中", 2), ("medium", 2),
-    ("高", 3), ("high", 3), ("极低", None), ("", None), (None, None), ("weird", None),
+    # ★493.332 四档化：1 极低 / 2 低 / 3 中 / 4 高
+    ("极低", 1), ("低", 2), ("low", 2), ("LOW", 2),
+    ("中", 3), ("中等", 3), ("中危", 3), ("medium", 3),
+    ("高", 4), ("high", 4), ("", None), (None, None), ("weird", None),
 ])
 def test_d5_risk_rank(raw, expect):
     assert PM._m346_risk_rank(raw) is expect
@@ -217,7 +219,8 @@ def test_d5_no_chinese_literal_comparison_left():
     _src = open(os.path.join(os.path.dirname(__file__), "..", "nucleus", "reasoning",
                              "PatchManager.py"), encoding="utf-8").read()
     assert 'risk_level", "")) != "低"' not in _src
-    assert _src.count('PatchManager._m346_is_low_risk(patch.get("risk_level"))') == 3
+    # ★493.332：判定点收口后该写法新增 1 处（原 3 处 → 4 处）
+    assert _src.count('PatchManager._m346_is_low_risk(patch.get("risk_level"))') == 4
 
 
 # ========== d3 processing_type ==========

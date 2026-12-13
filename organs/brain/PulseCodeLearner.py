@@ -3908,13 +3908,11 @@ class PulseCodeLearner(BasePulseOrgan):
 
                         for _patch in _patch_report["patches"][:_batch_size]:
                             _risk_raw = _patch.get("risk_level", 99)
-                            # ★FIX(C1): risk_level 可能是字符串（"低"/"中等"/"高"），
-                            #   统一归一化为数值，避免字符串与整数比较 TypeError
-                            _risk_map = {"极低": 1, "低": 2, "中等": 3, "高": 4}
-                            if isinstance(_risk_raw, str):
-                                _risk = _risk_map.get(_risk_raw, 99)
-                            else:
-                                _risk = _risk_raw
+                            # ★493.332 刀2：统一走 PatchManager 四档秩表（未知 ⇒ 99）
+                            from nucleus.reasoning.PatchManager import PatchManager as _PM332
+                            _risk = _PM332._m346_risk_rank(_risk_raw)
+                            if _risk is None:
+                                _risk = 99
 
                             # ★PULSE-DEFECT-20260901-01 修复：统一「验证通过才落库」。
                             #   原逻辑存在两处缺陷：

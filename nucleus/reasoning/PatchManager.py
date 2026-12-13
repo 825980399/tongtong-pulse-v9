@@ -2620,11 +2620,16 @@ class PatchManager:
     #: （`select_for_auto_triage` 至今仍写 `in ("低", "low")`）。
     # ★421：`ClassVar` 把"这是**类级只读常量**、全实例共享"写进类型。
     #   原写法只有裸赋值，ruff 判不出意图故报 RUF012。
-    _M344_RISK_RANK: ClassVar[dict] = {"低": 1, "low": 1, "中": 2, "medium": 2, "中危": 2,
-                       "高": 3, "high": 3}
+    # ★493.332：四档（1 极低 / 2 低 / 3 中 / 4 高），以骨架原始乙体系为唯一编号。
+    _M344_RISK_RANK: ClassVar[dict] = {
+        "极低": 1, "very_low": 1, "verylow": 1, "lowest": 1,
+        "低": 2, "low": 2,
+        "中": 3, "中等": 3, "中危": 3, "medium": 3, "mid": 3,
+        "高": 4, "high": 4, "critical": 4,
+    }
     # ★421：`ClassVar` 把"这是**类级只读常量**、全实例共享"写进类型。
     #   原写法只有裸赋值，ruff 判不出意图故报 RUF012。
-    _M344_RANK_NAME: ClassVar[dict] = {1: "低", 2: "中", 3: "高"}
+    _M344_RANK_NAME: ClassVar[dict] = {1: "极低", 2: "低", 3: "中", 4: "高"}
 
     @staticmethod
     def _m346_risk_rank(risk_level) -> int | None:
@@ -2679,9 +2684,66 @@ class PatchManager:
 
     @staticmethod
     def _m346_is_low_risk(risk_level) -> bool:
-        """是否"低风险"档（rank == 1）。
-        只有明确判定为低才返 True。"""
-        return PatchManager._m346_risk_rank(risk_level) == 1
+        """是否"低风险"档（rank <= 2：极低 + 低）。
+        ★493.332 四档化后 1=极低、2=低；只放 1 会把"低"静默收窄掉。"""
+        return (PatchManager._m346_risk_rank(risk_level) or 99) <= 2
+
+    # ===== ★493.332 刀3：挡因可见化（只读 + 只打日志，不改任何判定） =====
+    @staticmethod
+    def _m332_block_reasons(patch: dict) -> list[tuple[str, Any, Any]]:
+        """返回该补丁被挡的 [(gate, actual, threshold)]，六道门逐一核对。"""
+        _out: list[tuple[str, Any, Any]] = []
+        _p = patch if isinstance(patch, dict) else {}
+        try:
+            import config as _c332
+            _evo = getattr(_c332, "EVOLUTION_CONFIG", {}) or {}
+        except Exception as _e332c:
+            silent_exc(_e332c, where="PatchManager._m332_block_reasons[config]", level="debug")
+            _evo = {}
+        _max_risk = _evo.get("auto_apply_max_risk", 2)
+        _min_trust = _evo.get("auto_apply_min_trust", 40)
+        _rank = PatchManager._m346_risk_rank(_p.get("risk_level"))
+        if (_rank or 99) > int(_max_risk):
+            _out.append(("risk", _rank if _rank is not None else "unknown",
+                         f"<={_max_risk}"))
+        if str(_p.get("source") or "").strip() == "llm":
+            _out.append(("source_llm", _p.get("source"), "!=llm"))
+        if str(_p.get("status") or "").strip() == "verified":
+            _out.append(("status_verified", _p.get("status"), "!=verified"))
+        try:
+            _trust = float(_p.get("trust_score") if _p.get("trust_score") is not None else 0)
+        except (TypeError, ValueError) as _e332t:
+            silent_exc(_e332t, where="PatchManager._m332_block_reasons[trust]", level="debug")
+            _trust = 0.0
+        if _trust < float(_min_trust):
+            _out.append(("trust", _trust, f">={_min_trust}"))
+        _base = _p.get("baseline_errors")
+        if not (isinstance(_base, (int, float)) and not isinstance(_base, bool) and _base > 0):
+            _out.append(("baseline", _base, ">0"))
+        if not PatchManager._m346_is_low_risk(_p.get("risk_level")):
+            _out.append(("channel", _rank, "rank<=2"))
+        return _out
+
+    def m332_log_pending_blockers(self) -> int:
+        """周期 apply 前逐条打印挡因（INFO，300s 节流）。返回打印条数。"""
+        _now = time.time()
+        if _now - float(getattr(self, "_m332_block_log_ts", 0.0) or 0.0) < 300.0:
+            return 0
+        self._m332_block_log_ts = _now
+        _n = 0
+        try:
+            for _p in self._load_patch_list(self._pending_file):
+                if not isinstance(_p, dict):
+                    continue
+                _reasons = self._m332_block_reasons(_p)
+                for _gate, _actual, _threshold in _reasons:
+                    _module_logger.info(
+                        "[332刀3][挡因] id=%s gate=%s actual=%s threshold=%s blocked=True",
+                        _p.get("id"), _gate, _actual, _threshold)
+                    _n += 1
+        except Exception as _e332:
+            silent_exc(_e332, where="PatchManager.m332_log_pending_blockers", level="debug")
+        return _n
 
     @staticmethod
     def _m344_merge_risk(explicit, issue_type: str) -> tuple:
@@ -3102,7 +3164,7 @@ class PatchManager:
         _base = patch.get("baseline_errors")
 
         _facts = {
-            "risk_low": (str(patch.get("risk_level") or "").strip() in ("低", "low"),
+            "risk_low": (PatchManager._m346_is_low_risk(patch.get("risk_level")),
                          f"risk_level={patch.get('risk_level')!r}"),
             "single_file": (len(_files) == 1, f"文件数={len(_files)}"),
             "blast_le_1": (_blast <= 1, f"blast={_blast}"),
@@ -4262,11 +4324,10 @@ class PatchManager:
         #            status=approved 直接放行 → 信任分门槛被完全绕过（安全门失效）。
         #   修复：风险与信任双门槛均从 EVOLUTION_CONFIG 读取，与落地前安全门判据一致。
         _risk_raw = patch.get("risk_level", 99)
-        _risk_map = {"极低": 1, "低": 2, "中等": 3, "高": 4}
-        if isinstance(_risk_raw, str):
-            _risk_val = _risk_map.get(_risk_raw, 99)
-        else:
-            _risk_val = _risk_raw
+        # ★493.332 刀2：统一走四档秩表（None/未知 ⇒ 99）
+        _risk_val = PatchManager._m346_risk_rank(_risk_raw)
+        if _risk_val is None:
+            _risk_val = 99
         try:
             import config as _cfg_a1
             _evo_cfg_a1 = getattr(_cfg_a1, 'EVOLUTION_CONFIG', {})
@@ -6461,9 +6522,9 @@ class PatchManager:
             if _trust < _min_trust:
                 return {"safe": False, "reason": f"信任分数不足({_trust}<{_min_trust})"}
             _risk = patch.get("risk_level", "低")
-            _risk_map = {"极低": 1, "低": 2, "中等": 3, "高": 4}
             _max_risk = _evo_cfg.get("auto_apply_max_risk", 2)
-            if _risk_map.get(str(_risk), 3) > _max_risk:
+            _risk_rank332 = PatchManager._m346_risk_rank(_risk)
+            if (_risk_rank332 or 99) > _max_risk:
                 return {"safe": False, "reason": f"风险等级过高({_risk})"}
             _cooldown = _evo_cfg.get("auto_apply_cooldown", 86400)
             _last = getattr(self, "_last_apply_time", 0.0)
@@ -7917,6 +7978,11 @@ class PatchManager:
     def memory_restart_bucket_state(self) -> dict:
         """176批段2：内存自动重启与补丁重启共用同一持久化计数桶(restart_count.txt)。
         返回桶状态供内存重启判定互斥/冷却锁；读失败返回未锁默认态。"""
+        try:
+            # ★493.332 刀3：借周期 apply 的既有守卫入口打挡因（只读，不改判定）
+            self.m332_log_pending_blockers()
+        except Exception as _e332h:
+            silent_exc(_e332h, where="PatchManager.memory_restart_bucket_state[332]", level="debug")
         try:
             _counter = self._load_restart_counter()
             _cooldown_h = self._memory_restart_cooldown_hours()

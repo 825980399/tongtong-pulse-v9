@@ -76,6 +76,16 @@ def min_trust() -> float:
         return DEFAULT_MIN_TRUST
 
 
+def max_risk() -> int:
+    """自动审批风险上限（读 config.EVOLUTION_CONFIG，缺省 2=低档；与 min_trust 同写法）。"""
+    try:
+        _e = _cfg("EVOLUTION_CONFIG", {}) or {}
+        return int(_e.get("auto_apply_max_risk", 2))
+    except (TypeError, ValueError) as _e2:
+        _log_debug("max_risk 取值非法，回落 2: %s", _e2)
+        return 2
+
+
 def _num(v: Any) -> float | None:
     if isinstance(v, bool) or v is None:
         return None
@@ -121,7 +131,14 @@ def decision(patch: dict) -> dict:
         _g[name] = {"ok": bool(ok), "why": why}
 
     _risk = str(patch.get("risk_level") or "").strip()
-    _put("risk_low", _risk in ("低", "low"), f"risk_level={_risk or '空'}")
+    try:
+        from nucleus.reasoning.PatchManager import PatchManager as _PM332
+        _rank332 = _PM332._m346_risk_rank(_risk)
+    except Exception as _e332:
+        _log_debug("取风险秩失败，按未知处理: %s", _e332)
+        _rank332 = None
+    _put("risk_low", (_rank332 or 99) <= max_risk(),
+         f"risk_level={_risk or '空'} rank={_rank332} 门槛={max_risk()}")
 
     _trust = _num(patch.get("trust_score"))
     _put("trust", _trust is not None and _trust >= min_trust(),
