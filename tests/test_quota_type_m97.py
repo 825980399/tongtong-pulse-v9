@@ -51,8 +51,8 @@ class TestQuotaType(unittest.TestCase):
         """
         m = _mk()
         # ① 现态真实标注（直接读 config 实测所得）
-        self.assertEqual(m.quota_type_of("bailian-qwen-plus"), "monthly_free")
-        self.assertEqual(m.quota_type_of("bailian-qwen-max"), "monthly_free")
+        self.assertEqual(m.quota_type_of("bailian-qwen38-flash"), "monthly_free")
+        self.assertEqual(m.quota_type_of("bailian-glm53"), "monthly_free")
         self.assertEqual(m.quota_type_of("modelscope"), "dynamic")
         # ② 未标注 quota_type 的 ⇒ 回落 fixed
         self.assertEqual(m.quota_type_of("zhipu-47-flash"), "fixed")
@@ -64,14 +64,14 @@ class TestQuotaType(unittest.TestCase):
         """有正限额的渠道用尽即被暂停。
 
         ★372刀8：原用例用 ark-seed-21-pro（限额 230 万），该渠道已随 352刀9
-        挂起而不存在。改用**现态真实且有正限额**的渠道 bailian-qwen-plus
+        挂起而不存在。改用**现态真实且有正限额**的渠道 bailian-qwen38-flash
         （quota_limit=1000000，实测用尽 ⇒ exhausted=True）。
         ★另加反向断言：quota_limit=-1（第32批 T6 定死的「不限量」哨兵）的渠道，
         即便用量极大也**不得**被暂停 —— 否则"不限量"就名存实亡。
         """
         m = _mk()
-        m.record_usage("bailian-qwen-plus", 1000000, 0)
-        self.assertTrue(m.is_exhausted("bailian-qwen-plus"),
+        m.record_usage("bailian-qwen38-flash", 1000000, 0)
+        self.assertTrue(m.is_exhausted("bailian-qwen38-flash"),
                         "有正限额的渠道用尽应被暂停")
         # 反向：-1 = 不限量 ⇒ 永不暂停
         m.record_usage("zhipu-47-flash", 999999999, 0)

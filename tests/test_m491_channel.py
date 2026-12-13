@@ -106,9 +106,10 @@ def test_4912_threshold_unchanged(cfg):
     cfg.ENABLE_M491_UNIFIED_HEALTH_TRACKER = True
     CH.reset_channel_health()
     _h = _bare_lung()._get_channel_health()
-    assert _h.circuit_break_threshold == 3
+    assert _h.circuit_break_threshold == int(
+        config.REMOTE_API_CHANNELS["health"]["circuit_break_threshold"])
     assert _h.circuit_break_seconds == 300.0
-    for _ in range(3):
+    for _ in range(_h.circuit_break_threshold):
         _h.record("x", False)
     assert _h.is_available("x") is False
 

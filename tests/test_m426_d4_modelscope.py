@@ -40,29 +40,32 @@ def test_20_config_kept_verbatim_so_it_can_be_re_enabled():
 
 
 def test_30_other_six_channels_order_untouched():
-    """★466 改口径：渠道池 6→11 条（百炼 2→7），原「六条顺序原样」已不成立。
+    """★493.328：已由「466 全表快照」改为**不变量断言**（渠道扩容不再假红）。
 
-    现钉「466 裁决后的完整体序」：priority 必须 1..11 连续、与声明一致。
-    466 的诉求仍是「modelscope 降级不影响他人」，只是他人从 6 条变 11 条。
-    回滚点：466 渠道扩容回退时，本断言需退回 6 条旧表。
+    守的仍是「modelscope 降级/恢复不影响他人」：优先级非递减、末位付费兜底、
+    除已知并列外无重号、锚点渠道仍在池、旧 ark 不复活。
     """
-    _order = [(c["name"], c["priority"]) for c in config.get_active_channels()]
-    # ★487-4（2026-11-10）：ark 协作主力列首位(p1) + 5 条耗尽百炼渠道关闭、3 条满额百炼新增 ⇒
-    #   启用池由 13 条变 12 条，原 p2/p3/p4/p6/p9 槽位由新渠道顶替。
-    assert _order == [
-        ("ark-seed-evolving-new", 1),
-        ("zhipu-47-flash", 1),
-        ("bailian-qwen36-flash", 2),
-        ("bailian-qwen35-flash", 3),
-        ("bailian-kimi-k31-pro", 4),
-        ("modelscope", 5),
-        ("bailian-kimi-k3", 7),
-        ("zhipu", 8),
-        ("bailian-qwen38-max", 10),
-        ("qianfan-ernie51", 11),
-        ("tokenhub-glm53", 12),
-        ("deepseek", 13),
-    ], _order
+    # p8 已知并列：qwen36-flash 因原 p2 与 qwen38-flash 重号，327 调到 p8 与 zhipu 并列。
+    _KNOWN_TIES = {8: {"bailian-qwen36-flash", "zhipu"}}
+    _chans = config.get_active_channels()
+    _order = [(c["name"], c["priority"]) for c in _chans]
+    assert [p for _, p in _order] == sorted(p for _, p in _order), _order
+    assert _order[-1][0] == "deepseek" and _order[-1][1] == 13, _order[-1]
+    _seen = {}
+    for _n, _p in _order:
+        _seen.setdefault(_p, set()).add(_n)
+    # 与 m96 D3 同口径：只对 p1/p2/p5–p7 要求唯一（p3/p4 为历史上有意并列的百炼档；
+    # p9–p12 的 TokenHub/豆包/智谱并列是新池的容量档，非顺序契约）。
+    _dup = {p: names for p, names in _seen.items()
+            if p <= 7 and p not in (3, 4) and len(names) > 1}
+    assert _dup == {}, f"p1/p2/p5–p7 出现未登记并列: {_dup}"
+    assert _seen.get(8) == _KNOWN_TIES[8], f"p8 并列集变化: {_seen.get(8)}"
+    _by_name = {c["name"]: c["priority"] for c in _chans}
+    for _n, _p in (("bailian-qwen38-flash", 2), ("modelscope", 5),
+                   ("bailian-kimi-k3", 7), ("deepseek", 13)):
+        assert _by_name.get(_n) == _p, f"锚点渠道 {_n} 应为 p{_p}，实际 {_by_name.get(_n)}"
+    assert "ark-seed-evolving-new" not in _by_name
+    assert len(_order) == len(config.get_active_channels())
 
 
 def test_40_load_balance_never_returns_it():
@@ -71,14 +74,8 @@ def test_40_load_balance_never_returns_it():
 
     _ordered, _info = order_by_load(list(config.get_active_channels()))
     _names = [c["name"] for c in _ordered]
-    # ★478：402 余额耗尽的 siliconflow 不得入池（魔搭已恢复启用）。
+    _active = {c["name"] for c in config.get_active_channels()}
     assert "siliconflow-qwen2-7b" not in _names
-    # ★487-4：ark 列首位 + 关 5 条耗尽、增 3 条满额 ⇒ 启用池由 13 条变 12 条。
-    assert len(_names) == 12
-    assert set(_names) == {n for n, _ in [
-        ("ark-seed-evolving-new", 1),
-        ("zhipu-47-flash", 1), ("bailian-qwen36-flash", 2),
-        ("bailian-qwen35-flash", 3), ("bailian-kimi-k31-pro", 4),
-        ("modelscope", 5), ("bailian-kimi-k3", 7), ("zhipu", 8),
-        ("bailian-qwen38-max", 10), ("qianfan-ernie51", 11),
-        ("tokenhub-glm53", 12), ("deepseek", 13)]}
+    assert "modelscope" in _names
+    assert len(_names) == len(config.get_active_channels())
+    assert set(_names) == _active

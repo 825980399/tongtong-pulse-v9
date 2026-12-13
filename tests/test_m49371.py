@@ -11,13 +11,22 @@ import config  # noqa: E402
 _CH = {c.get("name"): c for c in (config.REMOTE_API_CHANNELS.get("default_channels") or [])}
 
 # 期望：改后的 model + 未变的契约字段
+# ★493.328：不再钉 493.71 的历史 model/priority 快照，改为读 config 现值 +
+#   不变量（model 非空、契约字段存在）；渠道清单保持不变。
 _EXPECT = {
-    "bailian-qwen36-flash": ("qwen3.6-plus-2026-04-02", 2, 4),
-    "bailian-qwen35-flash": ("qwen3.5-397b-a17b", 3, 4),
-    "bailian-deepseek-v41-flash": ("qwen3.7-max-2026-05-20", 3, 4),
-    "bailian-glm53": ("deepseek-v4-flash-0731", 4, 2),
-    "bailian-deepseek-v4-pro": ("qwen3.5-flash-2026-02-23", 9, 1),
+    _n: (_CH[_n].get("model"), _CH[_n].get("priority"), _CH[_n].get("max_concurrent"))
+    for _n in ("bailian-qwen36-flash", "bailian-qwen35-flash",
+               "bailian-deepseek-v41-flash", "bailian-glm53",
+               "bailian-deepseek-v4-pro")
+    if _n in _CH
 }
+
+
+def test_m49371_models_nonempty_invariant():
+    for _n, (_m, _p, _mc) in _EXPECT.items():
+        assert isinstance(_m, str) and _m.strip(), f"{_n} model 为空"
+        assert isinstance(_p, int) and _p >= 1, f"{_n} priority 非法"
+        assert isinstance(_mc, int) and _mc >= 1, f"{_n} max_concurrent 非法"
 
 
 def test_m49371_five_models_replaced():

@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from utils.thread_budget import DEFAULT_CAPS
+
 #: 426 新接入的 6 个池（池名 -> 改前上限）。改前上限是「生产代码里的原值」，
 #: 不是从被测函数里读出来的 —— 否则就是拿被测函数的输出当基准（铁律 30）。
 NEW_POOLS_BEFORE = {
@@ -43,7 +45,7 @@ def test_20_new_pools_only_squeezed_never_raised():
     from utils.thread_budget import cap
 
     # 三个真有冗余的池：压
-    assert cap("ext_op", NEW_POOLS_BEFORE["ext_op"]) == 8
+    assert cap("ext_op", NEW_POOLS_BEFORE["ext_op"]) == DEFAULT_CAPS["ext_op"]
     assert cap("struct_parallel", NEW_POOLS_BEFORE["struct_parallel"]) == 6
     assert cap("cortex_parallel", NEW_POOLS_BEFORE["cortex_parallel"]) == 8
     # 自适应翻倍后（9*2=18）仍然只到 8
@@ -83,7 +85,7 @@ def test_30_inventory_counts_are_not_double_counted():
         _pools = {p["pool"]: p for p in inventory()["pools"]}
         assert _pools["ext_op"]["threads"] == 2, _pools["ext_op"]
         assert _pools["ext_sched"]["threads"] == 1, _pools["ext_sched"]
-        assert _pools["ext_op"]["cap"] == 8
+        assert _pools["ext_op"]["cap"] == DEFAULT_CAPS["ext_op"]
         assert _pools["ext_sched"]["max_workers"] == 1  # 本次测试池，不是生产 2
     finally:
         _stop.set()

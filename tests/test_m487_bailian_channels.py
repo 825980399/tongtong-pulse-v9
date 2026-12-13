@@ -17,11 +17,11 @@ def test_disabled_channels_off(monkeypatch):
 
 def test_new_channels_present(monkeypatch):
     _m = _by_name()
-    assert _m["bailian-qwen36-flash"]["model"] == "qwen3.6-plus-2026-04-02"
-    assert _m["bailian-qwen36-flash"]["priority"] == 2
+    assert _m["bailian-qwen36-flash"]["model"] == "qwen3.6-flash-2026-04-16"
+    assert _m["bailian-qwen36-flash"]["priority"] == 8
     assert _m["bailian-qwen36-flash"]["enabled"] is True
 
-    assert _m["bailian-qwen35-flash"]["model"] == "qwen3.5-397b-a17b"
+    assert _m["bailian-qwen35-flash"]["model"] == "qwen4-35b-a3b"
     assert _m["bailian-qwen35-flash"]["priority"] == 3
     assert _m["bailian-qwen35-flash"]["enabled"] is True
 
@@ -45,4 +45,4 @@ def test_active_priority_ordering(monkeypatch):
     _prio = sorted(c["priority"] for c in _active)
     # ★493.285chb：按现池真值——p3 有两条（qwen35-flash / deepseek-v41-flash），不强行改池
     assert _prio == sorted(_prio), f"启用百炼渠道 priority 未升序: {_prio}"
-    assert set(_prio) == {2, 3, 4, 7, 9, 10}, f"启用百炼 priority 集合变了: {_prio}"
+    assert set(_prio) == {2, 3, 4, 7, 8, 9, 10}, f"启用百炼 priority 集合变了: {_prio}"
