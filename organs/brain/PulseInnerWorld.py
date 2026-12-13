@@ -12165,6 +12165,21 @@ class PulseInnerWorld(
         否则用 link_organ(question) 生成候选器官（精确/模糊命中取 organ，歧义取 candidates）。
         旧 50 条记忆不补该字段（ContextSnapshot 向后兼容，缺字段视为无器官上下文）。
         """
+        # ★A46（493.340 前置，2026-12-13 小林拍板）：默认用户兜底。
+        #   人脸识别未录入/未对准期间，链路判"访客"是正确降级，但会导致对话全不落账。
+        #   开关 PULSE_ENABLE_DEFAULT_USER=1 时，在唯一落账口把"访客/用户/空"归到默认用户；
+        #   人脸识别启用后把开关置 0 即恢复原语义（不用改代码）。
+        try:
+            from config import PULSE_ENABLE_DEFAULT_USER as _a46_on, \
+                PULSE_DEFAULT_USER as _a46_u
+        except Exception:
+            _a46_on, _a46_u = False, ""
+        if _a46_on and _a46_u and (not user_name or user_name in ("访客", "用户")):
+            self._log(
+                LogLevel.INFO,
+                f"[A46兜底] user={user_name or '空'}→{_a46_u} 开关=on 源=default_user",
+            )
+            user_name = _a46_u
         # ★493.13-3：解析本次对话的器官上下文
         _organ = organ
         _organ_conf = organ_confidence
