@@ -142,6 +142,13 @@ def _load_locked() -> None:
                             #   `channel_smoke_49380.json` 已实测 200 OK（额度真恢复）。
                             #   只在**加载路径**归一（磁盘改了会被活体写回覆盖，这是
                             #   493.79/493.80 连续两次「声称已刷新但文件没变」的病根）。
+                            # ★493.333 刀6：state 归一为 ok 的那一刻必须清零连续失败计数/
+                            #   复活时间；否则"恢复后第一次失败"会继承历史计数提前熔断。
+                            if (str(_row.get("state")) == _OK
+                                    and (int(_row.get("fail_count") or 0) > 0
+                                         or float(_row.get("next_revive_at") or 0.0) != 0.0)):
+                                _row["fail_count"] = 0
+                                _row["next_revive_at"] = 0.0
                             _sm = _m49381_smoke_ok_map().get(str(_k))
                             if _sm and str(_row.get("state")) in (
                                     _EXHAUSTED, _DEAD, "exhausted", "dead"):

@@ -2575,9 +2575,9 @@ class PatchManager:
         """★383刀5：把补丁的 issue_type 归入 SAFE / REVIEW / BLOCKED。
 
         **档次直接派生自 `_M280_RISK_BY_FAMILY`**，不另立第二张族表：
-            风险低（rank 1） ⇒ SAFE     可自动审批
-            风险中（rank 2） ⇒ REVIEW   转人工（**含未登记族**，372刀1 的兜底）
-            风险高（rank 3） ⇒ BLOCKED  永不自动，另打 WARNING 留痕
+            极低/低（rank 1/2） ⇒ SAFE     可自动审批
+            中（rank 3）        ⇒ REVIEW   转人工（**含未登记族**，372刀1 的兜底）
+            高（rank 4）        ⇒ BLOCKED  永不自动，另打 WARNING 留痕
 
         返回 "off" 表示开关关闭 —— 调用方按旧逻辑处理（不是"未知档"）。
         档次判定走 `_m346_risk_rank`，不写中文字面比较（346刀5 的纪律）。
@@ -2587,11 +2587,11 @@ class PatchManager:
         _it = str((patch or {}).get("issue_type", "") or "")
         _rank = PatchManager._m346_risk_rank(
             PatchManager._m280_risk_by_issue_type(_it))
-        if _rank == 1:
+        if _rank is not None and _rank <= 2:
             return "safe"
-        if _rank == 3:
+        if _rank is not None and _rank >= 4:
             return "blocked"
-        # rank 2 与「不认识」（None）都落 REVIEW：保守转人工，绝不放行
+        # rank 3（中）与「不认识」（None）都落 REVIEW：保守转人工，绝不放行
         return "review"
 
     @staticmethod
@@ -2603,7 +2603,7 @@ class PatchManager:
           要凑出第 2 个必须把某个「中」族降到「低」，那是安全面放宽，
           不在本刀范围，也**不该为了"每级≥2"去凑数**。
         """
-        _by_rank = {1: "SAFE", 2: "REVIEW", 3: "BLOCKED"}
+        _by_rank = {1: "SAFE", 2: "SAFE", 3: "REVIEW", 4: "BLOCKED"}
         out = {"SAFE": [], "REVIEW": [], "BLOCKED": []}
         for _fam, _risk in PatchManager._M280_RISK_BY_FAMILY.items():
             _lv = _by_rank.get(PatchManager._m346_risk_rank(_risk))
@@ -2768,7 +2768,7 @@ class PatchManager:
             "escalated_by_issue_type"}`
         """
         _derived = PatchManager._m280_risk_by_issue_type(issue_type)
-        _d_rank = PatchManager._M344_RISK_RANK.get(str(_derived), 1)
+        _d_rank = PatchManager._M344_RISK_RANK.get(str(_derived), 2)   # 兜底"低"，保持四档化前语义
         _ex = str(explicit or "").strip()
         if not _ex:
             return _derived, "issue_type"

@@ -332,7 +332,7 @@ class ToolingRunner(SilentLogMixin):
             _targets, _domain = self._scan_targets(None)
             _rec331 = self._run_cmd_split([
                 self._runtime_py, "-m", "compileall", "-q", "-f",
-                "-x", r"\.venv|__pycache__|\.git|tmp|docs|logs|data",
+                "-x", r"^(\.venv|\.git|tmp|docs|logs|data)([\\/]|$)|[\\/]__pycache__([\\/]|$)",
                 *_targets,
             ], tool="compileall")
             _out = ((_rec331.get("stdout") or "") + "\n" + (_rec331.get("stderr") or ""))

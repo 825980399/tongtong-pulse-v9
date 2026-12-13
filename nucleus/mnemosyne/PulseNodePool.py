@@ -2445,7 +2445,17 @@ class PulseNodePool(SilentLogMixin):
             raise RuntimeError("startup_cold_compaction_failed")
 
     def _m231c_startup_cold_postcheck(self) -> None:
-        """★493.231C r3.3c-r4c：启动后 cold 不变量门禁（fail-closed，抛异常）。"""
+        """★493.231C r3.3c-r4c：启动后 cold 不变量门禁（fail-closed，抛异常）。
+
+        ★493.333：五条判据的**墓碑口径**（避免再出现"同一函数两套口径"）：
+          1. `cold_read_incomplete`（_skipped）——不涉及墓碑；
+          2. `cold_files != 1` ——不涉及墓碑；
+          3. `duplicate_rows` ——按全部行计，**不排除**墓碑（重复行本身就是错）；
+          4. `index_mismatch`（`_idx != _unique - _tomb`）——**排除墓碑**；
+          5. `index_tomb_intersect`（`_idx & _tomb`）——墓碑不得进索引；
+          6. `stale_rows` ——**排除墓碑**（墓碑行按设计保留清除前 checksum，
+             不排除会把墓碑残影误判 stale，见 2026-12-13 16:44 启动崩溃）。
+        """
         # ★r4c：二次启动 cold.index 尚未加载时，先经现有加载逻辑补上（失败即 fail-closed）
         try:
             self._ensure_cold_index()
@@ -2465,6 +2475,15 @@ class PulseNodePool(SilentLogMixin):
         _main = self._m231c_main_checksums() or {}
         for _r, _f, _rg, _i in _rows:
             _nid = str((_r or {}).get("node_id") or "")
+            # ★493.334 热修：墓碑行必须排除。
+            #   墓碑行按设计保留"清除前"的 checksum（见 tombstone_retained），与主库最新版
+            #   必然不同；不排除就会把 1 条墓碑残影判成 stale。而同一函数里 index 判据
+            #   （下方 `_idx != (_unique - _tomb)`）本就排除了墓碑 —— 两条判据口径不一致，
+            #   且本门禁是 fail-closed 硬 raise ⇒ 1 条墓碑残影可让整个框架启动即死。
+            #   实测（2026-12-13 16:44）：node:5bc85ef217a284a2（墓碑 reason=m198_purge）
+            #   导致 stale_rows=1，加此排除后 stale=0。
+            if _nid in _tomb:
+                continue
             if _nid in _main and str((_r or {}).get("checksum") or "") != _main[_nid]:
                 _stale += 1
         _bad = []

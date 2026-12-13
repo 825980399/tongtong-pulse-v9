@@ -72,8 +72,10 @@ def test_m383_d5_safe_has_no_medium_or_high_family():
     t = P._m383_family_triage_table()
     for fam in t["SAFE"]:
         _risk = P._m280_risk_by_issue_type(fam)
-        assert P._m346_risk_rank(_risk) == 1, (
-            "SAFE 里出现非低风险族 %s（risk=%s）⇒ 这是安全面放宽，不允许" % (fam, _risk))
+        # ★493.333：四档下 SAFE = rank 1(极低)+2(低)，守卫改为 <=2（语义未放宽：
+        #   仍不许 3/4 档进入 SAFE）。
+        assert (P._m346_risk_rank(_risk) or 99) <= 2, (
+            "SAFE 里出现中/高风险族 %s（risk=%s）⇒ 这是安全面放宽，不允许" % (fam, _risk))
 
 
 def test_m383_d5_unregistered_goes_review_not_safe():

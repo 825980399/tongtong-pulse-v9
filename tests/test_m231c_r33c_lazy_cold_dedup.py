@@ -76,10 +76,18 @@ def _pool(tmp, tomb=None):
     return p
 
 
+def _tbl(rows):
+    """pyarrow 新版无 Table.from_pylist（本机实测缺失）⇒ 列式等价构造。"""
+    _cols = {k: [r.get(k) for r in rows] for k in rows[0]}
+    return pa.table(_cols)
+
+
 def _write_cold(tmp, rows):
     d = os.path.join(str(tmp), "cold")
     os.makedirs(d, exist_ok=True)
-    pq.write_table(pa.Table.from_pylist(rows), os.path.join(d, "p0.parquet"))
+    # ★493.333：pyarrow 新版无 Table.from_pylist（本机实测缺失）⇒ 用列式等价构造
+    _cols = {k: [r.get(k) for r in rows] for k in rows[0]}
+    pq.write_table(pa.table(_cols), os.path.join(d, "p0.parquet"))
 
 
 def _tomb(tmp, ids):
@@ -153,6 +161,23 @@ def test_4_lazy_stale_fails_closed(tmp_path):
         assert "cold_disk_stale" in str(e)
 
 
+def test_5b_postcheck_tombstone_stale_row_not_fatal(tmp_path):
+    """★493.333：stale 行恰好是墓碑行时，postcheck 不得 fail-closed。
+
+    构造：主库 node:a 已更新为 ca_new；冷盘仍是墓碑保留的 ca_old；
+    tombstone 登记 node:a；索引只含活节点 node:b。
+    """
+    _write_main(tmp_path, {"node:a": "ca_new", "node:b": "cb"})
+    _write_cold(tmp_path, [
+        {"node_id": "node:a", "checksum": "ca_old", "value": "v", "evol_level": "L1"},
+        {"node_id": "node:b", "checksum": "cb", "value": "v", "evol_level": "L1"},
+    ])
+    _tomb(tmp_path, ["node:a"])
+    p = _pool(tmp_path, {"node:a": {"ts": 1.0, "reason": "m198_purge"}})
+    p._cold_index = {"node:b": {"file": "p0.parquet", "rg": 0, "offset": 1, "level": "L1"}}
+    p._m231c_startup_cold_postcheck()  # 不得抛 startup_cold_postcheck_failed
+
+
 def test_5_postcheck_detects_duplicate(tmp_path):
     _small(tmp_path, [])
     p = _pool(tmp_path, {})
@@ -160,7 +185,7 @@ def test_5_postcheck_detects_duplicate(tmp_path):
     # 人为追加重复行
     d = os.path.join(str(tmp_path), "cold")
     rows = [{"node_id": "node:a", "checksum": "ca", "value": "v", "evol_level": "L1"}]
-    pq.write_table(pa.Table.from_pylist(rows), os.path.join(d, "dup.parquet"))
+    pq.write_table(_tbl(rows), os.path.join(d, "dup.parquet"))
     try:
         p._m231c_startup_cold_postcheck()
         assert False, "应抛 postcheck"
@@ -194,8 +219,8 @@ def test_6_full_705_idempotent(tmp_path):
     _write_main(tmp_path, cks)
     d = os.path.join(str(tmp_path), "cold")
     os.makedirs(d, exist_ok=True)
-    pq.write_table(pa.Table.from_pylist(f1), os.path.join(d, "z_old.parquet"))
-    pq.write_table(pa.Table.from_pylist(f2), os.path.join(d, "a_new.parquet"))
+    pq.write_table(_tbl(f1), os.path.join(d, "z_old.parquet"))
+    pq.write_table(_tbl(f2), os.path.join(d, "a_new.parquet"))
     _tomb(tmp_path, _tomb_ids)
     p = _pool(tmp_path, {i: {"ts": 1.0, "reason": "m198_purge"} for i in _tomb_ids})
     out = p.compact_cold_storage()
@@ -235,7 +260,7 @@ def _fixture_1407_tomb(tmp):
     _write_main(tmp, cks)
     d = os.path.join(str(tmp), "cold"); os.makedirs(d, exist_ok=True)
     for j, part in enumerate([f1[:200], f1[200:600], f1[600:], f2[:500], f2[500:]]):
-        pq.write_table(pa.Table.from_pylist(part), os.path.join(d, f"p{j}.parquet"))
+        pq.write_table(_tbl(part), os.path.join(d, f"p{j}.parquet"))
     _tomb(tmp, tomb)
     return cks, tomb
 
@@ -403,8 +428,8 @@ def test_15_reverse_file_order_still_main_checksum(tmp_path):
     rows_new = [{"node_id": "node:x", "checksum": "cx", "value": "新",
                  "updated_at": 1.0, "version": 1, "evol_level": "L1"}]
     d = os.path.join(str(tmp_path), "cold"); os.makedirs(d, exist_ok=True)
-    pq.write_table(pa.Table.from_pylist(rows_new), os.path.join(d, "a_new.parquet"))
-    pq.write_table(pa.Table.from_pylist(rows_old), os.path.join(d, "z_old.parquet"))
+    pq.write_table(_tbl(rows_new), os.path.join(d, "a_new.parquet"))
+    pq.write_table(_tbl(rows_old), os.path.join(d, "z_old.parquet"))
     p = _pool(tmp_path, {})
     sel, conf, st = p._cold_select_rows(p._cold_rows_with_files()[0], cks, set())
     assert sel["node:x"][0]["checksum"] == "cx"
@@ -464,7 +489,7 @@ def test_compact_new_main_rows_indexed(tmp_path):
     new = {f"node:new{i}": f"cn{i}" for i in range(3)}
     _write_main(tmp_path, {**cks, **new})
     d = os.path.join(str(tmp_path), "cold")
-    pq.write_table(pa.Table.from_pylist(
+    pq.write_table(_tbl(
         [{"node_id": k, "checksum": v, "value": "新", "updated_at": 1.0,
           "version": 1, "evol_level": "L1"} for k, v in new.items()]),
         os.path.join(d, "new_rows.parquet"))
@@ -483,7 +508,7 @@ def test_compact_orphan_still_excluded(tmp_path):
     new = {"node:new0": "cn0"}
     _write_main(tmp_path, {**cks, **new})
     d = os.path.join(str(tmp_path), "cold")
-    pq.write_table(pa.Table.from_pylist(
+    pq.write_table(_tbl(
         [{"node_id": "node:new0", "checksum": "cn0", "value": "新", "updated_at": 1.0,
           "version": 1, "evol_level": "L1"},
          {"node_id": "node:orphan", "checksum": "co", "value": "o", "updated_at": 1.0,
