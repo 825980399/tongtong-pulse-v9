@@ -412,6 +412,13 @@ class ReportBus:
                         _cr_action += 1
                 if _e.routing_order:
                     _routed += 1
+            # ★493.343 刀7(B1)：只读可观测——accepted=True 但 consumed_by 为空的条数/分型
+            _m343_auc = 0
+            _m343_auc_type: dict[str, int] = {}
+            for _e in _all:
+                if any(_r.accepted for _r in _e.consume_results) and not _e.consumed_by:
+                    _m343_auc += 1
+                    _m343_auc_type[_e.report_type] = _m343_auc_type.get(_e.report_type, 0) + 1
             return {
                 "total": _n,
                 "published_total": self._publish_count,
@@ -450,6 +457,8 @@ class ReportBus:
                 # ★第111批 T-111c：消费结果 / 路由可见化（读取点）
                 "consume_results_total": _cr_total,
                 "consume_results_accepted": _cr_accepted,
+                "accepted_without_consumed": _m343_auc,
+                "accepted_without_consumed_by_type": dict(sorted(_m343_auc_type.items())),
                 "consume_results_action_taken": _cr_action,
                 "envelopes_routed": _routed,
             }

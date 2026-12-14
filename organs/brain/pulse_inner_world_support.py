@@ -38,6 +38,21 @@ _M452_CHITCHAT_PHRASES = (
 )
 
 
+
+def _m343_is_exact_meta(question: str, phrase: str) -> bool:
+    """★493.343 刀2(A63)：去首尾空白/标点、允许前缀「曈曈/你好/嗨/上午好…」与
+    尾部语气词（吗/呢/呀/啊）后，剩余部分**等于**该短语才算元问题。"""
+    import re as _re343
+    _p = phrase.strip().lower()
+    _q = str(question or "").strip().lower()
+    _q = _re343.sub(r"^(?:(?:曈曈|瞳瞳|你好|嗨|哈喽|上午好|下午好|早上好|晚上好)[\s,，、]*)+", "", _q)
+    _q = _q.strip(" ,，、")
+    _variants = {_q}
+    _q1 = _re343.sub(r"[?？!！。.~～\s]+$", "", _q).strip(" ,，、")
+    _variants.add(_q1)
+    _variants.add(_re343.sub(r"(?:吗|呢|呀|啊)$", "", _q1).strip(" ,，、"))
+    return _p in _variants
+
 class PulseInnerWorldSupportMixin:
     """PulseInnerWorld 支撑簇 + 尾块（第137批拆分，纯搬运）"""
 
@@ -55,9 +70,10 @@ class PulseInnerWorldSupportMixin:
             "is_running": self.is_running,
         }
     # ========== 规则推理 ==========
-    def rule_reason(self, question: str, user_name: str = "", guidance: dict | None = None) -> str | None:
+    def rule_reason(self, question: str, user_name: str = "", guidance: dict | None = None,
+                    intent: str = "") -> str | None:
         """★P3-1公开封装：规则推理（替代跨模块对 _rule_reason 的私有直调，健康自检用）"""
-        return self._rule_reason(question, user_name, guidance)
+        return self._rule_reason(question, user_name, guidance, intent=intent)
 
     # ===== ★第六批 任务2.2：QICA 建议方法执行器 =====
     # 需要被执行、但原实现缺少分支的 6 个 method
@@ -177,8 +193,20 @@ class PulseInnerWorldSupportMixin:
             return None
         return " | ".join(_parts)
 
-    def _rule_reason(self, question: str, user_name: str = "", guidance: dict | None = None) -> str | None:
+    def _rule_reason(self, question: str, user_name: str = "", guidance: dict | None = None,
+                     intent: str = "") -> str | None:
         q = question.strip().lower()
+        # ★493.343 刀1(A62)：接收 QICA 已判 intent（空串逐字走原流程）
+        if intent:
+            _i343 = str(intent)
+            if _i343 in ("状态查询", "元认知报告", "健康检查", "学习成长"):
+                try:
+                    self._log(LogLevel.INFO,
+                              f"[493.343][intent] received={_i343} q={question[:40]}")
+                    return self._build_self_inspect_response(
+                        user_name, guidance, question=question)
+                except Exception as _e343i:
+                    silent_exc(_e343i, "support._rule_reason[intent343]", level="warning")
 
         # ===== 493.9-3：断网本地基本应答模板（L1），仅离线态生效 =====
         # 联网时 offline_local.local_basic_template 直接返回 None ⇒ 逐字回退 493.8 全部分支，
@@ -190,8 +218,6 @@ class PulseInnerWorldSupportMixin:
                 return _tpl
         except Exception as _e4939:
             silent_exc(_e4939, where="organs/brain/pulse_inner_world_support.py::_rule_reason.189", level="debug")
-            from nucleus._silent_except import silent_exc as _se4939
-            _se4939(_e4939, where="_rule_reason.m4939_template", level="debug")
 
         # ===== 第一步：元问题快速拦截（在is_question检查之前）=====
         # 这些元问题不管有没有问号都应该直接回答，不能走搜索

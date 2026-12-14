@@ -1152,30 +1152,35 @@ def encode_text(text: str, wait_timeout: float = 60.0) -> Any:
 
     st = _ENCODER_STATE
     now = time.time()
-    if st["checked"] and not st["ok"] and (now - st["ts"]) < _ENCODER_COOLDOWN:
+    # ★493.343 刀3(A65)：只有 disabled（永久不可用）才冷却；loading/单次异常不惩罚
+    if (st["checked"] and not st["ok"] and st.get("state") == "disabled"
+            and (now - st["ts"]) < _ENCODER_COOLDOWN):
         return None
 
     try:
         enc = get_vector_encoder()
         if not enc.is_available():
-            # 首次触发后台加载，轮询等待就绪
+            # 首次触发后台加载：主链最多等 200ms（A65），不再死等 60s
+            _wait343 = min(float(wait_timeout or 0.0), 0.200)
             _t0 = time.time()
-            while time.time() - _t0 < wait_timeout:
+            while time.time() - _t0 < _wait343:
                 if enc.is_available():
                     break
                 if enc.status().get("state") == "disabled":
-                    st.update(checked=True, ok=False, ts=time.time())
+                    st.update(checked=True, ok=False, ts=time.time(), state="disabled")
                     return None
-                time.sleep(0.2)
+                time.sleep(0.02)
 
         if not enc.is_available():
-            st.update(checked=True, ok=False, ts=time.time())
+            # loading（瞬时）⇒ 返回 None 但不设冷却，下次立刻重试
+            st.update(checked=True, ok=False, ts=time.time(), state="loading")
             return None
 
         vec = enc.encode_one(text)
-        st.update(checked=True, ok=True, ts=time.time())
+        st.update(checked=True, ok=True, ts=time.time(), state="ok")
         return vec
     except Exception as _e169:
         silent_exc(_e169, where="nucleus/qica/IntentChannels.py::encode_text.1166", level="debug")
-        st.update(checked=True, ok=False, ts=time.time())
+        # 单次 encode 异常不设冷却（A65 护栏）
+        st.update(checked=True, ok=False, ts=time.time(), state="error")
         return None

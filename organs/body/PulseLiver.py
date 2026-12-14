@@ -308,6 +308,12 @@ class PulseLiver(BasePulseOrgan):
         # ★493.277b E1：默认拒 + 陈述白名单（「是」不再单独豁免）
         _m277_q = _m277_c.rstrip(" \u3000\t")
         _m277_is_question = _m277_q.endswith(("？", "?", "吗", "呢", "么"))
+        # ★493.343 刀6(A58)：只加可观测，不改分流——句末问号/无问号/被肝吸收
+        self._m343_q_with = int(getattr(self, "_m343_q_with", 0)) + (1 if _m277_is_question else 0)
+        self._m343_q_without = int(getattr(self, "_m343_q_without", 0)) + (0 if _m277_is_question else 1)
+        self._log(LogLevel.INFO,
+                  f"[493.343][肝分流] 句末问号={self._m343_q_with} 无问号={self._m343_q_without} "
+                  f"吸收={getattr(self, '_m343_absorbed', 0)}")
         _m277_stmt = bool(re.search(
             r"是[^。！？\n]{0,20}(?:一种|一类|指|由|属于|分为|包括|用来|用于)", _m277_c)
         ) or ("是指" in _m277_c)
