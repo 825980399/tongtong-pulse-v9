@@ -1,8 +1,8 @@
 {
   "schema": "cw3-consistency/1",
   "anchor_rev": "HEAD",
-  "anchor_sha": "df88ee3df5fabafcc03c00d47b53308abac44452",
-  "observed_at": "2026-12-11T17:12:43",
+  "anchor_sha": "c64698979cf3c3a1977a8a7aefe91713701d6547",
+  "observed_at": "2026-12-14T12:39:59",
   "watch": [
     "organs/brain/PulseInnerWorld.py",
     "organs/brain/pulse_inner_world_*"
@@ -10,10 +10,10 @@
   "files": {
     "organs/brain/PulseInnerWorld.py": {
       "metrics": {
-        "try": 296,
-        "except": 296,
+        "try": 297,
+        "except": 297,
         "except_pass": 0,
-        "if": 2065,
+        "if": 2066,
         "for": 334,
         "while": 2,
         "return": 1005,
@@ -21,8 +21,8 @@
         "await": 0,
         "emit_calls": 109,
         "methods": 436,
-        "lines": 20430,
-        "ast_sha256_12": "ae0b2cc12146"
+        "lines": 20448,
+        "ast_sha256_12": "c7d74758a561"
       },
       "priority_hist": {
         "2": 4,
@@ -49,7 +49,7 @@
         "emit_calls": 5,
         "methods": 14,
         "lines": 1160,
-        "ast_sha256_12": "5e677b84f461"
+        "ast_sha256_12": "0763188277c7"
       },
       "priority_hist": {
         "2": 1,
@@ -72,7 +72,7 @@
         "emit_calls": 0,
         "methods": 28,
         "lines": 661,
-        "ast_sha256_12": "d5fa99f90739"
+        "ast_sha256_12": "b2cf30c7cc73"
       },
       "priority_hist": {},
       "event_hist": {}
@@ -85,13 +85,13 @@
         "if": 373,
         "for": 68,
         "while": 0,
-        "return": 156,
+        "return": 157,
         "raise": 0,
         "await": 0,
         "emit_calls": 2,
-        "methods": 36,
-        "lines": 2885,
-        "ast_sha256_12": "4a6be693aa98"
+        "methods": 37,
+        "lines": 2899,
+        "ast_sha256_12": "ff08e18df9f8"
       },
       "priority_hist": {
         "4": 1,
@@ -101,10 +101,10 @@
     },
     "organs/brain/pulse_inner_world_support.py": {
       "metrics": {
-        "try": 34,
-        "except": 33,
+        "try": 35,
+        "except": 34,
         "except_pass": 0,
-        "if": 280,
+        "if": 282,
         "for": 27,
         "while": 0,
         "return": 139,
@@ -112,8 +112,8 @@
         "await": 0,
         "emit_calls": 1,
         "methods": 42,
-        "lines": 2182,
-        "ast_sha256_12": "1f6e96e17dad"
+        "lines": 2193,
+        "ast_sha256_12": "c64bb4737d9d"
       },
       "priority_hist": {
         "2": 1
@@ -121,10 +121,6 @@
       "event_hist": {}
     }
   },
-  "delta_reason": "493.339 净化器统一：删尾部裁剪分支(if -1/return -1)；337 辅助方法 methods +1 仍有效",
-  "expected_delta": {
-    "if": -1,
-    "return": -1,
-    "methods": 1
-  }
+  "delta_reason": "493.342: support.py 加A57状态类门槛血亲豁免(try+1/except+1/if+2); baseline自df88ee3落后至c6469897, 期间IW面历史改动(A46兜底try/except/if、341真名注释致ast变化、knowledge辅助方法+1)一并同步",
+  "expected_delta": {}
 }
