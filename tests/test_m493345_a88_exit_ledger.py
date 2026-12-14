@@ -58,6 +58,16 @@ def test_no_cid_skipped():
     assert calls == []
 
 
+def test_low_relevance_blocks_and_logs():
+    calls = []; rows = []; c = _cortex(calls)
+    c._log = lambda *a, **k: rows.append(str(a))
+    c._m345_dialog_ctx["cid1"]["question"] = "今天天气怎么样"
+    c._m345_ledger_dialog({"source": "cortex", "correlation_id": "cid1",
+                           "confidence": 0.9, "content": "模板复读与问题无关。"}, {})
+    assert calls == []
+    assert any("[493.344][入池闸]" in x for x in rows)
+
+
 def test_consistency_with_support_8_groups():
     rows = [
         ("答案" * 10, 10, 0.9, 0.5, 0.6, 0.6),
