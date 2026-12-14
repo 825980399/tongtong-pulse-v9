@@ -121,14 +121,14 @@
       "event_hist": {}
     }
   },
-  "delta_reason": "493.343 刀1/2/4：support 新增 intent 早分支与整句判定（try/except +1、if +2、return +2、methods +1）",
+  "delta_reason": "493.343 刀1/2/4：support 新增 intent 早分支与整句判定（try/except +1、if +2、return +2、methods +1）；343 验收补 A62 上游接线 _m343_intent_of（try/except +1、return +2、methods +1）",
   "expected_delta": {
     "organs/brain/pulse_inner_world_support.py": {
-      "try": 1,
-      "except": 1,
+      "try": 2,
+      "except": 2,
       "if": 2,
-      "return": 2,
-      "methods": 1
+      "return": 4,
+      "methods": 2
     }
   }
 }
