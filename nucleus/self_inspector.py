@@ -5173,8 +5173,11 @@ class SelfInspector(SilentLogMixin):
             from nucleus import soft_injury as _si342
             _sw = _si342.sweep()
             _rp = _si342.report()
-            _logger.info("[493.342][软伤读端] sweep=%s total=%s by_class=%s",
-                         _sw, _rp.get("total"), _rp.get("by_class"))
+            # ★493.342 A76：原写 `_logger`（本文件从未定义该名）⇒ NameError 被下方
+            #   silent_exc 吞成一条 warning，导致 aggregate json 从未落盘、
+            #   342 刀7(A36') 软伤读端等于没接。本文件约定为模块级 _module_logger。
+            _module_logger.info("[493.342][软伤读端] sweep=%s total=%s by_class=%s",
+                                _sw, _rp.get("total"), _rp.get("by_class"))
             import json as _j342
             import os as _os342
             _p342 = _os342.path.join("data", "reports", "quality",

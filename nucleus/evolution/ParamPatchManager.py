@@ -21,6 +21,12 @@ from config import TIMEOUT_CONFIG
 from nucleus._silent_except import silent_exc
 from nucleus.data.DataAccessLayer import safe_read_json
 from nucleus.evolution.LogAnalyzer import extract_log_level  # ★主线第30批 T2：真实日志级别解析
+from nucleus.logger import get_module_logger
+
+# ★493.342 A75：本文件 15 处调用 _module_logger，但 7356ba74 那批 print→logger 转换
+#   只换了调用、没补定义，导致启动即 NameError（main.py:764 捕获 → param_patch_manager=None）。
+#   后果：后台线程已经 start 成功却成了没人持引用的孤儿线程，且异常处理分支自己也抛 NameError。
+_module_logger = get_module_logger("ParamPatchManager")
 
 # 项目根目录
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -1041,14 +1047,23 @@ class ParamPatchManager:
         self._auto_apply_thread = threading.Thread(
             target=self._auto_apply_loop, daemon=True, name="ParamPatchAutoApply")
         self._auto_apply_thread.start()
-        _module_logger.info(f"[ParamPatchManager] 后台自动应用线程已启动（间隔{interval}秒，首跑延迟{_delay:.0f}秒）")
+        # ★493.342 A75：线程已 start 成功，此后的日志绝不能反向把管理器打死。
+        #   旧行为：这行抛 NameError → 冒到 main.py:764 → param_patch_manager=None，
+        #   但线程还活着 ⇒ 孤儿线程，无人能 stop_auto_apply，只能靠 daemon 被硬杀。
+        try:
+            _module_logger.info(f"[ParamPatchManager] 后台自动应用线程已启动（间隔{interval}秒，首跑延迟{_delay:.0f}秒）")
+        except Exception as _e_log_start:
+            silent_exc(_e_log_start, where="ParamPatchManager::start_auto_apply.log", level="debug")
 
     def stop_auto_apply(self):
         """★P1: 停止后台自动应用线程。"""
         self._auto_apply_running = False
         if self._auto_apply_thread and self._auto_apply_thread.is_alive():
             self._auto_apply_thread.join(timeout=5)
-        _module_logger.info("[ParamPatchManager] 后台自动应用线程已停止")
+        try:
+            _module_logger.info("[ParamPatchManager] 后台自动应用线程已停止")
+        except Exception as _e_log_stop:
+            silent_exc(_e_log_stop, where="ParamPatchManager::stop_auto_apply.log", level="debug")
 
     def _auto_apply_loop(self):
         """★P1: 后台自动应用循环。"""
