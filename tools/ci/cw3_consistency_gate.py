@@ -147,6 +147,21 @@ def collect(root, rev):
     return out
 
 
+def expected_delta_for(expected, path, metric):
+    """★493.343 刀0(A60)：expected_delta 先按「文件路径→指标」查，再退回扁平「指标」。
+
+    两种形式可共存；旧 baseline 扁平写法零回归。
+    """
+    if not isinstance(expected, dict):
+        return None
+    _p = str(path or "").replace("\\", "/")
+    _per = expected.get(_p)
+    if isinstance(_per, dict) and metric in _per:
+        return _per[metric]
+    _v = expected.get(metric)
+    return _v if isinstance(_v, (int, float)) and not isinstance(_v, bool) else None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default=os.getcwd())
@@ -200,11 +215,13 @@ def main():
                 continue
             _delta = cv - bv
             # 精确白名单：仅当基准带 delta_reason（受控变更授权）且声明了本指标的预期增量时才放行
-            _exp = expected_delta.get(k) if (isinstance(expected_delta, dict) and delta_reason) else None
+            _exp = (expected_delta_for(expected_delta, p, k)
+                    if delta_reason else None)
             if _exp is not None and _delta == _exp:
                 continue
-            fails.append('{}: 指标 {} 基准 {} → 当前 {}{}'.format(
-                p, k, bv, cv, f' (预期增量 {_exp})' if _exp is not None else ''))
+            fails.append('{}: 指标 {} 基准 {} → 当前 {} (差 {:+d}{})'.format(
+                p, k, bv, cv, _delta,
+                f'，预期增量 {_exp} 不匹配' if _exp is not None else ''))
         for key, lbl in (('priority_hist', 'emit priority 直方'), ('event_hist', '事件名直方')):
             if b.get(key) != cur[p].get(key):
                 bk, ck = b.get(key, {}), cur[p].get(key, {})
