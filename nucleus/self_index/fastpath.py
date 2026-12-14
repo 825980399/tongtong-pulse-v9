@@ -109,10 +109,45 @@ _MODULE_CAUSAL = ("挂了会怎样", "产生什么", "诞生",
 _SELF_KW = ("我", "你", "曈曈", "自己", "器官")
 _CODE_BLOCK = re.compile(
     r"```|^\s*def |^\s*class |import\s+\w+|from\s+\w+\s+import")
-# 社交问候（493.7-5）：不是误答风险，闸门应对其豁免（不跳过，允许本地友好回）
+# 社交问候（493.7-5 / ★493.345 A87）：整句锚定，不许句中包含即命中。
+#   主体（去称呼/标点/语气词后）≤12 字；复合询问由 _m345_is_composite_meta 排除。
 _SOCIAL_RE = re.compile(
-    r"^(你)?(最近|现在)?(怎么样|还好吗|在吗|在不在|你好|早安|早上好|中午好|"
-    r"下午好|晚上好|晚安)\b|你最近(怎么样|好吗|在干嘛|如何)")
+    r"^(?:你)?(?:最近|现在)?(?:感觉)?(?:怎么样|还好吗|在吗|在不在|你好|早安|早上好|"
+    r"中午好|下午好|晚上好|晚安)(?:[吗呢呀啊哦啦]*)$|^你最近(?:感觉)?(?:怎么样|好吗|在干嘛|如何)(?:[吗呢呀啊哦啦]*)$")
+_M345_PREFIX = ("曈曈", "瞳瞳", "小林", "爸爸", "妈妈", "爸", "妈")
+_M345_TAIL = " \t?？?！!。.～~，,、"
+_M345_TAIL_PUNCT = " \t?？?！!。.～~，,、"
+_M345_META = ("能不能", "是否", "为什么", "如何", "什么", "哪里", "哪些",
+              "有没有", "感受到", "感觉到", "运行轨迹", "运行逻辑")
+
+
+def _m345_social_body(text: str) -> str | None:
+    """返回去掉称呼/尾标点后的寒暄主体；不是寒暄或超 12 字返回 None。"""
+    _q = str(text or "").strip()
+    for _p in _M345_PREFIX:
+        if _q.startswith(_p):
+            _q = _q[len(_p):].lstrip("，,、 \t")
+            break
+    _q = _q.rstrip(_M345_TAIL_PUNCT).strip()
+    # 长度按「去称呼/标点后」计；语气词也计入长度（13 字不再当寒暄）
+    if not _q or len(_q) > 12:
+        return None
+    return _q if _SOCIAL_RE.match(_q.lower()) else None
+
+
+def _m345_is_social_greeting(text: str) -> bool:
+    _b = _m345_social_body(text)
+    if _b is None:
+        return False
+    return not _m345_is_composite_meta(text)
+
+
+def _m345_is_composite_meta(text: str) -> bool:
+    """寒暄之外还有实义询问 ⇒ 不许当寒暄 canned（A87 判据 1/2/6）。"""
+    _q = str(text or "")
+    if _q.count("?") + _q.count("？") >= 2:
+        return True
+    return any(_w in _q for _w in _M345_META)
 
 
 def _has_organ_ref(content) -> bool:
@@ -169,9 +204,6 @@ def fastpath_should_skip(content) -> bool:
     if not content or not str(content).strip():
         return True
     _s = str(content).strip()
-    # 社交问候豁免：非误答风险，允许本地友好回（493.7-5）
-    if _SOCIAL_RE.search(_s):
-        return False
     # 1) 长文本 / 含换行
     if len(_s) > 80 or "\n" in _s:
         return True
@@ -193,6 +225,15 @@ def fastpath_should_skip(content) -> bool:
             or re.search(r"[A-Za-z]:[\\/]|/\w+/\w+", _s)
             or re.search(r"\.\w{2,4}\b", _s)):
         return True
+    # ★493.345 A87：复合询问（寒暄 + 元认知追问）一律跳过快路
+    if _m345_is_composite_meta(_s) and _m345_social_body(_s) is not None:
+        return True
+    if _m345_is_composite_meta(_s) and any(_w in _s for _w in
+                                           ("感受到", "感觉到", "运行轨迹", "运行逻辑")):
+        return True
+    # 社交豁免放到全部拦截之后（放行不能排在拦截前面）
+    if _m345_is_social_greeting(_s):
+        return False
     # 4) 没有自我指称关键词、也不涉及已知器官/模块 → 不是自我查询
     if (not any(_k in _s for _k in _SELF_KW)
             and not _has_organ_ref(_s)
@@ -2530,8 +2571,7 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
             return _explain
 
     # 社交模板（493.7-5：你最近怎么样/晚上好/中午好/在吗…本地友好回，不调大模型；非误答）
-    if re.search(r"^(你)?(最近|现在)?(怎么样|还好吗|在吗|在不在|你好|早安|早上好|中午好|下午好|晚上好|晚安)\b", _q) \
-            or re.search(r"你最近(怎么样|好吗|在干嘛|如何)", _q):
+    if _m345_is_social_greeting(_q):
         _set("我一直在，随时可以聊～你呢？有什么想说的？", "social.greeting", 0.95, intent="social")
         return _explain
 
