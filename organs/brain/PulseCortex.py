@@ -2284,6 +2284,13 @@ class PulseCortex(BasePulseOrgan):
             _verify = self._verify_output_relevance(
                 ctx.get("content", ""), answer, method
             )
+            # ★493.344 刀3(A82)：无论是否触发补救都记旁路账，供入池闸同源读取
+            try:
+                from nucleus.observation import output_quality as _oq344
+                _oq344.record(correlation_id, _verify.get("relevance_score", 0.0),
+                              _verify.get("reason", ""))
+            except Exception as _e344oq:
+                silent_exc(_e344oq, "PulseCortex.record_output_quality344", level="debug")
             if _verify["needs_verification"]:
                 try:
                     from nucleus.LLMDependencyMetrics import (

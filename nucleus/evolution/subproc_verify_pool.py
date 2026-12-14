@@ -182,6 +182,7 @@ def _worker_main(task_q, res_q, allow_info_field: bool = True) -> None:
                 _info.publish({
                     "pulse_id": "subproc_verify:%s" % (_task.get("task_id"),),
                     "event_type": "verify.subproc_done",
+                    "source_organ": "子进程校验",  # ★493.344 刀2(A85)
                     "payload": {"task_id": _task.get("task_id"), "ok": _msg["ok"],
                                 "elapsed_ms": _msg["elapsed_ms"]},
                 })

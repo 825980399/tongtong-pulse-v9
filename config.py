@@ -10692,3 +10692,6 @@ PULSE_CONV_MEM_FLUSH_SEC = 60
 # ==================== ★493.339 A4/A8 ====================
 PYTHON_EXE = sys.executable
 ENABLE_M339_ACTIVATION_RANK = False
+
+# ★493.344 A82：对话入池最低相关性（越高越严；<此值即使置信度高也不入池）
+CONVERSATION_POOL_MIN_RELEVANCE = 0.6

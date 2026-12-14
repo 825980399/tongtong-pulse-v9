@@ -2734,6 +2734,7 @@ class PulseFramework:
                 "event_type": PersonaEvent.SWITCHED,
                 "layer": "L1",
                 "priority": 6,
+                "source_organ": "main",   # ★493.344 刀2(A85)：补名，防兜底 unknown 假警报
                 "payload": {"current_user": _u, "source": "config.PULSE_DEFAULT_USER"},
             })
             self._log(LogLevel.INFO,

@@ -114,11 +114,27 @@ class PulseBloodVessel(BasePulseOrgan):
             return None
 
         event_type = pulse.get("event_type", "")
-        source_organ = pulse.get("source_organ", "unknown")
-
-        # 跟踪所有非自身来源的活跃
-        if source_organ not in ("血管", "main"):
-            self._track_organ_activity(source_organ, event_type)
+        # ★493.344 刀2(A85)：缺名/空/unknown 一律不追踪。原先兜底 "unknown" 会绕过
+        #   ("血管","main") 排除，凭空建出永不刷新的假器官并每 300s 假告警。
+        _src_raw = pulse.get("source_organ", "")
+        _src_invalid = (not isinstance(_src_raw, str) or not _src_raw.strip()
+                        or _src_raw.strip().lower() == "unknown")
+        if _src_invalid:
+            _pid = str(pulse.get("pulse_id") or event_type)
+            _now = time.time()
+            _last = getattr(self, "_m344_no_src_log", {}).get(_pid, 0.0)
+            if _now - float(_last or 0.0) > 60.0:
+                if not hasattr(self, "_m344_no_src_log"):
+                    self._m344_no_src_log = {}
+                self._m344_no_src_log[_pid] = _now
+                self._log(LogLevel.DEBUG,
+                          f"[493.344][无源脉冲] 拒绝追踪 event_type={event_type} "
+                          f"pulse_id={_pid}（发布方未带 source_organ，请补）")
+        else:
+            source_organ = _src_raw.strip()
+            # 跟踪所有非自身来源的活跃
+            if source_organ not in ("血管", "main"):
+                self._track_organ_activity(source_organ, event_type)
 
         if event_type == HeartEvent.BEAT:
             # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)

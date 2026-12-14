@@ -53,6 +53,55 @@ def _m343_is_exact_meta(question: str, phrase: str) -> bool:
     _variants.add(_re343.sub(r"(?:吗|呢|呀|啊)$", "", _q1).strip(" ,，、"))
     return _p in _variants
 
+_M344_FEEDBACK = ("问题", "不对", "不相关", "不准确", "委派", "审视", "自视", "纠错",
+                  "改进", "三轮", "深度思考", "错", "差", "不好", "漏洞", "断层",
+                  "断连", "为什么", "怎么改")
+_M344_SELF = ("你是谁", "你叫什么", "你的名字", "你的身份", "你的器官", "有哪些器官", "你的架构",
+              "你的知识体系", "你由什么组成", "由什么组成", "你是怎么构成",
+              "你的运行原理", "你怎么运转", "你是怎么工作", "你的使命", "你的目标",
+              "你的状态", "你还ok吗", "你现在怎么样", "你的代码结构", "你的项目结构",
+              "你的文件结构", "你的系统结构")
+_M344_ORGANS = ("肝", "胃", "肾", "肺", "心脏", "大脑皮层", "内在世界", "潜意识",
+                "前额叶", "控制器", "自我认知", "嘴巴", "眼睛", "耳朵", "双腿", "双手",
+                "血管", "激素", "免疫", "细胞")
+
+
+def _m344_is_self_report_question(question: str) -> bool:
+    """★493.344 刀1(A62)：是否真是“关于曈曈自身”的自述类问题。
+
+    A 先排除反馈/评价类（含问题/不对/委派/审视/改进/为什么…）；
+    B 再认自述（身份/架构/器官/使命/状态）；C 其余 False（宁可无专门应答，
+    也不拿模板顶掉正常检索）。纯函数、无副作用。
+    """
+    _q = str(question or "").strip().lower()
+    if not _q:
+        return False
+    if any(_w in _q for _w in _M344_FEEDBACK):
+        return False
+    if any(_w in _q for _w in _M344_SELF):
+        return True
+    return any(_o in _q for _o in _M344_ORGANS)
+
+
+def _m344_local_relevance(question: str, answer: str) -> float:
+    """★493.344 刀3：问题实词字符在答案中的覆盖率（0~1），仅作 shared 缺失时回退。"""
+    import re as _re344
+    _q = _re344.sub(r"[^\u4e00-\u9fffA-Za-z0-9]", "", str(question or "")).lower()
+    _a = str(answer or "").lower()
+    _stop = set("的了是在和与及就都也很不我你他她它这那有吗呢啊呀什么怎为么样")
+    _chars = {c for c in _q if c not in _stop}
+    if not _chars:
+        return 1.0
+    return sum(1 for c in _chars if c in _a) / len(_chars)
+
+
+
+def _m344_should_pool(answer, min_len, confidence, min_conf, rel, min_rel):
+    """★493.344 刀3：入池四条件（长度/置信度/相关性；rel None 视为缺值不拦）。"""
+    return (bool(answer) and len(answer) >= int(min_len)
+            and float(confidence) >= float(min_conf)
+            and (rel is None or float(rel) >= float(min_rel)))
+
 class PulseInnerWorldSupportMixin:
     """PulseInnerWorld 支撑簇 + 尾块（第137批拆分，纯搬运）"""
 
@@ -210,18 +259,22 @@ class PulseInnerWorldSupportMixin:
 
     def _rule_reason(self, question: str, user_name: str = "", guidance: dict | None = None,
                      intent: str = "") -> str | None:
-        q = question.strip().lower()
-        # ★493.343 刀1(A62)：接收 QICA 已判 intent（空串逐字走原流程）
+        # ★493.344 刀1(A62)：intent 早分支必须先认出“这是不是自述类问题”
         if intent:
-            _i343 = str(intent)
-            if _i343 in ("状态查询", "元认知报告", "健康检查", "学习成长"):
-                try:
+            _i344 = str(intent)
+            if _i344 in ("状态查询", "元认知报告", "健康检查", "学习成长"):
+                if _m344_is_self_report_question(question):
                     self._log(LogLevel.INFO,
-                              f"[493.343][intent] received={_i343} q={question[:40]}")
-                    return self._build_self_inspect_response(
-                        user_name, guidance, question=question)
-                except Exception as _e343i:
-                    silent_exc(_e343i, "support._rule_reason[intent343]", level="warning")
+                              f"[493.344][intent] 走自述模板 received={_i344} q={question[:40]}")
+                    try:
+                        return self._build_self_inspect_response(
+                            user_name, guidance, question=question)
+                    except Exception as _e344i:
+                        silent_exc(_e344i, "support._rule_reason[intent344]", level="warning")
+                else:
+                    # 明确放行：继续走下面 local_basic_template / 元问题 / 检索链
+                    self._log(LogLevel.INFO,
+                              f"[493.344][intent] 放行继续正常链 received={_i344} q={question[:40]}")
 
         # ===== 493.9-3：断网本地基本应答模板（L1），仅离线态生效 =====
         # 联网时 offline_local.local_basic_template 直接返回 None ⇒ 逐字回退 493.8 全部分支，
@@ -2025,7 +2078,30 @@ class PulseInnerWorldSupportMixin:
                 silent_exc(_e342, "pulse_inner_world_support[342 blood]", level="debug")
 
         # ★T-对话-4（157批）计数；★493.342 刀4 升 INFO（定位 A57 的唯一线索）
-        _pooled = bool(answer) and len(answer) >= _min_answer_len and confidence >= _min_confidence
+        # ★493.344 刀3(A82)：长度/置信度之外，再要“输出验证相关性”过关；
+        #   优先用 Cortex 同源旁路账，缺失则本地覆盖度回退。
+        try:
+            import config as _c344r
+            _min_rel = float(getattr(_c344r, "CONVERSATION_POOL_MIN_RELEVANCE", 0.6))
+        except Exception as _e344rc:
+            silent_exc(_e344rc, "support.pool[344 min_rel]", level="debug")
+            _min_rel = 0.6
+        _rel344, _rel344_src = None, "none"
+        try:
+            from nucleus.observation import output_quality as _oq344
+            _hit344 = _oq344.latest()
+            if _hit344 is not None:
+                _rel344, _rel344_src = float(_hit344[0]), "shared"
+            else:
+                _rel344, _rel344_src = _m344_local_relevance(question, answer), "local"
+        except Exception as _e344r:
+            silent_exc(_e344r, "support.pool[344 relevance]", level="debug")
+        _pooled = _m344_should_pool(answer, _min_answer_len, confidence,
+                                    _min_confidence, _rel344, _min_rel)
+        if not _pooled and _rel344 is not None and _rel344 < _min_rel:
+            self._log(LogLevel.INFO,
+                      f"[493.344][入池闸] 相关性不足拦截 rel={_rel344:.2f}/{_min_rel} "
+                      f"src={_rel344_src} q={str(question)[:30]}")
         self._log(
             LogLevel.INFO,
             f"[T-对话-4] 本轮是否入池={_pooled} "
