@@ -249,7 +249,7 @@ class PulseCore:
         pulse["deadline_ms"] = _m483_emit_deadline_ms(layer, deadline_ms)
         # ★第226批（新方向·方向调整引导）：log_emit 下沉到 emit 内部 → 单点全覆盖双轨
         #   原打点仅挂 BasePulseOrgan._send 且受 DEBUG_PULSE_TRACE 门控；直连 pulse_core.emit
-        #   的轨B（PulseEyes.stream_frame / heart.beat / info_field.publish(emit) 等）绕过 _send
+        #   的轨B（视觉器官.stream_frame / heart.beat / info_field.publish(emit) 等）绕过 _send
         #   → 97.5% emit 未命中（join 断裂）。下沉后两轨合一（均经此单点打点）。
         import config
         if getattr(config, "DEBUG_PULSE_TRACE", False):

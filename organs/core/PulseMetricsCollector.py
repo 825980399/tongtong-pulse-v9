@@ -228,7 +228,7 @@ def _m493110_gate_label(path: str | None = None) -> str:
 
 
 # ===== ★493.114 刀1（S-1）：链路「为什么没发」的**静态标注** =====
-#   红线：**不许探测硬件**（不 import cv2 / PulseEyes / psutil，不读设备）。
+#   红线：**不许探测硬件**（不 import cv2 / 视觉器官 / psutil，不读设备）。
 #   这里只是「这条链通常因为什么原因不发」的声明，供人读，**不参与 status 判据**。
 #   取值域（六类）：no_camera / no_dialogue_input / no_input / no_dispatch /
 #                   hardware_absent / idle
@@ -4224,7 +4224,7 @@ class PulseMetricsCollector(BasePulseOrgan):
                            where="PulseMetricsCollector::snapshot::sandbox_kw",
                            level="warning")
                 _sub["sandbox"] = {"keyword_table": {"ok": False, "reason": "probe_error"}}
-            # ★493.165.1 刀2：皮肤规则来源锚点（PulseSkin 写、本处只读）
+            # ★493.165.1 刀2：皮肤规则来源锚点（触觉器官 写、本处只读）
             try:
                 from nucleus.security.sandbox_limits import get_skin_rules_source as _sk165
                 _sk_src = _sk165()
@@ -4695,7 +4695,7 @@ class PulseMetricsCollector(BasePulseOrgan):
             # ★主线第50批 T3（P2-329）修正：原用 ``mouth.reply``（嘴巴→对话的回执）
             #   与链路名 ``chat_to_mouth``（对话→嘴巴）**方向相反**。
             #   真实链路 = 「对话/皮层 命令嘴巴说话」：
-            #   事件 ``mouth.speak``，订阅者 = PulseMouth（MouthEvent.SPEAK）。
+            #   事件 ``mouth.speak``，订阅者 = 表达器官（MouthEvent.SPEAK）。
             "chat_to_mouth": {"event": MouthEvent.SPEAK, "emitter": "对话模块", "receiver": "嘴巴", "status": "unknown"},
             # ★493.110 刀1（G-39）：**扩面到 ≥12 条**（合计 13 条）。
             #   事件名全部取自**实测订阅表**（`self_index.json:events` 164 类 /

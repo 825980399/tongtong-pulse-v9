@@ -107,7 +107,7 @@ class PulseCodeSandbox(BasePulseOrgan):
         #   不是「多此一举的加锁」。_blocked_count 在本文件全部三处使用中
         #   （:131 日志、:168 拦截计数、:439 状态字典）都是**整数计数器**语义，
         #   全项目 0 处 .acquire()/.release() 用法（同类属性在
-        #   SandboxCore.py:38 与 PulseSkin.py:48 均初始化为 0，可对照）。
+        #   SandboxCore.py:38 与 触觉器官.py:48 均初始化为 0，可对照）。
         #   原值造成的三重故障：
         #     ① :168 拦截危险代码时执行 `Lock() += 1`
         #        → TypeError: unsupported operand type(s) for +=:

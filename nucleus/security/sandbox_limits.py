@@ -684,7 +684,7 @@ def check_ethics_keyword_table() -> dict:
 
 #: ★493.165.1 刀1：皮肤规则来源的模块级状态（health 锚点 `subsystems.skin` 的数据源）。
 #:   为什么放这里：`PulseMetricsCollector` 只 import 安全模块做只读探测，拿不到器官实例；
-#:   `PulseSkin` 写入、快照读取，中间用本模块做唯一交接点。
+#:   `触觉器官` 写入、快照读取，中间用本模块做唯一交接点。
 _SKIN_RULES_SOURCE = {"dangerous": "", "suspicious": "", "ts": 0.0}
 _SKIN_RULES_LOCK = threading.Lock()
 

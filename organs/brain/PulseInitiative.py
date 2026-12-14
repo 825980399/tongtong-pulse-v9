@@ -281,7 +281,7 @@ class PulseInitiative(BasePulseOrgan):
                     "greeting": topic,
                     "intimacy": intimacy,
                     "silence_seconds": silence,
-                    # ★493.135 刀2：补 initiative_type（原缺失 ⇒ 到 PulseMouth 落 unspecified）
+                    # ★493.135 刀2：补 initiative_type（原缺失 ⇒ 到 表达器官 落 unspecified）
                     "initiative_type": "silence_timeout",
                 },
                 priority=5,

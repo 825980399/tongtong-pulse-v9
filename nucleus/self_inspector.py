@@ -294,7 +294,7 @@ def _m90_locate_v2_on() -> bool:
 #     logger 名来自 `BasePulseOrgan.__init__` 的
 #       `self._logger = get_organ_logger(self.organ_name)`
 #     而旧 `_build_organ_name_index()` 读的是**统一头部中文短语**
-#       （`PulseEyes —— 脉冲驱动眼睛（知识检索器官 · v9.5 …）`）
+#       （`视觉器官 —— 脉冲驱动眼睛（知识检索器官 · v9.5 …）`）
 #     ⇒ 两个命名源结构性错位，16 个真实标签恒不可定位（覆盖率卡在 80.2%）。
 #   关闭 → 逐字回到第90批末行为（类索引 + 中文名前缀/包含），零回归。
 def _m91_log_locate_v3_on() -> bool:
@@ -2341,7 +2341,7 @@ class SelfInspector(SilentLogMixin):
     _M91_LOGGER_CALL_RE = re.compile(
         r"(?:get_organ_logger|get_module_logger|get_logger|logging\.getLogger)"
         r"\s*\(\s*['\"]([^'\"]{1,60})['\"]")
-    # organ_name 声明的两种真实形式（T0 实测：PulseThymus/PulseEyes/... 用带标注默认值）
+    # organ_name 声明的两种真实形式（T0 实测：PulseThymus/视觉器官/... 用带标注默认值）
     _M91_ORGAN_NAME_RES = (
         re.compile(r"""organ_name\s*:\s*str\s*=\s*['\"]([^'\"]{1,20})['\"]"""),
         re.compile(r"""organ_name\s*=\s*['\"]([^'\"]{1,20})['\"]"""),
