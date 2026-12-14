@@ -1853,7 +1853,8 @@ class PulseInnerWorld(
         _qica_paths = ctx.payload.get("strategy_context", {}).get("qica_knowledge_paths", [])  # type: ignore[possibly-unbound]
 
         if _qica_method == "rule_reason":
-            _rule_result = self._rule_reason(ctx.question, ctx.user_name, ctx.guidance)
+            _rule_result = self._rule_reason(ctx.question, ctx.user_name, ctx.guidance,
+                                                    intent=self._m343_intent_of(ctx))
             if _rule_result:
                 self._inference_count += 1
                 self._cache_inference(ctx.question, _rule_result, ctx.user_name)
@@ -2322,7 +2323,8 @@ class PulseInnerWorld(
                             self._cache_hit_count += 1
                             _strategy_result = _cached_answer
                 elif _strat == "rule_reason":
-                    _strategy_result = self._rule_reason(ctx.question, ctx.user_name, ctx.guidance)
+                    _strategy_result = self._rule_reason(ctx.question, ctx.user_name, ctx.guidance,
+                                                         intent=self._m343_intent_of(ctx))
                 elif _strat == "contemplation":
                     _strategy_result = self._contemplative_reason(ctx.question)
 
@@ -5652,7 +5654,8 @@ class PulseInnerWorld(
         # 先分析关系信号
         self._analyze_relation_signals(ctx.question, ctx.user_name)
 
-        rule_answer = self._rule_reason(ctx.question, ctx.user_name, ctx.guidance)
+        rule_answer = self._rule_reason(ctx.question, ctx.user_name, ctx.guidance,
+                                              intent=self._m343_intent_of(ctx))
         if not rule_answer:
             return None
 
@@ -15603,6 +15606,9 @@ class PulseInnerWorld(
         """493.295 刀1：薄包装——统一走唯一真源 `_sanitize_answer`。
 
         原函数的多套正则已并入 `_sanitize_answer` 的规则序列（唯一真源）；
+        ★493.342 刀9：与 `_sanitize_answer` 的唯一差异是**有意分叉**——internal 内容
+        在入提示词前再去掉尾部标点；answer 保留句末语气。已由用例固化（20 串 CSV）。
+
         保留原签名与「空值返回 ""」语义，调用方（pulse_inner_world_emotion_aug.py:38/75）
         无需改签名。`question` 参数保留但未使用。
         """
@@ -17310,7 +17316,7 @@ class PulseInnerWorld(
             return f"关于「{question[:40]}」，我尝试分步骤处理，但未能获取有效信息。"
 
         # ★第九批 4.1（星轨指出）：原开头「我按照X个步骤进行了处理：」是机器腔，
-        #   且叠加 PulseMouth 的确定性前缀后变成「我了解到，我按照4个步骤进行了处理：。✅ 步骤1…」
+        #   且叠加 表达器官 的确定性前缀后变成「我了解到，我按照4个步骤进行了处理：。✅ 步骤1…」
         #   ——既生硬又有孤零零的句号。改为自然语言引导 + 每步过渡语。
         _lines = []
         _n = len(step_results)

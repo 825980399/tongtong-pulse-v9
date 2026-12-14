@@ -70,6 +70,21 @@ class PulseInnerWorldSupportMixin:
             "is_running": self.is_running,
         }
     # ========== 规则推理 ==========
+    def _m343_intent_of(self, ctx: Any) -> str:
+        """★493.343 A62（星轨补）：从 ctx 取 QICA 已判 intent，喂给 `_rule_reason`。
+
+        刀1 只把接口留出来了（签名 + 早分支），但全仓**没有任何调用方传值**
+        （只有包装层 `rule_reason` 自己透传给自己），三个真实调用点
+        `PulseInnerWorld.py:1856/2325/5655` 全是三参数直调 ⇒ 分支等于死代码。
+        这里补上游接线。
+        """
+        try:
+            _sc = (getattr(ctx, "payload", None) or {}).get("strategy_context", {}) or {}
+            return str(_sc.get("qica_intent_type") or "")
+        except Exception as _e343io:
+            silent_exc(_e343io, "support._m343_intent_of", level="debug")
+            return ""
+
     def rule_reason(self, question: str, user_name: str = "", guidance: dict | None = None,
                     intent: str = "") -> str | None:
         """★P3-1公开封装：规则推理（替代跨模块对 _rule_reason 的私有直调，健康自检用）"""
