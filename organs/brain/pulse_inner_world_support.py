@@ -1970,12 +1970,23 @@ class PulseInnerWorldSupportMixin:
             _min_confidence = 0.25
         if method in ("deep_review_report", "meta_cognitive_report", "health_check"):
             _min_answer_len = 20
-            _min_confidence = 0.8
+            # ★493.342 刀2(A57)：模板化状态汇报仍有价值；用户问的就是这个
+            _min_confidence = 0.5
+            try:
+                _rel342 = "stranger"
+                if getattr(self, "self_awareness", None):
+                    _g342 = self._call_provider(
+                        getattr(self, "_reply_guidance_provider", None), user_name, default={})
+                    _rel342 = str((_g342 or {}).get("relationship_type", "stranger"))
+                if _rel342 in ("blood", "family") and question:
+                    _min_confidence = 0.3
+            except Exception as _e342:
+                silent_exc(_e342, "pulse_inner_world_support[342 blood]", level="debug")
 
-        # ★T-对话-4（157批）："本轮是否入池"DEBUG 计数（门槛按 method 分档已在上方外置配置）
+        # ★T-对话-4（157批）计数；★493.342 刀4 升 INFO（定位 A57 的唯一线索）
         _pooled = bool(answer) and len(answer) >= _min_answer_len and confidence >= _min_confidence
         self._log(
-            LogLevel.DEBUG,
+            LogLevel.INFO,
             f"[T-对话-4] 本轮是否入池={_pooled} "
             f"(len={len(answer or '')}/{_min_answer_len}, conf={confidence:.2f}/{_min_confidence}, method={method})",
         )
