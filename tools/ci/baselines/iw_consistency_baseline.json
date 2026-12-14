@@ -121,14 +121,20 @@
       "event_hist": {}
     }
   },
-  "delta_reason": "493.344 刀1 self-report gate + 刀3 入池相关性闸（support 新增分支/helper）",
+  "delta_reason": "493.346 刀1 support get_b2_adopted/store；刀5.2 PulseInnerWorld keywords 清洗",
   "expected_delta": {
     "organs/brain/pulse_inner_world_support.py": {
-      "try": 4,
-      "except": 4,
-      "if": 9,
-      "return": 11,
-      "methods": 5
+      "try": 6,
+      "except": 6,
+      "if": 12,
+      "return": 16,
+      "methods": 6
+    },
+    "organs/brain/PulseInnerWorld.py": {
+      "if": 4,
+      "for": 1,
+      "return": 1,
+      "methods": 1
     }
   }
 }

@@ -272,6 +272,15 @@ if [ "$SKIP_CODE_GATES" -ne 1 ]; then
   fi
 fi
 
+
+# --- 493.345 刀4：pulse/emit 缺 source_organ 守卫（刀0 已清零，接入不自锁）---
+if [ "${SKIP_CODE_GATES:-0}" -ne 1 ]; then
+  _PSO="$ROOT/tools/ci/pulse_source_organ_gate.py"
+  if [ -f "$_PSO" ]; then
+    "$PY" "$_PSO" --root "$ROOT" --baseline "$ROOT/tools/ci/baselines/pulse_source_organ_baseline.json" --fail-on-hit || overall=1
+  fi
+fi
+
 if [ "$overall" -ne 0 ]; then
   echo "[pre-commit] 门禁未通过，提交被阻断。修复后重新提交。" >&2
 fi
