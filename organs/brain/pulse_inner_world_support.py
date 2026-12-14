@@ -90,7 +90,8 @@ def _m344_local_relevance(question: str, answer: str) -> float:
     _a = str(answer or "").lower()
     _stop = set("的了是在和与及就都也很不我你他她它这那有吗呢啊呀什么怎为么样")
     _chars = {c for c in _q if c not in _stop}
-    if not _chars:
+    if len(_chars) <= 2:
+        # 短问句（你是谁/在吗）实词太少，覆盖率会假低 ⇒ 不拿它拦（宁放不误杀）
         return 1.0
     return sum(1 for c in _chars if c in _a) / len(_chars)
 
