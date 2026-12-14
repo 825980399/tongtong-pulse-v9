@@ -135,7 +135,7 @@ def _m492_quantify_op_on() -> bool:
 
 
 def _m346_clean_keywords(question: str, answer: str, keywords) -> list[str]:
-    """★493.346 刀5.2(A83)：剥 → 之后内容、≤20 字、不得以答案前 10 字开头。"""
+    """★493.347 刀5(A83)：剥 → 后内容、≤20 字、拒答案开头片段；保留技术词 + . /。"""
     import re as _re346
     _ans = str(answer or "")[:10]
     _q = str(question or "")
@@ -144,14 +144,21 @@ def _m346_clean_keywords(question: str, answer: str, keywords) -> list[str]:
         _s = str(_k).split("→", 1)[0].strip()
         if not _s or len(_s) > 20 or "→" in _s:
             continue
-        if _ans and _s.startswith(_ans):
+        # 关键词是答案开头前缀（方向修正：8 字答案也命中）
+        if len(_s) >= 5:
+            _cov = (len(set(_s) & set(str(answer or ""))) / max(1, len(set(_s))))
+            if _ans.startswith(_s) or _s in str(answer or "") or _cov >= 0.9:
+                continue
+        if "  " in _s or _s.endswith(("。", "！", "？", "；", "，", "、", ":", "：")):
             continue
         if _q and _q.startswith(_s) and len(_s) > 8:
             continue
-        if not _re346.fullmatch(r"[\u4e00-\u9fffA-Za-z0-9_·\-]{2,20}", _s):
+        # 技术项目允许 + . / 与单空格；不允许整句/控制字符
+        if not _re346.fullmatch(r"[\u4e00-\u9fffA-Za-z0-9_·+./ \-]{2,20}", _s):
             continue
         _out.append(_s)
     return _out
+
 
 class PulseInnerWorld(
     PulseInnerWorldSupportMixin,

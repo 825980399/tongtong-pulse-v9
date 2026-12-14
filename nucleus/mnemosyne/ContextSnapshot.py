@@ -291,6 +291,9 @@ class ContextSnapshot(SilentLogMixin):
 
                 # ★第181批 刀4：对话记忆写入前自动打情景标签（幂等，已有则不覆盖）
                 tag_dialog_entry(memory_entry, participants=[user_name])
+                # ★493.347 刀6(A96)：实时路径同样过隐私过滤（blood/family 原样）
+                memory_entry = self._filter_memory_by_privacy(
+                    memory_entry, relationship_type)
                 user_partition["memories"].append(memory_entry)
 
                 if len(user_partition["memories"]) > self._max_conversation_per_user:
@@ -1046,9 +1049,11 @@ class ContextSnapshot(SilentLogMixin):
         if relationship_type in ("blood", "family"):
             return dict(memory)  # 完整保留
 
-        # partner: 降级处理
+        # partner: 降级处理（★493.347 A96：emotion 也必须删/置 neutral）
         filtered = dict(memory)
         filtered["emotional_tone"] = "neutral"  # 去除情感色彩
+        if "emotion" in filtered:
+            filtered["emotion"] = "neutral"
         if "answer_preview" in filtered:
             # 截短回答预览
             filtered["answer_preview"] = filtered["answer_preview"][:80]

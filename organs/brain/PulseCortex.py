@@ -922,8 +922,12 @@ class PulseCortex(BasePulseOrgan):
             _min_len, _min_conf = 8, 0.95
         elif _source in ("deep_review_report", "meta_cognitive_report", "health_check"):
             _min_len, _min_conf = 20, 0.5
+        _conf_src = "model"
         if _conf is None:
-            return
+            # ★493.347 刀4(A92)：缺失给显式默认 0.5 并标 source=default，不伪造成模型判断
+            _conf = 0.5
+            _conf_src = "default"
+        payload["confidence_source"] = _conf_src
         _rel = None
         try:
             from nucleus.observation import output_quality as _oq345
@@ -947,7 +951,7 @@ class PulseCortex(BasePulseOrgan):
         self._log(LogLevel.INFO,
                   f"[T-对话-4] 本轮是否入池={_pooled} "
                   f"(len={len(_answer)}/{_min_len}, conf={float(_conf):.2f}/{_min_conf}, "
-                  f"method={_source}, src=cortex_exit)")
+                  f"method={_source}, src=cortex_exit, confidence_source={_conf_src})")
         if not _pooled and _rel is not None and float(_rel) < _MIN_REL:
             self._log(LogLevel.INFO,
                       f"[493.344][入池闸] 相关性不足拦截 rel={float(_rel):.2f}/{_MIN_REL} "
@@ -1014,6 +1018,8 @@ class PulseCortex(BasePulseOrgan):
                         "source": "cortex",
                         "user_name": user_name,
                         "reasoning_path": "visual_query",
+                        "correlation_id": correlation_id,
+                        "confidence": None,
                     }, priority=8, layer="L1")
                     self._decision_count += 1
                     return {
@@ -1161,7 +1167,7 @@ class PulseCortex(BasePulseOrgan):
             _dlg_state = {"action": "dispatch"}
         if _dlg_state.get("action") == "queued":
             _ahead = int(_dlg_state.get("ahead", 1) or 1)
-            self._dialog_notify_busy(user_name, _ahead)
+            self._dialog_notify_busy(user_name, _ahead, correlation_id)
             return {
                 "status": "dialog_queued",
                 "correlation_id": correlation_id,
@@ -1518,7 +1524,8 @@ class PulseCortex(BasePulseOrgan):
         return {"action": "queued", "guard": True,
                 "ahead": len(self._dialog_queue), "previous": _prev_active}
 
-    def _dialog_notify_busy(self, user_name: str, ahead: int) -> None:
+    def _dialog_notify_busy(self, user_name: str, ahead: int,
+                            correlation_id: str = "") -> None:
         """排队时给用户一条明确提示（避免静默等待被误认为无响应）。"""
         try:
             self._emit(MouthEvent.SPEAK, {
@@ -1526,6 +1533,8 @@ class PulseCortex(BasePulseOrgan):
                 "source": "cortex",
                 "user_name": user_name,
                 "reasoning_path": "dialog_queue_hint",
+                "correlation_id": correlation_id,
+                "confidence": None,
             }, priority=8, layer="L1")
             self._dialog_guard_stats["hint_sent"] += 1
         except Exception as e:
@@ -2890,6 +2899,8 @@ class PulseCortex(BasePulseOrgan):
             "source": "cortex_risk_terminate",
             "user_name": user_name,
             "reasoning_path": "risk_terminate",
+            "correlation_id": payload.get("correlation_id", ""),
+            "confidence": None,
         }, priority=9, layer="L1")
         return {"status": "terminated", "reason": reason}
 
@@ -2950,11 +2961,16 @@ class PulseCortex(BasePulseOrgan):
         # 危机等级独立记忆，供回复侧调整语气（不复用 risk.alert 的轻度谨慎）
         self._crisis_referral_level = _crisis_level
         self._risk_alert_summary = _summary
+        _crisis_text = self._build_crisis_referral_text(_crisis_level)
         self._emit(MouthEvent.SPEAK, {
-            "text": self._build_crisis_referral_text(_crisis_level),
+            # ★493.347 刀4(A94)：统一键名 content，保留 text 兼容旧读端
+            "content": _crisis_text,
+            "text": _crisis_text,
             "crisis_level": _crisis_level,
             "risk_level": _risk_level,
             "source": "crisis_referral",
+            "correlation_id": payload.get("correlation_id", ""),
+            "confidence": None,
         })
         return {"status": "crisis_referred", "crisis_level": _crisis_level}
 
@@ -3123,6 +3139,8 @@ class PulseCortex(BasePulseOrgan):
             "source": "visual_cortex",
             "user_name": current_user,
             "reasoning_path": "visual_analysis",
+            "correlation_id": payload.get("correlation_id", ""),
+            "confidence": None,
         }, priority=8, layer="L1")
         # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
         self._decision_count += 1

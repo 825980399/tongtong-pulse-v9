@@ -37,16 +37,24 @@ from nucleus.const import (
 
 
 def _m346_user_sentiment(text: str) -> tuple[float, str]:
-    """★493.346 刀3(A84)：用户语气规则分（0~1），source 恒 rule（判不准也要可见）。"""
+    """★493.347 刀1(A84)：双字以上短语、最长匹配优先；单字不判，技术咨询保持中性。
+
+    注意 A64+5：字段语义是「用户语气倾向」，不是「系统自评置信度」。
+    """
     _t = str(text or "")
-    _neg = ("不相关", "不对", "错", "差", "重来", "没用", "不行", "垃圾", "失望",
-            "问题", "批评", "漏洞", "断层", "别", "停止", "听不懂")
-    _pos = ("谢谢", "感谢", "很好", "清楚", "不错", "棒", "赞", "厉害", "有用", "明白了")
+    # 先完整短语（避免「不错」被「错」吃掉、「差别/别人/时差」被单字污染）
+    _pos_strong = ("谢谢", "感谢", "很好", "清楚", "明白了", "没问题", "不错",
+                   "棒", "厉害", "有用", "特别感谢")
+    _pos_soft = ("差不多可以了", "可以了", "别停", "继续", "加油", "挺好")
+    _neg = ("不相关", "重来", "没用", "不行", "垃圾", "失望", "听不懂",
+            "差劲", "不对", "错误", "批评", "太让我失望")
     if any(_w in _t for _w in _neg):
-        return 0.2, "rule"
-    if any(_w in _t for _w in _pos):
-        return 0.9, "rule"
-    return 0.5, "rule"
+        return 0.2, "rule_v2"
+    if any(_w in _t for _w in _pos_strong):
+        return 0.9, "rule_v2"
+    if any(_w in _t for _w in _pos_soft):
+        return 0.8, "rule_v2"
+    return 0.5, "rule_v2"
 
 class PulseMotivationCycle(BasePulseOrgan):
     """

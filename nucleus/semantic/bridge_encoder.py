@@ -120,6 +120,8 @@ class BridgeEncoder:
         self._fails = 0
         self._last_error = ""
         self._state_reason = "未启动"
+        self._attached_pid = 0
+        self._attached_port = 0
 
     # ---------------- 生命周期 ----------------
     def _spawn(self) -> bool:
@@ -233,6 +235,10 @@ class BridgeEncoder:
     def _read_port_file(self) -> dict | None:
         """读 port 文件（不存在/损坏 ⇒ None，不抛）。"""
         try:
+            # ★493.347 刀3(A91)：读盘侧也做 TTL，防拿三天前的 port 文件当活端口
+            _mt = os.path.getmtime(self._port_file)
+            if time.time() - _mt > float(_PORT_TTL_SEC):
+                return None
             with open(self._port_file, encoding="utf-8") as _f:
                 _d = json.load(_f)
             return _d if isinstance(_d, dict) else None
@@ -407,6 +413,8 @@ class BridgeEncoder:
             self._port = _port
             self._base = f"http://127.0.0.1:{_port}"
             self._ready = True
+            self._attached_pid = _pid
+            self._attached_port = _port
             self._state_reason = f"attached pid={_pid} port={_port}"
             _module_logger.info("[493.346][sidecar] attach 活端口 pid=%s port=%s", _pid, _port)
             return True
@@ -417,7 +425,24 @@ class BridgeEncoder:
     def _ensure(self) -> bool:
         """确保 sidecar 活着（必要时重启，有次数上限）。**自身加锁**。"""
         with _lock:
-            if self._ready and (self._proc is None or self._proc.poll() is None):
+            # ★493.347 刀3(A91)：attach 来的实例每次验 pid；死则降级重走 attach/spawn
+            if self._ready and self._attached_pid:
+                _alive = False
+                try:
+                    import psutil as _ps347
+                    _alive = bool(_ps347.pid_exists(int(self._attached_pid)))
+                except (ImportError, OSError) as _e347p:
+                    silent_exc(_e347p, "bridge_encoder._ensure.attached_pid", level="debug")
+                    _alive = False
+                if _alive:
+                    return True
+                _module_logger.warning(
+                    "[493.347][sidecar] attach 端口 %s 的 pid=%s 已死，降级重连",
+                    self._attached_port, self._attached_pid)
+                self._ready = False
+                self._attached_pid = 0
+                self._attached_port = 0
+            elif self._ready and (self._proc is None or self._proc.poll() is None):
                 return True
             # ★493.346 A74：先 attach 已有活端口，避免短命子进程各起一份 sidecar
             if self._m346_attach():
@@ -431,6 +456,8 @@ class BridgeEncoder:
             _ok = self._spawn()
             if _ok:
                 self._restarts = 0
+                self._attached_pid = 0
+                self._attached_port = 0
                 # ★A72：重建成功必须可见（含换了几次、新 pid、端口）
                 _module_logger.info(
                     "[语义桥][A72] sidecar 就绪 pid=%s port=%s 握手=%ss",
