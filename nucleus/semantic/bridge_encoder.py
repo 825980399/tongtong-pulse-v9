@@ -123,13 +123,19 @@ class BridgeEncoder:
 
     # ---------------- 生命周期 ----------------
     def _spawn(self) -> bool:
-        """启动 sidecar 并完成**双校验握手**（port 文件轮询 + `/ping`）。
+        """启动 sidecar 并**优先 attach 活端口**；sidecar 内禁递归。
 
         ★493.167 刀2：**不再 `readline()`**。原实现在 stdout 上阻塞读一行握手，
         而 3.14t 父进程持有的管道句柄会失效（sidecar 侧 `flush()` 抛 Errno 22），
         sidecar 若不写 stdout 就永久阻塞。现在 stdout 全部交给 drain，握手走文件。
         **调用方必须已持锁**。
         """
+        if str(os.environ.get("PULSE_IN_SIDECAR", "")) == "1":
+            # ★493.346 刀4(A74)②：sidecar 内不许再 spawn（旧实现会嵌套 sidecar）
+            _module_logger.error("[493.346][sidecar] 禁递归：进程已在 sidecar 内，拒绝 spawn")
+            self._last_error = "PULSE_IN_SIDECAR=1 禁递归"
+            self._state_reason = self._last_error
+            return False
         if not os.path.isfile(self._script):
             self._last_error = f"sidecar 脚本不存在: {self._script}"
             self._state_reason = self._last_error
@@ -160,6 +166,7 @@ class BridgeEncoder:
             #   （否则每次重启留一个 200~400MB 的孤儿，实测累积 699MB）。
             _env = dict(os.environ)
             _env["PULSE_SIDECAR_PPID"] = str(os.getpid())
+            _env["PULSE_IN_SIDECAR"] = "1"  # ★493.346 A74：子进程内禁再 spawn
             self._proc = subprocess.Popen(
                 [self._py, self._script],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -367,10 +374,53 @@ class BridgeEncoder:
                           "ping": dict(self._ping_info or {})},
         }
 
+    def _m346_attach(self) -> bool:
+        """★493.346 刀4(A74)①：发现活端口且 pid 活、ping 通、dim/model 一致 ⇒ attach。"""
+        try:
+            _d = self._read_port_file() or {}
+            _pid = int(_d.get("pid") or 0)
+            _port = int(_d.get("port") or 0)
+            if _pid <= 0 or _port <= 0 or int(_d.get("ready", 1)) == 0:
+                return False
+            _alive = False
+            try:
+                import psutil as _ps346
+                _alive = bool(_ps346.pid_exists(_pid))
+            except (ImportError, OSError) as _e346ps:
+                silent_exc(_e346ps, "bridge_encoder._m346_attach.psutil", level="debug")
+                _alive = False
+            if not _alive:
+                return False
+            import urllib.request as _ur346
+            with _ur346.urlopen(f"http://127.0.0.1:{_port}/ping", timeout=0.3) as _r346:
+                _p = json.loads(_r346.read().decode("utf-8", "ignore"))
+            if int(_p.get("dim") or 0) != int(_EXPECT_DIM):
+                _module_logger.warning(
+                    "[493.346][sidecar] 端口 %s dim=%s≠%s，不 attach",
+                    _port, _p.get("dim"), _EXPECT_DIM)
+                return False
+            _model = str(_p.get("model") or "")
+            if _model and "bge" not in _model.lower():
+                _module_logger.warning(
+                    "[493.346][sidecar] 端口 %s model=%s 不符，不 attach", _port, _model)
+                return False
+            self._port = _port
+            self._base = f"http://127.0.0.1:{_port}"
+            self._ready = True
+            self._state_reason = f"attached pid={_pid} port={_port}"
+            _module_logger.info("[493.346][sidecar] attach 活端口 pid=%s port=%s", _pid, _port)
+            return True
+        except Exception as _e346a:
+            silent_exc(_e346a, "bridge_encoder._m346_attach", level="debug")
+            return False
+
     def _ensure(self) -> bool:
         """确保 sidecar 活着（必要时重启，有次数上限）。**自身加锁**。"""
         with _lock:
-            if self._ready and self._proc is not None and self._proc.poll() is None:
+            if self._ready and (self._proc is None or self._proc.poll() is None):
+                return True
+            # ★493.346 A74：先 attach 已有活端口，避免短命子进程各起一份 sidecar
+            if self._m346_attach():
                 return True
             if self._proc is not None:
                 # 进程已死或状态不明：清掉再重启

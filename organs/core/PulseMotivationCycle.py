@@ -35,6 +35,19 @@ from nucleus.const import (
 )
 
 
+
+def _m346_user_sentiment(text: str) -> tuple[float, str]:
+    """★493.346 刀3(A84)：用户语气规则分（0~1），source 恒 rule（判不准也要可见）。"""
+    _t = str(text or "")
+    _neg = ("不相关", "不对", "错", "差", "重来", "没用", "不行", "垃圾", "失望",
+            "问题", "批评", "漏洞", "断层", "别", "停止", "听不懂")
+    _pos = ("谢谢", "感谢", "很好", "清楚", "不错", "棒", "赞", "厉害", "有用", "明白了")
+    if any(_w in _t for _w in _neg):
+        return 0.2, "rule"
+    if any(_w in _t for _w in _pos):
+        return 0.9, "rule"
+    return 0.5, "rule"
+
 class PulseMotivationCycle(BasePulseOrgan):
     """
     动机循环器官（v24.0新增）
@@ -260,6 +273,20 @@ class PulseMotivationCycle(BasePulseOrgan):
             _motivation_desc = f"尝试回答「{_question[:30]}」"
             _m451_mode = "mid"
 
+        # ★493.346 刀3(A84)：奖励按用户语气拆维（task_confidence 原样保留）
+        _task_conf346 = _confidence
+        _sent346, _sent_src346 = _m346_user_sentiment(_question)
+        if _sent346 < 0.4:
+            _reward_intensity = min(float(_reward_intensity), 0.5)
+            _emotion_tags = ["挫败", "紧张"]
+            _emotion_intensity = 0.6
+            _pressure_type = "frustration"
+        elif _sent346 >= 0.8:
+            _reward_intensity = max(float(_reward_intensity), 0.85)
+            _emotion_tags = ["满足", "自信"]
+            _emotion_intensity = 0.7
+        else:
+            _reward_intensity = min(0.7, max(0.5, float(_reward_intensity)))
         self.experience_pool.record_experience(
             motivation=_motivation_desc,
             motivation_intensity=0.5,
@@ -270,7 +297,9 @@ class PulseMotivationCycle(BasePulseOrgan):
             emotion_tags=_emotion_tags,
             emotion_intensity=_emotion_intensity,
             content=(f"用户{_user_name}提问：{_question[:50]}，回答方法：{_method}，"
-                     f"置信度：{_confidence}，模式：{_m451_mode}")
+                     f"置信度：{_confidence}，模式：{_m451_mode}，"
+                     f"task_confidence={_task_conf346}，user_sentiment={_sent346}，"
+                     f"user_sentiment_source={_sent_src346}")
         )
 
         self._log(LogLevel.DEBUG,
@@ -278,6 +307,11 @@ class PulseMotivationCycle(BasePulseOrgan):
                  f"emotion={_emotion_intensity}, mode={_m451_mode}")
 
         return {"status": "recorded", "confidence": _confidence,
+                "task_confidence": _task_conf346,
+                "user_sentiment": _sent346,
+                "user_sentiment_source": _sent_src346,
+                "reward": _reward_intensity,
+                "emotion_tags": list(_emotion_tags),
                 "mode": _m451_mode}
     def _run_cycle(self) -> dict[str, Any]:
         """执行一次动机闭环迭代（增强版：整体异常保护）"""

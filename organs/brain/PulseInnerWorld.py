@@ -133,6 +133,26 @@ def _m492_quantify_op_on() -> bool:
         return False
 
 
+
+def _m346_clean_keywords(question: str, answer: str, keywords) -> list[str]:
+    """★493.346 刀5.2(A83)：剥 → 之后内容、≤20 字、不得以答案前 10 字开头。"""
+    import re as _re346
+    _ans = str(answer or "")[:10]
+    _q = str(question or "")
+    _out = []
+    for _k in (keywords or []):
+        _s = str(_k).split("→", 1)[0].strip()
+        if not _s or len(_s) > 20 or "→" in _s:
+            continue
+        if _ans and _s.startswith(_ans):
+            continue
+        if _q and _q.startswith(_s) and len(_s) > 8:
+            continue
+        if not _re346.fullmatch(r"[\u4e00-\u9fffA-Za-z0-9_·\-]{2,20}", _s):
+            continue
+        _out.append(_s)
+    return _out
+
 class PulseInnerWorld(
     PulseInnerWorldSupportMixin,
     PulseInnerWorldKnowledgeMixin,
@@ -3505,6 +3525,7 @@ class PulseInnerWorld(
                 self._m269_set_exp_meta(_n, _state, _ep["use_count"], _ep.get("origin_method", ""))
                 return getattr(_n, "node_id", "")
         try:
+            _kws = _m346_clean_keywords(question, _ans, _kws)
             _n = PulseNode(value=f"{question} → {_ans[:120]}", keywords=_kws,
                            space_path=self._M269_EXP_PATH, source_organ="内在世界",
                            importance="B")

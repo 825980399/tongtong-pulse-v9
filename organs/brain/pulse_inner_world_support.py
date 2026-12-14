@@ -211,10 +211,35 @@ class PulseInnerWorldSupportMixin:
             return None
 
         self._inference_count += 1
+        # ★493.346 刀1(A89)：采纳即存，供超时兜底取回（方案 B）
+        try:
+            self._m346_b2_result = {
+                "question": str(question or ""), "answer": text,
+                "ts": time.time(), "method": str(method)}
+        except Exception as _e346s:
+            silent_exc(_e346s, "support._execute_qica_method.store_b2", level="debug")
         self._log(LogLevel.INFO,
                   f"[B2策略] 建议方法={method} → 实际执行={handler_name} "
                   f"→ 已采纳(结果{len(text)}字)")
         return {"status": f"qica_{method}", "answer": text}
+
+    def get_b2_adopted(self, question: str = "") -> dict:
+        """★493.346 刀1(A89)方案 B：取最近一次 B2 已采纳结果（问题前缀匹配、10min 内）。"""
+        try:
+            _r = getattr(self, "_m346_b2_result", None)
+            if not isinstance(_r, dict) or len(str(_r.get("answer") or "")) < 20:
+                return {}
+            if time.time() - float(_r.get("ts") or 0) > 600:
+                return {}
+            _q = str(question or "").strip()
+            if _q and not (str(_r.get("question") or "").startswith(_q[:20])
+                           or _q.startswith(str(_r.get("question") or "")[:20])):
+                return {}
+            return {"answer": str(_r["answer"]), "rounds": 1,
+                    "source": "b2_adopted", "method": _r.get("method", "")}
+        except Exception as _e346g:
+            silent_exc(_e346g, "support.get_b2_adopted", level="debug")
+            return {}
 
     def _execute_health_check(self, question: str, user_name: str = "") -> str | None:
         """★P1-41：health_check 专用执行器（此前退化为 _knowledge_retrieve）。

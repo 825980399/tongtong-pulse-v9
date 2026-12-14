@@ -470,6 +470,16 @@ class PulseStomach(BasePulseOrgan):
                    source_url: str = "",
                    untrusted: bool = False) -> dict[str, Any]:
         """执行知识消化（核心逻辑，可在异步线程中运行）"""
+        # ★493.346 刀2(A81)：与肝同源的入库闸——问句/assistant 输出不入库
+        try:
+            from nucleus.knowledge.ingest_gate import should_ingest as _si346
+            _ok346, _why346 = _si346(content, source)
+            if not _ok346:
+                self._log(LogLevel.INFO,
+                          f"[493.346][胃入库闸] 拒 reason={_why346} content={str(content)[:20]}")
+                return {"status": "rejected", "reason": _why346}
+        except Exception as _e346g:
+            self._log(LogLevel.WARNING, f"[493.346][胃入库闸] 判据异常已忽略: {type(_e346g).__name__}")
         # ===== 243批 档一：子代理通电观测窗（零行为探针） =====
         # ★493.138 刀1：**本调用点已复位 dry_run 为 True（撤回通电）**。
         #   历史：137 刀1 曾改 dry_run=None 让开关说话，活体（pid46944）实测 5 次真起

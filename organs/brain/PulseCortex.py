@@ -1125,6 +1125,9 @@ class PulseCortex(BasePulseOrgan):
                             "source": "cortex",
                             "user_name": user_name,
                             "reasoning_path": "self_query_fastpath",
+                            # ★493.346 刀5(A88)：补 cid/conf，否则出口不记账
+                            "correlation_id": correlation_id,
+                            "confidence": _explain.get("confidence"),
                         }, priority=8, layer="L1")
                         self._decision_count = getattr(self, "_decision_count", 0) + 1
                         return {"status": "self_index_fastpath", "answered": True}
@@ -2289,6 +2292,8 @@ class PulseCortex(BasePulseOrgan):
                         "user_name": user_name,
                         "method": method,
                         "guidance": self._get_guidance(user_name, ctx.get("content", "")),
+                        "correlation_id": correlation_id,
+                        "confidence": payload.get("confidence"),
                     }, priority=8, layer="L1")
                     self._m487_dialog_trace("mouth_speak", "L1", "emit", correlation_id)
                 self._dialog_mark_output_done(correlation_id)
@@ -2643,6 +2648,8 @@ class PulseCortex(BasePulseOrgan):
                     "user_name": user_name,
                     "method": method,
                     "reasoning_path": f"rule_match → {method}",
+                    "correlation_id": correlation_id,
+                    "confidence": payload.get("confidence"),
                 "guidance": self._get_guidance(user_name, ctx.get("content", ""),
                                                confidence_hint=payload.get("confidence_hint", "")),
                 "output_relevance": _verify,  # 附加验证信息
@@ -3929,7 +3936,14 @@ class PulseCortex(BasePulseOrgan):
         """
         try:
             _iw = getattr(self, "inner_world", None)
-            if _iw is None or not hasattr(_iw, "get_partial_deep_answer"):
+            if _iw is None:
+                return {}
+            # ★493.346 刀1(A89)：先取 B2 已采纳结果（238 字已算好，不该等 60s 兜底）
+            if hasattr(_iw, "get_b2_adopted"):
+                _b2 = _iw.get_b2_adopted(question) or {}
+                if isinstance(_b2, dict) and len(str(_b2.get("answer") or "")) >= 20:
+                    return _b2
+            if not hasattr(_iw, "get_partial_deep_answer"):
                 return {}
             return _iw.get_partial_deep_answer(question) or {}
         except Exception as e:
@@ -3994,6 +4008,8 @@ class PulseCortex(BasePulseOrgan):
                 "source": "cortex_watchdog",
                 "user_name": user_name,
                 "reasoning_path": "timeout_fallback",
+                "correlation_id": correlation_id,  # ★493.346 A88 收口
+                "confidence": None,             # 缺失写 None，不编数
             }
             if _m27_on:
                 _payload["partial_rounds"] = _rounds
