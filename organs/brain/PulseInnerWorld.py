@@ -145,9 +145,13 @@ def _m346_clean_keywords(question: str, answer: str, keywords) -> list[str]:
         if not _s or len(_s) > 20 or "→" in _s:
             continue
         # 关键词是答案开头前缀（方向修正：8 字答案也命中）
-        if len(_s) >= 5:
+        if len(_s) >= 4:
+            _ans_len = len(str(answer or ""))
             _cov = (len(set(_s) & set(str(answer or ""))) / max(1, len(set(_s))))
-            if _ans.startswith(_s) or _s in str(answer or "") or _cov >= 0.9:
+            # ★493.348 4a：只有"覆盖完整且占答案 60% 以上"才算答案片段
+            _ans_start = (_ans.startswith(_s) and bool(
+                _re346.fullmatch(r"[\u4e00-\u9fff]+", _s)))
+            if _ans_start or (_cov >= 1.0 and len(_s) >= _ans_len * 0.6):
                 continue
         if "  " in _s or _s.endswith(("。", "！", "？", "；", "，", "、", ":", "：")):
             continue
@@ -12361,7 +12365,10 @@ class PulseInnerWorld(
                     _user_name = memory_entry.get("user_name", "")
                     # ★T-对话-4（157批）：原硬编码名单 ("小林","路灯") 收口为单点判定，
                     #   待与 nucleus/mnemosyne/ContextSnapshot._get_relationship_type 统一来源判定。
-                    if self._is_core_user_fallback(_user_name):
+                    # ★493.348 刀3a：与 ContextSnapshot._should_persist_conversation 同源
+                    _rel348 = self._context_snapshot._get_relationship_type(
+                        _user_name, None)
+                    if _rel348 in ("blood", "family", "partner"):
                         self._context_snapshot.append_conversation_memory(
                             memory_entry, None
                         )

@@ -44,16 +44,29 @@ def _m346_user_sentiment(text: str) -> tuple[float, str]:
     _t = str(text or "")
     # 先完整短语（避免「不错」被「错」吃掉、「差别/别人/时差」被单字污染）
     _pos_strong = ("谢谢", "感谢", "很好", "清楚", "明白了", "没问题", "不错",
-                   "棒", "厉害", "有用", "特别感谢")
+                   "棒", "厉害", "有用", "特别感谢", "更好")
     _pos_soft = ("差不多可以了", "可以了", "别停", "继续", "加油", "挺好")
     _neg = ("不相关", "重来", "没用", "不行", "垃圾", "失望", "听不懂",
             "差劲", "不对", "错误", "批评", "太让我失望")
     if any(_w in _t for _w in _neg):
         return 0.2, "rule_v2"
-    if any(_w in _t for _w in _pos_strong):
+    # ★493.348 4b：完整短语优先（「没问题」整词），再做否定前缀回看
+    if "没问题" in _t:
         return 0.9, "rule_v2"
-    if any(_w in _t for _w in _pos_soft):
-        return 0.8, "rule_v2"
+    for _w in _pos_strong:
+        _i = _t.find(_w)
+        if _i >= 0:
+            _pre = _t[max(0, _i - 3):_i]
+            if any(_n in _pre for _n in ("不", "没", "别", "不能", "无法", "没有")):
+                return 0.2, "rule_v2"
+            return 0.9, "rule_v2"
+    for _w in _pos_soft:
+        _i = _t.find(_w)
+        if _i >= 0:
+            _pre = _t[max(0, _i - 3):_i]
+            if any(_n in _pre for _n in ("不", "没", "别", "不能", "无法", "没有")):
+                return 0.2, "rule_v2"
+            return 0.8, "rule_v2"
     return 0.5, "rule_v2"
 
 class PulseMotivationCycle(BasePulseOrgan):

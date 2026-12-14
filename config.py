@@ -10695,3 +10695,6 @@ ENABLE_M339_ACTIVATION_RANK = False
 
 # ★493.344 A82：对话入池最低相关性（越高越严；<此值即使置信度高也不入池）
 CONVERSATION_POOL_MIN_RELEVANCE = 0.6
+
+# ★493.348 A79：fuse 的 L1 类别日志开关（只记日志，不参与路由）
+ENABLE_QICA_L1_LOG = True

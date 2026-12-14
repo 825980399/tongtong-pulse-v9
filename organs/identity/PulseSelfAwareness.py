@@ -11,6 +11,7 @@ PulseSelfAwareness —— 自我认知器官 · 多维关系光谱与统一自�
 定位: 身份层的「自我意识中枢」，always_online=True、无 feature_flag，是曈曈「我是谁、与谁何关」的唯一权威来源。
 """
 
+import json
 import os
 import sys
 
@@ -113,6 +114,9 @@ class PulseSelfAwareness(BasePulseOrgan):
         self.knowledge_tree = None
         self._load_self_awareness_config()
         self._init_preset_personas()
+        # ★493.348 刀3b(A95)：预置建基线后，用盘上可变字段覆盖
+        self._persona_path = os.path.join("data", "identity", "personas.json")
+        self._load_personas_from_disk()
 
         # ===== 新增: 群体角色认知 =====
         self._team_roles = {
@@ -462,6 +466,66 @@ class PulseSelfAwareness(BasePulseOrgan):
                     p["allowed_calls"].append(updates["add_alias"])
         return {"status": "updated", "user_name": user_name}
 
+    # ===== ★493.348 刀3b(A95)：人格/关系持久化 =====
+    _PERSONA_LOCKED = {"小林": "blood", "路灯": "blood", "<CREATOR_DAUGHTER>": "family"}
+
+    def _persona_file(self) -> str:
+        return str(getattr(self, "_persona_path", "") or
+                   os.path.join("data", "identity", "personas.json"))
+
+    def _load_personas_from_disk(self) -> None:
+        try:
+            _p = self._persona_file()
+            if not os.path.isfile(_p):
+                return
+            with open(_p, encoding="utf-8") as _f:
+                _d = json.load(_f)
+            if not isinstance(_d, dict):
+                return
+            for _name, _row in _d.items():
+                if not isinstance(_row, dict):
+                    continue
+                _p_row = self._personas.setdefault(_name, {})
+                for _k in ("relationship_type", "dimensions", "interactions", "last_seen"):
+                    if _k in _row:
+                        _p_row[_k] = _row[_k]
+                _p_row.setdefault("aliases", [])
+                _p_row.setdefault("allowed_calls", [])
+                _p_row.setdefault("shared_memories", [])
+                _p_row.setdefault("notes", "")
+            for _name, _lock_type in self._PERSONA_LOCKED.items():
+                _row = self._personas.get(_name)
+                if _row is not None and _row.get("relationship_type") != _lock_type:
+                    self._log(LogLevel.WARNING,
+                              f"[493.348][A95] {_name} 关系类型被盘上数据降级，已强制回 {_lock_type}")
+                    _row["relationship_type"] = _lock_type
+        except Exception as _e348l:
+            self._log(LogLevel.WARNING, f"[493.348][A95] 人格加载失败: {type(_e348l).__name__}: {_e348l}")
+
+    def _save_personas_to_disk(self) -> None:
+        try:
+            _p = self._persona_file()
+            os.makedirs(os.path.dirname(_p) or ".", exist_ok=True)
+            _dump = {}
+            for _name, _row in self._personas.items():
+                if not isinstance(_row, dict):
+                    continue
+                _dump[_name] = {_k: _row.get(_k) for _k in
+                                ("relationship_type", "dimensions", "interactions", "last_seen")
+                                if _k in _row}
+            _tmp = _p + ".tmp"
+            with open(_tmp, "w", encoding="utf-8") as _f:
+                json.dump(_dump, _f, ensure_ascii=False, indent=2)
+            os.replace(_tmp, _p)
+        except Exception as _e348s:
+            self._log(LogLevel.WARNING, f"[493.348][A95] 人格写盘失败: {type(_e348s).__name__}: {_e348s}")
+
+    def stop(self):
+        try:
+            self._save_personas_to_disk()
+        finally:
+            super().stop()
+
     def _on_record_interaction(self, payload: dict) -> dict[str, Any]:
         """记录互动并动态调整各维度"""
         user_name = payload.get("user_name", "未知")
@@ -541,6 +605,7 @@ class PulseSelfAwareness(BasePulseOrgan):
                 "direction": direction,
             }, priority=6, layer="L2")
             self._log(LogLevel.INFO, f"关系{direction}: {user_name} {old_relation}→{new_relation}")
+            self._save_personas_to_disk()  # ★493.348 A95：只在真变化时写
 
         # ★v17.0新增：社会性成长——当互动积累到阈值时提炼成长感悟
         _core_users = ["小林", "路灯", "星轨", "<CREATOR_DAUGHTER>"]

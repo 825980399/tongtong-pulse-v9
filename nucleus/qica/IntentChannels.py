@@ -946,6 +946,9 @@ def channel_contributions(channel_scores: dict[str, dict[str, float]],
     return {n: (c / den) for n, c in num.items()}
 
 
+_FUSE_LOW_MARGIN_THR = 0.05
+
+
 def fuse(channel_scores: dict[str, dict[str, float]]) -> dict[str, Any]:
     """8 通道加权融合 → 意图分数 → 6 路径分数 → top1/top2 → method。
 
@@ -1003,6 +1006,10 @@ def fuse(channel_scores: dict[str, dict[str, float]]) -> dict[str, Any]:
     if getattr(config, "ENABLE_QICA_FAST_PATH_SIMPLE", False):
         if top_intent in set(getattr(config, "QICA_FAST_PATH_SIMPLE_INTENTS", ())):
             _method = "rule_reason"
+    # ★493.348 刀1(A80)：分数不可分 ⇒ 降级保守路径（必须在两个覆盖之后）
+    _low_margin = bool(second_path) and margin < _FUSE_LOW_MARGIN_THR
+    if _low_margin:
+        _method = "knowledge_retrieve"
     method = _method
 
     # ★P1-41：附带 L1/L2 层次归属（可选字段，不参与打分、不改变分类流程）
@@ -1029,6 +1036,16 @@ def fuse(channel_scores: dict[str, dict[str, float]]) -> dict[str, Any]:
             # 遥测为增强项，任何异常不得影响主融合流程
             silent_exc(e, where="nucleus.qica.IntentChannels::fuse L975", level="debug")
 
+    # ★493.348 刀2d：L1 首个消费者——只打 INFO，不改 method/路由
+    try:
+        if bool(getattr(config, "ENABLE_QICA_L1_LOG", True)):
+            from nucleus.logger import get_module_logger as _gml348
+            _gml348("qica.fuse").info(
+                "[493.348][L1] intent=%s l1=%s l2=%s margin=%.3f low_margin=%s",
+                top_intent, _l1, _l2, margin, bool(second_path) and margin < _FUSE_LOW_MARGIN_THR)
+    except Exception as _e348l:
+        silent_exc(_e348l, "IntentChannels.fuse[348 L1 log]", level="debug")
+
     return {
         "intent_scores": fused,
         "path_scores": path_scores,
@@ -1040,6 +1057,8 @@ def fuse(channel_scores: dict[str, dict[str, float]]) -> dict[str, Any]:
         "second_score": second_score,
         "margin": margin,
         "need_explore": bool(second_path) and margin < margin_thr,
+        "low_margin": _low_margin,
+        "margin_thr_used": _FUSE_LOW_MARGIN_THR,
         "method": method,
         "l1_category": _l1,
         "l2_category": _l2,

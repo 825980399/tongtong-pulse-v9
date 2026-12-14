@@ -29,6 +29,13 @@ from nucleus._silent_except import silent_exc
 from nucleus.data.DataAccessLayer import safe_write_json
 from nucleus.const import Event, LogLevel, QICAEvent, SystemEvent
 
+# ★493.348 刀2a(A79)：LLM 输出常量检测窗口（模块级、进程内、不落盘）
+_M348_WIN: list[tuple[str, float]] = []
+_M348_LOCK = threading.Lock()
+_M348_WIN_CAP = 8
+_M348_CONST_RUN = 3
+_M348_CONF_EPS = 0.01
+
 
 class PulseSemanticComprehension(BasePulseOrgan):
     """
@@ -744,6 +751,28 @@ class PulseSemanticComprehension(BasePulseOrgan):
             return False, "enum_invalid"
         if llm_intent == local_intent:
             return False, "same_intent"
+        # ★493.348 刀2a：连续 3 次「同意图 + 置信度差 ≤0.01」⇒ 判常量输出
+        with _M348_LOCK:
+            _M348_WIN.append((str(llm_intent), float(llm_conf)))
+            if len(_M348_WIN) > _M348_WIN_CAP:
+                del _M348_WIN[:-_M348_WIN_CAP]
+            _run = 0
+            _last = None
+            for _it, _cf in reversed(_M348_WIN):
+                if _last is None or (_it == _last[0] and abs(_cf - _last[1]) <= _M348_CONF_EPS):
+                    _run += 1
+                    _last = (_it, _cf)
+                else:
+                    break
+        if _run >= _M348_CONST_RUN:
+            try:
+                from nucleus.logger import get_module_logger as _gml348
+                _gml348("semantic.gate").warning(
+                    "[493.348][三闸] LLM 常量输出拦截 intent=%s conf=%.2f 连续 %d 次",
+                    llm_intent, float(llm_conf), _run)
+            except Exception as _e348log:
+                silent_exc(_e348log, "PulseSemanticComprehension.const_gate_log", level="debug")
+            return False, "llm_constant"
         if float(llm_conf) >= float(local_conf) + 0.15 or float(local_conf) < 0.40:
             return True, "ok"
         return False, "conf_gap"

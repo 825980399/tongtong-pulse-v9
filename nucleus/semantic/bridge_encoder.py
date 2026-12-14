@@ -442,7 +442,7 @@ class BridgeEncoder:
                 self._ready = False
                 self._attached_pid = 0
                 self._attached_port = 0
-            elif self._ready and (self._proc is None or self._proc.poll() is None):
+            elif self._ready and self._proc is not None and self._proc.poll() is None:
                 return True
             # ★493.346 A74：先 attach 已有活端口，避免短命子进程各起一份 sidecar
             if self._m346_attach():
