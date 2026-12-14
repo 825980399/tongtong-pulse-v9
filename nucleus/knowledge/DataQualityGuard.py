@@ -204,6 +204,28 @@ class DataQualityGuard:
             self._check_bad_counter = getattr(self, "_check_bad_counter", 0) + (1 if _bad else 0)
         except Exception as e:
             silent_exc(e, where="nucleus.knowledge.DataQualityGuard::check_node L192", level="debug")
+        # ★493.342 刀3(A59)：S3（问题误存为知识节点）不落库，写待人工确认队列
+        _s3 = bool(_flag == FLAG_SUSPECT and "S3" in str(_reason))
+        if _s3:
+            try:
+                import json as _j342
+                import os as _os342
+                import time as _t342
+                _p342 = _os342.path.join("data", "reports", "quality", "suspect_S3.jsonl")
+                _os342.makedirs(_os342.path.dirname(_p342), exist_ok=True)
+                with open(_p342, "a", encoding="utf-8") as _f342:
+                    _f342.write(_j342.dumps({"ts": _t342.time(), "context": context,
+                                             "reason": _reason,
+                                             "node": str(getattr(node, "node_id", "") or
+                                                         (node.get("id") if isinstance(node, dict) else ""))[:80]},
+                                            ensure_ascii=False) + "\n")
+                _rate342 = getattr(self, "_check_bad_counter", 0) / max(1, self._check_counter)
+                if _rate342 > 0.10:
+                    _logger.error("[DataQualityGuard][需处置] S3 累计异常率 %.1f%%（>10%%）⇒ 已写 suspect_S3.jsonl", _rate342 * 100)
+                else:
+                    _logger.warning("[DataQualityGuard] S3 已转待确认: %s", _p342)
+            except Exception as _e342q:
+                silent_exc(_e342q, "DataQualityGuard.check_node[S3]", level="warning")
         _every = getattr(self, "_check_sample_every", 20)
         _logged = False
         if _bad or (self._check_counter % max(1, _every) == 0):
@@ -218,7 +240,8 @@ class DataQualityGuard:
             except Exception as e:
                 silent_exc(e, where="nucleus.knowledge.DataQualityGuard::check_node L205", level="debug")
         return {"flag": _flag, "reason": _reason,
-                "checked": self._check_counter, "logged": _logged}
+                "checked": self._check_counter, "logged": _logged,
+                "block_write": locals().get("_s3", False)}
 
     def get_check_stats(self) -> dict[str, Any]:
         """返回单节点检查累计统计（供观测/测试）。"""

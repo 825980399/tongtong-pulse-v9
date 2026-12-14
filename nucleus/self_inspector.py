@@ -5167,12 +5167,32 @@ class SelfInspector(SilentLogMixin):
             _filtered_issues.append(_issue)
         return _filtered_issues
 
+    def _m342_read_soft_injuries(self) -> None:
+        """★493.342 刀7(A36')：接软伤读端——sweep + 按类型聚合（只读端）。"""
+        try:
+            from nucleus import soft_injury as _si342
+            _sw = _si342.sweep()
+            _rp = _si342.report()
+            _logger.info("[493.342][软伤读端] sweep=%s total=%s by_class=%s",
+                         _sw, _rp.get("total"), _rp.get("by_class"))
+            import json as _j342
+            import os as _os342
+            _p342 = _os342.path.join("data", "reports", "quality",
+                                     "soft_injury_aggregate.json")
+            _os342.makedirs(_os342.path.dirname(_p342), exist_ok=True)
+            with open(_p342, "w", encoding="utf-8") as _f342:
+                _j342.dump({"sweep": _sw, "report": _rp}, _f342, ensure_ascii=False)
+        except Exception as _e342si:
+            silent_exc(_e342si, "SelfInspector._m342_read_soft_injuries", level="warning")
+
     def run_tool_checks(self) -> list[dict[str, Any]]:
         """
         ★P0: 调用外部工具层（compileall/ruff/mypy/bandit），
         返回统一格式的问题列表（含 tool 标记），供代码学习链路消费。
         工具缺失时优雅降级，返回空列表。
         """
+        # ★493.342 刀7：每轮自检先读软伤队列（读端接线，不动写端）
+        self._m342_read_soft_injuries()
         try:
             from nucleus.tooling_runner import get_tooling_runner
             _project_root = self._project_root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

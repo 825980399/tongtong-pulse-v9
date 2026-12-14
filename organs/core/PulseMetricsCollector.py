@@ -55,7 +55,11 @@ from nucleus.const import (
     SystemEvent,
 )
 from nucleus.data.DataAccessLayer import safe_write_json
+from nucleus.logger import get_module_logger
 from nucleus.organ_identity import ORGAN_ALIASES  # ★T-112d：器官名归一化单源真相
+
+# ★493.342 刀1(A56)：本文件 L878 使用 _module_logger 但从未定义 ⇒ 每分钟 NameError
+_module_logger = get_module_logger("PulseMetricsCollector")
 
 # 尝试读取配置，缺失时使用默认值
 try:

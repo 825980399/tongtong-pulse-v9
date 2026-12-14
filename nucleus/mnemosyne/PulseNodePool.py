@@ -677,7 +677,10 @@ class PulseNodePool(SilentLogMixin):
                     from nucleus.knowledge.DataQualityGuard import (
                         get_data_quality_guard as _gdq_pool,
                     )
-                    _gdq_pool().check_node(node, context="知识写入前")
+                    _c342 = _gdq_pool().check_node(node, context="知识写入前")
+                    # ★493.342 刀3：S3 疑似问题节点 ⇒ 不落库（已写 suspect_S3.jsonl）
+                    if _c342.get("block_write"):
+                        return ""
         except Exception as _e:
             # ★第51批 T4（P2-355）：原为裸 ``pass`` → 显式留痕（质量守卫须可观测）
             _module_logger.debug(

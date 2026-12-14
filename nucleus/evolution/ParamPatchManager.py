@@ -529,7 +529,7 @@ class ParamPatchManager:
                     else:
                         # ★第258批 刀2.4③：缺键降级申报——回滚退化为弹回默认(config)
                         override_data["RUNTIME_PARAMS"].pop(patch["param"], None)
-                        print(f"[WARNING] ParamPatchManager.rollback_patch: 补丁缺 old_override_value 键(param={patch.get('param')})，回滚退化为弹回默认(config)")
+                        _module_logger.warning(f" ParamPatchManager.rollback_patch: 补丁缺 old_override_value 键(param={patch.get('param')})，回滚退化为弹回默认(config)")
 
                 # 原子写入
                 temp_path = _CONFIG_OVERRIDE_PATH + ".tmp"
@@ -646,7 +646,7 @@ class ParamPatchManager:
 
         # ★第258批 刀2.1/2.5：SOP 硬闸 —— 批量追加令至多应用 1 条（免疫 max_apply 被放大击穿）
         if max_apply > _HARD_CAP:
-            print(f"[WARNING] ParamPatchManager.auto_apply_pending: 批量指令被SOP硬闸截断，本轮仅应用{_HARD_CAP}条（请求{max_apply}）")
+            _module_logger.warning(f" ParamPatchManager.auto_apply_pending: 批量指令被SOP硬闸截断，本轮仅应用{_HARD_CAP}条（请求{max_apply}）")
             max_apply = min(max_apply, _HARD_CAP)
 
         with self._lock:
@@ -1041,14 +1041,14 @@ class ParamPatchManager:
         self._auto_apply_thread = threading.Thread(
             target=self._auto_apply_loop, daemon=True, name="ParamPatchAutoApply")
         self._auto_apply_thread.start()
-        print(f"[ParamPatchManager] 后台自动应用线程已启动（间隔{interval}秒，首跑延迟{_delay:.0f}秒）")
+        _module_logger.info(f"[ParamPatchManager] 后台自动应用线程已启动（间隔{interval}秒，首跑延迟{_delay:.0f}秒）")
 
     def stop_auto_apply(self):
         """★P1: 停止后台自动应用线程。"""
         self._auto_apply_running = False
         if self._auto_apply_thread and self._auto_apply_thread.is_alive():
             self._auto_apply_thread.join(timeout=5)
-        print("[ParamPatchManager] 后台自动应用线程已停止")
+        _module_logger.info("[ParamPatchManager] 后台自动应用线程已停止")
 
     def _auto_apply_loop(self):
         """★P1: 后台自动应用循环。"""
@@ -1060,24 +1060,24 @@ class ParamPatchManager:
                     # 0. 先检测补丁冲突并自动解决
                     conflict_result = self.detect_patch_conflicts()
                     if conflict_result.get("total_conflicts", 0) > 0:
-                        print(f"[ParamPatchManager] 检测到{conflict_result['total_conflicts']}个冲突，"
+                        _module_logger.info(f"[ParamPatchManager] 检测到{conflict_result['total_conflicts']}个冲突，"
                               f"自动解决{conflict_result.get('auto_resolved', 0)}个")
                     # 1. 自动应用待处理补丁（按优先级排序）
                     apply_result = self.auto_apply_pending(max_apply=3, auto_verify=True)
                     if apply_result.get("applied", 0) > 0:
-                        print(f"[ParamPatchManager] 自动应用了{apply_result['applied']}个参数补丁")
+                        _module_logger.info(f"[ParamPatchManager] 自动应用了{apply_result['applied']}个参数补丁")
                     # 2. 验证已应用补丁的效果（优先使用独立进程，不阻塞主进程）
                     effect_result = self.verify_effect_in_process()
                     if effect_result.get("completed", 0) > 0:
-                        print(f"[ParamPatchManager] 独立进程验证了{effect_result['completed']}个补丁效果，"
+                        _module_logger.info(f"[ParamPatchManager] 独立进程验证了{effect_result['completed']}个补丁效果，"
                               f"有效{effect_result['effective']}个，降级{effect_result['degraded']}个，"
                               f"建议回滚{effect_result['rollback_recommended']}个")
                     elif effect_result.get("submitted", 0) > 0:
-                        print(f"[ParamPatchManager] 已提交{effect_result['submitted']}个补丁到独立进程验证")
+                        _module_logger.info(f"[ParamPatchManager] 已提交{effect_result['submitted']}个补丁到独立进程验证")
                     # 3. 自动回滚效果不佳的补丁
                     rollback_result = self.auto_rollback_ineffective()
                     if rollback_result.get("rolled_back", 0) > 0:
-                        print(f"[ParamPatchManager] 自动回滚了{rollback_result['rolled_back']}个无效补丁")
+                        _module_logger.info(f"[ParamPatchManager] 自动回滚了{rollback_result['rolled_back']}个无效补丁")
 
                     # 4. 每10次循环学习一次历史补丁效果（约50分钟）
                     # ★7-1/P1-13：懒初始化与自增同处一个临界区，
@@ -1089,13 +1089,13 @@ class ParamPatchManager:
                     if self._learn_counter % 10 == 0:
                         learn_result = self.learn_from_history()
                         if learn_result.get("recommendations"):
-                            print(f"[ParamPatchManager] 历史学习: {len(learn_result['recommendations'])}条优化建议")
+                            _module_logger.info(f"[ParamPatchManager] 历史学习: {len(learn_result['recommendations'])}条优化建议")
                             for rec in learn_result["recommendations"][:3]:
-                                print(f"  - {rec}")
+                                _module_logger.info(f"  - {rec}")
                         # 动态调整参数安全范围
                         range_result = self.adjust_safe_ranges_from_history()
                         if range_result.get("adjusted", 0) > 0:
-                            print(f"[ParamPatchManager] 安全范围动态调整: "
+                            _module_logger.info(f"[ParamPatchManager] 安全范围动态调整: "
                                   f"扩展{len(range_result.get('expanded', []))}个，"
                                   f"收缩{len(range_result.get('contracted', []))}个")
                         # ★P1: 生成参数分析报告（HTML可视化）
@@ -1104,11 +1104,11 @@ class ParamPatchManager:
                                 generate_report,
                             )
                             report_path = generate_report()
-                            print(f"[ParamPatchManager] 参数分析报告已生成: {report_path}")
+                            _module_logger.info(f"[ParamPatchManager] 参数分析报告已生成: {report_path}")
                         except Exception as report_e:
-                            print(f"[ParamPatchManager] 报告生成失败: {report_e}")
+                            _module_logger.info(f"[ParamPatchManager] 报告生成失败: {report_e}")
             except Exception as e:
-                print(f"[ParamPatchManager] 自动应用循环异常: {e}")
+                _module_logger.info(f"[ParamPatchManager] 自动应用循环异常: {e}")
             # 睡眠（分段睡眠，便于快速停止）
             for _ in range(self._auto_apply_interval):
                 if not self._auto_apply_running:
