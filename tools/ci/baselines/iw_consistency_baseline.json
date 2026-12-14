@@ -121,6 +121,14 @@
       "event_hist": {}
     }
   },
-  "delta_reason": "493.342: support.py 加A57状态类门槛血亲豁免(try+1/except+1/if+2); baseline自df88ee3落后至c6469897, 期间IW面历史改动(A46兜底try/except/if、341真名注释致ast变化、knowledge辅助方法+1)一并同步",
-  "expected_delta": {}
+  "delta_reason": "493.343 刀1/2/4：support 新增 intent 早分支与整句判定（try/except +1、if +2、return +2、methods +1）",
+  "expected_delta": {
+    "organs/brain/pulse_inner_world_support.py": {
+      "try": 1,
+      "except": 1,
+      "if": 2,
+      "return": 2,
+      "methods": 1
+    }
+  }
 }
