@@ -83,16 +83,21 @@ def _m344_is_self_report_question(question: str) -> bool:
     return any(_o in _q for _o in _M344_ORGANS)
 
 
-def _m344_local_relevance(question: str, answer: str) -> float:
-    """★493.344 刀3：问题实词字符在答案中的覆盖率（0~1），仅作 shared 缺失时回退。"""
+def _m344_local_relevance(question: str, answer: str) -> float | None:
+    """★493.344 刀3：问题实词字符在答案中的覆盖率（0~1），仅作 shared 缺失时回退。
+
+    ★493.344 验收补（星轨）：实词字符 ≤2 的短问句（"在吗""你好""你是谁"）覆盖率
+    不可信，原实现返回 1.0 会**假装高相关**（实测：一段与问题无关的 100 字内容也被
+    判 rel=1.000 放行入池）。改为返回 None —— 语义是"没有可信判据，交回调用方不拦"，
+    日志里会如实出现 src=local rel=None，而不是伪造一个 1.00。
+    """
     import re as _re344
     _q = _re344.sub(r"[^\u4e00-\u9fffA-Za-z0-9]", "", str(question or "")).lower()
     _a = str(answer or "").lower()
     _stop = set("的了是在和与及就都也很不我你他她它这那有吗呢啊呀什么怎为么样")
     _chars = {c for c in _q if c not in _stop}
     if len(_chars) <= 2:
-        # 短问句（你是谁/在吗）实词太少，覆盖率会假低 ⇒ 不拿它拦（宁放不误杀）
-        return 1.0
+        return None
     return sum(1 for c in _chars if c in _a) / len(_chars)
 
 
@@ -260,6 +265,11 @@ class PulseInnerWorldSupportMixin:
 
     def _rule_reason(self, question: str, user_name: str = "", guidance: dict | None = None,
                      intent: str = "") -> str | None:
+        # ★493.344 验收补（星轨）：刀1 插入 intent 早分支时把本行删了，而函数体内有 14 处
+        #   引用 q（L303/323/337/340/342/344/345/387/390-395/398）⇒ 一旦早分支"放行"
+        #   （或 intent 为空走正常链）就必然 L303 抛 NameError: name 'q' is not defined，
+        #   等于把整条规则链打断。真调复现：`_rule_reason("你是谁"...)` 修前 traceback。
+        q = question.strip().lower()
         # ★493.344 刀1(A62)：intent 早分支必须先认出“这是不是自述类问题”
         if intent:
             _i344 = str(intent)
@@ -2090,7 +2100,9 @@ class PulseInnerWorldSupportMixin:
         _rel344, _rel344_src = None, "none"
         try:
             from nucleus.observation import output_quality as _oq344
-            _hit344 = _oq344.latest()
+            # ★493.344 验收补（星轨）：consume=True —— 读后即失效，防止上一轮的分数
+            #   被本轮入池判定误用（0.95 放垃圾 / 0.30 杀好答案，两种都实测复现过）
+            _hit344 = _oq344.latest(consume=True)
             if _hit344 is not None:
                 _rel344, _rel344_src = float(_hit344[0]), "shared"
             else:
