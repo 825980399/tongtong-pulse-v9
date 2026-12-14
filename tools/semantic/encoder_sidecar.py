@@ -293,23 +293,50 @@ except (TypeError, ValueError) as _e:
     _PPID_WATCH_SEC = 30.0
 
 
-def _pid_alive(pid: int) -> bool:
-    """父进程是否还活着。**判不了就返回 True**（安全侧：绝不误杀）。"""
+_ERROR_INVALID_PARAMETER = 87      # Win32：pid 不存在
+# ★A70：连续多少次"判不了"才放弃。30s/次 × 20 ≈ 10 分钟，足够扛过句柄抖动。
+_PID_UNKNOWN_LIMIT = 20
+
+
+def _probe_pid(pid: int) -> str:
+    """父进程状态三态：`alive` / `dead` / `unknown`。
+
+    ★A70：**绝不把 unknown 当 dead**。旧实现 `if not _h: return False` 与它
+    自己 docstring 承诺的"判不了就当活着"是相反的 —— `OpenProcess` 在
+    ACCESS_DENIED / 句柄耗尽 / 系统资源不足时同样返回 0，一次抖动就
+    `os._exit(0)` 让 sidecar 静默消失。
+
+    现在只有 Win32 明确回 `ERROR_INVALID_PARAMETER(87)`（该 pid 不存在）才判
+    `dead`；其余失败一律 `unknown`（按存活处理，由调用方累计次数兜底）。
+    """
     if pid <= 0:
-        return True
+        return "alive"
     try:
         import ctypes
-        _k = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        _k = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        _k.OpenProcess.restype = ctypes.c_void_p
+        _k.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int,
+                                   ctypes.c_uint32]
+        ctypes.set_last_error(0)
         _h = _k.OpenProcess(0x1000, False, int(pid))  # QUERY_LIMITED_INFORMATION
         if not _h:
-            return False
+            _err = ctypes.get_last_error()
+            if _err == _ERROR_INVALID_PARAMETER:
+                return "dead"
+            if "probe_unknown" not in _SEEN_DEFER:
+                _SEEN_DEFER.add("probe_unknown")
+                sys.stderr.write(
+                    f"[encoder_sidecar] OpenProcess({pid}) 失败 err={_err}"
+                    " ⇒ 判不了，按存活处理\n")
+                sys.stderr.flush()
+            return "unknown"
         try:
             # ★必须再查退出码：Windows 上「已退出但句柄未释放」的僵尸进程
             #   仍能被 OpenProcess 打开 ⇒ 只看句柄会把死进程判成活的。
             _code = ctypes.c_ulong(0)
             if not _k.GetExitCodeProcess(_h, ctypes.byref(_code)):
-                return True          # 查不到 ⇒ 当活着（安全侧）
-            return _code.value == 259  # STILL_ACTIVE
+                return "unknown"
+            return "alive" if _code.value == 259 else "dead"  # STILL_ACTIVE
         finally:
             _k.CloseHandle(_h)
     except (AttributeError, OSError, ValueError) as _e:
@@ -319,7 +346,59 @@ def _pid_alive(pid: int) -> bool:
             _SEEN_DEFER.add("pid_alive")
             silent_exc(_e, where="encoder_sidecar::_pid_alive 判不了 ⇒ 视为存活",
                        level="debug")
-        return True
+        return "unknown"
+
+
+def _pid_alive(pid: int) -> bool:
+    """父进程是否还活着。**判不了就返回 True**（安全侧：绝不误杀）。
+
+    ★A70：布尔门面保留（`tests/test_m479_sidecar_orphan.py` 四条判据依赖它）：
+    `0/-1/自身`⇒True，`不存在 pid/僵尸子进程`⇒False。
+    """
+    return _probe_pid(pid) != "dead"
+
+
+def _log_exit(reason: str, detail: str = "") -> None:
+    """★A71：sidecar 退出必须留痕。
+
+    旧实现只往 stderr 写一行就 `os._exit(0)` —— 主进程日志里零痕迹，
+    出现"嘴被换了"时无人知晓。现在同时落 `logs/sidecar_exit.log`。
+    """
+    _line = (f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] pid={os.getpid()} "
+             f"reason={reason} {detail}").strip()
+    try:
+        _p = os.path.join(_ROOT, "logs", "sidecar_exit.log")
+        os.makedirs(os.path.dirname(_p), exist_ok=True)
+        with open(_p, "a", encoding="utf-8") as _f:
+            _f.write(_line + "\n")
+            _f.flush()
+            os.fsync(_f.fileno())
+    except (OSError, ValueError) as _e:
+        silent_exc(_e, where="encoder_sidecar::log_exit", level="debug")
+    try:
+        sys.stderr.write(_line + "\n")
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+
+
+def _release_port_file(self_pid: int) -> None:
+    """★A73：自己退出时把 port 文件标成 not-ready（只碰自己持有的那份）。
+
+    旧行为：sidecar 消失后 port 文件仍写着它的 pid 且 `ready=true`，
+    读端会拿到一个死地址（实测 14:39:08 的 38632 就是这样留下的）。
+    """
+    try:
+        if not os.path.isfile(_PORT_FILE):
+            return
+        with open(_PORT_FILE, encoding="utf-8") as _f:
+            _d = json.load(_f)
+        if int(_d.get("pid") or 0) != int(self_pid):
+            return                       # 不是自己的件，绝不碰
+        _write_port_file({"ok": False, "ready": False, "pid": int(self_pid),
+                          "ts": time.time(), "reason": "sidecar_exit"})
+    except (OSError, ValueError, TypeError) as _e:
+        silent_exc(_e, where="encoder_sidecar::release_port_file", level="debug")
 
 
 def _watch_parent() -> None:
@@ -341,12 +420,24 @@ def _watch_parent() -> None:
     import threading
 
     def _loop() -> None:
+        _unknown = 0
         while True:
             time.sleep(_PPID_WATCH_SEC)
-            if not _pid_alive(_ppid):
-                sys.stderr.write(
-                    f"[encoder_sidecar] 父进程 {_ppid} 已退出 ⇒ 自行结束\n")
-                sys.stderr.flush()
+            _st = _probe_pid(_ppid)
+            if _st == "alive":
+                _unknown = 0
+                continue
+            if _st == "dead":
+                # 只有 err=87 / 退出码非 259 这种明确判据才走到这里
+                _log_exit("parent_gone", f"ppid={_ppid}")
+                _release_port_file(os.getpid())
+                os._exit(0)
+            # ★A70：判不了 ⇒ 累计，绝不单次就杀
+            _unknown += 1
+            if _unknown >= _PID_UNKNOWN_LIMIT:
+                _log_exit("parent_unknown_limit",
+                          f"ppid={_ppid} 连续 {_unknown} 次无法确认")
+                _release_port_file(os.getpid())
                 os._exit(0)
 
     threading.Thread(target=_loop, name="ppid-watch", daemon=True).start()

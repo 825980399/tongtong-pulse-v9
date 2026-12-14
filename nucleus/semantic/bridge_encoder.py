@@ -54,6 +54,12 @@ from typing import Any
 
 from nucleus._silent_except import silent_exc
 
+# ★A72：主进程必须知道"嘴被换了"。旧实现 sidecar 重建全程静默，
+#   日志里查不到任何痕迹（实测 13:25 那次重建主进程零记录）。
+from nucleus.logger import get_module_logger
+
+_module_logger = get_module_logger("语义桥")
+
 _DEFAULT_SCRIPT = os.path.join("tools", "semantic", "encoder_sidecar.py")
 _DEFAULT_ERR_LOG = os.path.join("logs", "encoder_sidecar.err.log")
 _EXPECT_DIM = 512
@@ -375,8 +381,16 @@ class BridgeEncoder:
             _ok = self._spawn()
             if _ok:
                 self._restarts = 0
+                # ★A72：重建成功必须可见（含换了几次、新 pid、端口）
+                _module_logger.info(
+                    "[语义桥][A72] sidecar 就绪 pid=%s port=%s 握手=%ss",
+                    self._proc.pid if self._proc is not None else "?",
+                    self._port, self._handshake_elapsed)
             else:
                 self._restarts += 1
+                _module_logger.warning(
+                    "[语义桥][A72] sidecar 启动失败 第%s次 reason=%s%s",
+                    self._restarts, self._state_reason, self._err_tail())
             return _ok
 
     # ---------------- 编码（fastembed 同构接口） ----------------
