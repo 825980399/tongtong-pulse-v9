@@ -133,6 +133,10 @@ class PulseCortex(BasePulseOrgan):
         self._pending_messages: dict[str, dict[str, Any]] = {}
         # ===== 内在世界脉冲通信暂存 =====
         self._pending_inner_world: dict[str, dict[str, Any]] = {}
+        # ★493.345 刀3(A88)：出口对话账（问题/已记账 cid），只记问答，不记主动输出
+        self._m345_dialog_ctx: dict[str, dict[str, Any]] = {}
+        self._m345_ledgered: dict[str, float] = {}
+        self._m345_lock = threading.Lock()
         # ★P0 输出会话锁：补救中阻止原始答案输出，避免并行竞争导致错误答案泄露
         self._remediation_pending: set[str] = set()
         self._remediation_lock_time: dict[str, float] = {}  # 加锁时间，用于超时自动释放
@@ -877,6 +881,81 @@ class PulseCortex(BasePulseOrgan):
 
     # ========== 事件处理 ==========
 
+    # ===== ★493.345 刀3(A88)：出口统一记账 =====
+    def _emit(self, event_type: str, payload: dict | None = None, **kw):
+        if event_type == MouthEvent.SPEAK and isinstance(payload, dict):
+            try:
+                self._m345_ledger_dialog(payload, kw)
+            except Exception as _e345e:
+                self._log_ignored_exception(_e345e, "345 出口记账")
+        return super()._emit(event_type, payload, **kw)
+
+    def _m345_ledger_dialog(self, payload: dict, kw: dict) -> None:
+        _source = str(payload.get("source") or "")
+        if _source.startswith("initiative_"):
+            return
+        _cid = str(payload.get("correlation_id") or kw.get("correlation_id") or "")
+        if not _cid:
+            return
+        _now = time.time()
+        with self._m345_lock:
+            if _cid in self._m345_ledgered:
+                return
+            self._m345_ledgered[_cid] = _now
+            if len(self._m345_ledgered) > 200:
+                _old = sorted(self._m345_ledgered.items(), key=lambda kv: kv[1])
+                for _k, _v in _old[:len(self._m345_ledgered) - 200]:
+                    self._m345_ledgered.pop(_k, None)
+            _ctx = dict(self._m345_dialog_ctx.get(_cid) or {})
+            if _now - float(_ctx.get("ts") or 0) > 600:
+                _ctx = {}
+        if not _ctx:
+            return
+        _question = str(_ctx.get("question") or "")
+        _user = str(_ctx.get("user_name") or "用户")
+        _answer = str(payload.get("content") or "")
+        if not _question or not _answer:
+            return
+        _conf = payload.get("confidence", None)
+        _min_len, _min_conf = 12, 0.3
+        if _source in ("rule", "cache", "cache_corrected"):
+            _min_len, _min_conf = 8, 0.95
+        elif _source in ("deep_review_report", "meta_cognitive_report", "health_check"):
+            _min_len, _min_conf = 20, 0.5
+        if _conf is None:
+            return
+        _rel = None
+        try:
+            from nucleus.observation import output_quality as _oq345
+            _hit345 = _oq345.latest(consume=True)
+            _rel = _hit345[0] if _hit345 else None
+            if _rel is None:
+                from nucleus.observation.pool_gate import local_relevance as _lr345
+                _rel = _lr345(_question, _answer)
+            _oq345.record(_cid, float(_rel if _rel is not None else 0.0),
+                          "cortex_exit")
+        except Exception as _e345oq:
+            self._log_ignored_exception(_e345oq, "345 出口验证记录")
+        _MIN_REL = 0.6
+        try:
+            import config as _c345
+            _MIN_REL = float(getattr(_c345, "CONVERSATION_POOL_MIN_RELEVANCE", 0.6))
+        except Exception as _e345c:
+            self._log_ignored_exception(_e345c, "345 MIN_REL")
+        from nucleus.observation.pool_gate import should_pool as _sp345
+        _pooled = _sp345(_answer, _min_len, float(_conf), _min_conf, _rel, _MIN_REL)
+        self._log(LogLevel.INFO,
+                  f"[T-对话-4] 本轮是否入池={_pooled} "
+                  f"(len={len(_answer)}/{_min_len}, conf={float(_conf):.2f}/{_min_conf}, "
+                  f"method={_source}, src=cortex_exit)")
+        if not _pooled and _rel is not None and float(_rel) < _MIN_REL:
+            self._log(LogLevel.INFO,
+                      f"[493.344][入池闸] 相关性不足拦截 rel={float(_rel):.2f}/{_MIN_REL} "
+                      f"src=cortex_exit q={_question[:30]}")
+        if _pooled and self.inner_world is not None:
+            self.inner_world._record_conversation(
+                _question, _answer, _user, _source or "cortex_exit", float(_conf))
+
     def _on_chat_message(self, payload: dict) -> dict[str, Any]:
         """收到聊天消息，发射分类请求脉冲给QICA（L1实时交互层）"""
         content = payload.get("content", "")
@@ -964,6 +1043,17 @@ class PulseCortex(BasePulseOrgan):
             correlation_id = f"ctx:{self._correlation_counter}:{int(time.time() * 1000)}"
 
         # 暂存消息上下文（含文件和代码信息）
+        # ★493.345 刀3(A88)：在 fastpath 块之前登记问题（快路也要能被出口记账取到）
+        try:
+            with self._m345_lock:
+                self._m345_dialog_ctx[correlation_id] = {
+                    "question": content, "user_name": user_name, "ts": time.time()}
+                if len(self._m345_dialog_ctx) > 200:
+                    _old = sorted(self._m345_dialog_ctx.items(), key=lambda kv: kv[1].get("ts", 0))
+                    for _k, _v in _old[:len(self._m345_dialog_ctx) - 200]:
+                        self._m345_dialog_ctx.pop(_k, None)
+        except Exception as _e345q:
+            self._log_ignored_exception(_e345q, "345 登记对话上下文")
         self._pending_messages[correlation_id] = {
             "content": content,
             "user_name": user_name,
