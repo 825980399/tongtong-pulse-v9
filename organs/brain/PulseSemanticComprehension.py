@@ -296,6 +296,12 @@ class PulseSemanticComprehension(BasePulseOrgan):
 
             # 4. 如果需要大模型，调用并比对
             llm_result = None
+            # ★493.355 刀3(A79)：自评类输入本地拦截（不送 LLM 语义判定）
+            if need_llm and self._m355_is_self_eval(content):
+                need_llm = False
+                self._log(LogLevel.DEBUG,
+                          f"[493.355][A79] 自评类输入本地拦截 content={content[:40]} "
+                          f"local_intent={local_intent}")
             if need_llm:
                 llm_result = self._call_llm_for_semantics(content, user_name)
                 if llm_result:
@@ -629,6 +635,19 @@ class PulseSemanticComprehension(BasePulseOrgan):
             }
 
         return {"mismatch": False, "reason": ""}
+    @staticmethod
+    def _m355_is_self_eval(content: str) -> bool:
+        """★493.355 A79：窄口自评拦截——只拦"评价你自己/你的回答/自身变化"。"""
+        import re as _re
+        _c = str(content or "")
+        _pat = (
+            r"(评价|点评|评估|审视|反省).{0,8}(你自己|你的回答|自己的回答|你的表现|你的变化)"
+            r"|(你|你自己).{0,6}(回答|表现|变化).{0,8}(评价|满意|哪里不对|怎么样|如何)"
+            r"|你能不能感受到自己的变化"
+            r"|你感觉哪里不对"
+        )
+        return bool(_re.search(_pat, _c))
+
     def _call_llm_for_semantics(self, content: str, user_name: str) -> dict | None:
         """
         调用大模型进行深度语义理解。
@@ -667,6 +686,9 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 self._log(LogLevel.DEBUG, "肺未注入或不支持 analyze_semantics 接口")
                 return None
             parsed = self.lung.analyze_semantics(prompt)
+            # ★493.355 刀3：raw 落盘留证（解析前 DEBUG）
+            self._log(LogLevel.DEBUG,
+                      f"[493.355][A79] LLM raw={str(parsed)[:600]}")
             return parsed
         except Exception as e:
             self._log(LogLevel.DEBUG, f"大模型语义理解调用失败: {e}")

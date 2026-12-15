@@ -15,7 +15,16 @@ from nucleus._silent_except import silent_exc
 
 
 def _is_test_file(path: str) -> bool:
-    _p = str(path or "").replace("\\", "/").strip().lstrip("./")
+    """★493.355 A122/A123：posixpath.normpath 归一，拒 .. 越界；不用 lstrip 字符集。"""
+    import posixpath as _pp
+    _raw = str(path or "").replace("\\", "/").strip()
+    if not _raw:
+        return False
+    _p = _pp.normpath(_raw)
+    if _p.startswith("..") or "/../" in _p or _p == "..":
+        return False
+    if ".." in _p.split("/"):
+        return False
     return _p.startswith("tests/") and _p.endswith(".py")
 
 
@@ -138,8 +147,18 @@ def ast_open_with_equivalent(original_code: str, modified_code: str) -> tuple[bo
 def can_downgrade_patch(patch: dict) -> tuple[bool, str]:
     if not isinstance(patch, dict):
         return False, "not_dict"
-    if not _is_test_file(patch.get("file", "")):
-        return False, "not_test_file"
+    # ★493.355 A122：与 approval_bridge.scope_ok 同一 target_files 口径（files 优先）
+    try:
+        from nucleus.evolution.approval_bridge import target_files as _tf
+        _files = _tf(patch)
+    except Exception as _e:
+        silent_exc(_e, "patch_risk_downgrade.target_files", level="debug")
+        _files = [str(patch.get("file") or "")] if patch.get("file") else []
+    if not _files:
+        return False, "no_target_files"
+    for _f in _files:
+        if not _is_test_file(_f):
+            return False, "non_test_target:%s" % str(_f)[:120]
     return ast_open_with_equivalent(patch.get("original_code", ""), patch.get("modified_code", ""))
 
 

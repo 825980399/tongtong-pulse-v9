@@ -689,6 +689,16 @@ def read_snapshot(path: str) -> dict:
         return {"state": "unavailable", "entries": [], "generated_at": None,
                 "reason": "bad_structure"}
     _entries = [e for e in _d["entries"] if isinstance(e, dict) and e.get("dedup_key")]
+    # ★493.355 刀4(A66)：读取时对 file 再归一（幂等；file_raw 保留不动）
+    _normed = []
+    for _e in _entries:
+        if isinstance(_e.get("file"), str) and _e.get("file"):
+            _nf = norm_file_field(_e["file"])
+            if _nf != _e["file"]:
+                _e = dict(_e)
+                _e["file"] = _nf
+        _normed.append(_e)
+    _entries = _normed
     return {"state": "ok", "entries": _entries,
             "generated_at": _d.get("generated_at"), "reason": ""}
 
