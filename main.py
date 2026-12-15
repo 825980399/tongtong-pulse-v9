@@ -5614,22 +5614,30 @@ def _m340_startup_fingerprint() -> None:
         silent_exc(_e, "main._m340_startup_fingerprint.alive_read", level="debug")
 
 
+# ★493.359 刀1(A132)：控制台回调对象必须保持模块级引用，防 GC 回收
+_CTRL_HANDLER_REF = None
+
+
+def _m357_ctrl_handler(_ctrl):
+    """★493.359 A132：按事件分流；Ctrl+C(0) return False 放行给 Python 触发 KeyboardInterrupt。"""
+    _ev = {0: "CTRL_C_EVENT", 1: "CTRL_BREAK_EVENT", 2: "CTRL_CLOSE_EVENT"}.get(int(_ctrl), "UNKNOWN_%s" % _ctrl)
+    if int(_ctrl) == 0:
+        # 不吞 Ctrl+C：不写[终局]、return False 让 Python 正常抛 KeyboardInterrupt 走 finally
+        return False
+    _m340_sync_log("[终局] 收到 %s pid=%d 时间=%s" % (_ev, os.getpid(), time.time()))
+    return True
+
+
 def _m340_install_ctrl_handlers() -> None:
-    """★493.340 刀1：注册控制台关闭/中断处理器，关窗留痕。"""
+    """★493.340 刀1 + ★493.359 A132：注册控制台处理器，关窗/Ctrl+Break 留痕，Ctrl+C 放行。"""
+    global _CTRL_HANDLER_REF
     try:
         import ctypes
         _k = ctypes.windll.kernel32  # type: ignore[attr-defined]
-
-        def _handler(_ctrl):
-            _line = ("[终局] 收到 %s pid=%d 时间=%s"
-                     % ("CTRL_CLOSE_EVENT" if _ctrl == 2 else "CTRL_BREAK_EVENT",
-                        os.getpid(), time.time()))
-            _m340_sync_log(_line)
-            return True
-        _k.SetConsoleCtrlHandler(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_uint)(_handler), True)
+        _CTRL_HANDLER_REF = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_uint)(_m357_ctrl_handler)
+        _k.SetConsoleCtrlHandler(_CTRL_HANDLER_REF, True)
     except Exception as _e:
         silent_exc(_e, "main._m340_install_ctrl_handlers", level="debug")
-
 
 def _finalize_exit(reason: str = "normal_exit", logs_dir: str | None = None,
                     data_dir: str | None = None) -> None:
@@ -6729,7 +6737,16 @@ def main():
             silent_exc(_se, "main.py:3698", level="debug")
 
         # ===== 步骤3: 停止框架 =====
-        framework.stop()
+        try:
+            framework.stop()
+        except Exception as _e357stop:
+            silent_exc(_e357stop, "main.py:357 framework.stop", level="warning")
+            try:
+                logging.getLogger("pulse").warning(
+                    "[493.359][A132] framework.stop 异常（不阻断退出取证）: %s: %s",
+                    type(_e357stop).__name__, _e357stop)
+            except Exception as _e357sl:
+                silent_exc(_e357sl, "main.py:357 framework.stop warn", level="debug")
 
         # ★v16.0新增：自动应用验证通过的代码补丁
         # ★进化闭环升级(完美级): 抽取为复用函数，退出时仍保留此应用入口
