@@ -217,6 +217,22 @@ class PulseInnerWorldSupportMixin:
         self._log(LogLevel.INFO,
                   f"[B2策略] 建议方法={method} → 实际执行={handler_name} "
                   f"→ 已采纳(结果{len(text)}字)")
+        # ★493.351 刀2(A89)：采纳即 emit（不等 60s watchdog）；cid 守卫防旧轮盖新题
+        try:
+            _cid351 = str(getattr(self, "_m351_active_cid", "") or "")
+            _guard351 = getattr(self, "_dialog_should_output", None)
+            if callable(_guard351) and _cid351 and not _guard351(_cid351):
+                pass
+            elif _cid351:
+                from nucleus.const import MouthEvent as _ME351
+                self._emit(_ME351.SPEAK, {
+                    "content": text, "source": "b2_adopted",
+                    "correlation_id": _cid351, "confidence": None,
+                }, priority=6, layer="L1")
+                self._log(LogLevel.INFO,
+                          f"[493.351][A89] 采纳即发 source=b2_adopted cid={_cid351[:16]} len={len(text)}")
+        except Exception as _e351:
+            silent_exc(_e351, "support._execute_qica_method.emit_351", level="warning")
         return {"status": f"qica_{method}", "answer": text}
 
     def get_b2_adopted(self, question: str = "") -> dict:

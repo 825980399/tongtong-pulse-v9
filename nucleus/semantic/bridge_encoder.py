@@ -67,9 +67,11 @@ _MAX_RESTART = 5
 _FAIL_LIMIT = 3
 
 # ★493.167 刀2：sidecar 的 port 文件（与 `tools/semantic/encoder_sidecar.py` 同一路径约定）。
-_PORT_FILE = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-    "data", "semantic", "sidecar_port.json")
+# ★493.351 刀1：父进程与 sidecar 同源（PULSE_SIDECAR_PORT_DIR）
+_PORT_DIR = (os.environ.get("PULSE_SIDECAR_PORT_DIR")
+             or os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+                 os.path.abspath(__file__)))), "data", "semantic"))
+_PORT_FILE = os.path.join(_PORT_DIR, "sidecar_port.json")
 _PORT_TTL_SEC = 120
 
 _lock = threading.RLock()
@@ -194,6 +196,7 @@ class BridgeEncoder:
             _env = dict(os.environ)
             _env["PULSE_SIDECAR_PPID"] = str(os.getpid())
             _env["PULSE_IN_SIDECAR"] = "1"  # ★493.346 A74：子进程内禁再 spawn
+            _env["PULSE_SIDECAR_PORT_FILE"] = str(self._port_file)  # ★493.351 J1
             self._proc = subprocess.Popen(
                 [self._py, self._script],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,

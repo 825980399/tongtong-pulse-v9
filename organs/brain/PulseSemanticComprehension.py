@@ -35,6 +35,8 @@ _M348_LOCK = threading.Lock()
 _M348_WIN_CAP = 8
 _M348_CONST_RUN = 3
 _M348_CONF_EPS = 0.01
+# ★493.351 刀3(A104)：same_intent 早退前的 LLM 原始输出窗口与连续同判计数
+_M351_SAME_WIN: list[tuple[str, str, float]] = []
 
 
 class PulseSemanticComprehension(BasePulseOrgan):
@@ -746,24 +748,43 @@ class PulseSemanticComprehension(BasePulseOrgan):
     def _m337_override_allowed(local_intent: str, local_conf: float,
                                llm_intent, llm_conf: float,
                                enum: list[str]) -> tuple[bool, str]:
-        """★493.337 刀2 三闸：枚举合法 + 置信差（+ 调用方留痕）。"""
-        if not llm_intent or llm_intent not in enum:
-            return False, "enum_invalid"
-        if llm_intent == local_intent:
-            return False, "same_intent"
-        # ★493.348 刀2a：连续 3 次「同意图 + 置信度差 ≤0.01」⇒ 判常量输出
+        """★493.337 刀2 三闸 + ★493.351 A104 早退前也记观测。"""
+        # ★493.351 A104：enum_invalid / same_intent 也先记 LLM 原始输出
         with _M348_LOCK:
             _M348_WIN.append((str(llm_intent), float(llm_conf)))
             if len(_M348_WIN) > _M348_WIN_CAP:
                 del _M348_WIN[:-_M348_WIN_CAP]
-            _run = 0
-            _last = None
-            for _it, _cf in reversed(_M348_WIN):
-                if _last is None or (_it == _last[0] and abs(_cf - _last[1]) <= _M348_CONF_EPS):
-                    _run += 1
-                    _last = (_it, _cf)
+        if not llm_intent or llm_intent not in enum:
+            return False, "enum_invalid"
+        if llm_intent == local_intent:
+            _M351_SAME_WIN.append((str(llm_intent), str(local_intent), float(llm_conf)))
+            if len(_M351_SAME_WIN) > 20:
+                del _M351_SAME_WIN[:-20]
+            _same_run = 0
+            for _a, _b, _c in reversed(_M351_SAME_WIN):
+                if _a == str(llm_intent) and _b == str(local_intent) and abs(_c - float(llm_conf)) <= 0.01:
+                    _same_run += 1
                 else:
                     break
+            if _same_run >= 5:
+                try:
+                    from nucleus.logger import get_module_logger as _gml351
+                    _gml351("semantic.gate").warning(
+                        "[493.351][A104] 本地与LLM同判 intent=%s 连续%d次 conf=%.2f",
+                        llm_intent, _same_run, float(llm_conf))
+                except Exception as _e351:
+                    silent_exc(_e351, "PulseSemanticComprehension.a104_log", level="debug")
+            return False, "same_intent"
+        _M351_SAME_WIN.clear()
+        # ★493.348 刀2a：连续 3 次「同意图 + 置信度差 ≤0.01」⇒ 判常量输出
+        _run = 0
+        _last = None
+        for _it, _cf in reversed(_M348_WIN):
+            if _last is None or (_it == _last[0] and abs(_cf - _last[1]) <= _M348_CONF_EPS):
+                _run += 1
+                _last = (_it, _cf)
+            else:
+                break
         if _run >= _M348_CONST_RUN:
             try:
                 from nucleus.logger import get_module_logger as _gml348

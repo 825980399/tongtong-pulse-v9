@@ -885,6 +885,11 @@ class PulseCortex(BasePulseOrgan):
     def _emit(self, event_type: str, payload: dict | None = None, **kw):
         if event_type == MouthEvent.SPEAK and isinstance(payload, dict):
             try:
+                from nucleus.faulthandler_watch import touch as _fh_touch351b
+                _fh_touch351b()
+            except Exception as _e351tb:
+                self._log_ignored_exception(_e351tb, "A67 心跳(Mouth emit)")
+            try:
                 self._m345_ledger_dialog(payload, kw)
             except Exception as _e345e:
                 self._log_ignored_exception(_e345e, "345 出口记账")

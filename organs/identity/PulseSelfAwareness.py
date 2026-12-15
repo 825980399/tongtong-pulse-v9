@@ -115,8 +115,17 @@ class PulseSelfAwareness(BasePulseOrgan):
         self._load_self_awareness_config()
         self._init_preset_personas()
         # ★493.348 刀3b(A95)：预置建基线后，用盘上可变字段覆盖
-        self._persona_path = os.path.join("data", "identity", "personas.json")
+        self._persona_path = (os.environ.get("PULSE_PERSONA_PATH")
+                              or os.path.join("data", "identity", "personas.json"))
         self._load_personas_from_disk()
+        # ★493.351 刀4(A95)：文件不存在时启动写基线（已存在不动；pytest 下不碰生产）
+        try:
+            if (not os.path.isfile(self._persona_file())
+                    and (not os.environ.get("PYTEST_CURRENT_TEST")
+                         or os.environ.get("PULSE_PERSONA_ALLOW_TEST_WRITE") == "1")):
+                self._save_personas_to_disk()
+        except Exception as _e351p:
+            self._log(LogLevel.WARNING, f"[493.351][A95] 启动基线写盘失败: {type(_e351p).__name__}")
 
         # ===== 新增: 群体角色认知 =====
         self._team_roles = {
@@ -317,7 +326,7 @@ class PulseSelfAwareness(BasePulseOrgan):
                 "trust": 0.6,
                 "understanding": 0.35,
                 "respect": 0.7,
-                "shared_experience": 0.25,
+                "shared_experience": 0.3,
                 "emotional_bond": 0.2,
             },
             "shared_memories": [

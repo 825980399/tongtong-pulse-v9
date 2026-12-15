@@ -1046,6 +1046,11 @@ def fuse(channel_scores: dict[str, dict[str, float]]) -> dict[str, Any]:
     except Exception as _e348l:
         silent_exc(_e348l, "IntentChannels.fuse[348 L1 log]", level="debug")
 
+    try:
+        from nucleus.faulthandler_watch import touch as _fh_touch351
+        _fh_touch351()
+    except Exception as _e351t:
+        silent_exc(_e351t, "IntentChannels.fuse.touch351", level="debug")
     return {
         "intent_scores": fused,
         "path_scores": path_scores,

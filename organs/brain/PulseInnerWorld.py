@@ -1911,6 +1911,7 @@ class PulseInnerWorld(
         # 原实现仅覆盖 rule_reason / knowledge_retrieve，其余 method 无分支，
         # 导致 QICA 建议被记录进 strategy_applied 却从不真正执行。
         if _qica_method in self._QICA_EXTRA_METHODS:
+            self._m351_active_cid = str(getattr(ctx, "correlation_id", "") or "")
             _extra = self._execute_qica_method(
                 _qica_method, ctx.question, ctx.user_name, ctx.guidance)
             if _extra:

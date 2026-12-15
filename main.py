@@ -352,6 +352,12 @@ from nucleus.pulse.FrequencyCodec import FrequencyCodec  # 频率编解码: MD5+
 # ===== 脉冲场核心引擎层（六大支柱） =====
 from nucleus.pulse.PulseCore import PulseCore  # 脉冲引擎: 创建/分发/幂等/超时熔断
 from nucleus.qica.QICA import QICA  # QICA心智模型: Q→I→C→A四环节三通道
+# ★493.351 刀5(A67)：重型 import 完成打点
+try:
+    _fh350_touch()
+except Exception as _e351h:
+    from nucleus._silent_except import silent_exc as _sx351h
+    _sx351h(_e351h, "main.touch.heavy_import", level="debug")
 from nucleus.reasoning.AutonomousDeriver import (
     get_autonomous_deriver,  # 自主知识推导引擎
 )
@@ -1913,6 +1919,13 @@ class PulseFramework:
         self.expression = PulseExpression()
         # QICA 作为组件创建（位于 nucleus/qica，不在 organs/ 注册表内）
         self.qica = self._create_organ(QICA, "QICA")
+        # ★493.351 刀5(A67)：器官装配阶段打点
+        try:
+            from nucleus.faulthandler_watch import touch as _fh_t351
+            _fh_t351()
+        except Exception as _e351q:
+            from nucleus._silent_except import silent_exc as _sx351q
+            _sx351q(_e351q, "main.touch.organ_ready", level="debug")
         if hasattr(self.qica, 'set_node_pool'):
             self.qica.set_node_pool(self.node_pool)
         if hasattr(self.qica, 'set_knowledge_tree'):
@@ -2175,6 +2188,13 @@ class PulseFramework:
 
         # QICA 心智模型
         self.qica = self._create_organ(QICA, "QICA")
+        # ★493.351 刀5(A67)：器官装配阶段打点
+        try:
+            from nucleus.faulthandler_watch import touch as _fh_t351
+            _fh_t351()
+        except Exception as _e351q:
+            from nucleus._silent_except import silent_exc as _sx351q
+            _sx351q(_e351q, "main.touch.organ_ready", level="debug")
         self.cortex.set_qica(self.qica)
         # ★FIX: 为非语义器官也注册规则吸收回调，避免 stomach/code_learner 蒸馏规则被静默丢弃
         # ★P3-12修复：code_learner 规则按类型分发——

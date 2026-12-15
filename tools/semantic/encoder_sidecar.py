@@ -69,7 +69,9 @@ _ENC_LOCK = threading.Lock()   # fastembed 的 embed 不保证线程安全
 #   现在改：原子写 `data/semantic/sidecar_port.json`，父进程轮询该文件。
 # ★493.350 A102：测试/隔离可用 PULSE_SIDECAR_PORT_DIR 指定独立 port 目录
 _PORT_DIR = os.environ.get("PULSE_SIDECAR_PORT_DIR") or os.path.join(_ROOT, "data", "semantic")
-_PORT_FILE = os.path.join(_PORT_DIR, "sidecar_port.json")
+# ★493.351 刀1：完整路径优先 > DIR > 默认
+_PORT_FILE = (os.environ.get("PULSE_SIDECAR_PORT_FILE")
+              or os.path.join(_PORT_DIR, "sidecar_port.json"))
 _PORT_TTL_SEC = 120      # 超过即视为陈旧（父进程也按同一 TTL 判）
 _START_TS = time.time()
 # ★493.349B 刀1(A101)：空闲超时（默认 300s），每次 /ping /embed 刷新
