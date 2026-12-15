@@ -116,12 +116,13 @@
         "ast_sha256_12": "c64bb4737d9d"
       },
       "priority_hist": {
-        "2": 1
+        "2": 1,
+        "6": 1
       },
       "event_hist": {}
     }
   },
-  "delta_reason": "493.349 A100 support委托pool_gate bigram",
+  "delta_reason": "493.351 刀2 A89 采纳即emit + 心跳 touch",
   "expected_delta": {
     "organs/brain/PulseInnerWorld.py": {
       "if": 6,
@@ -130,11 +131,12 @@
       "methods": 1
     },
     "organs/brain/pulse_inner_world_support.py": {
-      "try": 8,
-      "except": 8,
-      "if": 11,
+      "try": 9,
+      "except": 9,
+      "if": 13,
       "return": 17,
-      "methods": 6
+      "methods": 6,
+      "emit_calls": 1
     }
   }
 }
