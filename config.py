@@ -10144,7 +10144,12 @@ M49387_EVENT_MIN_INTERVAL_SEC = 5.0
 # ═══════════════════════════════════════════════════════════════════
 #   开 ⇒ PulseInnerWorld._on_inference_request 收口处对答案做四层风险打分 + 三层反例；
 
-ENABLE_M49388_SELF_REFUTATION = False
+ENABLE_M49388_SELF_REFUTATION = True
+#   ★493.351 拍板开启（2026-12-15）。依据：星轨实测 59 条真实对话 risk_score **0 条 ≥4**（触发率 0%），
+#   日常闲聊/情感问法只有 2-3 分，够不到阈值；只有「含年份/百分比/金额/算式/绝对词(一定/所有/永远)」
+#   或「医疗/法律/金融/安全/权限」类问题才 +2/+3 触发。触发后第 3 层 LLM 仍关 ⇒ 只跑本地两层（零延迟零成本）；
+#   且 apply_to_result 只追加说明（uncertain 仅加 uncertainty_note 字段，answer 文本不动），异常 fail-open，
+#   全程落 data/monitor/self_refute_49388.jsonl 审计可回查。回滚：改回 False 即逐字零行为。
 #   第 3 层「LLM 反例」是否启用（高风险才用；默认关，避免额外模型调用与延迟）。
 M49388_REFUTE_LLM = False
 M49388_REFUTE_LLM_TIMEOUT_SEC = 8.0
@@ -10154,7 +10159,12 @@ M49388_REFUTE_LLM_TIMEOUT_SEC = 8.0
 # ═══════════════════════════════════════════════════════════════════
 #   开 ⇒ 节拍钩子按「间隔/日上限/idle」三条件生成候选，过价值闸+重复闸后**只入队**
 #   （`data/monitor/creative_candidates.jsonl`）；**绝不直接发言**。
-ENABLE_M49388_CREATIVE_LOOP = False
+ENABLE_M49388_CREATIVE_LOOP = True
+#   ★493.351 拍板开启（2026-12-15）。这是「曈曈不够主动」的机制性根因，此前从来没通过电。
+#   保守开启：日上限 CREATIVE_MAX_PER_DAY=3、间隔 1800s、需用户 idle 900s、启动宽限 600s；
+#   候选必须过价值闸（相关性+具体性+证据≥1来源+伦理硬规则+分值≥0.6）与重复闸（24h同hash/7天相似≥0.8）；
+#   通过后**只写 data/monitor/creative_candidates.jsonl，不发言**（SPEAK 仍 False）。
+#   先观察候选质量与价值闸通过率，再决定是否开 SPEAK。回滚：改回 False 即零候选零写盘。
 #   是否允许「候选被仲裁后真的发 ChatEvent.INITIATIVE」（默认关 = 只落盘不发言）。
 #   候选由 493.86 刀3 的 `PulseMouth._m49386_arbitrate` 消费。
 ENABLE_CREATIVE_SPEAK = False

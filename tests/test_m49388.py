@@ -143,7 +143,11 @@ def _cl():
     return _c
 
 
-def test_m49388_knife5_switch_off_zero():
+def test_m49388_knife5_switch_off_zero(monkeypatch):
+    # ★493.351：本用例测的是「开关关时零行为」，必须显式关，
+    #   不得依赖 config 默认值（默认已按 493.351 拍板改为 True）。
+    import config
+    monkeypatch.setattr(config, "ENABLE_M49388_CREATIVE_LOOP", False, raising=False)
     _c = _cl()
     assert _c.should_generate()[0] is False
 
