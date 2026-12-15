@@ -328,7 +328,17 @@ def main() -> int:
     ap.add_argument("--speed", type=float, default=30.0,
                     help="dry-run 估算用的速度（条/秒，默认30）")
     ap.add_argument("--no-l1", action="store_true", help="不含 L1 冷存节点")
+    ap.add_argument("--data-dir", default="", help="隔离向量数据目录（默认生产）")
     args = ap.parse_args()
+    _dd_src = "默认"
+    if getattr(args, "data_dir", ""):
+        os.environ["PULSE_VECTOR_DATA_DIR"] = os.path.abspath(args.data_dir)
+        _dd_src = "参数"
+    elif os.environ.get("PULSE_VECTOR_DATA_DIR"):
+        _dd_src = "env"
+    _dd_val = os.environ.get("PULSE_VECTOR_DATA_DIR") or os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "knowledge")
+    print(f"[493.352][A113] 向量目录={os.path.abspath(_dd_val)}（来源={_dd_src}）")
 
     if args.reset:
         return cmd_reset(args)

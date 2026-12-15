@@ -452,6 +452,44 @@ class BridgeEncoder:
             silent_exc(_e346a, "bridge_encoder._m346_attach", level="debug")
             return False
 
+    def _m352_lock_path(self) -> str:
+        _pf = str(getattr(self, "_port_file", "") or _PORT_FILE)
+        return os.path.join(os.path.dirname(_pf) or ".", "spawn.lock")
+
+    def _m352_lock_acquire(self):
+        """★493.352 刀2(A112)：跨进程冷启动锁（O_CREAT|O_EXCL，带超时，异常必释放）。"""
+        import time as _t
+        _lp = self._m352_lock_path()
+        try:
+            os.makedirs(os.path.dirname(_lp) or ".", exist_ok=True)
+        except OSError as _e:
+            silent_exc(_e, "bridge_encoder.m352_lock.mkdir", level="debug")
+        _to = float(os.environ.get("PULSE_SIDECAR_LOCK_TIMEOUT", "30") or 30)
+        _t0 = _t.time()
+        while True:
+            try:
+                _fd = os.open(_lp, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(_fd, str(os.getpid()).encode())
+                return _fd
+            except FileExistsError:
+                if _t.time() - _t0 > _to:
+                    return None
+                _t.sleep(0.1)
+            except OSError as _e:
+                silent_exc(_e, "bridge_encoder.m352_lock.open", level="debug")
+                return None
+
+    def _m352_lock_release(self, _fd) -> None:
+        if _fd is not None:
+            try:
+                os.close(_fd)
+            except OSError as _e:
+                silent_exc(_e, "bridge_encoder.m352_lock.close", level="debug")
+        try:
+            os.remove(self._m352_lock_path())
+        except OSError as _e:
+            silent_exc(_e, "bridge_encoder.m352_lock.remove", level="debug")
+
     def _ensure(self) -> bool:
         """确保 sidecar 活着（必要时重启，有次数上限）。**自身加锁**。"""
         with _lock:
@@ -480,25 +518,34 @@ class BridgeEncoder:
             if self._proc is not None:
                 # 进程已死或状态不明：清掉再重启
                 self._kill()
-            if self._restarts >= _MAX_RESTART:
-                self._state_reason = f"重启达上限 {_MAX_RESTART}，本次运行放弃桥"
+            _lfd352 = self._m352_lock_acquire()
+            if _lfd352 is None:
+                _module_logger.warning("[493.352][sidecar] spawn 锁等待超时，降级关键词")
+                self._state_reason = "spawn_lock_timeout"
                 return False
-            _ok = self._spawn()
-            if _ok:
-                self._restarts = 0
-                self._attached_pid = 0
-                self._attached_port = 0
-                # ★A72：重建成功必须可见（含换了几次、新 pid、端口）
-                _module_logger.info(
-                    "[语义桥][A72] sidecar 就绪 pid=%s port=%s 握手=%ss",
-                    self._proc.pid if self._proc is not None else "?",
-                    self._port, self._handshake_elapsed)
-            else:
-                self._restarts += 1
-                _module_logger.warning(
-                    "[语义桥][A72] sidecar 启动失败 第%s次 reason=%s%s",
-                    self._restarts, self._state_reason, self._err_tail())
-            return _ok
+            try:
+                if self._m346_attach():
+                    return True
+                if self._restarts >= _MAX_RESTART:
+                    self._state_reason = f"重启达上限 {_MAX_RESTART}，本次运行放弃桥"
+                    return False
+                _ok = self._spawn()
+                if _ok:
+                    self._restarts = 0
+                    self._attached_pid = 0
+                    self._attached_port = 0
+                    _module_logger.info(
+                        "[语义桥][A72] sidecar 就绪 pid=%s port=%s 握手=%ss",
+                        self._proc.pid if self._proc is not None else "?",
+                        self._port, self._handshake_elapsed)
+                else:
+                    self._restarts += 1
+                    _module_logger.warning(
+                        "[语义桥][A72] sidecar 启动失败 第%s次 reason=%s%s",
+                        self._restarts, self._state_reason, self._err_tail())
+                return _ok
+            finally:
+                self._m352_lock_release(_lfd352)
 
     # ---------------- 编码（fastembed 同构接口） ----------------
     def embed(self, texts: list[str], batch_size: int = 32) -> list[list[float]]:

@@ -6,14 +6,18 @@ import organs.brain.PulseSemanticComprehension as sem
 from organs.brain.pulse_inner_world_support import PulseInnerWorldSupportMixin as M
 
 
-def test_j8_a104_same_intent_warns(caplog):
+def test_j8_a104_same_intent_warns(monkeypatch):
+    import nucleus.logger as _lg
+    rows = []
+    class _L:
+        def warning(self, msg, *a):
+            rows.append(msg % a if a else msg)
+    monkeypatch.setattr(_lg, "get_module_logger", lambda name: _L())
     sem._M351_SAME_WIN.clear()
-    with caplog.at_level(logging.INFO, logger="nucleus.logger"):
-        for _ in range(5):
-            assert P._m337_override_allowed("元认知报告", 0.8, "元认知报告", 0.80,
-                                            ["元认知报告"]) == (False, "same_intent")
-    # 由模块 logger 输出；直接验证窗口计数与返回契约
-    assert len(sem._M351_SAME_WIN) >= 5
+    for _ in range(5):
+        assert P._m337_override_allowed("元认知报告", 0.8, "元认知报告", 0.80,
+                                        ["元认知报告"]) == (False, "same_intent")
+    assert any("[493.351][A104]" in x and "连续5次" in x for x in rows)
 
 
 def test_j9_different_still_gap(monkeypatch):
@@ -37,7 +41,7 @@ def _sup():
 
 def test_j5_a89_adopt_emits_immediately():
     o, em = _sup()
-    o._execute_qica_method("health_check", "你能说明一下当前状态吗")
+    o._execute_qica_method("health_check", "你能说明一下当前状态吗", cid="cid-real-1")
     assert len(em) == 1
     et, payload, _ = em[0]
     assert payload["source"] == "b2_adopted" and payload["correlation_id"] == "cid-real-1"
@@ -46,8 +50,8 @@ def test_j5_a89_adopt_emits_immediately():
 
 def test_j7_a89_cid_guard_blocks_old():
     o, em = _sup()
-    o._dialog_should_output = lambda cid: False
-    o._execute_qica_method("health_check", "旧问题的状态查询")
+    o._m351_active_cid = "cid-real-1"
+    o._execute_qica_method("health_check", "旧问题的状态查询", cid="cid-old")
     assert em == []
 
 

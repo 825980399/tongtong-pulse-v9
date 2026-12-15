@@ -101,6 +101,11 @@ class VectorStore:
             _PROJECT_ROOT,
             self._cfg.get("vector_meta_file",
                           "data/knowledge/vectors_meta.json"))
+        # ★493.352 刀3(A113)：隔离目录优先（env）
+        _vdd = os.environ.get("PULSE_VECTOR_DATA_DIR")
+        if _vdd:
+            self._vec_path = os.path.join(_vdd, "vectors.npz")
+            self._meta_path = os.path.join(_vdd, "vectors_meta.json")
 
         self._matrix = np.zeros((0, self._dim), dtype=np.float32)
         # ★493.131 刀1：容量制 —— _matrix 形状恒为 (_cap, dim)，有效行数 = _n

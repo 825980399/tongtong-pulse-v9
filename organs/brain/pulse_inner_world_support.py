@@ -162,7 +162,7 @@ class PulseInnerWorldSupportMixin:
     _QICA_METHOD_MIN_LEN = 8
 
     def _execute_qica_method(self, method: str, question: str, user_name: str = "",
-                             guidance: dict | None = None) -> dict | None:
+                             guidance: dict | None = None, cid: str = "") -> dict | None:
         """执行 QICA 建议的方法（任务2.2）。
 
         Returns:
@@ -217,12 +217,12 @@ class PulseInnerWorldSupportMixin:
         self._log(LogLevel.INFO,
                   f"[B2策略] 建议方法={method} → 实际执行={handler_name} "
                   f"→ 已采纳(结果{len(text)}字)")
-        # ★493.351 刀2(A89)：采纳即 emit（不等 60s watchdog）；cid 守卫防旧轮盖新题
+        # ★493.352 刀1(A111)：只用本次 cid；比对当前轮，防并发覆盖张冠李戴
         try:
-            _cid351 = str(getattr(self, "_m351_active_cid", "") or "")
-            _guard351 = getattr(self, "_dialog_should_output", None)
-            if callable(_guard351) and _cid351 and not _guard351(_cid351):
-                pass
+            _cid351 = str(cid or "")
+            _cur = str(getattr(self, "_m351_active_cid", "") or "")
+            if _cid351 and _cid351 != _cur:
+                pass  # 已不是当前轮，丢弃
             elif _cid351:
                 from nucleus.const import MouthEvent as _ME351
                 self._emit(_ME351.SPEAK, {
