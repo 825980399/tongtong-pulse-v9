@@ -5616,6 +5616,10 @@ def _m340_startup_fingerprint() -> None:
 
 # ★493.359 刀1(A132)：控制台回调对象必须保持模块级引用，防 GC 回收
 _CTRL_HANDLER_REF = None
+# ★493.360 刀2(A48)：关窗退出闭环（handler 置标志 → 主循环 break → finally 取证 → done）
+_M357_CLOSE_EXIT_FLAG = threading.Event()
+_M357_CLOSE_DONE = threading.Event()
+_M357_CLOSE_MAIN_ACTIVE = False
 
 
 def _m357_ctrl_handler(_ctrl):
@@ -5625,6 +5629,14 @@ def _m357_ctrl_handler(_ctrl):
         # 不吞 Ctrl+C：不写[终局]、return False 让 Python 正常抛 KeyboardInterrupt 走 finally
         return False
     _m340_sync_log("[终局] 收到 %s pid=%d 时间=%s" % (_ev, os.getpid(), time.time()))
+    if int(_ctrl) == 2:
+        # ★493.360 A48：关窗置退出标志，等主循环优雅退出取证；返回 True 防重入
+        try:
+            _M357_CLOSE_EXIT_FLAG.set()
+            if _M357_CLOSE_MAIN_ACTIVE:
+                _M357_CLOSE_DONE.wait(timeout=8.0)
+        except Exception as _e360c:
+            silent_exc(_e360c, "main._m357_ctrl_handler.close_flag", level="warning")
     return True
 
 
@@ -5690,6 +5702,11 @@ def _finalize_exit(reason: str = "normal_exit", logs_dir: str | None = None,
                 "[493.358][A130] 写 alive clean_exit 失败: %s", type(_e358e).__name__)
         except Exception as _e358f:
             silent_exc(_e358f, "main.py:_finalize_exit.alive_warn", level="debug")
+
+    try:
+        _M357_CLOSE_DONE.set()
+    except Exception as _e360d:
+        silent_exc(_e360d, "main._finalize_exit.close_done", level="debug")
 
 
 def main():
@@ -6244,12 +6261,24 @@ def main():
         _stall = 0
         _grace = time.time() + 25  # 启动宽限 25s
         _m111_rss_ts = 0.0         # ★493.111 刀3b：上次 RSS 告警时间（同档 300s 节流）
+        global _M357_CLOSE_MAIN_ACTIVE
+        _M357_CLOSE_MAIN_ACTIVE = True
         while not exit_requested:
             _ctrl = getattr(_lv_fw, "controller", None)
-            if _ctrl is not None and hasattr(_ctrl, "wait_heartbeat_pulse"):
-                _ctrl.wait_heartbeat_pulse(10)
-            else:
-                time.sleep(10)
+            # ★493.360 A48：关窗标志可打断 10s 等待，尽快走 finally 优雅退出
+            for _w360 in range(10):
+                if _M357_CLOSE_EXIT_FLAG.is_set():
+                    break
+                if _ctrl is not None and hasattr(_ctrl, "wait_heartbeat_pulse"):
+                    _ctrl.wait_heartbeat_pulse(1)
+                else:
+                    time.sleep(1)
+            if _M357_CLOSE_EXIT_FLAG.is_set():
+                exit_requested = True
+                user_quit_requested = False
+                logging.getLogger("pulse").info(
+                    "[493.360][A48] 关窗事件触发优雅退出，进入 finally 取证")
+                break
             if time.time() < _grace:
                 continue
             # ★493.111 刀3b：RSS 两级水位（7000 警戒 / 7500 高水位，同档 300s 节流）。
