@@ -243,7 +243,7 @@ def _watch_idle() -> None:
     """★493.349B A101：空闲超时自杀（不绑父进程，谁都不问就自己回家）。"""
     import threading
     try:
-        _idle = float(os.environ.get("PULSE_SIDECAR_IDLE_SEC", "300") or 300)
+        _idle = float(os.environ.get("PULSE_SIDECAR_IDLE_EXIT_SEC", "300") or 300)
     except ValueError as _e:
         silent_exc(_e, "encoder_sidecar._watch_idle.env", level="debug")
         _idle = 300.0
@@ -252,7 +252,7 @@ def _watch_idle() -> None:
         while True:
             time.sleep(5.0)
             if time.time() - _LAST_REQUEST_TS > _idle:
-                _log_exit("idle_timeout", f"idle>{_idle:.0f}s")
+                _log_exit("idle_timeout", f"idle>{_idle:.0f}s thr={_idle:.0f}s")
                 _release_port_file(os.getpid())
                 os._exit(0)
 

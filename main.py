@@ -5604,6 +5604,18 @@ def main():
     framework = None
     # ★493.340：启动指纹 + 控制台终局处理（第一件事，早于任何业务）
     _m340_startup_fingerprint()
+    # ★493.356 刀3.3：启动标记 + 上次硬杀检测
+    try:
+        from nucleus.runtime_marker import mark_started as _mark356
+        _prev356 = _mark356()
+        if _prev356 is not None:
+            _pid356 = _prev356.get("pid", "?")
+            _at356 = _prev356.get("started_at_str") or _prev356.get("started_at", "?")
+            logging.getLogger("pulse").warning(
+                "[框架] [WARNING] 上次进程 pid=%s 于 %s 启动，未检测到正常退出记录（可能被强杀）。"
+                "建议检查 logs\\pulse_crash.log", _pid356, _at356)
+    except Exception as _e356m:
+        silent_exc(_e356m, "main.py:356 mark_started", level="debug")
     _m340_install_ctrl_handlers()
     # ★主线往期批次 相关任务（Dxxx）：启动即把 pulse.* 的 ERROR/CRITICAL 桥接进 error_snapshots，
     #   故障面板/HTTP 从此可见（"9类故障全盲"治理）；下次重启生效。
@@ -5736,6 +5748,14 @@ def main():
                 _m49366_safe_print("[框架] 控制台输入 exit 或 quit 可优雅退出（等同 Ctrl+C）")
             except Exception as _e6:
                 silent_exc(_e6, "main.py:_m473 console 启动", level="debug")
+        else:
+            # ★493.356 刀3.1：isatty=False 不许静默，WARNING 进 pulse.log
+            try:
+                logging.getLogger("pulse").warning(
+                    "[框架] [WARNING] 控制台退出命令不可用（stdin 非终端）。"
+                    "停止请用：①在 data\\ 放 shutdown_request.json ②按 Ctrl+C ③执行 stop_tongtong.bat")
+            except Exception as _e_warn356:
+                silent_exc(_e_warn356, "main.py:356 isatty warning", level="debug")
 
     # P1修复：全局异常钩子——任何线程（含守护线程）抛出的未捕获异常都写入崩溃日志，
     # 避免"静默退出"无迹可寻（此前框架在 flaky 硬件上卡死后被外部杀掉，无任何日志）。
@@ -5752,9 +5772,8 @@ def main():
         import traceback as _tb
         _msg = "".join(_tb.format_exception(exc_type, exc_value, exc_tb))
         try:
-            os.makedirs("logs", exist_ok=True)
-            with open("logs/pulse_crash.log", "a", encoding="utf-8") as _f:
-                _f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] UNCAUGHT {exc_type.__name__}:\n{_msg}\n")
+            from nucleus.crash_log import write_segment as _crash_write356
+            _crash_write356(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] UNCAUGHT {exc_type.__name__}:\n{_msg}\n")
         except Exception as _se:
             silent_exc(_se, "main.py:3368", level="debug")
         try:
@@ -6090,7 +6109,8 @@ def main():
     try:
         import faulthandler as _fh
         try:
-            _crash_fh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs", "pulse_crash.log"), "a", encoding="utf-8", errors="replace")  # noqa: SIM115 - 有意持有句柄供 faulthandler 常驻
+            from nucleus.crash_log import open_for_faulthandler as _crash_fh_open356
+            _crash_fh = _crash_fh_open356()  # noqa: SIM115 - 有意持有句柄供 faulthandler 常驻
         except Exception as e:
             _crash_fh = None
             logging.getLogger("pulse").warning(f"崩溃日志句柄初始化失败(留空): {type(e).__name__}: {e}")
@@ -6710,6 +6730,11 @@ def main():
         try:
             from nucleus.observability import crash_forensics as _cf111d2
             _cf111d2.write_exit_reason("normal_exit")
+            try:
+                from nucleus.runtime_marker import clear_started as _clear356
+                _clear356()
+            except Exception as _e356c:
+                silent_exc(_e356c, "main.py:356 clear_started", level="debug")
         except Exception as _e111d2:  # noqa: BLE001
             silent_exc(_e111d2, "main.py:493111 刀3d normal_exit", level="debug")
         os._exit(0)

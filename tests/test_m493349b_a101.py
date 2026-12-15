@@ -22,7 +22,7 @@ def test_watch_parent_disabled_by_default(monkeypatch):
 def test_idle_watch_exits(monkeypatch):
     called = []
     _orig_sleep = time.sleep
-    monkeypatch.setenv("PULSE_SIDECAR_IDLE_SEC", "1")
+    monkeypatch.setenv("PULSE_SIDECAR_IDLE_EXIT_SEC", "1")
     monkeypatch.setattr(sc, "_log_exit", lambda *a, **k: called.append("log"))
     monkeypatch.setattr(sc.time, "sleep", lambda s: _orig_sleep(0.01))
     monkeypatch.setattr(sc, "_release_port_file", lambda pid: called.append(pid))

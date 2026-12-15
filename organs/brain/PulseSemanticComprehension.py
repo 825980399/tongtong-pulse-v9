@@ -637,16 +637,12 @@ class PulseSemanticComprehension(BasePulseOrgan):
         return {"mismatch": False, "reason": ""}
     @staticmethod
     def _m355_is_self_eval(content: str) -> bool:
-        """★493.355 A79：窄口自评拦截——只拦"评价你自己/你的回答/自身变化"。"""
-        import re as _re
+        """★493.356 刀1(A79)：双条件同时成立才拦（指向自身 + 评价/质疑词）。"""
         _c = str(content or "")
-        _pat = (
-            r"(评价|点评|评估|审视|反省).{0,8}(你自己|你的回答|自己的回答|你的表现|你的变化)"
-            r"|(你|你自己).{0,6}(回答|表现|变化).{0,8}(评价|满意|哪里不对|怎么样|如何)"
-            r"|你能不能感受到自己的变化"
-            r"|你感觉哪里不对"
-        )
-        return bool(_re.search(_pat, _c))
+        _self = ("你自己", "你的回答", "你的表现", "你的变化", "你的自身", "你的整体", "自己的变化")
+        _eval = ("评价", "点评", "评估", "审视", "反省", "满意", "不对", "问题",
+                 "相关", "怎么样", "如何", "感受")
+        return any(w in _c for w in _self) and any(w in _c for w in _eval)
 
     def _call_llm_for_semantics(self, content: str, user_name: str) -> dict | None:
         """

@@ -575,7 +575,6 @@ def maybe_approve_scoped(patch: dict, patch_manager: Any, *,
         silent_exc(_e354, "approval_bridge.maybe_approve_scoped.downgrade354", level="debug")
 
     _scope_ok, _scope_why = scope_ok(patch)
-    _scope_ok, _scope_why = scope_ok(patch)
     _out["scope"] = _scope_why
     if not _scope_ok:
         _out["blocked"] = "scope"
