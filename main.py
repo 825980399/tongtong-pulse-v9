@@ -5631,6 +5631,59 @@ def _m340_install_ctrl_handlers() -> None:
         silent_exc(_e, "main._m340_install_ctrl_handlers", level="debug")
 
 
+def _finalize_exit(reason: str = "normal_exit", logs_dir: str | None = None,
+                    data_dir: str | None = None) -> None:
+    """★493.358 刀1(A130)：退出取证必达（normal_exit / self_restart / 异常兜底）。
+
+    写 exit_reason + 清 runtime_started.json + alive.json clean_exit=true；失败只告警不抛。
+    """
+    try:
+        from nucleus.observability import crash_forensics as _cf358
+        _cf358.write_exit_reason(reason, logs_dir=logs_dir)
+    except Exception as _e358a:
+        silent_exc(_e358a, "main.py:_finalize_exit.exit_reason", level="warning")
+        try:
+            logging.getLogger("pulse").warning(
+                "[493.358][A130] 写 exit_reason 失败(%s): %s", reason, type(_e358a).__name__)
+        except Exception as _e358b:
+            silent_exc(_e358b, "main.py:_finalize_exit.warn", level="debug")
+    try:
+        from nucleus.runtime_marker import clear_started as _clear358
+        _clear358()
+    except Exception as _e358c:
+        silent_exc(_e358c, "main.py:_finalize_exit.clear_started", level="warning")
+    try:
+        import json as _j358
+        _ad = data_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                       "data", "runtime")
+        _ap = os.environ.get("PULSE_ALIVE_PATH") or os.path.join(_ad, "alive.json")
+        _d = {}
+        if os.path.isfile(_ap):
+            try:
+                with open(_ap, encoding="utf-8") as _f:
+                    _d = _j358.load(_f) or {}
+            except Exception as _e358d:
+                silent_exc(_e358d, "main.py:_finalize_exit.alive_read", level="debug")
+                _d = {}
+        if not isinstance(_d, dict):
+            _d = {}
+        _d["clean_exit"] = True
+        _d["exit_reason"] = reason
+        _d["exit_ts"] = time.time()
+        os.makedirs(os.path.dirname(_ap) or ".", exist_ok=True)
+        _tmp = _ap + ".tmp"
+        with open(_tmp, "w", encoding="utf-8") as _f:
+            _j358.dump(_d, _f, ensure_ascii=False)
+        os.replace(_tmp, _ap)
+    except Exception as _e358e:
+        silent_exc(_e358e, "main.py:_finalize_exit.alive", level="warning")
+        try:
+            logging.getLogger("pulse").warning(
+                "[493.358][A130] 写 alive clean_exit 失败: %s", type(_e358e).__name__)
+        except Exception as _e358f:
+            silent_exc(_e358f, "main.py:_finalize_exit.alive_warn", level="debug")
+
+
 def main():
     """
     主入口函数（v9.5）。
@@ -6685,9 +6738,11 @@ def main():
         if user_quit_requested:
             if _confirm_apply_pending_on_quit(framework):
                 if _apply_pending_patches_and_restart(framework):
+                    _finalize_exit("self_restart")
                     sys.exit(0)
         else:
             if _apply_pending_patches_and_restart(framework):
+                _finalize_exit("self_restart")
                 sys.exit(0)
 
         # ===== 步骤4: 兜底强制退出 =====
@@ -6778,16 +6833,7 @@ def main():
             silent_exc(_se, "main.py:3795 flush_queue_logs", level="debug")
         _m49366_safe_print("[框架] [INFO] 进程退出")
         # ★493.111 刀3d：正常退出取证（`os._exit` 前最后一行；atexit 不执行，见上）
-        try:
-            from nucleus.observability import crash_forensics as _cf111d2
-            _cf111d2.write_exit_reason("normal_exit")
-            try:
-                from nucleus.runtime_marker import clear_started as _clear356
-                _clear356()
-            except Exception as _e356c:
-                silent_exc(_e356c, "main.py:356 clear_started", level="debug")
-        except Exception as _e111d2:  # noqa: BLE001
-            silent_exc(_e111d2, "main.py:493111 刀3d normal_exit", level="debug")
+        _finalize_exit("normal_exit")  # ★493.358 A130：Ctrl+C/exit/bat 统一取证
         os._exit(0)
         sys.exit(0)
 

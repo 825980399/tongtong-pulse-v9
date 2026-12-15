@@ -125,6 +125,9 @@ class PulseEyes(BasePulseOrgan):
                 self._log(LogLevel.INFO, "摄像头不可用，跳过推流初始化")
                 return
             try:
+                from nucleus.senses.c_ext_guard import should_skip_local_ext as _m358_skip
+                if _m358_skip("PulseEyes", "cv2.VideoCapture", lambda m: self._log(LogLevel.INFO, m)):
+                    return
                 import cv2
 
                 # 尝试多个后端：DSHOW优先（Windows稳定），默认后端兜底
@@ -628,6 +631,9 @@ class PulseEyes(BasePulseOrgan):
 
         with self._camera_init_lock:
             try:
+                from nucleus.senses.c_ext_guard import should_skip_local_ext as _m358_skip
+                if _m358_skip("PulseEyes", "cv2.VideoCapture(reopen)", lambda m: self._log(LogLevel.INFO, m)):
+                    return
                 import cv2
                 if self._camera_cap:
                     self._camera_cap.release()

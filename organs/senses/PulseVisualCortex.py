@@ -233,8 +233,12 @@ class PulseVisualCortex(BasePulseOrgan):
     # ========== 能力检测 ==========
 
     def _detect_capabilities(self):
-        # 1. OpenCV（必须）
+        # 1. OpenCV（必须；★493.358 A131：感官桥启用时主进程不加载 cv2）
         try:
+            from nucleus.senses.c_ext_guard import should_skip_local_ext as _m358_skip
+            if _m358_skip("PulseVisualCortex", "cv2._detect_capabilities", lambda m: self._log(LogLevel.INFO, m)):
+                self._has_opencv = False
+                raise ImportError("sensory_bridge_enabled_skip_cv2")
             import cv2  # noqa: F401
             self._has_opencv = True
         except ImportError as _e176:
@@ -1058,6 +1062,9 @@ class PulseVisualCortex(BasePulseOrgan):
             return {"error": f"文件不存在: {file_path}"}
 
         if self._has_opencv:
+            from nucleus.senses.c_ext_guard import should_skip_local_ext as _m358_skip
+            if _m358_skip("PulseVisualCortex", "cv2.imread", lambda m: self._log(LogLevel.INFO, m)):
+                return {"status": "skipped_local_c_ext", "reason": "sensory_bridge_enabled"}
             import cv2
             try:
                 img = cv2.imread(file_path)

@@ -379,6 +379,9 @@ class PulseEars(BasePulseOrgan):
                           float(_M365_VOICE_SKIP_UNTIL["ts"]) - _t365.time()))
             return
         try:
+            from nucleus.senses.c_ext_guard import should_skip_local_ext as _m358_skip
+            if _m358_skip("PulseEars", "sounddevice.rec", lambda m: self._log(LogLevel.INFO, m)):
+                return
             import numpy as np
             import sounddevice as sd
         except ImportError as _e365a:

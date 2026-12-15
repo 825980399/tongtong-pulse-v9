@@ -645,6 +645,14 @@ class PulseMouth(BasePulseOrgan):
                     return
             except Exception as _m477e:
                 silent_exc(_m477e, where="organs.motor.PulseMouth::start bridge", level="debug")
+            # ★493.358 A131：感官桥启用时主进程不 import pyttsx3/sounddevice
+            try:
+                from nucleus.senses.c_ext_guard import should_skip_local_ext as _m358_skip
+                if _m358_skip("PulseMouth", "pyttsx3/sounddevice.start", lambda m: self._log(LogLevel.INFO, m)):
+                    self._tts_enabled = False
+                    return
+            except Exception as _m358e:
+                silent_exc(_m358e, where="organs.motor.PulseMouth::A131 start", level="debug")
             # 第一层：pyttsx3
             try:
                 import pyttsx3
@@ -718,6 +726,9 @@ class PulseMouth(BasePulseOrgan):
                     result["via"] = "sensory_bridge"
                     self._tts_fail_count = 0
                 else:
+                    from nucleus.senses.c_ext_guard import sensory_bridge_enabled as _m358_on
+                    if _m358_on():
+                        raise RuntimeError("sensory_bridge_enabled_skip_pyttsx3")
                     import pyttsx3
                     engine = pyttsx3.init(driverName='sapi5')
                     engine.setProperty('rate', 180)
@@ -747,6 +758,9 @@ class PulseMouth(BasePulseOrgan):
     def _play_beep(self):
         """播放短促提示音（用于TTS失败时的兜底）"""
         try:
+            from nucleus.senses.c_ext_guard import should_skip_local_ext as _m358_skip
+            if _m358_skip("PulseMouth", "sounddevice.play", lambda m: self._log(LogLevel.INFO, m)):
+                return
             import numpy as np
             import sounddevice as sd
             fs = 8000
