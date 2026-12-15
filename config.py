@@ -10694,7 +10694,10 @@ PYTHON_EXE = sys.executable
 ENABLE_M339_ACTIVATION_RANK = False
 
 # ★493.344 A82：对话入池最低相关性（越高越严；<此值即使置信度高也不入池）
-CONVERSATION_POOL_MIN_RELEVANCE = 0.6
+# ★493.349 A100b：bigram 标定阈值（正样本最低 0.083，负样本 0；取 0.08）
+CONVERSATION_POOL_MIN_RELEVANCE = 0.08
+# ★493.349 A100d：先观察再开闸（True 只打 [A100][dry] 一律放行）
+CONVERSATION_POOL_DRY_RUN = True
 
 # ★493.348 A79：fuse 的 L1 类别日志开关（只记日志，不参与路由）
 ENABLE_QICA_L1_LOG = True

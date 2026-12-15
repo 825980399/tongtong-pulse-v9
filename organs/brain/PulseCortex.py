@@ -947,7 +947,8 @@ class PulseCortex(BasePulseOrgan):
         except Exception as _e345c:
             self._log_ignored_exception(_e345c, "345 MIN_REL")
         from nucleus.observation.pool_gate import should_pool as _sp345
-        _pooled = _sp345(_answer, _min_len, float(_conf), _min_conf, _rel, _MIN_REL)
+        _pooled = _sp345(_answer, _min_len, float(_conf), _min_conf, _rel, _MIN_REL,
+                         question=_question)
         self._log(LogLevel.INFO,
                   f"[T-对话-4] 本轮是否入池={_pooled} "
                   f"(len={len(_answer)}/{_min_len}, conf={float(_conf):.2f}/{_min_conf}, "

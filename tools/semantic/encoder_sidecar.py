@@ -395,8 +395,8 @@ def _release_port_file(self_pid: int) -> None:
             _d = json.load(_f)
         if int(_d.get("pid") or 0) != int(self_pid):
             return                       # 不是自己的件，绝不碰
-        _write_port_file({"ok": False, "ready": False, "pid": int(self_pid),
-                          "ts": time.time(), "reason": "sidecar_exit"})
+        # ★493.349 刀1(A99a)：删文件而不是写 ready=false 墓碑
+        os.remove(_PORT_FILE)
     except (OSError, ValueError, TypeError) as _e:
         silent_exc(_e, where="encoder_sidecar::release_port_file", level="debug")
 

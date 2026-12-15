@@ -12,6 +12,7 @@ def test_low_margin_degrades():
 def test_high_margin_not_degraded():
     r = ic.fuse({"keyword": {"知识查询": 0.80}, "semantic": {"深度分析": 0.20}})
     assert r["low_margin"] is False and r["margin"] >= 0.05
+    assert r["method"] == "knowledge_retrieve"  # 与修前高 margin 同值
 
 
 def test_single_channel_not_low():

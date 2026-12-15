@@ -1,4 +1,13 @@
 # -*- coding: utf-8 -*-
+import pytest
+import config as _cfg349
+
+
+@pytest.fixture(autouse=True)
+def _nodry349(monkeypatch):
+    monkeypatch.setattr(_cfg349, "CONVERSATION_POOL_DRY_RUN", False)
+
+
 import threading
 from nucleus.observation import output_quality as q
 from organs.brain.pulse_inner_world_support import (

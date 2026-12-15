@@ -132,6 +132,12 @@ class BridgeEncoder:
         sidecar 若不写 stdout 就永久阻塞。现在 stdout 全部交给 drain，握手走文件。
         **调用方必须已持锁**。
         """
+        # ★493.349 刀1(A99d)：非主进程只 attach 不 spawn（子进程 5s 生命周期不起 300MB sidecar）
+        if str(os.environ.get("PULSE_MAIN_PROCESS", "")) != "1":
+            _module_logger.info("[493.349][A99] 非主进程不起 sidecar，本次降级关键词")
+            self._last_error = "非主进程禁 spawn（PULSE_MAIN_PROCESS!=1）"
+            self._state_reason = self._last_error
+            return False
         if str(os.environ.get("PULSE_IN_SIDECAR", "")) == "1":
             # ★493.346 刀4(A74)②：sidecar 内不许再 spawn（旧实现会嵌套 sidecar）
             _module_logger.error("[493.346][sidecar] 禁递归：进程已在 sidecar 内，拒绝 spawn")
@@ -235,10 +241,7 @@ class BridgeEncoder:
     def _read_port_file(self) -> dict | None:
         """读 port 文件（不存在/损坏 ⇒ None，不抛）。"""
         try:
-            # ★493.347 刀3(A91)：读盘侧也做 TTL，防拿三天前的 port 文件当活端口
-            _mt = os.path.getmtime(self._port_file)
-            if time.time() - _mt > float(_PORT_TTL_SEC):
-                return None
+            # ★493.349 刀1(A99c)：删 TTL（活 sidecar mtime 会过期，误杀活端口）
             with open(self._port_file, encoding="utf-8") as _f:
                 _d = json.load(_f)
             return _d if isinstance(_d, dict) else None
@@ -386,7 +389,8 @@ class BridgeEncoder:
             _d = self._read_port_file() or {}
             _pid = int(_d.get("pid") or 0)
             _port = int(_d.get("port") or 0)
-            if _pid <= 0 or _port <= 0 or int(_d.get("ready", 1)) == 0:
+            _not_ready = (int(_d.get("ready", 1)) == 0 or _d.get("ok") is False)
+            if _pid <= 0 or _port <= 0:
                 return False
             _alive = False
             try:
@@ -395,6 +399,10 @@ class BridgeEncoder:
             except (ImportError, OSError) as _e346ps:
                 silent_exc(_e346ps, "bridge_encoder._m346_attach.psutil", level="debug")
                 _alive = False
+            if _not_ready:
+                if _alive:
+                    _module_logger.info("[493.349][A99b] 端口 %s ready=false 但 pid=%s 活着，等待", _port, _pid)
+                return False
             if not _alive:
                 return False
             import urllib.request as _ur346

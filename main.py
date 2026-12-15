@@ -59,6 +59,10 @@ def _m49372_console_is_own() -> bool:
         return False
 
 
+# ★493.349 A99d：主进程标记（子进程只 attach 不 spawn sidecar）
+os.environ["PULSE_MAIN_PROCESS"] = "1"
+
+
 def _m49381_console_ready() -> tuple[bool, str]:
     """★493.81 追加刀A（星轨 14:51 现场）：硬验证「控制台**确实存在且可写**」。
 

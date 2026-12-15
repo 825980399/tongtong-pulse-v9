@@ -84,29 +84,25 @@ def _m344_is_self_report_question(question: str) -> bool:
 
 
 def _m344_local_relevance(question: str, answer: str) -> float | None:
-    """★493.344 刀3：问题实词字符在答案中的覆盖率（0~1），仅作 shared 缺失时回退。
-
-    ★493.344 验收补（星轨）：实词字符 ≤2 的短问句（"在吗""你好""你是谁"）覆盖率
-    不可信，原实现返回 1.0 会**假装高相关**（实测：一段与问题无关的 100 字内容也被
-    判 rel=1.000 放行入池）。改为返回 None —— 语义是"没有可信判据，交回调用方不拦"，
-    日志里会如实出现 src=local rel=None，而不是伪造一个 1.00。
-    """
-    import re as _re344
-    _q = _re344.sub(r"[^\u4e00-\u9fffA-Za-z0-9]", "", str(question or "")).lower()
-    _a = str(answer or "").lower()
-    _stop = set("的了是在和与及就都也很不我你他她它这那有吗呢啊呀什么怎为么样")
-    _chars = {c for c in _q if c not in _stop}
-    if len(_chars) <= 2:
+    """★493.349 A100：与 nucleus.observation.pool_gate 同源（bigram）。"""
+    try:
+        from nucleus.observation.pool_gate import local_relevance as _lr
+        return _lr(question, answer)
+    except Exception as _e:
+        silent_exc(_e, "support._m344_local_relevance[349]", level="debug")
         return None
-    return sum(1 for c in _chars if c in _a) / len(_chars)
 
 
-
-def _m344_should_pool(answer, min_len, confidence, min_conf, rel, min_rel):
-    """★493.344 刀3：入池四条件（长度/置信度/相关性；rel None 视为缺值不拦）。"""
-    return (bool(answer) and len(answer) >= int(min_len)
-            and float(confidence) >= float(min_conf)
-            and (rel is None or float(rel) >= float(min_rel)))
+def _m344_should_pool(answer, min_len, confidence, min_conf, rel, min_rel,
+                     question: str = ""):
+    """★493.349 A100：与 pool_gate.should_pool 同源（含 dry_run）。"""
+    try:
+        from nucleus.observation.pool_gate import should_pool as _sp
+        return _sp(answer, min_len, confidence, min_conf, rel, min_rel,
+                   question=question)
+    except Exception as _e:
+        silent_exc(_e, "support._m344_should_pool[349]", level="debug")
+        return bool(answer) and len(answer) >= int(min_len) and float(confidence) >= float(min_conf)
 
 class PulseInnerWorldSupportMixin:
     """PulseInnerWorld 支撑簇 + 尾块（第137批拆分，纯搬运）"""
