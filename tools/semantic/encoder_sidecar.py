@@ -71,6 +71,13 @@ _PORT_DIR = os.path.join(_ROOT, "data", "semantic")
 _PORT_FILE = os.path.join(_PORT_DIR, "sidecar_port.json")
 _PORT_TTL_SEC = 120      # 超过即视为陈旧（父进程也按同一 TTL 判）
 _START_TS = time.time()
+# ★493.349B 刀1(A101)：空闲超时（默认 300s），每次 /ping /embed 刷新
+_LAST_REQUEST_TS = _START_TS
+
+
+def _touch_request() -> None:
+    global _LAST_REQUEST_TS
+    _LAST_REQUEST_TS = time.time()
 _INSTANCE = f"{os.getpid()}-{int(_START_TS)}"
 
 
@@ -190,6 +197,7 @@ class _Handler(BaseHTTPRequestHandler):
             silent_exc(_e, where="encoder_sidecar::_send", level="debug")
 
     def do_GET(self) -> None:
+        _touch_request()
         if self.path.rstrip("/") == "/ping":
             # ★493.167 刀1：补 pid/instance/ts —— 父进程要用它们做**多实例认领**
             self._send({"ok": True, "ready": self.model is not None,
@@ -200,6 +208,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._send({"ok": False, "error": "unknown path"}, 404)
 
     def do_POST(self) -> None:
+        _touch_request()
         if self.path.rstrip("/") != "/embed":
             self._send({"ok": False, "error": "unknown path"}, 404)
             return
@@ -227,6 +236,26 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(_resp)
 
 
+def _watch_idle() -> None:
+    """★493.349B A101：空闲超时自杀（不绑父进程，谁都不问就自己回家）。"""
+    import threading
+    try:
+        _idle = float(os.environ.get("PULSE_SIDECAR_IDLE_SEC", "300") or 300)
+    except ValueError as _e:
+        silent_exc(_e, "encoder_sidecar._watch_idle.env", level="debug")
+        _idle = 300.0
+
+    def _loop() -> None:
+        while True:
+            time.sleep(5.0)
+            if time.time() - _LAST_REQUEST_TS > _idle:
+                _log_exit("idle_timeout", f"idle>{_idle:.0f}s")
+                _release_port_file(os.getpid())
+                os._exit(0)
+
+    threading.Thread(target=_loop, name="idle-watch", daemon=True).start()
+
+
 def _serve_http() -> int:
     # ★493.167 刀1：先清自己的陈旧件（不无条件删他人件）
     _cleanup_stale_port()
@@ -244,6 +273,7 @@ def _serve_http() -> int:
         return 1
 
     _watch_parent()
+    _watch_idle()
     _Handler.model = _model
     try:
         _srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
@@ -407,6 +437,9 @@ def _watch_parent() -> None:
     实测：三个残留 sidecar 合计 699MB（父进程分别是已死/已死/测试进程）。
     只在 `PULSE_SIDECAR_PPID` 被显式设置时启用；手工直接跑不启用（行为不变）。
     """
+    # ★493.349B A101：默认取消绑父进程（改成空闲超时）；显式开关才启用旧看护
+    if str(os.environ.get("PULSE_SIDECAR_WATCH_PARENT", "0")) != "1":
+        return
     try:
         _ppid = int(os.environ.get("PULSE_SIDECAR_PPID") or 0)
     except (TypeError, ValueError) as _e:

@@ -18,6 +18,9 @@ import numpy as np
 
 from nucleus._silent_except import silent_exc
 
+# ★493.349B 刀3：命令行工具允许起 sidecar（需真向量）
+os.environ.setdefault("PULSE_ALLOW_SIDECAR_SPAWN", "1")
+
 # ============================================================
 # 黄金评测集（自包含语料库）
 # ============================================================

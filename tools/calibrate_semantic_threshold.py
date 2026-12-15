@@ -37,6 +37,9 @@ from typing import Any
 
 from nucleus._silent_except import silent_exc
 
+# ★493.349B 刀3：命令行工具允许起 sidecar（需真向量）
+os.environ.setdefault("PULSE_ALLOW_SIDECAR_SPAWN", "1")
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

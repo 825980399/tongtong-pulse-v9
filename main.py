@@ -59,8 +59,11 @@ def _m49372_console_is_own() -> bool:
         return False
 
 
-# ★493.349 A99d：主进程标记（子进程只 attach 不 spawn sidecar）
-os.environ["PULSE_MAIN_PROCESS"] = "1"
+# ★493.349B 刀2：仅真主进程设标记；spawn 子进程 import 时清掉继承值
+if __name__ == "__main__":
+    os.environ["PULSE_MAIN_PROCESS"] = "1"
+else:
+    os.environ.pop("PULSE_MAIN_PROCESS", None)
 
 
 def _m49381_console_ready() -> tuple[bool, str]:
@@ -6700,3 +6703,7 @@ if __name__ == "__main__":
 # _m50_t1_main_done
 
 # _m51_t3_main
+
+# ★493.349B 刀2：文件末尾补 __main__ 块（原顶层结构不动）
+if __name__ == "__main__":
+    os.environ["PULSE_MAIN_PROCESS"] = "1"

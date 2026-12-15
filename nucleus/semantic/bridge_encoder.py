@@ -89,6 +89,16 @@ def _cfg(name: str, default: Any) -> Any:
         return default
 
 
+def _is_child_process() -> bool:
+    """★493.349B 刀2：multiprocessing 子进程（spawn 后 parent_process 非 None）。"""
+    try:
+        import multiprocessing as _mp
+        return _mp.parent_process() is not None
+    except Exception as _e:
+        silent_exc(_e, "bridge_encoder._is_child_process", level="debug")
+        return False
+
+
 class BridgeEncoder:
     """把 3.12 编码 sidecar 包成 fastembed 风格的对象（HTTP 传输）。"""
 
@@ -132,8 +142,17 @@ class BridgeEncoder:
         sidecar 若不写 stdout 就永久阻塞。现在 stdout 全部交给 drain，握手走文件。
         **调用方必须已持锁**。
         """
-        # ★493.349 刀1(A99d)：非主进程只 attach 不 spawn（子进程 5s 生命周期不起 300MB sidecar）
-        if str(os.environ.get("PULSE_MAIN_PROCESS", "")) != "1":
+        # ★493.349B 刀2：multiprocessing 子进程禁 spawn（真实派生关系）
+        if _is_child_process():
+            _module_logger.info("[493.349][A99] 非主进程不起 sidecar，本次降级关键词")
+            self._last_error = "multiprocessing 子进程禁 spawn"
+            self._state_reason = self._last_error
+            return False
+        # ★493.349B 刀3：命令行工具显式逃生门（明知自己在干什么）
+        if str(os.environ.get("PULSE_ALLOW_SIDECAR_SPAWN", "")) == "1":
+            pass
+        elif str(os.environ.get("PULSE_MAIN_PROCESS", "")) != "1":
+            # ★493.349 刀1(A99d)：非主进程只 attach 不 spawn
             _module_logger.info("[493.349][A99] 非主进程不起 sidecar，本次降级关键词")
             self._last_error = "非主进程禁 spawn（PULSE_MAIN_PROCESS!=1）"
             self._state_reason = self._last_error

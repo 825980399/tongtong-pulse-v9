@@ -21,6 +21,9 @@ from tools.verify_semantic_kernel import CORPUS, TERM_QUERIES
 CFG.SEMANTIC_KERNEL_CONFIG["enable_semantic_kernel"] = True
 from nucleus.semantic.VectorEncoder import get_vector_encoder
 
+# ★493.349B 刀3：命令行工具允许起 sidecar（需真向量）
+os.environ.setdefault("PULSE_ALLOW_SIDECAR_SPAWN", "1")
+
 enc = get_vector_encoder()
 t0 = time.time()
 while not enc.is_available() and time.time() - t0 < 180:

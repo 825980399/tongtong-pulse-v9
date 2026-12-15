@@ -32,12 +32,15 @@ def should_pool(answer, min_len, confidence, min_conf, rel, min_rel,
         except Exception as _e:
             __import__("nucleus._silent_except", fromlist=["silent_exc"]).silent_exc(
                 _e, "pool_gate.should_pool.dry_log", level="debug")
-        return True
+        # ★493.349B 刀4：dry_run 只跳相关性，长度/置信度照判
+        return (bool(answer) and len(answer) >= int(min_len)
+                and float(confidence) >= float(min_conf))
     return (bool(answer) and len(answer) >= int(min_len)
             and float(confidence) >= float(min_conf)
             and (rel is None or float(rel) >= float(min_rel)))
 
 
+# TODO(A100b): 语义相关性应走向量余弦（sidecar 稳定后实现），字面重叠只能当粗筛
 def local_relevance(question: str, answer: str) -> float | None:
     """★493.349 A100a：bigram 覆盖率；不可判返回 None（放行，不拦）。"""
     try:
