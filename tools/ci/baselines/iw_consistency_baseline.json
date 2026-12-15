@@ -121,7 +121,7 @@
       "event_hist": {}
     }
   },
-  "delta_reason": "493.347 刀5 A83 关键词清洗判据修正（PulseInnerWorld if +6）",
+  "delta_reason": "493.349 A100 support委托pool_gate bigram",
   "expected_delta": {
     "organs/brain/PulseInnerWorld.py": {
       "if": 6,
@@ -130,10 +130,10 @@
       "methods": 1
     },
     "organs/brain/pulse_inner_world_support.py": {
-      "try": 6,
-      "except": 6,
-      "if": 12,
-      "return": 16,
+      "try": 8,
+      "except": 8,
+      "if": 11,
+      "return": 17,
       "methods": 6
     }
   }
