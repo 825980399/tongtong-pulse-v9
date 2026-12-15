@@ -472,12 +472,52 @@ class BridgeEncoder:
                 os.write(_fd, str(os.getpid()).encode())
                 return _fd
             except FileExistsError:
+                # ★493.353 刀1(A114)：锁自愈——死 PID / 垃圾内容 / 超龄锁视为脏锁清理
+                if self._m352_lock_is_stale(_lp):
+                    try:
+                        os.remove(_lp)
+                    except OSError as _er:
+                        silent_exc(_er, "bridge_encoder.m352_lock.stale_remove", level="debug")
+                    continue
                 if _t.time() - _t0 > _to:
                     return None
                 _t.sleep(0.1)
             except OSError as _e:
                 silent_exc(_e, "bridge_encoder.m352_lock.open", level="debug")
                 return None
+
+    def _m352_lock_is_stale(self, _lp: str) -> bool:
+        """★493.353 A114：锁文件 PID 死/解析失败/超龄 ⇒ 脏锁。
+
+        策略：pid_exists 且 mtime 新鲜才认为活锁；psutil 判活异常按死锁；
+        PID 复用风险用 STALE_SEC 兜底（默认 120s，env PULSE_SIDECAR_LOCK_STALE_SEC）。
+        """
+        try:
+            with open(_lp, encoding="utf-8", errors="ignore") as _f:
+                _txt = _f.read().strip()
+            _pid = int(_txt)
+            if _pid <= 0:
+                return True
+            try:
+                import psutil as _ps
+                _alive = bool(_ps.pid_exists(_pid))
+            except Exception as _e:
+                silent_exc(_e, "bridge_encoder.m352_lock_is_stale.psutil", level="debug")
+                return True
+            if not _alive:
+                return True
+            try:
+                _age = time.time() - os.path.getmtime(_lp)
+                _stale = float(os.environ.get("PULSE_SIDECAR_LOCK_STALE_SEC", "120") or 120)
+                if _age > _stale:
+                    return True
+            except OSError as _e2:
+                silent_exc(_e2, "bridge_encoder.m352_lock_is_stale.mtime", level="debug")
+                return True
+            return False
+        except (OSError, ValueError, TypeError) as _e3:
+            silent_exc(_e3, "bridge_encoder.m352_lock_is_stale.parse", level="debug")
+            return True
 
     def _m352_lock_release(self, _fd) -> None:
         if _fd is not None:
