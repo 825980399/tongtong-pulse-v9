@@ -110,6 +110,40 @@ def _m49381_console_ready() -> tuple[bool, str]:
         return False, f"error_{type(_e).__name__}"
 
 
+_M473_RESTART_STDIN_FH = None
+
+
+def _m473_rebind_restart_stdin() -> None:
+    """★493.357 刀3(A129)：接班进程把 stdin 重绑回自己的新控制台（stdout 对偶）。
+
+    仅在 PULSE_SELF_RESTART_CHILD=1 时生效；失败只告警、绝不阻断启动。
+    """
+    global _M473_RESTART_STDIN_FH
+    try:
+        import os as _os357
+        import sys as _sys357
+        import io as _io357
+        if _os357.environ.get("PULSE_SELF_RESTART_CHILD") != "1":
+            return
+        if _sys357.platform != "win32":
+            return
+        _f = open("CONIN$", "r", encoding="utf-8", errors="replace", buffering=1)  # noqa: SIM115
+        _os357.dup2(_f.fileno(), 0)
+        _M473_RESTART_STDIN_FH = _f
+        _sys357.stdin = _io357.TextIOWrapper(_io357.FileIO(0, "r", closefd=False),
+                                             encoding="utf-8", errors="replace",
+                                             line_buffering=True)
+        logging.getLogger("pulse").warning("[493.357][A129] 接班进程 stdin 已重绑 CONIN$ fd0")
+    except Exception as _e357s:
+        silent_exc(_e357s, "main.py::_m473_rebind_restart_stdin", level="warning")
+        try:
+            logging.getLogger("pulse").warning(
+                "[493.357][A129] stdin 重绑失败（降级为无控制台退出）: %s: %s",
+                type(_e357s).__name__, _e357s)
+        except Exception as _e357l:
+            silent_exc(_e357l, "main.py::rebind_stdin.warning", level="debug")
+
+
 def _m473_rebind_restart_stdout() -> None:
     """仅在接班进程内生效；正常手动启动一字不改。
 
@@ -6377,6 +6411,23 @@ def main():
                             os.path.dirname(os.path.abspath(__file__)))
                 if _shutdown_chan is not None and _shutdown_chan.has_shutdown_request():
                     _req = _shutdown_chan.consume_shutdown_request() or {}
+                    # ★493.357 刀1(A128)：消费成功写确认文件（bat 判活用）
+                    try:
+                        import time as _t357
+                        _ackp = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                             "data", "shutdown_ack.json")
+                        os.makedirs(os.path.dirname(_ackp), exist_ok=True)
+                        with open(_ackp, "w", encoding="utf-8") as _af:
+                            json.dump({"ack_at": _t357.time(), "pid": os.getpid(),
+                                       "reason": _req.get("reason", ""),
+                                       "gen": f"pid{os.getpid()}"}, _af, ensure_ascii=False)
+                    except Exception as _e357a:
+                        silent_exc(_e357a, "main.py:357 shutdown_ack", level="warning")
+                        try:
+                            logging.getLogger("pulse").warning(
+                                "[493.357][A128] shutdown_ack 写失败: %s", type(_e357a).__name__)
+                        except Exception as _e357aw:
+                            silent_exc(_e357aw, "main.py:357 shutdown_ack warn", level="debug")
                     # ★第162批刀8：编排退出前置补丁闸门
                     #   防 approved 补丁在退出路径被自重启劫持（PULSE_QUIT_CONFIRM=0/非TTY 会应用并重启）。
                     #   存在 approved 补丁 → 跳过退出、留痕 EXIT_BLOCKED_BY_PATCH，本轮保持运行（请求已消费，不反复触发）。
@@ -6754,6 +6805,8 @@ if __name__ == "__main__":
         _cf111a.preserve_prev_log_tail()
     except Exception as _e111a:  # noqa: BLE001
         silent_exc(_e111a, "main.py:493111 刀3a pulse_prev_tail", level="debug")
+    # ★493.357 刀3(A129)：main() 前重绑 stdin（早于 isatty 判定）
+    _m473_rebind_restart_stdin()
     main()
 # _m49_t1_legs_done
 # _m49_t2_wire_done
