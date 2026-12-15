@@ -564,6 +564,17 @@ def maybe_approve_scoped(patch: dict, patch_manager: Any, *,
         _out["blocked"] = "scope"
         return _out
 
+    # ★493.354 刀2(A116方案2)：窄口风险降级只在 tests/ + AST 等价时生效
+    try:
+        from nucleus.evolution.patch_risk_downgrade import effective_patch as _eff354
+        _p354, _dd354, _why354 = _eff354(patch)
+        if _dd354:
+            _log_debug("[493.354][A116] AST等价降级 risk→低")
+            patch = _p354
+    except Exception as _e354:
+        silent_exc(_e354, "approval_bridge.maybe_approve_scoped.downgrade354", level="debug")
+
+    _scope_ok, _scope_why = scope_ok(patch)
     _scope_ok, _scope_why = scope_ok(patch)
     _out["scope"] = _scope_why
     if not _scope_ok:

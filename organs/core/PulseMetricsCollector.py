@@ -434,6 +434,8 @@ _M442_DEGRADED_WARN_AT = 0.0
 
 #: ★443刀5：InfluxDB 周期采样节流时间戳（默认 60s 一条）。
 _M443_INFLUX_LAST_TS = 0.0
+#: ★493.354 刀1(A116方案3)：verified/approved 对账告警同状态去重
+_M354_VERIFY_WARN_PAIR = None
 
 
 def _m421_today_bounds() -> tuple:
@@ -879,9 +881,15 @@ def _m421_patch_chain_read(root: str | None = None) -> dict:
         _vf = _out.get("verified")
         if (isinstance(_vf, int) and isinstance(_out.get("approved"), int)
                 and _vf != _out.get("approved")):
-            _module_logger.warning(
-                "[493.338][补丁链对账] pending.status.verified=%d ≠ approval_trace.approved=%d"
-                "（以 pending_patches.json 为准）", _vf, _out.get("approved"))
+            global _M354_VERIFY_WARN_PAIR
+            _pair354 = (_vf, _out.get("approved"))
+            if _pair354 != _M354_VERIFY_WARN_PAIR:
+                _M354_VERIFY_WARN_PAIR = _pair354
+                _module_logger.warning(
+                    "[493.338][补丁链对账] pending.status.verified=%d ≠ approval_trace.approved=%d"
+                    "（以 pending_patches.json 为准）", _vf, _out.get("approved"))
+        elif isinstance(_vf, int) and isinstance(_out.get("approved"), int):
+            _M354_VERIFY_WARN_PAIR = None
         if (_out.get("state") in ("ok", "partial") and isinstance(_ap, int) and isinstance(_qu, int)
                 and _ap == 0 and _qu > 0 and not (_vf or 0)):
             _out["state"] = "degraded"

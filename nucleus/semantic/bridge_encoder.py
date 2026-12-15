@@ -469,7 +469,7 @@ class BridgeEncoder:
         while True:
             try:
                 _fd = os.open(_lp, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(_fd, str(os.getpid()).encode())
+                os.write(_fd, (str(os.getpid()) + "\n" + ("%.3f" % _t.time())).encode())
                 return _fd
             except FileExistsError:
                 # ★493.353 刀1(A114)：锁自愈——死 PID / 垃圾内容 / 超龄锁视为脏锁清理
@@ -495,7 +495,7 @@ class BridgeEncoder:
         try:
             with open(_lp, encoding="utf-8", errors="ignore") as _f:
                 _txt = _f.read().strip()
-            _pid = int(_txt)
+            _pid = int(_txt.splitlines()[0].strip())  # ★493.354 刀5：兼容 pid\nts 与新老格式
             if _pid <= 0:
                 return True
             try:

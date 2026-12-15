@@ -1,0 +1,153 @@
+# -*- coding: utf-8 -*-
+"""★493.354 刀2(A116方案2)：窄口风险降级（测试文件 + json.load(open)/open().read → with 等价）。
+
+只对 tests/ 下 .py 且 AST 归一化后除 open→with 外完全一致、字符串字面量原文未变的补丁生效。
+"""
+from __future__ import annotations
+
+import ast
+import copy
+import io
+import json
+import tokenize
+
+from nucleus._silent_except import silent_exc
+
+
+def _is_test_file(path: str) -> bool:
+    _p = str(path or "").replace("\\", "/").strip().lstrip("./")
+    return _p.startswith("tests/") and _p.endswith(".py")
+
+
+def _string_tokens(src: str) -> list[str]:
+    try:
+        return [t.string for t in tokenize.generate_tokens(io.StringIO(src).readline)
+                if t.type == tokenize.STRING]
+    except Exception as _e:
+        silent_exc(_e, "patch_risk_downgrade._string_tokens", level="debug")
+        return []
+
+
+def _inline_expr(open_call: ast.Call, kind: str) -> ast.expr:
+    if kind == "json_load":
+        return ast.Call(func=ast.Attribute(value=ast.Name(id="json", ctx=ast.Load()),
+                                           attr="load", ctx=ast.Load()),
+                        args=[open_call], keywords=[])
+    # open(...).read()
+    return ast.Call(func=ast.Attribute(value=open_call, attr="read", ctx=ast.Load()),
+                    args=[], keywords=[])
+
+
+class _InlineOpenWith(ast.NodeTransformer):
+    """把已知的 with open(...) as f: v=json.load(f)/v=f.read() 内联回表达式。"""
+
+    def __init__(self, mode: str = "keep"):
+        self.changed = 0
+        self.mode = mode
+        self._pending = []
+
+    def _handle_body(self, body):
+        _new = []
+        _subs = {}
+        for st in body:
+            if isinstance(st, ast.With) and len(st.items) == 1 and len(st.body) == 1:
+                it = st.items[0]
+                ctx = it.context_expr
+                if (isinstance(ctx, ast.Call) and isinstance(ctx.func, ast.Name)
+                        and ctx.func.id == "open" and isinstance(it.optional_vars, ast.Name)):
+                    fname = it.optional_vars.id
+                    b = st.body[0]
+                    if isinstance(b, ast.Assign) and len(b.targets) == 1 and isinstance(b.targets[0], ast.Name):
+                        vname = b.targets[0].id
+                        val = b.value
+                        kind = None
+                        if (isinstance(val, ast.Call) and isinstance(val.func, ast.Attribute)
+                                and isinstance(val.func.value, ast.Name)
+                                and val.func.value.id == "json"
+                                and val.func.attr == "load"
+                                and len(val.args) == 1 and isinstance(val.args[0], ast.Name)
+                                and val.args[0].id == fname):
+                            kind = "json_load"
+                        elif (isinstance(val, ast.Call) and isinstance(val.func, ast.Attribute)
+                              and val.func.attr == "read" and isinstance(val.func.value, ast.Name)
+                              and val.func.value.id == fname and not val.args):
+                            kind = "read"
+                        if kind:
+                            _ex = _inline_expr(copy.deepcopy(ctx), kind)
+                            self.changed += 1
+                            if self.mode == "keep":
+                                _new.append(ast.Assign(
+                                    targets=[ast.Name(id=vname, ctx=ast.Store())], value=_ex))
+                            else:
+                                _subs[vname] = _ex
+                            continue
+            if _subs:
+                st = self._substitute(st, _subs)
+            self.visit(st)
+            _new.append(st)
+        return _new
+
+    def _substitute(self, node, subs):
+        class _S(ast.NodeTransformer):
+            def visit_Name(self, n):
+                if isinstance(n.ctx, ast.Load) and n.id in subs:
+                    return copy.deepcopy(subs[n.id])
+                return n
+        return _S().visit(node)
+
+    def visit_FunctionDef(self, node):
+        node.body = self._handle_body(node.body)
+        return node
+
+    def visit_Module(self, node):
+        node.body = self._handle_body(node.body)
+        return node
+
+    def visit_With(self, node):
+        # 非目标 with 原样保留（不归一等价）
+        return node
+
+
+def ast_open_with_equivalent(original_code: str, modified_code: str) -> tuple[bool, str]:
+    try:
+        _o = ast.parse(str(original_code or ""))
+        _m = ast.parse(str(modified_code or ""))
+    except SyntaxError as _e:
+        silent_exc(_e, "patch_risk_downgrade.parse", level="debug")
+        return False, "syntax_error:%s" % _e.msg
+    # 字符串字面量原文（含 \u 转义）必须逐 token 相同
+    if _string_tokens(str(original_code or "")) != _string_tokens(str(modified_code or "")):
+        return False, "string_token_changed"
+    if any(isinstance(n, ast.With) for n in ast.walk(_o)):
+        return False, "original_has_with"
+    _od = ast.dump(_o, include_attributes=False)
+    _any = False
+    for _mode in ("keep", "inline"):
+        _tr = _InlineOpenWith(mode=_mode)
+        _m2 = _tr.visit(copy.deepcopy(_m))
+        if _tr.changed == 0:
+            continue
+        _any = True
+        if _od == ast.dump(_m2, include_attributes=False):
+            return True, "ast_equivalent_open_with"
+    if not _any:
+        return False, "no_open_with_pattern"
+    return False, "ast_not_equivalent"
+
+
+def can_downgrade_patch(patch: dict) -> tuple[bool, str]:
+    if not isinstance(patch, dict):
+        return False, "not_dict"
+    if not _is_test_file(patch.get("file", "")):
+        return False, "not_test_file"
+    return ast_open_with_equivalent(patch.get("original_code", ""), patch.get("modified_code", ""))
+
+
+def effective_patch(patch: dict) -> tuple[dict, bool, str]:
+    _ok, _why = can_downgrade_patch(patch)
+    if not _ok:
+        return patch, False, _why
+    _cp = dict(patch)
+    _cp["risk_level"] = "低"
+    _cp["_risk_downgrade_reason"] = _why
+    return _cp, True, _why
