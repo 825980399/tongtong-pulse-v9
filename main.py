@@ -20,6 +20,13 @@ _NATIVE_CAP_RESULT = _apply_native_caps()
 import json
 import os
 import sys
+# ★493.350 刀2(A67)：重型 import 之前启用 faulthandler（独立句柄）
+try:
+    from nucleus.faulthandler_watch import enable as _fh350_enable, touch as _fh350_touch
+    _fh350_enable()
+except Exception as _e_fh350:
+    from nucleus._silent_except import silent_exc as _sx_fh350
+    _sx_fh350(_e_fh350, "main.faulthandler_watch", level="warning")
 
 
 # ★473刀22：自重启接班进程的 stdout 交接（闭环最后一环）。
@@ -5069,6 +5076,11 @@ def _m422_apply_guard(framework, now: float | None = None) -> tuple:
             f"restart_locked(counter={_bucket.get('counter')}"
             f"/{_bucket.get('max')}"
             f" remain={float(_bucket.get('remain_sec') or 0.0):.0f}s)")
+    try:
+        _fh350_touch()
+    except Exception as _e_hb350:
+        from nucleus._silent_except import silent_exc as _sx_hb350
+        _sx_hb350(_e_hb350, "main.faulthandler.touch", level="debug")
     _boot = float(_M422_APPLY_TICK.get("boot_ts") or 0.0)
     if _boot > 0:
         _age = _now - _boot

@@ -67,7 +67,8 @@ _ENC_LOCK = threading.Lock()   # fastembed 的 embed 不保证线程安全
 #   根因：3.14t 父进程持有的 stdout 管道句柄会失效，`sys.stdout.flush()` 抛
 #   `OSError [Errno 22]`（err.log 338 次同栈）⇒ 握手根本没进管道。
 #   现在改：原子写 `data/semantic/sidecar_port.json`，父进程轮询该文件。
-_PORT_DIR = os.path.join(_ROOT, "data", "semantic")
+# ★493.350 A102：测试/隔离可用 PULSE_SIDECAR_PORT_DIR 指定独立 port 目录
+_PORT_DIR = os.environ.get("PULSE_SIDECAR_PORT_DIR") or os.path.join(_ROOT, "data", "semantic")
 _PORT_FILE = os.path.join(_PORT_DIR, "sidecar_port.json")
 _PORT_TTL_SEC = 120      # 超过即视为陈旧（父进程也按同一 TTL 判）
 _START_TS = time.time()

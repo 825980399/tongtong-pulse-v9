@@ -131,6 +131,20 @@ def _m396_timer_alive(timer, _me=None) -> bool:
         return False
 
 
+
+# ★493.350 刀1(A68)：真实启动时刻（不继承旧 alive.json）
+_MODULE_LOAD_TS = time.time()
+_ALIVE_PATH_OVERRIDE = None
+
+
+def _a68_boot_ts():
+    try:
+        import psutil as _ps
+        return float(_ps.Process(os.getpid()).create_time()), "psutil"
+    except Exception as _e:
+        silent_exc(_e, "PulseHeart._a68_boot_ts", level="debug")
+        return _MODULE_LOAD_TS, "fallback"
+
 class PulseHeart(BasePulseOrgan):
     """
     脉冲驱动心脏（v9.5 分层脉冲版）
@@ -343,7 +357,7 @@ class PulseHeart(BasePulseOrgan):
         """★493.340 刀3：写 data/runtime/alive.json（每 10 拍；退出时 clean_exit）。"""
         try:
             import json as _j
-            _p = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+            _p = _ALIVE_PATH_OVERRIDE or os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
                 os.path.abspath(__file__)))), "data", "runtime", "alive.json")
             os.makedirs(os.path.dirname(_p), exist_ok=True)
             _old = {}
@@ -353,9 +367,11 @@ class PulseHeart(BasePulseOrgan):
                 except Exception as _e340a:
                     silent_exc(_e340a, "PulseHeart._m340_write_alive.read", level="debug")
                     _old = {}
+            _boot_ts, _boot_src = _a68_boot_ts()
             _j.dump({"pid": os.getpid(), "ts": now or time.time(),
                      "gen": f"pid{os.getpid()}",
-                     "boot_ts": _old.get("boot_ts") or (now or time.time()),
+                     "boot_ts": _boot_ts,
+                     "boot_ts_source": _boot_src,
                      "clean_exit": bool(clean)},
                     open(_p, "w", encoding="utf-8"), ensure_ascii=False)
         except Exception as _e:

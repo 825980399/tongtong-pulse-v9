@@ -931,8 +931,8 @@ class PulseCortex(BasePulseOrgan):
         _rel = None
         try:
             from nucleus.observation import output_quality as _oq345
-            _hit345 = _oq345.latest(consume=True)
-            _rel = _hit345[0] if _hit345 else None
+            # ★493.350 刀5(A86)：按本轮 cid 取 rel，拿不到不用别的轮次旧值
+            _rel = _oq345.get(_cid)
             if _rel is None:
                 from nucleus.observation.pool_gate import local_relevance as _lr345
                 _rel = _lr345(_question, _answer)
