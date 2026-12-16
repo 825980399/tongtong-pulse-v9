@@ -2002,6 +2002,11 @@ class PulseCortex(BasePulseOrgan):
         """收到内在世界的推理结果（L2认知思考层），路由到嘴巴输出"""
         correlation_id = payload.get("correlation_id", "")
         self._m487_dialog_trace("inference_result", "L2", "recv", correlation_id)
+        # ★493.365 刀2(A89)：already_spoken 的 RESULT 只 pop+mark，不再 SPEAK（防双输出）
+        if payload.get("already_spoken") is True:
+            self._pending_inner_world.pop(correlation_id, None)
+            self._m487_dialog_trace("inference_result", "L2", "already_spoken_ack", correlation_id)
+            return {"status": "already_spoken_acked", "correlation_id": correlation_id}
         # ★493.272b D4 R2：嘴巴仲裁拒绝 → 立即按 arb_rejected 结算委派账本
         if (str(payload.get("status") or "") == "arb_rejected"
                 or str(payload.get("reason") or "") == "arb_rejected"):

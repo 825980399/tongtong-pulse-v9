@@ -6956,6 +6956,25 @@ class SafeEvolutionExecutor:
                     #   核心文件与非核心文件都走自动批准，但核心文件依赖更严格的验证：
                     #   1) 副本语法/import 验证  2) 真实回归测试  3) 重启后三关验证
                     #   4) 健康度对比(下降即回退) 5) 防循环重启上限。
+                    # ★493.365 刀3(A121)：所有 status 出口统一走 scope_ok + note_approval_trace
+                    def _m365_status_out(_p, _want):
+                        try:
+                            from nucleus.evolution import approval_bridge as _ab365
+                            _ok365, _why365 = _ab365.scope_ok(_p)
+                        except Exception as _e365s:
+                            silent_exc(_e365s, "SafeEvolutionExecutor.m365.scope_ok", level="debug")
+                            _ok365, _why365 = False, "scope_check_error"
+                        _fin365 = "verified" if (_want == "approved" and not _ok365) else _want
+                        try:
+                            from nucleus.evolution import approval_bridge as _ab365b
+                            _ab365b.note_approval_trace(
+                                _p, {"gates": {}, "reason": ("scope: " + _why365) if not _ok365 else ("status=" + _fin365)},
+                                approved=(_fin365 == "approved"), hit=_why365, scope=_why365,
+                                blocked=("scope" if not _ok365 else ""))
+                        except Exception as _e365t:
+                            silent_exc(_e365t, "SafeEvolutionExecutor.m365.note_trace", level="debug")
+                        return _fin365
+
                     _is_core = self._is_core_file(patch.get("file", ""))
                     if _auto_apply:
                         # ★进化闭环升级(阶段A): LLM 补丁增加额外信任门槛。
@@ -6979,12 +6998,12 @@ class SafeEvolutionExecutor:
                                 silent_exc(_m428_e, where="nucleus/reasoning/SafeEvolutionExecutor.py::execute L4949", level="debug")
                                 _llm_trust_ok = True
                         if _is_llm_patch and not _llm_trust_ok:
-                            patch["status"] = "verified"
+                            patch["status"] = _m365_status_out(patch, "verified")
                         elif _aesthetic_grade == "D":
                             # ★审美判据择优(深化·E6): D 级（低质量）补丁不自动批准，转人工审批。
                             #   从「记录分数/应用排序」升级为「实际决策」——低质量代码不静默进入自动应用，
                             #   需创造者审核后批准。零冲突：仅降级为 verified，不删数据、不影响验证链路。
-                            patch["status"] = "verified"
+                            patch["status"] = _m365_status_out(patch, "verified")
                             _module_logger.warning(
                                 f"审美门槛拦截: 补丁{_aesthetic_grade}级(质量低)转人工审批 {patch['id'][:16]}...")
                         else:
@@ -6992,7 +7011,7 @@ class SafeEvolutionExecutor:
                             #   强制等待人工审批(status=verified)；仅非核心走自动批准(approved)。
                             if _is_core:
                                 patch["is_core_file"] = True
-                                patch["status"] = self._resolve_core_auto_apply_status(_is_core)
+                                patch["status"] = _m365_status_out(patch, self._resolve_core_auto_apply_status(_is_core))
                                 if self._core_auto_apply_allowed():
                                     _module_logger.warning(
                                         f"灰度开关允许核心文件自动批准(回退旧行为): "
@@ -7002,9 +7021,9 @@ class SafeEvolutionExecutor:
                                         f"核心文件强制人工审批(安全红线，不自动批准): "
                                         f"{patch['id'][:16]}... → {patch['file']}")
                             else:
-                                patch["status"] = "approved"
+                                patch["status"] = _m365_status_out(patch, "approved")
                     else:
-                        patch["status"] = "verified"
+                        patch["status"] = _m365_status_out(patch, "verified")
                     # ★493.149 刀1：未入队不得打「验证通过(已入队)」
                     if self._patch_manager.save_pending_patch(patch):
                         _module_logger.info(f"补丁验证通过({patch['status']}): {patch['id'][:16]}... → {patch['diff_summary'][:60]}")

@@ -6256,7 +6256,7 @@ def main():
     _STALL_WARN = 22    # 22 × 10s ≈ 220s：才 WARNING + dump
 
     def _liveness_watchdog():
-        nonlocal _crash_fh
+        nonlocal _crash_fh, exit_requested, user_quit_requested
         _last = 0
         _stall = 0
         _grace = time.time() + 25  # 启动宽限 25s

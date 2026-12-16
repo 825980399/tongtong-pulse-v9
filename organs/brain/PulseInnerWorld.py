@@ -1919,6 +1919,21 @@ class PulseInnerWorld(
             if _extra:
                 self._log(LogLevel.INFO,
                           f"[B2策略] 建议方法={_qica_method} 已采纳并优先执行")
+                # ★493.365 刀2(A89)：补 emit RESULT（already_spoken=True：Cortex 只 pop 不 SPEAK）
+                try:
+                    _ans365 = str(_extra.get("answer", "") if isinstance(_extra, dict) else _extra)
+                    self._emit(InferenceEvent.RESULT, {
+                        "question": ctx.question, "answer": _ans365,
+                        "method": _qica_method,
+                        "confidence": self._evidence_conf(0.85, "qica", [_ans365]),
+                        "user_name": ctx.user_name,
+                        "correlation_id": ctx.correlation_id,
+                        "strategy_applied": ctx.payload.get("strategy_context", {}),
+                        "source": "b2_adopted",
+                        "already_spoken": True,
+                    }, priority=7, layer="L2")
+                except Exception as _e365r:
+                    silent_exc(_e365r, "PulseInnerWorld.qica_extra.result_emit", level="debug")
                 return _extra
             self._log(LogLevel.INFO,
                       f"[B2策略] 建议方法={_qica_method} 执行无有效结果，回落默认路径")
