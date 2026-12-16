@@ -1389,6 +1389,36 @@ class PulseMetricsCollector(BasePulseOrgan):
         return {"status": "collected", "snapshot_id": self._snapshot_count}
     # ========== P1-4: 心跳驱动可观测性快照 ==========
 
+    def _m364_heartbeat_alarm(self) -> None:
+        """★493.364 刀1(A119)：复用 _m396_heartbeat_status，停搏边沿/60s冷却发 ALARM。"""
+        try:
+            _iv = float((getattr(self, "_cached_heartbeat", {}) or {}).get("interval", 10.0) or 10.0)
+            _status, _gap = self._m396_heartbeat_status(_iv)
+            if _gap is None or not str(_status).startswith("停搏"):
+                self._m364_was_stalled = False
+                return
+            _now = time.time()
+            _last = float(getattr(self, "_m364_last_alarm_ts", 0.0) or 0.0)
+            _cd = float(getattr(self, "_M364_ALARM_COOLDOWN_SEC", 60.0) or 60.0)
+            if (not getattr(self, "_m364_was_stalled", False)) or (_now - _last >= _cd):
+                self._emit(SystemEvent.ALARM, {
+                    "source_organ": "PulseMetricsCollector",
+                    "gap_s": round(float(_gap), 2),
+                    "interval": _iv,
+                    "reason": "heartbeat_stall",
+                    "status": str(_status),
+                    "ts": _now,
+                }, priority=9, layer="L1")
+                self._m364_last_alarm_ts = _now
+                self._log(LogLevel.WARNING,
+                          f"[493.364][A119] 心跳停搏 ALARM gap={_gap:.1f}s interval={_iv:.1f}s")
+            else:
+                self._log(LogLevel.DEBUG,
+                          f"[493.364][A119] 停搏冷却中 gap={_gap:.1f}s 不重复发射")
+            self._m364_was_stalled = True
+        except Exception as _e364:
+            silent_exc(_e364, "PulseMetricsCollector._m364_heartbeat_alarm", level="debug")
+
     def _m396_heartbeat_status(self, interval: float) -> tuple[str, float | None]:
         """★396刀2：按「距最后一次真正收到心跳的 gap」算心跳状态（**读时计算**）。
 
@@ -1416,6 +1446,8 @@ class PulseMetricsCollector(BasePulseOrgan):
         """心跳触发：按间隔输出可观测性快照"""
         if not self._obs_enabled:
             return None
+        if payload:
+            self._m364_heartbeat_alarm()  # ★493.364 A119：更新前按上一拍 gap 判停搏
 
         # 从心跳脉冲 payload 中直接提取心率数据（线程安全：锁内更新缓存）
         with self._cache_lock:
@@ -1501,6 +1533,8 @@ class PulseMetricsCollector(BasePulseOrgan):
           * 认出「已停搏」这一个**显式**真值（stop() 主动发的，不是推断）；
           * 其余情况只更新"确实收到过心跳"的时刻，状态留给读快照时按 gap 现算。
         """
+        if str(payload.get("status") or "") != "已停搏":
+            self._m364_heartbeat_alarm()  # ★493.364 A119
         with self._cache_lock:
             _p_status = str(payload.get("status") or "")
             if _p_status == "已停搏":

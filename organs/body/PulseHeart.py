@@ -12,6 +12,7 @@ PulseHeart —— 脉冲驱动心脏 · 框架节律源
 """
 
 import os
+from nucleus.handler_elapsed import observe as _m364_observe_handler, EVENT_HEART_BEAT as _M364_EV  # ★493.364 A127
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -432,6 +433,7 @@ class PulseHeart(BasePulseOrgan):
             time.sleep(0.05)
         return False
 
+    @_m364_observe_handler(_M364_EV)
     def _on_heartbeat(self, payload: dict) -> dict[str, Any]:
         """响应外部心跳查询（非定时器触发）"""
         return {

@@ -1,4 +1,5 @@
 import logging
+from nucleus.handler_elapsed import observe as _m364_observe_handler, EVENT_LUNGS_SELECT_MODEL as _M364_EV  # ★493.364 A127
 
 _module_logger = logging.getLogger("pulse").getChild(__name__)
 # -*- coding: utf-8 -*-
@@ -439,6 +440,7 @@ class PulseLung(BasePulseOrgan):
         self._recent_requests.append((_now, _hash))
         return False
 
+    @_m364_observe_handler(_M364_EV)
     def _on_select_model(self, payload: dict) -> dict[str, Any]:
         """收到模型调用请求，优先使用远程大模型生成回复"""
         prompt = payload.get("prompt", "")

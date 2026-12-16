@@ -223,6 +223,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
         content = payload.get("content", "")
         user_name = payload.get("user_name", "用户")
         correlation_id = payload.get("correlation_id", "")
+        # ★493.364 刀2(A65)：L2 语义理解耗时观测（入口 start）
+        _m364_l2_t0 = time.perf_counter()
         # ★493.11-2：稳定会话键（QICA 按此分桶，避免 A 的「它呢」绑到 B 的上一轮）
         session_id = (payload.get("session_id") or payload.get("user_id")
                       or user_name or "用户")
@@ -255,11 +257,24 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 "confidence": 0.9,
                 "source": "empty",
             }, priority=7, layer="L2")
+            try:
+                from nucleus import dialog_latency_trace as _dlt364e
+                _dlt364e.record(correlation_id, "semantic_classify", "L2",
+                                "PulseSemanticComprehension", "end_empty", now=time.time(),
+                                elapsed_ms=(time.perf_counter() - _m364_l2_t0) * 1000.0)
+            except Exception as _e364e:
+                silent_exc(_e364e, "semantic_classify.a65_empty_end", level="debug")
             return {"status": "empty"}
 
         try:
             # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
             self._classify_count += 1
+            try:
+                from nucleus import dialog_latency_trace as _dlt364b
+                _dlt364b.record(correlation_id, "semantic_classify", "L2",
+                                "PulseSemanticComprehension", "start")
+            except Exception as _e364b:
+                silent_exc(_e364b, "semantic_classify.a65_start", level="debug")
 
             # 1. 本地分类（调用QICA）
             local_result = self._local_classify(
@@ -356,6 +371,16 @@ class PulseSemanticComprehension(BasePulseOrgan):
                      f"语义理解: intent={local_intent}, confidence={confidence:.2f}, "
                      f"llm_used={need_llm}({reason}), method={local_method}")
 
+            try:
+                from nucleus import dialog_latency_trace as _dlt364s
+                _m364_el = (time.perf_counter() - _m364_l2_t0) * 1000.0
+                _dlt364s.record(correlation_id, "semantic_classify", "L2",
+                                "PulseSemanticComprehension", "end",
+                                elapsed_ms=_m364_el)
+                self._log(LogLevel.DEBUG,
+                          f"[493.364][A65] L2 semantic_classify elapsed={time.perf_counter() - _m364_l2_t0:.4f}s cid={str(correlation_id)[:16]}")
+            except Exception as _e364s:
+                silent_exc(_e364s, "semantic_classify.a65_end", level="debug")
             return {
                 "status": "classified",
                 "intent_type": local_intent,
@@ -363,6 +388,15 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 "llm_used": need_llm,
             }
         except Exception as _e:
+            try:
+                from nucleus import dialog_latency_trace as _dlt364x
+                _dlt364x.record(correlation_id, "semantic_classify", "L2",
+                                "PulseSemanticComprehension", "end_error",
+                                elapsed_ms=(time.perf_counter() - _m364_l2_t0) * 1000.0)
+                self._log(LogLevel.DEBUG,
+                          f"[493.364][A65] L2 semantic_classify elapsed={time.perf_counter() - _m364_l2_t0:.4f}s error={type(_e).__name__}")
+            except Exception as _e364x:
+                silent_exc(_e364x, "semantic_classify.a65_err_end", level="debug")
             self._log(LogLevel.ERROR, f"语义理解器异常: {_e}")
             # 异常时降级为不调用大模型的简单结果
             self._emit(QICAEvent.CLASSIFY_RESULT, {

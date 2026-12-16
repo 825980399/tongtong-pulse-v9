@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 from nucleus._silent_except import silent_exc
+from nucleus.handler_elapsed import observe as _m364_observe_handler, EVENT_CONTROLLER_OPEN_URL as _M364_EV  # ★493.364 A127
 from nucleus.const import HeartEvent
 
 """
@@ -2916,6 +2917,7 @@ class PulseController(BasePulseOrgan):
             self._log(LogLevel.DEBUG, f"低质量方向检查异常: {e}")
             return False, ""
 
+    @_m364_observe_handler(_M364_EV)
     def _on_open_url(self, payload: dict) -> dict[str, Any]:
         """打开网页（增强版：深度搜索+窗口管理）"""
         url = payload.get("url", "")

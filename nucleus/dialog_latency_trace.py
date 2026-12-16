@@ -40,11 +40,15 @@ def out_path(now: float | None = None) -> str:
     """当天的 jsonl 路径（按本地日期切分，跨天自动换文件）。"""
     _t = time.localtime(float(now if now is not None else time.time()))
     _day = time.strftime("%Y%m%d", _t)
+    _env = os.environ.get("PULSE_DIALOG_LATENCY_DIR")
+    if _env:
+        return os.path.join(_env, f"dialog_latency_{_day}.jsonl")
     return os.path.join(_root(), "data", "monitor", f"dialog_latency_{_day}.jsonl")
 
 
 def record(cid: str, event: str, layer: str, node: str, phase: str,
-           is_synthetic: bool = False, now: float | None = None) -> "dict | None":
+           is_synthetic: bool = False, now: float | None = None,
+           elapsed_ms: float | None = None) -> "dict | None":
     """记录一条对话链埋点。
 
     Returns:
@@ -63,6 +67,8 @@ def record(cid: str, event: str, layer: str, node: str, phase: str,
         "phase": str(phase),
         "is_synthetic": bool(is_synthetic),
     }
+    if elapsed_ms is not None:
+        _row["elapsed_ms"] = round(float(elapsed_ms), 3)
     _path = out_path(_row["ts"])
     try:
         from nucleus.data.write_guard import guard_write as _gw
