@@ -509,6 +509,7 @@ class PulseSnapshot:
                       f"可能全部为 ephemeral 或节点池为空）—— 不阻断保存，请留意")
 
         # ★493.231C r3.1：主保存同样 fail-closed（守卫不可用/异常 → 不写任何盘）
+        _m364_guard_blocked_this = False
         try:
             _guard231c = self._m231c_l1_guard()
             if _guard231c is None:
@@ -535,11 +536,19 @@ class PulseSnapshot:
                     _ok231c, _why231c = self._m231c_authorized_shrink(
                         _unacc231c, _l1_ids231c)
                 if not _ok231c:
+                    # ★493.367 刀1：分区隔离降级——只跳 L1，L2/L3+主盘照常写
+                    self._m231c_l1_guard_blocked = {
+                        "unacc": len(_unacc231c), "missing": len(_miss231c),
+                        "guard": len(_guard231c), "why": _why231c,
+                        "at": time.time(),
+                    }
                     self._log(LogLevel.ERROR,
-                              f"[493.231C r3.1] L1快照拒绝缩水: 缺 {len(_miss231c)}/"
-                              f"{len(_guard231c)}（{_why231c}）")
+                              f"[493.231C r3.5] L1快照拒绝缩水: 缺 {len(_miss231c)}/"
+                              f"{len(_guard231c)}（{_why231c}）；已降级：L1 分区跳过，"
+                              f"L2/L3 继续落盘（unacc={len(_unacc231c)}）")
                     self._m316_note_reject(_unacc231c, len(_guard231c), len(_l1_ids231c))
-                    return False
+                    _m364_guard_blocked_this = True
+                    _ok231c = True
                 if _unacc231c:
                     self._m231c_pending_auth = {"missing": _unacc231c,
                                                 "l1_ids": set(_l1_ids231c)}
@@ -552,6 +561,10 @@ class PulseSnapshot:
                       f"[493.231C r3.1] L1缩水守卫异常，拒绝保存: {type(_e231c3).__name__}")
             self._m316_note_reject()
             return False
+        if (isinstance(getattr(self, "_m231c_l1_guard_blocked", None), dict)
+                and not _m364_guard_blocked_this):
+            self._m231c_l1_guard_blocked = None
+            self._log(LogLevel.INFO, "[493.231C r3.5] L1守卫恢复：恢复正常写入")
         # ★493.190B：把本次保存视图挂在池上，save_l1/sidecar/对账 复用（TTL 10s）
         try:
             self.node_pool._m190_save_view = saved_nodes
@@ -720,26 +733,29 @@ class PulseSnapshot:
             #   失败**不影响**主流程（元状态丢一次不等于快照坏），但会留痕。
             self._m480_save_meta_state()
             # ★v24.0同步：主快照保存成功后同步保存L1独立快照
-            _l1_ok231c = True
-            try:
-                _l1_ok231c = bool(self.save_l1())
-            except Exception as _e:
-                self._log(LogLevel.WARNING, f"L1快照同步保存失败: {_e}")
-                _l1_ok231c = False
-            if not _l1_ok231c:
+            if getattr(self, "_m231c_l1_guard_blocked", None):
                 self._log(LogLevel.ERROR,
-                          "[493.231C r3.3] L1快照同步保存失败，主保存返回 False（授权不消费）")
-                return False
-            if getattr(self, "_m231c_pending_auth", None):
-                _pa = self._m231c_pending_auth
-                self._m231c_consume_auth(_pa.get("l1_ids") or set())
+                          "[493.231C r3.5] L1 分区跳过（守卫降级中），保留旧 L1，"
+                          "L2/L3 与主快照已继续落盘")
             else:
-                self._m231c_l1_guard_ids = {
-                    str(n.node_id) for n in saved_nodes
-                    if str(getattr(n, "evol_level", "")) == "L1"}
-                # ★493.295 刀6：开机清理等「已登墓碑」的删除不走 pending_auth 分支，
-                #   在此补消费回执（deleted_ids 全不在 L1 ⇒ 已消费；过期 ⇒ 归档 expired）
-                self._m295_try_consume_auth(self._m231c_l1_guard_ids)
+                _l1_ok231c = True
+                try:
+                    _l1_ok231c = bool(self.save_l1())
+                except Exception as _e:
+                    self._log(LogLevel.WARNING, f"L1快照同步保存失败: {_e}")
+                    _l1_ok231c = False
+                if not _l1_ok231c:
+                    self._log(LogLevel.ERROR,
+                              "[493.231C r3.3] L1快照同步保存失败，主保存返回 False（授权不消费）")
+                    return False
+                if getattr(self, "_m231c_pending_auth", None):
+                    _pa = self._m231c_pending_auth
+                    self._m231c_consume_auth(_pa.get("l1_ids") or set())
+                else:
+                    self._m231c_l1_guard_ids = {
+                        str(n.node_id) for n in saved_nodes
+                        if str(getattr(n, "evol_level", "")) == "L1"}
+                    self._m295_try_consume_auth(self._m231c_l1_guard_ids)
             # ★阶段A：启用 Parquet 快照时，仅在全量保存成功后额外写 Parquet（失败不影响主流程）。
             # ★v30.0修复：增量保存不再触发 Parquet 写入，避免每60秒一次的全量重写导致
             #   data/knowledge/parquet 文件无限膨胀。Parquet 作为「全量列式副本」，
@@ -4348,6 +4364,7 @@ class PulseSnapshot:
             else:
                 _all = self.node_pool.get_all_including_evicted()
             _saved = [n for n in _all if not getattr(n, 'ephemeral', False)]
+            _m364_blocked = bool(getattr(self, "_m231c_l1_guard_blocked", None))
             # ★493.190C：按 4000 行分批构建 table，避免一次性 16k×38 列对象堆积
             # ★493.191：schema 兜底改为「整表统一」—— 任一批 table_from_rows 失败，
             #   全部批统一降级 JSON 后重建；否则 concat_tables 会因混批 schema 抛
@@ -4360,6 +4377,8 @@ class PulseSnapshot:
                     _chunks190.append(_chunk190)
                 del _chunk190
             _rows = [row for _c190 in _chunks190 for row in _c190]
+            if _m364_blocked:
+                _rows = [row for row in _rows if str(row.get("evol_level", "")).upper() != "L1"]
             if not _rows:
                 self._log(LogLevel.INFO, "无节点，跳过 Parquet 保存")
                 return True
@@ -4462,6 +4481,16 @@ class PulseSnapshot:
                 _fsynced = self._fsync_tree(_staging)
                 self._log(LogLevel.INFO,
                           f"[493.183A] staging 已刷盘: {_fsynced} 个文件")
+                if _m364_blocked and os.path.isdir(self.parquet_dir):
+                    # ★493.367 刀1：守卫降级时保留旧 L1 分区文件（copy2 保留 mtime）
+                    for _d364 in os.listdir(self.parquet_dir):
+                        if "L1" in _d364.upper() and os.path.isdir(os.path.join(self.parquet_dir, _d364)):
+                            try:
+                                shutil.copytree(os.path.join(self.parquet_dir, _d364),
+                                                os.path.join(_staging, _d364),
+                                                copy_function=shutil.copy2, dirs_exist_ok=True)
+                            except Exception as _e364c:
+                                silent_exc(_e364c, "PulseSnapshot.parquet.preserve_l1", level="warning")
                 # 轮转：旧正式版本 → prev（先清旧 prev）；骤降时改为另存 stale
                 if not _shrink:
                     if os.path.isdir(_prev):
