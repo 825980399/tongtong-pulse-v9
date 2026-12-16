@@ -26,6 +26,8 @@ try:
     _fh350_enable()
 except Exception as _e_fh350:
     from nucleus._silent_except import silent_exc as _sx_fh350
+    def _fh350_touch() -> None:  # ★493.370 刀1(A141)：导入失败兜底 no-op
+        return None
     _sx_fh350(_e_fh350, "main.faulthandler_watch", level="warning")
 
 
@@ -6491,6 +6493,8 @@ def main():
             else:
                 time.sleep(1)
                 _pc_wake_last = "sleep_pulse_disabled"
+            # ★493.370 刀1(A141)：主循环每拍无条件 touch，空置不再假报心跳停搏
+            _fh350_touch()
             # ★第162批刀7：shutdown_request.json 优雅退出通道
             #   Windows 无可靠外部 SIGTERM，改用数据文件指令；每拍检测，存在即进入优雅退出。
             try:

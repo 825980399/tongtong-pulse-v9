@@ -1999,7 +1999,8 @@ class PulseInnerWorldSupportMixin:
     def _trace_inference(self, question: str, answer: str, method: str,
                          confidence: float, user_name: str,
                          duration: float = 0.0, complexity: float = 0.0,
-                         tuning_hint: str = "", reasoning_steps: list | None = None):
+                         tuning_hint: str = "", reasoning_steps: list | None = None,
+                         correlation_id: str = ""):
         """
         记录推理链，用于元认知反思。
 
@@ -2136,12 +2137,12 @@ class PulseInnerWorldSupportMixin:
             _min_rel = 0.6
         _rel344, _rel344_src = None, "none"
         try:
+            # ★493.370 刀2(A86)：按本轮 correlation_id 取分；无 cid/无记录回落本轮 local，不读 latest
             from nucleus.observation import output_quality as _oq344
-            # ★493.344 验收补（星轨）：consume=True —— 读后即失效，防止上一轮的分数
-            #   被本轮入池判定误用（0.95 放垃圾 / 0.30 杀好答案，两种都实测复现过）
-            _hit344 = _oq344.latest(consume=True)
-            if _hit344 is not None:
-                _rel344, _rel344_src = float(_hit344[0]), "shared"
+            _cid344 = str(correlation_id or "")
+            _score344 = _oq344.get(_cid344) if _cid344 else None
+            if _score344 is not None:
+                _rel344, _rel344_src = float(_score344), "shared"
             else:
                 _rel344, _rel344_src = _m344_local_relevance(question, answer), "local"
         except Exception as _e344r:

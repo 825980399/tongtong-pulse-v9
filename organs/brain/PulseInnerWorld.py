@@ -1069,7 +1069,7 @@ class PulseInnerWorld(
             self._trace_inference(ctx.question, knowledge_answer, f"knowledge_{knowledge_hint}",
                                  confidence, ctx.user_name,
                                  duration=duration, complexity=ctx._question_complexity,
-                                 tuning_hint=tuning)
+                                 tuning_hint=tuning, correlation_id=ctx.correlation_id)
             # ===== ★v22.0方向三修复：知识边界感知——检测到低质量检索时自动生成追问 =====
             _boundary_inquiry = self._detect_knowledge_boundary_and_inquire(
                 question=ctx.question,
@@ -1201,7 +1201,7 @@ class PulseInnerWorld(
                 self._trace_inference(ctx.question, ctx.contemplative_answer, "contemplation", 0.5, ctx.user_name,
                                      duration=time.time() - ctx._reasoning_start_time,
                                      complexity=ctx._question_complexity,
-                                     tuning_hint="沉思推演完成，需要后续验证")
+                                     tuning_hint="沉思推演完成，需要后续验证", correlation_id=ctx.correlation_id)
                 final_answer = self._enhance_answer(
                     answer=ctx.contemplative_answer,
                     question=ctx.question,
@@ -1399,7 +1399,7 @@ class PulseInnerWorld(
             self._trace_inference(ctx.question, _knowledge_result, "qica_knowledge", 0.75, ctx.user_name,
                                  duration=time.time() - ctx._reasoning_start_time,
                                  complexity=ctx._question_complexity,
-                                 tuning_hint="QICA建议知识检索")
+                                 tuning_hint="QICA建议知识检索", correlation_id=ctx.correlation_id)
             # ★493.267 A2：qica_knowledge 统一走 263-c 概念模板（与 _contemplative_reason 同文案）。
             #   概念优先取本次真正命中问题文本的 keyword（跨层扫描），不足再补 keywords[:3]。
             _bad = ("曈曈", "领域", "双腿", "你的回复")
@@ -1892,7 +1892,7 @@ class PulseInnerWorld(
                 self._trace_inference(ctx.question, _rule_result, "qica_rule_reason", 0.9, ctx.user_name,
                                      duration=time.time() - ctx._reasoning_start_time,
                                      complexity=ctx._question_complexity,
-                                     tuning_hint="QICA建议规则推理")
+                                     tuning_hint="QICA建议规则推理", correlation_id=ctx.correlation_id)
                 _final = self._enhance_answer(
                     answer=_rule_result, question=ctx.question, method="qica_rule_reason",
                     complexity=ctx._question_complexity, empathetic_note=ctx.empathetic_note,
@@ -1950,7 +1950,7 @@ class PulseInnerWorld(
                 self._trace_inference(ctx.question, _cog_result, "qica_cognitive", 0.65, ctx.user_name,
                                      duration=time.time() - ctx._reasoning_start_time,
                                      complexity=ctx._question_complexity,
-                                     tuning_hint="QICA建议认知算子")
+                                     tuning_hint="QICA建议认知算子", correlation_id=ctx.correlation_id)
                 _final = self._enhance_answer(
                     answer=_cog_result, question=ctx.question, method="qica_cognitive",
                     complexity=ctx._question_complexity, empathetic_note=ctx.empathetic_note,
@@ -2092,7 +2092,7 @@ class PulseInnerWorld(
                 self._trace_inference(ctx.question, _combined, "thinking_discipline_deep", 0.7, ctx.user_name,
                                      duration=time.time() - ctx._reasoning_start_time,
                                      complexity=ctx._question_complexity,
-                                     tuning_hint="思考纪律深度通道完成")
+                                     tuning_hint="思考纪律深度通道完成", correlation_id=ctx.correlation_id)
                 _final = self._enhance_answer(
                     answer=_combined, question=ctx.question, method="thinking_discipline_deep",
                     complexity=ctx._question_complexity, empathetic_note=ctx.empathetic_note,
@@ -2196,7 +2196,7 @@ class PulseInnerWorld(
                     self._trace_inference(ctx.question, composite_answer, "decompose", 0.75, ctx.user_name,
                                          duration=time.time() - ctx._reasoning_start_time,
                                          complexity=ctx._question_complexity,
-                                         tuning_hint="复杂问题拆解成功，分解策略有效")
+                                         tuning_hint="复杂问题拆解成功，分解策略有效", correlation_id=ctx.correlation_id)
                     final_answer = self._enhance_answer(
                         answer=composite_answer,
                         question=ctx.question,
@@ -2252,7 +2252,7 @@ class PulseInnerWorld(
                     self._trace_inference(ctx.question, deep_answer, "deep_think", 0.55, ctx.user_name,
                                          duration=time.time() - ctx._reasoning_start_time,
                                          complexity=ctx._question_complexity,
-                                         tuning_hint="深度思考流水线完成，多维度综合")
+                                         tuning_hint="深度思考流水线完成，多维度综合", correlation_id=ctx.correlation_id)
                     final_answer = self._enhance_answer(
                         answer=deep_answer,
                         question=ctx.question,
@@ -2278,7 +2278,7 @@ class PulseInnerWorld(
                     self._trace_inference(ctx.question, ctx.contemplative_answer, "deep_contemplation", 0.6, ctx.user_name,
                                          duration=time.time() - ctx._reasoning_start_time,
                                          complexity=ctx._question_complexity,
-                                         tuning_hint="高复杂度问题，已进入深度思考模式")
+                                         tuning_hint="高复杂度问题，已进入深度思考模式", correlation_id=ctx.correlation_id)
                     final_answer = self._enhance_answer(
                         answer=ctx.contemplative_answer,
                         question=ctx.question,
@@ -2384,7 +2384,7 @@ class PulseInnerWorld(
                     self._trace_inference(ctx.question, _strategy_result, _method, 0.65, ctx.user_name,
                                          duration=time.time() - ctx._reasoning_start_time,
                                          complexity=ctx._question_complexity,
-                                         tuning_hint=f"情绪策略偏好触发({_strategy_pref.get('description', '')})")
+                                         tuning_hint=f"情绪策略偏好触发({_strategy_pref.get('description', '')})", correlation_id=ctx.correlation_id)
                     _final = self._enhance_answer(
                         answer=_strategy_result, question=ctx.question, method=_method,
                         complexity=ctx._question_complexity, empathetic_note=ctx.empathetic_note,
@@ -2682,7 +2682,7 @@ class PulseInnerWorld(
                                   _ctx.user_name,
                                   duration=time.time() - _ctx._reasoning_start_time,
                                   complexity=_ctx._question_complexity,
-                                  tuning_hint="应答经验")
+                                  tuning_hint="应答经验", correlation_id=ctx.correlation_id)
             self._emit(InferenceEvent.RESULT, {
                 "question": _ctx.question, "answer": _m269_final,
                 "method": "experience_replay", "confidence": 0.85, "user_name": _ctx.user_name,
@@ -2725,7 +2725,7 @@ class PulseInnerWorld(
             self._trace_inference(_ctx.question, _meta, "meta_dialog", 0.9, _ctx.user_name,
                                   duration=time.time() - _ctx._reasoning_start_time,
                                   complexity=_ctx._question_complexity,
-                                  tuning_hint="元对话前置")
+                                  tuning_hint="元对话前置", correlation_id=ctx.correlation_id)
             _final = self._enhance_answer(
                 answer=_meta, question=_ctx.question, method="meta_dialog",
                 complexity=_ctx._question_complexity, empathetic_note=_ctx.empathetic_note,
@@ -2748,7 +2748,7 @@ class PulseInnerWorld(
             self._trace_inference(_ctx.question, _direct, "direct_answer", 0.9, _ctx.user_name,
                                   duration=time.time() - _ctx._reasoning_start_time,
                                   complexity=_ctx._question_complexity,
-                                  tuning_hint="直答前置")
+                                  tuning_hint="直答前置", correlation_id=ctx.correlation_id)
             _final = self._enhance_answer(
                 answer=_direct, question=_ctx.question, method="direct_answer",
                 complexity=_ctx._question_complexity, empathetic_note=_ctx.empathetic_note,
@@ -2890,7 +2890,7 @@ class PulseInnerWorld(
                                  f"tool_{_decision_type}", 0.0, ctx.user_name,
                                  duration=reasoning_duration,
                                  complexity=ctx._question_complexity,
-                                 tuning_hint=f"元认知决策触发{_decision_type}，耗时{reasoning_duration:.1f}s")
+                                 tuning_hint=f"元认知决策触发{_decision_type}，耗时{reasoning_duration:.1f}s", correlation_id=ctx.correlation_id)
 
             # 补充工具认知层经验：记录触发工具时的决策上下文
             if hasattr(self, '_search_experience') and _decision_type == "search":
@@ -2902,7 +2902,7 @@ class PulseInnerWorld(
                                  "none", 0.0, ctx.user_name,
                                  duration=reasoning_duration,
                                  complexity=ctx._question_complexity,
-                                 tuning_hint="所有工具均不可用，建议补充知识")
+                                 tuning_hint="所有工具均不可用，建议补充知识", correlation_id=ctx.correlation_id)
         # 如果推理耗时过长且未找到答案，记录为需要关注的事件
         if reasoning_duration > 5.0 and not ctx.tool_requested:
             self._log(LogLevel.INFO,
@@ -3818,7 +3818,7 @@ class PulseInnerWorld(
         self._trace_inference(ctx.question, _answer, "simple_query_local", 0.95, ctx.user_name,
                              duration=time.time() - ctx._reasoning_start_time,
                              complexity=ctx._question_complexity,
-                             tuning_hint="简单问题本地回答")
+                             tuning_hint="简单问题本地回答", correlation_id=ctx.correlation_id)
         final_answer = self._enhance_answer(
             answer=_answer, question=ctx.question,
             method="simple_query_local", complexity=ctx._question_complexity,
@@ -3991,7 +3991,7 @@ class PulseInnerWorld(
         self._trace_inference(ctx.question, _result, "multi_branch_deep_think", 0.75, ctx.user_name,
                              duration=time.time() - ctx._reasoning_start_time,
                              complexity=ctx._question_complexity,
-                             tuning_hint="多方向延展推理完成")
+                             tuning_hint="多方向延展推理完成", correlation_id=ctx.correlation_id)
 
         _final = self._enhance_answer(
             answer=_result, question=ctx.question,
@@ -4411,7 +4411,7 @@ class PulseInnerWorld(
             self._trace_inference(ctx.question, deep_answer, "deep_think_forced", 0.7, ctx.user_name,
                                  duration=time.time() - ctx._reasoning_start_time,
                                  complexity=ctx._question_complexity,
-                                 tuning_hint="强制深度思考流水线完成，三轮递进输出")
+                                 tuning_hint="强制深度思考流水线完成，三轮递进输出", correlation_id=ctx.correlation_id)
 
             # ★调试：_enhance_answer前检查
             self._log(LogLevel.DEBUG,
@@ -4510,7 +4510,7 @@ class PulseInnerWorld(
         self._trace_inference(ctx.question, _health_report, "health_check", 0.95, ctx.user_name,
                              duration=time.time() - ctx._reasoning_start_time,
                              complexity=ctx._question_complexity,
-                             tuning_hint="知识库健康检查完成")
+                             tuning_hint="知识库健康检查完成", correlation_id=ctx.correlation_id)
         self._emit(InferenceEvent.RESULT, {
             "question": ctx.question, "answer": _health_report,
             "method": "health_check", "confidence": 0.95, "user_name": ctx.user_name,
@@ -4534,7 +4534,7 @@ class PulseInnerWorld(
         self._trace_inference(ctx.question, _cognitive_answer, "cognitive_compute", 0.65, ctx.user_name,
                              duration=time.time() - ctx._reasoning_start_time,
                              complexity=ctx._question_complexity,
-                             tuning_hint="认知算子演算完成")
+                             tuning_hint="认知算子演算完成", correlation_id=ctx.correlation_id)
         final_answer = self._enhance_answer(
             answer=_cognitive_answer, question=ctx.question,
             method="cognitive_compute", complexity=ctx._question_complexity,
@@ -4596,7 +4596,7 @@ class PulseInnerWorld(
                 self._trace_inference(ctx.question, _result, "multi_step_execute", 0.8, ctx.user_name,
                                      duration=time.time() - ctx._reasoning_start_time,
                                      complexity=ctx._question_complexity,
-                                     tuning_hint="多步骤任务执行完成(组合模式)")
+                                     tuning_hint="多步骤任务执行完成(组合模式)", correlation_id=ctx.correlation_id)
                 _final = self._enhance_answer(
                     answer=_result, question=ctx.question,
                     method="multi_step_execute", complexity=ctx._question_complexity,
@@ -4646,7 +4646,7 @@ class PulseInnerWorld(
                     self._trace_inference(ctx.question, _result, "multi_step_execute", 0.6, ctx.user_name,
                                          duration=time.time() - ctx._reasoning_start_time,
                                          complexity=ctx._question_complexity,
-                                         tuning_hint="知识空白多步骤探索")
+                                         tuning_hint="知识空白多步骤探索", correlation_id=ctx.correlation_id)
                     _final = self._enhance_answer(
                         answer=_result, question=ctx.question,
                         method="multi_step_execute", complexity=ctx._question_complexity,
@@ -4708,7 +4708,7 @@ class PulseInnerWorld(
         self._trace_inference(ctx.question, _result, "multi_step_execute", 0.8, ctx.user_name,
                              duration=time.time() - ctx._reasoning_start_time,
                              complexity=ctx._question_complexity,
-                             tuning_hint="多步骤任务执行完成")
+                             tuning_hint="多步骤任务执行完成", correlation_id=ctx.correlation_id)
 
         _final = self._enhance_answer(
             answer=_result, question=ctx.question,
@@ -5686,7 +5686,7 @@ class PulseInnerWorld(
         self._trace_inference(ctx.question, _long_term_result, "long_term_evolution", 0.6, ctx.user_name,
                              duration=time.time() - ctx._reasoning_start_time,
                              complexity=ctx._question_complexity,
-                             tuning_hint="长期演化推演完成")
+                             tuning_hint="长期演化推演完成", correlation_id=ctx.correlation_id)
         self._emit(InferenceEvent.RESULT, {
             "question": ctx.question, "answer": _long_term_result,
             "method": "long_term_evolution", "confidence": 0.6, "user_name": ctx.user_name,
@@ -5723,7 +5723,7 @@ class PulseInnerWorld(
         self._trace_inference(ctx.question, rule_answer, "rule", 1.0, ctx.user_name,
                              duration=time.time() - ctx._reasoning_start_time,
                              complexity=ctx._question_complexity,
-                             tuning_hint="规则命中，快速可靠")
+                             tuning_hint="规则命中，快速可靠", correlation_id=ctx.correlation_id)
 
         final_answer = self._enhance_answer(
             answer=rule_answer, question=ctx.question,
@@ -6027,7 +6027,7 @@ class PulseInnerWorld(
                                      0.7, ctx.user_name,
                                      duration=time.time() - ctx._reasoning_start_time,
                                      complexity=ctx._question_complexity,
-                                     tuning_hint=f"经验匹配路由命中({_status_type})")
+                                     tuning_hint=f"经验匹配路由命中({_status_type})", correlation_id=ctx.correlation_id)
                 final_answer = self._enhance_answer(
                     answer=_experience_result, question=ctx.question,
                     method=f"experience_{_status_type}", complexity=ctx._question_complexity,
@@ -6097,7 +6097,7 @@ class PulseInnerWorld(
         self._trace_inference(ctx.question, _conflict_result, "conflict_exclusive", 0.7, ctx.user_name,
                              duration=time.time() - ctx._reasoning_start_time,
                              complexity=ctx._question_complexity,
-                             tuning_hint="冲突信号独占拦截成功")
+                             tuning_hint="冲突信号独占拦截成功", correlation_id=ctx.correlation_id)
         self._is_inference_mode = False
         self._current_context_mode = "casual_chat"
 
@@ -6181,7 +6181,7 @@ class PulseInnerWorld(
         self._trace_inference(ctx.question, _analysis, "file_analysis", 0.8, ctx.user_name,
                              duration=time.time() - ctx._reasoning_start_time,
                              complexity=ctx._question_complexity,
-                             tuning_hint="文件内容检索成功")
+                             tuning_hint="文件内容检索成功", correlation_id=ctx.correlation_id)
         final_answer = self._enhance_answer(
             answer=_analysis, question=ctx.question, method="file_analysis",
             complexity=ctx._question_complexity,
@@ -6440,7 +6440,7 @@ class PulseInnerWorld(
         self._trace_inference(ctx.question, _logic_answer, "simple_logic", 0.9, ctx.user_name,
                              duration=time.time() - ctx._reasoning_start_time,
                              complexity=ctx._question_complexity,
-                             tuning_hint="简单逻辑推理，基于自我知识")
+                             tuning_hint="简单逻辑推理，基于自我知识", correlation_id=ctx.correlation_id)
         final_answer = self._enhance_answer(
             answer=_logic_answer, question=ctx.question,
             method="simple_logic", complexity=ctx._question_complexity,
@@ -6469,7 +6469,7 @@ class PulseInnerWorld(
         self._trace_inference(ctx.question, _composite_answer, "composite_logic", 0.85, ctx.user_name,
                              duration=time.time() - ctx._reasoning_start_time,
                              complexity=ctx._question_complexity,
-                             tuning_hint="复合逻辑推理完成，多条件联立判断")
+                             tuning_hint="复合逻辑推理完成，多条件联立判断", correlation_id=ctx.correlation_id)
         final_answer = self._enhance_answer(
             answer=_composite_answer, question=ctx.question,
             method="composite_logic", complexity=ctx._question_complexity,
@@ -6537,6 +6537,7 @@ class PulseInnerWorld(
             complexity=ctx._question_complexity,
             tuning_hint="内部符号推理",
             reasoning_steps=_result.steps,
+            correlation_id=ctx.correlation_id,
         )
         final_answer = self._enhance_answer(
             answer=_answer, question=ctx.question,
