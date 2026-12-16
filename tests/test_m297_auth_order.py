@@ -48,4 +48,6 @@ def test_297_notdone_notexpired_no_action(tmp_path):
 def test_297_done_notexpired_is_consumed(tmp_path):
     s, ap = _auth_snap(tmp_path, ["node:a"], time.time() + 100)
     s._m295_try_consume_auth({"node:x"})
-    assert json.load(open(ap, encoding="utf-8")).get("consumed_at") is not None
+    with open(ap, encoding="utf-8") as f:
+        data = json.load(f)
+    assert data.get("consumed_at") is not None
