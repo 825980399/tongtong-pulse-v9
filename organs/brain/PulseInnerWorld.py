@@ -7158,6 +7158,22 @@ class PulseInnerWorld(
                 insights.append(_exp_insight)
         # ===== 经验库分析结束 =====
 
+    def _reflection_trace_fingerprint(self) -> str:
+        """★493.366 刀2(A134)：最近30条推理链 question::method 的 md5 指纹。"""
+        import hashlib as _hl
+        try:
+            _rows = getattr(self, "_inference_trace", None) or []
+            _parts = []
+            for _t in _rows[-30:]:
+                if isinstance(_t, dict):
+                    _parts.append(str(_t.get("question", "")) + "::" + str(_t.get("method", "")))
+                else:
+                    _parts.append(str(_t))
+            return _hl.md5("\n".join(_parts).encode("utf-8", "replace")).hexdigest()
+        except Exception as _e:
+            silent_exc(_e, "PulseInnerWorld._reflection_trace_fingerprint", level="debug")
+            return ""
+
     def _run_periodic_reflection(self) -> str | None:
         """★智慧层断点2打通：周期认知反思的结构化消费。
 
@@ -7169,6 +7185,16 @@ class PulseInnerWorld(
           4) 后台日志记录（DEBUG 级别，减少控制台噪音）。
         """
         try:
+            # ★493.366 刀2(A134)：trace 未变化则跳过（复读机止血）
+            try:
+                _fp364 = self._reflection_trace_fingerprint()
+                if _fp364 and _fp364 == getattr(self, "_last_reflection_fp", None):
+                    self._log(LogLevel.DEBUG,
+                              "[493.366][A134] 推理链未变化，跳过本轮周期认知反思")
+                    return None
+                self._last_reflection_fp = _fp364
+            except Exception as _e364:
+                silent_exc(_e364, "PulseInnerWorld.run_periodic_reflection.fingerprint", level="debug")
             _insight = self._cognitive_reflection()
             if not _insight:
                 return None

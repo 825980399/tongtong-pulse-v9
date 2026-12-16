@@ -424,9 +424,8 @@ class SemanticCache:
         while True:
             try:
                 _item = self._q.get_nowait()
-            except queue.Empty as _e168:
-                silent_exc(_e168, where="nucleus/llm/semantic_cache.py::process_pending.419", level="warning")
-                break
+            except queue.Empty:
+                break  # ★493.366 刀1(A135)：空队列是正常等待，不记录静默异常
             self._handle(_item)
             _n += 1
         return _n
@@ -462,9 +461,8 @@ class SemanticCache:
         while not self._stop_flag:
             try:
                 _item = self._q.get(timeout=1.0)
-            except queue.Empty as _e169:
-                silent_exc(_e169, where="nucleus/llm/semantic_cache.py::_worker_loop.455", level="debug")
-                continue
+            except queue.Empty:
+                continue  # ★493.366 刀1(A135)：超时空队列非异常，不刷静默异常日志
             self._handle(_item)
 
     def close(self, timeout: float = 3.0) -> None:
