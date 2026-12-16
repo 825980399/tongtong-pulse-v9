@@ -107,6 +107,7 @@ def test_m295_expired_but_done_is_consumed(tmp_path):
 def test_m295_expired_not_done_archived_with_invalidated_at(tmp_path):
     s, ap = _m295_make_auth_snap(tmp_path, ["node:a"], time.time() - 1)
     s._m295_try_consume_auth({"node:a"})
-    _a = json.load(open(ap, encoding="utf-8"))
+    with open(ap, encoding="utf-8") as f:
+        _a = json.load(f)
     assert _a.get("invalidated_reason") == "expired"
     assert _a.get("invalidated_at") is not None
