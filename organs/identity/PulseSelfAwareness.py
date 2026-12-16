@@ -477,6 +477,9 @@ class PulseSelfAwareness(BasePulseOrgan):
 
     # ===== ★493.348 刀3b(A95)：人格/关系持久化 =====
     _PERSONA_LOCKED = {"小林": "blood", "路灯": "blood", "<CREATOR_DAUGHTER>": "family"}
+    # ★493.362 刀1(A106)：预置 persona 关系类型即锁定（星轨 partner 不再被 shared_experience 阈值降级）
+    _PERSONA_PRESET_LOCK = {"小林": "blood", "路灯": "blood",
+                            "<CREATOR_DAUGHTER>": "family", "星轨": "partner"}
 
     def _persona_file(self) -> str:
         return str(getattr(self, "_persona_path", "") or
@@ -502,7 +505,7 @@ class PulseSelfAwareness(BasePulseOrgan):
                 _p_row.setdefault("allowed_calls", [])
                 _p_row.setdefault("shared_memories", [])
                 _p_row.setdefault("notes", "")
-            for _name, _lock_type in self._PERSONA_LOCKED.items():
+            for _name, _lock_type in self._PERSONA_PRESET_LOCK.items():
                 _row = self._personas.get(_name)
                 if _row is not None and _row.get("relationship_type") != _lock_type:
                     self._log(LogLevel.WARNING,
@@ -601,7 +604,7 @@ class PulseSelfAwareness(BasePulseOrgan):
             p["shared_memories"] = p["shared_memories"][-15:]
 
         old_relation = p.get("relationship_type", "stranger")
-        new_relation = self._infer_relation_type(dims, old_relation)
+        new_relation = self._infer_relation_type(dims, old_relation, user_name=user_name)
         if new_relation != old_relation:
             p["relationship_type"] = new_relation
             direction = "升级" if self._relation_depth(new_relation) > self._relation_depth(old_relation) else "变化"
@@ -688,16 +691,21 @@ class PulseSelfAwareness(BasePulseOrgan):
         if dim_name in dims:
             dims[dim_name] = max(0.0, min(1.0, dims[dim_name] + delta))
 
-    def _infer_relation_type(self, dims: dict[str, float], current_type: str = "stranger") -> str:
+    def _infer_relation_type(self, dims: dict[str, float], current_type: str = "stranger",
+                             user_name: str = "") -> str:
         """
         根据多维光谱推断关系类型。
 
         规则:
             - blood 关系永不改变
-            - 非血缘关系根据维度组合推断
+            - ★493.362 A106：预置 persona（含星轨 partner）关系类型锁定，不参与阈值降级
+            - 非预置非血缘关系根据维度组合推断
         """
         if current_type == "blood":
             return "blood"
+        _locked = getattr(self, "_PERSONA_PRESET_LOCK", {})
+        if user_name and user_name in _locked:
+            return _locked[user_name]
 
         closeness = dims.get("closeness", 0)
         trust = dims.get("trust", 0)
