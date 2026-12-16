@@ -37,12 +37,13 @@ def _string_tokens(src: str) -> list[str]:
         return []
 
 
-def _inline_expr(open_call: ast.Call, kind: str) -> ast.expr:
+def _inline_expr(open_call: ast.Call, kind: str, keywords=None) -> ast.expr:
     if kind == "json_load":
+        # ★493.373 刀2：保留 json.load 的全部 keywords（含 **kwargs），不得丢弃
         return ast.Call(func=ast.Attribute(value=ast.Name(id="json", ctx=ast.Load()),
                                            attr="load", ctx=ast.Load()),
-                        args=[open_call], keywords=[])
-    # open(...).read()
+                        args=[open_call], keywords=copy.deepcopy(list(keywords or [])))
+    # open(...).read()（仅无 args/无 keywords 的 read 才被识别）
     return ast.Call(func=ast.Attribute(value=open_call, attr="read", ctx=ast.Load()),
                     args=[], keywords=[])
 
@@ -79,10 +80,11 @@ class _InlineOpenWith(ast.NodeTransformer):
                             kind = "json_load"
                         elif (isinstance(val, ast.Call) and isinstance(val.func, ast.Attribute)
                               and val.func.attr == "read" and isinstance(val.func.value, ast.Name)
-                              and val.func.value.id == fname and not val.args):
+                              and val.func.value.id == fname and not val.args and not val.keywords):
                             kind = "read"
                         if kind:
-                            _ex = _inline_expr(copy.deepcopy(ctx), kind)
+                            _kw373 = val.keywords if kind == "json_load" else None
+                            _ex = _inline_expr(copy.deepcopy(ctx), kind, keywords=_kw373)
                             self.changed += 1
                             if self.mode == "keep":
                                 _new.append(ast.Assign(

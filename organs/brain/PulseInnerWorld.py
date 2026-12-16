@@ -2682,7 +2682,7 @@ class PulseInnerWorld(
                                   _ctx.user_name,
                                   duration=time.time() - _ctx._reasoning_start_time,
                                   complexity=_ctx._question_complexity,
-                                  tuning_hint="应答经验", correlation_id=ctx.correlation_id)
+                                  tuning_hint="应答经验", correlation_id=_ctx.correlation_id)
             self._emit(InferenceEvent.RESULT, {
                 "question": _ctx.question, "answer": _m269_final,
                 "method": "experience_replay", "confidence": 0.85, "user_name": _ctx.user_name,
@@ -2725,7 +2725,7 @@ class PulseInnerWorld(
             self._trace_inference(_ctx.question, _meta, "meta_dialog", 0.9, _ctx.user_name,
                                   duration=time.time() - _ctx._reasoning_start_time,
                                   complexity=_ctx._question_complexity,
-                                  tuning_hint="元对话前置", correlation_id=ctx.correlation_id)
+                                  tuning_hint="元对话前置", correlation_id=_ctx.correlation_id)
             _final = self._enhance_answer(
                 answer=_meta, question=_ctx.question, method="meta_dialog",
                 complexity=_ctx._question_complexity, empathetic_note=_ctx.empathetic_note,
@@ -2748,7 +2748,7 @@ class PulseInnerWorld(
             self._trace_inference(_ctx.question, _direct, "direct_answer", 0.9, _ctx.user_name,
                                   duration=time.time() - _ctx._reasoning_start_time,
                                   complexity=_ctx._question_complexity,
-                                  tuning_hint="直答前置", correlation_id=ctx.correlation_id)
+                                  tuning_hint="直答前置", correlation_id=_ctx.correlation_id)
             _final = self._enhance_answer(
                 answer=_direct, question=_ctx.question, method="direct_answer",
                 complexity=_ctx._question_complexity, empathetic_note=_ctx.empathetic_note,
