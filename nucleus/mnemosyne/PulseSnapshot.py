@@ -250,6 +250,10 @@ def cleanup_temp_snapshot_residue(min_age_seconds: float = 60.0) -> int:
     return _removed
 
 
+# ★493.368 刀3：L1 压缩登记 TTL（21600s=6h），note 与 classify 同源
+_M231C_COMPACTED_TTL_SEC = 21600.0
+
+
 class PulseSnapshot:
     """
     脉冲知识快照管理器（增量保存 + 历史轮转版）
@@ -564,6 +568,7 @@ class PulseSnapshot:
         if (isinstance(getattr(self, "_m231c_l1_guard_blocked", None), dict)
                 and not _m364_guard_blocked_this):
             self._m231c_l1_guard_blocked = None
+            self._m368_write_manifest(False)
             self._log(LogLevel.INFO, "[493.231C r3.5] L1守卫恢复：恢复正常写入")
         # ★493.190B：把本次保存视图挂在池上，save_l1/sidecar/对账 复用（TTL 10s）
         try:
@@ -752,9 +757,7 @@ class PulseSnapshot:
                     _pa = self._m231c_pending_auth
                     self._m231c_consume_auth(_pa.get("l1_ids") or set())
                 else:
-                    self._m231c_l1_guard_ids = {
-                        str(n.node_id) for n in saved_nodes
-                        if str(getattr(n, "evol_level", "")) == "L1"}
+                    self._m231c_l1_guard_ids = self._m231c_guard_ids_after_save(saved_nodes)
                     self._m295_try_consume_auth(self._m231c_l1_guard_ids)
             # ★阶段A：启用 Parquet 快照时，仅在全量保存成功后额外写 Parquet（失败不影响主流程）。
             # ★v30.0修复：增量保存不再触发 Parquet 写入，避免每60秒一次的全量重写导致
@@ -764,6 +767,7 @@ class PulseSnapshot:
             #   self._use_parquet 判定写入并据返回值决定清空增量日志），此处不再重复刷。
             # ★第159批 刀4 D-4：真实写盘成功 → 清除节流挂起标志。
             self._pending_flush = False
+            self._m368_write_manifest(bool(getattr(self, "_m231c_l1_guard_blocked", None)))
             self._m316_on_save_success()
 
         return _success
@@ -990,8 +994,10 @@ class PulseSnapshot:
         self._total_saves += 1
 
         if emit_log:
+            _lp368 = ("全量保存(降级:L1跳过): " if getattr(self, "_m231c_l1_guard_blocked", None)
+                      else "全量保存完成: ")
             self._log(LogLevel.INFO,
-                      f"全量保存完成: {len(saved_nodes)}个节点 "
+                      _lp368 + f"{len(saved_nodes)}个节点 "
                       f"(L1={len(l1_nodes)}, L2/L3={len(l2_l3_nodes)}) "
                       f"耗时 {elapsed:.2f}s (其中 JSON 写 "
                       f"{getattr(self, '_m425_last_json_write_sec', 0.0):.2f}s / "
@@ -1602,7 +1608,9 @@ class PulseSnapshot:
                           f"本次 {len(saved_nodes)} 个节点未写入")
             else:
                 self._log(LogLevel.INFO,
-                          f"全量保存完成: {len(saved_nodes)}个节点 "
+                          (f"全量保存(降级:L1跳过): {len(saved_nodes)}个节点 "
+                           if getattr(self, "_m231c_l1_guard_blocked", None) else
+                           f"全量保存完成: {len(saved_nodes)}个节点 ") +
                           f"(L1={_l1_189}, L2/L3={_l23_189}) "
                           f"耗时 {time.time() - start_time:.2f}s "
                           f"(获取={getattr(self, '_m189_get_sec', 0.0):.2f}s / "
@@ -1619,7 +1627,10 @@ class PulseSnapshot:
                       "[493.216C] 全量检查点未达成：save() 返回 False 如实上报"
                       f"（Parquet 失败，JSON={'成功' if _json_ok else '失败'}）")
             return False
-        if self._m67_incremental_log_enabled():
+        if getattr(self, "_m231c_l1_guard_blocked", None):
+            self._log(LogLevel.WARNING,
+                      "[493.367 补洞] L1守卫降级中：保留增量日志不清空（防未落盘丢失）")
+        if self._m67_incremental_log_enabled() and not getattr(self, "_m231c_l1_guard_blocked", None):
             self._m67_clear_incremental_log()
             self._m183_clear_wal()
             self._log(LogLevel.INFO,
@@ -2270,6 +2281,59 @@ class PulseSnapshot:
             self._log(LogLevel.WARNING,
                       f"[493.299] edges_dirty 在 {saved_by or 'unknown'} 保存后被清 "
                       f"{_m299_cleared} 个：该通道不写 parquet，请确认 jsonl 可回放")
+    def _m231c_guard_ids_after_save(self, nodes) -> set:
+        """★493.368 刀1(A137-R1)：保存后 guard 基线 = L1 ids − 已墓碑 ids。"""
+        try:
+            _l1 = {str(n.node_id) for n in (nodes or [])
+                   if str(getattr(n, "evol_level", "")) == "L1"}
+            _tomb = self.node_pool._m208_load_tombstone() if self.node_pool else {}
+            _tids = {str(k) for k in (_tomb.keys() if isinstance(_tomb, dict) else [])}
+            return _l1 - _tids
+        except Exception as _e:
+            silent_exc(_e, "PulseSnapshot._m231c_guard_ids_after_save", level="debug")
+            try:
+                return {str(n.node_id) for n in (nodes or [])
+                        if str(getattr(n, "evol_level", "")) == "L1"}
+            except Exception as _e2:
+                silent_exc(_e2, "PulseSnapshot._m231c_guard_ids_after_save.fallback", level="debug")
+                return set()
+
+    def _m368_write_manifest(self, blocked: bool) -> None:
+        """★493.368 刀5(367补洞)：快照 manifest 原子写（降级/恢复/正常均写）。"""
+        try:
+            _path = os.path.join(os.path.dirname(self.parquet_dir) or ".",
+                                 "snapshot_manifest.json")
+            _old = {}
+            if os.path.isfile(_path):
+                try:
+                    with open(_path, encoding="utf-8") as _f:
+                        _old = json.load(_f) or {}
+                except Exception as _e:
+                    silent_exc(_e, "PulseSnapshot._m368_write_manifest.read", level="debug")
+                    _old = {}
+            if not isinstance(_old, dict):
+                _old = {}
+            _now = time.time()
+            _blk = getattr(self, "_m231c_l1_guard_blocked", None)
+            if blocked:
+                _since = _old.get("degraded_since") if _old.get("l1_state") == "stale_guard" else _now
+                _man = {"l1_state": "stale_guard",
+                        "l1_missing": int((_blk or {}).get("unacc", (_blk or {}).get("missing", 0)) or 0),
+                        "degraded_since": _since,
+                        "last_save_at": _now,
+                        "consecutive_degraded": int(_old.get("consecutive_degraded", 0) or 0) + 1}
+            else:
+                _man = {"l1_state": "ok", "l1_missing": 0, "degraded_since": None,
+                        "last_save_at": _now, "consecutive_degraded": 0}
+            _man["updated_at"] = _now
+            os.makedirs(os.path.dirname(_path) or ".", exist_ok=True)
+            _tmp = _path + ".tmp"
+            with open(_tmp, "w", encoding="utf-8") as _f:
+                json.dump(_man, _f, ensure_ascii=False, indent=2)
+            os.replace(_tmp, _path)
+        except Exception as _e:
+            silent_exc(_e, "PulseSnapshot._m368_write_manifest", level="debug")
+
     def _m231c_l1_guard(self):
         """★493.231C r3.1：L1 守卫三态。set()=无基线；非空 set=基线；None=守卫不可用。"""
         if hasattr(self, "_m231c_l1_guard_ids"):
@@ -2346,7 +2410,7 @@ class PulseSnapshot:
             silent_exc(_e, where="PulseSnapshot._m231c_cold_ids", level="debug")
             return set()
 
-    def note_l1_compacted(self, node_ids, ttl_sec: float = 900.0) -> None:
+    def note_l1_compacted(self, node_ids, ttl_sec: float = _M231C_COMPACTED_TTL_SEC) -> None:
         """★493.231C r4e-r2：肝压缩删除源 L1 后登记（内存、TTL、上限 2000）。"""
         try:
             _now = time.time()
@@ -2377,6 +2441,12 @@ class PulseSnapshot:
             silent_exc(_e, where="PulseSnapshot._m231c_classify_missing[pool]", level="debug")
             _all = []
         _by = {str(getattr(n, "node_id", "")): n for n in _all}
+        # ★493.368 刀2(A137-R2)：分类前 force 落盘墓碑 + 合并内存墓碑
+        try:
+            if self.node_pool is not None:
+                self.node_pool._m208_flush_tombstone(force=True)
+        except Exception as _e368f:
+            silent_exc(_e368f, "PulseSnapshot._m231c_classify_missing.flush_tomb", level="debug")
         _tomb = set()
         try:
             _tp = os.path.join(os.path.dirname(self.l1_snapshot_path) or ".",
@@ -2386,12 +2456,18 @@ class PulseSnapshot:
                     _tomb = set((json.load(_tf) or {}).keys())
         except Exception as _e2:
             silent_exc(_e2, where="PulseSnapshot._m231c_classify_missing[tomb]", level="debug")
+        try:
+            _mem_t = getattr(self.node_pool, "_m208_tomb", None) if self.node_pool is not None else None
+            if isinstance(_mem_t, dict):
+                _tomb |= {str(k) for k in _mem_t.keys()}
+        except Exception as _e368m:
+            silent_exc(_e368m, "PulseSnapshot._m231c_classify_missing.mem_tomb", level="debug")
         for _mid in (missing_ids or []):
             _n = _by.get(str(_mid))
             _lv = str(getattr(_n, "evol_level", "") or "").upper() if _n else ""
             if _n is not None and _lv in ("L2", "L3", "L4") and str(_mid) not in _tomb:
                 _prom.add(str(_mid))
-            elif str(_mid) in _ck and _now_c - float(_ck.get(str(_mid)) or 0) <= 900.0:
+            elif str(_mid) in _ck and _now_c - float(_ck.get(str(_mid)) or 0) <= _M231C_COMPACTED_TTL_SEC:
                 _comp.add(str(_mid))
             elif str(_mid) in _tomb or str(_mid) in _cold_ids:
                 _trace.add(str(_mid))
@@ -2659,7 +2735,7 @@ class PulseSnapshot:
             #   同一模式必须一次修完（F 类「修一半」的直接来源）。
             os.replace(tmp_path, self.l1_snapshot_path)
             # ★493.231C r4e：保存成功后重定基线
-            self._m231c_l1_guard_ids = {str(n.node_id) for n in l1_nodes}
+            self._m231c_l1_guard_ids = self._m231c_guard_ids_after_save(l1_nodes)
 
             self._log(LogLevel.DEBUG, f"L1快照保存完成: {len(l1_nodes)} 个L1节点")
             # ★424刀2：落盘后立刻对账（只做便宜的两项：文件自洽 + 本应写入数 vs 实际条数）。

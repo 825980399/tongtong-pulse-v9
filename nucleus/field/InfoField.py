@@ -480,7 +480,7 @@ class InfoField(SilentLogMixin):
             _PULSE_LAYER_L2: 200,    # 标准上限
             _PULSE_LAYER_L3: 100,    # 硬上限（仅 config 未提供时兜底）
         }
-        self._init_layer_pools()
+        # ★493.368 刀4：_init_layer_pools() 下移到自适应池默认值之后，避免覆盖刚建好的池
 
         # ===== v9.5: 高负载状态标记 =====
         self._high_load = False
@@ -550,6 +550,8 @@ class InfoField(SilentLogMixin):
         self._active_task_count = 0
         self._task_count_lock = threading.Lock()
         self._task_pool_ready = False
+        # ★493.368 刀4(A134/A136)：默认值就位后再建池（原在 :483 被后面覆盖成 None）
+        self._init_layer_pools()
         # ★主线第33批 T4（P3）：此处原为硬编码队列上限默认值，会覆盖
         #   _init_layer_pools() 按 config 设置的值（L3 300 → 100）。已上移到
         #   _init_layer_pools() 之前。灰度开关关闭时保留旧覆盖行为（零回归）。
@@ -2537,10 +2539,12 @@ class InfoField(SilentLogMixin):
             if new_size > 0:
                 self._adaptive_task_pool = ThreadPoolExecutor(
                     max_workers=new_size,
-                    thread_name_prefix="Adaptive"
+                    thread_name_prefix="AdaptiveTask"
                 )
+                self._task_pool_ready = True
             else:
                 self._adaptive_task_pool = None
+                self._task_pool_ready = False
             if old_size != new_size:
                 _module_logger.info(f"自适应线程池调整: {old_size} → {new_size} (负载={self._load_level}, 硬件tier={self._hardware_tier}, compute={_actual_compute})")
 
