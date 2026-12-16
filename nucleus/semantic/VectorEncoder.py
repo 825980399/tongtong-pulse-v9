@@ -90,6 +90,9 @@ def preprocess_text(text: str, split_identifiers: bool = True,
 
 
 _M360_COMPONENT = "VectorEncoder"
+# ★493.374 刀2：语义桥暂时失败有界重试（初次 + 1 次重试）
+_M479_BRIDGE_ATTEMPTS = 2
+_M479_BRIDGE_RETRY_DELAY = 1.0
 from nucleus.semantic.sem_failure_note import note_semantic_failure
 
 
@@ -269,7 +272,16 @@ class VectorEncoder:
         #   512 维、与存量 vectors.npz 同语义空间 ⇒ 存量向量无需重建）。
         #   桥客户端与 fastembed 同构（.embed(texts, batch_size=N)），所以下面
         #   `self._model = _bridge` 之后 encode() 一行都不用改。
-        _bridge = _m479_try_bridge(cache_dir)
+        _bridge = None
+        for _attempt in range(1, _M479_BRIDGE_ATTEMPTS + 1):
+            _bridge = _m479_try_bridge(cache_dir)
+            if _bridge is not None:
+                break
+            if _attempt < _M479_BRIDGE_ATTEMPTS:
+                _module_logger.warning(
+                    "[493.374] 语义桥启动失败（第 %d/%d 次），%.1fs 后重试",
+                    _attempt, _M479_BRIDGE_ATTEMPTS, _M479_BRIDGE_RETRY_DELAY)
+                time.sleep(_M479_BRIDGE_RETRY_DELAY)
         if _bridge is not None:
             with self._lock_self:
                 self._model = _bridge

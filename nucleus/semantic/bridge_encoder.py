@@ -62,6 +62,8 @@ _module_logger = get_module_logger("语义桥")
 
 _DEFAULT_SCRIPT = os.path.join("tools", "semantic", "encoder_sidecar.py")
 _DEFAULT_ERR_LOG = os.path.join("logs", "encoder_sidecar.err.log")
+_DEFAULT_SPAWN_TIMEOUT = 30.0  # ★493.374 刀1：3.12 冷导入 numpy+ort+fastembed 约 7~10s，10s 不足
+_SPAWN_TIMEOUT_ENV = "PULSE_SEMANTIC_BRIDGE_SPAWN_TIMEOUT"
 _EXPECT_DIM = 512
 _MAX_RESTART = 5
 _FAIL_LIMIT = 3
@@ -106,7 +108,7 @@ class BridgeEncoder:
 
     def __init__(self, python_exe: str | None = None, script: str | None = None,
                  timeout: float = 30.0, err_log: str | None = None,
-                 port_file: str | None = None, spawn_timeout: float = 10.0):
+                 port_file: str | None = None, spawn_timeout: float | None = None):
         # ★493.295 刀4：解释器由 config 探测（env → 现存 3.12 → sys.executable），
         #   这里必须保留 312（主进程 314t 无 fastembed，493.132 刀5 设计说明）。
         self._py = str(python_exe or _cfg("SEMANTIC_BRIDGE_PYTHON", "") or "")
@@ -118,7 +120,26 @@ class BridgeEncoder:
         self._err_log = str(err_log or _cfg("SEMANTIC_BRIDGE_ERR_LOG", _DEFAULT_ERR_LOG))
         # ★493.167：握手文件路径与等待上限（单测注入临时路径/短超时）
         self._port_file = str(port_file or _PORT_FILE)
-        self._spawn_timeout = float(spawn_timeout)
+        # ★493.374 刀1：显式传参优先；否则 env（有限且>0）→ 默认 30s；非法值告警不抛
+        if spawn_timeout is not None:
+            self._spawn_timeout = float(spawn_timeout)
+        else:
+            _raw_to = os.environ.get(_SPAWN_TIMEOUT_ENV)
+            if _raw_to is None or not str(_raw_to).strip():
+                self._spawn_timeout = _DEFAULT_SPAWN_TIMEOUT
+            else:
+                try:
+                    import math as _math374
+                    _v_to = float(str(_raw_to).strip())
+                    if not _math374.isfinite(_v_to) or _v_to <= 0:
+                        raise ValueError(f"invalid spawn timeout: {_raw_to!r}")
+                    self._spawn_timeout = _v_to
+                except Exception as _e374to:
+                    _module_logger.warning(
+                        "[493.374] 非法 %s=%r，回落默认 %.1fs: %s",
+                        _SPAWN_TIMEOUT_ENV, _raw_to, _DEFAULT_SPAWN_TIMEOUT, _e374to)
+                    self._spawn_timeout = _DEFAULT_SPAWN_TIMEOUT
+        self._err_log_offset = 0
         self._prev_port_ts = 0.0
         self._ping_info: dict = {}
         self._handshake_elapsed = 0.0
@@ -177,6 +198,13 @@ class BridgeEncoder:
         _t0 = time.time()
         # ① 启动前只读一次旧 port 文件（仅作判据，**不删他人件**）
         self._prev_port_ts = self._read_port_ts()
+
+        # ★493.374 刀3：记录本次 spawn 前的 stderr 文件偏移（只读不截断）
+        try:
+            self._err_log_offset = os.path.getsize(self._err_log) if os.path.isfile(self._err_log) else 0
+        except OSError as _e374off:
+            silent_exc(_e374off, "bridge_encoder._spawn.err_offset", level="debug")
+            self._err_log_offset = 0
 
         # ★stderr 落文件，不 PIPE：①不会撑满缓冲区阻塞 sidecar ②失败时可回读诊断
         try:
@@ -336,13 +364,24 @@ class BridgeEncoder:
 
 
     def _err_tail(self, lines: int = 3) -> str:
-        """回读 sidecar 的 stderr 末几行（诊断用，失败也不抛）。"""
+        """回读本次 spawn 之后新增的 stderr 末几行（不吃陈旧尾部；失败也不抛）。"""
         try:
             if not os.path.isfile(self._err_log):
                 return ""
-            with open(self._err_log, encoding="utf-8", errors="replace") as _f:
-                _tail = _f.readlines()[-lines:]
-            return " | stderr: " + "".join(_tail).strip()[:300] if _tail else ""
+            _size = os.path.getsize(self._err_log)
+            _off = int(getattr(self, "_err_log_offset", 0) or 0)
+            if _size < _off:
+                _off = 0  # 外部轮转/截断：从头读新内容
+            with open(self._err_log, "rb") as _f:
+                _f.seek(_off)
+                _new_bytes = _f.read()
+            if not _new_bytes:
+                return ""
+            _txt = _new_bytes.decode("utf-8", errors="replace")
+            _tail = _txt.splitlines()[-lines:]
+            if not _tail:
+                return ""
+            return " | stderr: " + "\n".join(_tail).strip()[:300]
         except (OSError, ValueError) as _e:
             silent_exc(_e, where="bridge_encoder::_err_tail", level="debug")
             return ""
