@@ -125,10 +125,12 @@
   "delta_reason": "493.351 刀2 A89 采纳即emit + 心跳 touch",
   "expected_delta": {
     "organs/brain/PulseInnerWorld.py": {
-      "if": 6,
-      "for": 1,
-      "return": 1,
-      "methods": 1
+      "try": 2,
+      "except": 2,
+      "if": 8,
+      "for": 2,
+      "return": 4,
+      "methods": 2
     },
     "organs/brain/pulse_inner_world_support.py": {
       "try": 9,
