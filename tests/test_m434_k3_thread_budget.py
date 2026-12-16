@@ -38,14 +38,17 @@ def test_l1_l3_threads_read_from_config(monkeypatch):
 
 
 def test_cap_applied_before_pool_build(monkeypatch):
-    """l2_threads=100 超预算 ⇒ 建池前被 cap 压到 6（改前 cap 在建池后，池仍是 100）。"""
+    """l2_threads=100 超预算 ⇒ 建池前被 cap 压到 10（479 后 l2=10；改前 cap 在建池后，池仍是 100）。"""
     monkeypatch.setattr(IF, "PULSE_LAYER", {
         "l1_threads": 4, "l2_threads": 100, "l3_threads": 2,
     })
     monkeypatch.setattr(IF.os, "cpu_count", lambda: 64)
     _f = _bare_field()
     _f._init_layer_pools()
-    assert _f._layer_pools["L2"]._max_workers == 6, \
-        f"L2={_f._layer_pools['L2']._max_workers}（应为 6，cap 在建池前压到预算）"
+    from utils import thread_budget as _tb369
+    _exp_l2 = int(_tb369.caps()["l2"])
+    assert _exp_l2 == 10, f"DEFAULT_CAPS l2={_exp_l2}（479 后应为 10）"
+    assert _f._layer_pools["L2"]._max_workers == _exp_l2, \
+        f"L2={_f._layer_pools['L2']._max_workers}（应为 {_exp_l2}，cap 在建池前压到预算）"
     assert _f._layer_pools["L1"]._max_workers == 4, \
         f"L1={_f._layer_pools['L1']._max_workers}（应为 4，l1_threads 未被 cpu 公式覆盖）"

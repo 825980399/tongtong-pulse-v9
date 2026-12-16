@@ -107,3 +107,25 @@ def test_infofield_adaptive_pool_ready():
         assert o._adaptive_task_pool is not None and o._task_pool_ready is True
     finally:
         o.shutdown()
+
+
+def test_m368_manifest_stale_guard_and_recover(tmp_path):
+    global logs; logs = []
+    l1 = [_node(i) for i in range(5)]
+    l23 = [_node(i, "L2") for i in range(100)] + [_node(9, "L3")]
+    s = _snap(tmp_path, l1 + l23)
+    assert s.save(force_full=True) is True
+    man_p = tmp_path / "snapshot_manifest.json"
+    assert json.loads(man_p.read_text(encoding="utf-8"))["l1_state"] == "ok"
+    inc_before = os.path.isfile(s._m67_incremental_log_path())
+    s.node_pool = _pool(l23, tmp_path)
+    s.node_pool._cold_dir = str(tmp_path / "cold")
+    assert s.save(force_full=True) is True
+    man = json.loads(man_p.read_text(encoding="utf-8"))
+    assert man["l1_state"] == "stale_guard" and man["l1_missing"] >= 1 and man["consecutive_degraded"] >= 1
+    if inc_before:
+        assert os.path.isfile(s._m67_incremental_log_path())
+    s.node_pool = _pool(l1 + l23, tmp_path)
+    s.node_pool._cold_dir = str(tmp_path / "cold")
+    assert s.save(force_full=True) is True
+    assert json.loads(man_p.read_text(encoding="utf-8"))["l1_state"] == "ok"

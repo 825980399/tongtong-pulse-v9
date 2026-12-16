@@ -23,6 +23,14 @@ def touch() -> None:
 
 def enable(log_path: str = "", heartbeat_sec: float = 120.0) -> bool:
     global _fh, _fh_sec, _started
+    # ★493.369 刀4(A140)：spawn/fork 子进程不启用 faulthandler-watch（防假 dump）
+    try:
+        import multiprocessing as _mp
+        if _mp.parent_process() is not None:
+            return False
+    except Exception as _e140:
+        from nucleus._silent_except import silent_exc
+        silent_exc(_e140, "faulthandler_watch.enable.parent_check", level="debug")
     try:
         p = log_path or os.path.join("logs", "faulthandler.log")
         os.makedirs(os.path.dirname(p) or ".", exist_ok=True)

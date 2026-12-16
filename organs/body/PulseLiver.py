@@ -301,6 +301,16 @@ class PulseLiver(BasePulseOrgan):
         任何异常都被静默降级，绝不影响脉冲消费。
         """
         _content = (payload or {}).get("content")
+        # ★493.369 刀3(A133前置)：入口 source_organ 占比统计（只观测不改分流）
+        _src369 = str((payload or {}).get("source_organ") or "").strip() or "(empty)"
+        _m369_counts = getattr(self, "_m369_src_counts", None)
+        if not isinstance(_m369_counts, dict):
+            _m369_counts = {}
+            self._m369_src_counts = _m369_counts
+        try:
+            _m369_counts[_src369] = int(_m369_counts.get(_src369, 0)) + 1
+        except Exception as _e369c:
+            silent_exc(_e369c, "PulseLiver._on_digest_knowledge.src_counts", level="debug")
         if not _content:
             return
         # ★493.277 D1：肝吸收入口三内容门（问句/纯标题/自身输出前缀）
@@ -311,9 +321,11 @@ class PulseLiver(BasePulseOrgan):
         # ★493.343 刀6(A58)：只加可观测，不改分流——句末问号/无问号/进入吸收
         self._m343_q_with = int(getattr(self, "_m343_q_with", 0)) + (1 if _m277_is_question else 0)
         self._m343_q_without = int(getattr(self, "_m343_q_without", 0)) + (0 if _m277_is_question else 1)
+        _m369_top = sorted(_m369_counts.items(), key=lambda _kv: (-_kv[1], _kv[0]))[:5]
+        _m369_txt = ", ".join(f"{_k}:{_v}" for _k, _v in _m369_top)
         self._log(LogLevel.INFO,
                   f"[493.343][肝分流] 句末问号={self._m343_q_with} 无问号={self._m343_q_without} "
-                  f"进入吸收={getattr(self, '_m343_absorbed', 0)}")
+                  f"进入吸收={getattr(self, '_m343_absorbed', 0)} 来源={{{_m369_txt}}}…共{len(_m369_counts)}种")
         _m277_stmt = bool(re.search(
             r"是[^。！？\n]{0,20}(?:一种|一类|指|由|属于|分为|包括|用来|用于)", _m277_c)
         ) or ("是指" in _m277_c)
