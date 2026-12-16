@@ -10411,6 +10411,8 @@ M49397_READ_PILOT_EMIT = False
 #   True（默认）：失败立即 return（partial/error），**绝不写 success**。
 #   False：逐字回旧行为（含假成功），仅供对比/回滚。
 M49397_OPEN_URL_TERMINAL_ONLY = True
+# ★493.375 刀2(A127 第一步)：open_url 异步化灰度开关（默认 False，不启用）
+A127_ASYNC_OPEN_URL = False
 
 # ═══════════════════════════════════════════════════════════════════
 # ★493.98 刀8（E-01，G-21）：**国际搜索总开关**

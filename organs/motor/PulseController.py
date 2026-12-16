@@ -2919,7 +2919,11 @@ class PulseController(BasePulseOrgan):
 
     @_m364_observe_handler(_M364_EV)
     def _on_open_url(self, payload: dict) -> dict[str, Any]:
-        """打开网页（增强版：深度搜索+窗口管理）"""
+        """打开网页（493.375 刀2：开关关逐字同步；开关开在配额后提交共享异步池）"""
+        return self._m375_open_url_sync(payload)
+
+    def _m375_open_url_sync(self, payload: dict) -> dict[str, Any]:
+        """原 _on_open_url 同步主体；A127_ASYNC_OPEN_URL=True 在配额后异步提交。"""
         url = payload.get("url", "")
         reason = payload.get("reason", "")
         search_topic = payload.get("search_topic", "")
@@ -3032,6 +3036,16 @@ class PulseController(BasePulseOrgan):
         self._url_open_hour_count += 1
         self._last_url_open_time = now
 
+        # ★493.375 刀2(A127 第一步)：灰度开 ⇒ 配额后提交共享异步池并立即返回
+        try:
+            import config as _c375a
+            _m375_async_on = bool(getattr(_c375a, "A127_ASYNC_OPEN_URL", False))
+        except Exception as _e375a:
+            silent_exc(_e375a, "PulseController._on_open_url.a127_flag", level="debug")
+            _m375_async_on = False
+        if _m375_async_on:
+            return self._m375_submit_async_open_url(url, reason, payload)
+
         # ══════════════════════════════════════════════════════════════
         # ★493.98 刀5（B-01，G-01）：**单终态**（失败立即 return，不再写 success）
         # ══════════════════════════════════════════════════════════════
@@ -3119,6 +3133,108 @@ class PulseController(BasePulseOrgan):
         except Exception as e:
             self._write_audit("open_url", url, "error", str(e))
             return {"status": "error", "error": str(e)}
+    def _m375_submit_async_open_url(self, url: str, reason: str, payload: dict) -> dict[str, Any]:
+        """★493.375 刀2：提交 open_url worker（同 key 单飞/有界拒绝/超时丢弃）。"""
+        try:
+            from nucleus import async_ops as _ao375
+            _ex = _ao375.get_default_executor()
+        except Exception as _e375ex:
+            silent_exc(_e375ex, "PulseController.m375.get_executor", level="warning")
+            self._write_audit("open_url", url, "error", detail="async_executor_error",
+                              reason="async_executor_error", source_organ="PulseController")
+            return {"status": "rejected", "reason": "async_executor_error", "url": url}
+        _key = str((payload or {}).get("correlation_id") or url)
+        _deadline = 30.0
+
+        def _work():
+            return self._m375_async_fetch(url, reason)
+
+        def _done(outcome):
+            self._m375_async_commit(url, reason, outcome)
+
+        def _timeout():
+            try:
+                self._write_audit("open_url", url, "error", detail="async_timeout",
+                                  reason="async_timeout", source_organ="PulseController")
+                self._log(LogLevel.WARNING,
+                          f"[493.375 A127] open_url 异步超时: "
+                          f"{self._m49394_redact_url(str(url or ''))[:160]}")
+            except Exception as _e375t:
+                silent_exc(_e375t, "PulseController.m375.timeout_cb", level="debug")
+
+        try:
+            _r = _ex.submit(_key, _work, deadline_s=_deadline, on_done=_done, on_timeout=_timeout)
+        except Exception as _e375s:
+            silent_exc(_e375s, "PulseController.m375.submit", level="warning")
+            _r = {"status": "rejected", "reason": "submit_error"}
+        if _r.get("status") == "rejected":
+            self._write_audit("open_url", url, "error", detail="async_queue_full",
+                              reason="async_queue_full", source_organ="PulseController")
+            return {"status": "rejected", "reason": "async_queue_full", "url": url}
+        _res = {"status": "accepted", "url": url, "async": True}
+        if _r.get("dedup"):
+            _res["dedup"] = True
+        return _res
+
+    def _m375_async_fetch(self, url: str, reason: str) -> dict[str, Any]:
+        """★493.375 刀2：worker 内只做浏览器/抓取，返回结果给 on_done 回写副作用。"""
+        _terminal_only = True
+        try:
+            import config as _c375b
+            _terminal_only = bool(getattr(_c375b, "M49397_OPEN_URL_TERMINAL_ONLY", True))
+        except Exception as _e375b:
+            silent_exc(_e375b, "PulseController.m375.terminal_cfg", level="debug")
+        try:
+            _browser_ok = self._open_browser_url(url)
+            if _browser_ok is False and _terminal_only:
+                _content = None
+                try:
+                    _content = self._fetch_url_text(url)
+                except Exception as _e375f:
+                    silent_exc(_e375f, "PulseController.m375.fallback_fetch", level="warning")
+                return {"kind": "partial" if _content else "error", "content": _content or ""}
+            _content = self._fetch_url_text(url)
+            if _content:
+                return {"kind": "success", "content": _content}
+            return {"kind": "content_empty", "content": ""}
+        except Exception as _e375w:
+            silent_exc(_e375w, "PulseController.m375.worker", level="warning")
+            return {"kind": "exception", "error": str(_e375w)}
+
+    def _m375_async_commit(self, url: str, reason: str, outcome: dict) -> None:
+        """★493.375 刀2：on_done 侧副作用（单终态审计 + digest，超时不会走到这里）。"""
+        try:
+            _o = outcome if isinstance(outcome, dict) else {}
+            _kind = str(_o.get("kind") or "exception")
+            _url_txt = self._m49394_redact_url(str(url or ""))[:200]
+            if _kind == "partial":
+                self._write_audit("open_url", url, "partial",
+                                  detail="browser_not_opened_content_fetched",
+                                  reason="open_failed", source_organ="PulseController")
+                self._log(LogLevel.WARNING,
+                          f"[493.98 刀5] 浏览器未打开（partial）：{_url_txt[:160]}")
+                return
+            if _kind == "error":
+                self._write_audit("open_url", url, "error", detail="open_browser_failed",
+                                  reason="open_failed", source_organ="PulseController")
+                self._log(LogLevel.WARNING,
+                          f"[493.98 刀5] 浏览器未打开（error）：{_url_txt[:160]}")
+                return
+            if _kind == "exception":
+                self._write_audit("open_url", url, "error", str(_o.get("error") or ""))
+                return
+            # success / content_empty
+            self._write_audit("open_url", url, "success", detail=reason,
+                              reason=reason, source_organ="PulseController")
+            self._log(LogLevel.INFO,
+                      f"已打开网页: {_url_txt}" + (f"（{reason}）" if reason else ""))
+            if _kind == "success" and _o.get("content"):
+                self._emit_digest(_o.get("content"), f"controller.search:{reason or url}",
+                                  source_url=url, untrusted=True,
+                                  source_timestamp=self._extract_web_time(_o.get("content"), url))
+        except Exception as _e375c:
+            silent_exc(_e375c, "PulseController.m375.commit", level="warning")
+
     @budget_guard("search")
     def _execute_headless_search(self, url: str, reason: str, search_topic: str,
                                   payload: dict) -> dict[str, Any]:

@@ -358,9 +358,12 @@ class PulseLiver(BasePulseOrgan):
         _keywords = [Event.DIGEST_KNOWLEDGE, _src_organ or "代码学习"]
         if _self_origin:
             _keywords.append("origin=self")
-        # ★493.272 刀2：外脑来源（subagent/肺/llm）落 /外部参考/ + source=llm_unverified
+        # ★493.272 刀2 + ★493.375 刀1：外脑来源（subagent/肺/控制器/百科/llm）落 /外部参考/ + source=llm_unverified
         _m272_ext = self._m272_is_external_source(payload or {})
         _m272_path = "/外部参考/" if _m272_ext else "/自我理解/消化知识"
+        if _m272_ext:
+            self._log(LogLevel.INFO,
+                      f"[493.375 P0-1] 外脑来源分流 src={_src_organ or '-'} -> /外部参考/")
         try:
             if self.node_pool is not None:
                 _node = PulseNode(
@@ -393,10 +396,13 @@ class PulseLiver(BasePulseOrgan):
         _source = str(payload.get("source", "") or "")
         _stype = str(payload.get("source_type", "") or "")
         _provider = str(payload.get("provider", "") or "").lower()
-        if _org in {"代码学习", "肝", "潜意识", "控制器", "成长"} or _origin in {"self", "自产"}:
-            return False
-        if _org in {"肺", "PulseLung"}:
+        if _org in {"肺", "PulseLung", "控制器", "PulseController", "百科查询器", "百科", "PulseEncyclopedia"}:
+            # ★493.375 刀1(P0-1)：外脑来源必须优先判外部，不得再落 /自我理解/
             return True
+        if payload.get("untrusted") is True or str(payload.get("source_url") or "").strip():
+            return True
+        if _org in {"代码学习", "肝", "潜意识", "成长"} or _origin in {"self", "自产"}:
+            return False
         if _source in {"subagent", "llm", "lung", "外部参考"}:
             return True
         if _stype in {"llm", "subagent", "external", "lung"} or _origin in {"llm", "subagent", "external", "lung"}:
