@@ -30,7 +30,7 @@
         "4": 10,
         "5": 22,
         "6": 7,
-        "7": 31,
+        "7": 32,
         "8": 6
       },
       "event_hist": {}
@@ -125,12 +125,13 @@
   "delta_reason": "493.351 刀2 A89 采纳即emit + 心跳 touch",
   "expected_delta": {
     "organs/brain/PulseInnerWorld.py": {
-      "try": 2,
-      "except": 2,
+      "try": 3,
+      "except": 3,
       "if": 8,
       "for": 2,
       "return": 4,
-      "methods": 2
+      "methods": 2,
+      "emit_calls": 1
     },
     "organs/brain/pulse_inner_world_support.py": {
       "try": 9,
