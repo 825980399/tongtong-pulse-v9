@@ -55,7 +55,8 @@ def test_m49371_scnet_channel_removed():
 
 def test_m49371_no_hardcoded_key():
     """config.py 不得出现 sk- 明文 key（SCNet 必须走环境变量）。"""
-    _src = open(os.path.join(_ROOT, "config.py"), encoding="utf-8").read()
+    with open(os.path.join(_ROOT, "config.py"), encoding="utf-8") as f:
+        _src = f.read()
     # ★493.285chb：SCNet 渠道已删除，不再要求其 env 表达式
     # 允许注释里出现 sk- 字样，但不允许作为字符串值出现
     import re
