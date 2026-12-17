@@ -16,6 +16,7 @@ PulseSnapshot.py —— 脉冲快照
 import gc
 import hashlib
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -249,6 +250,10 @@ def cleanup_temp_snapshot_residue(min_age_seconds: float = 60.0) -> int:
         return _removed
     return _removed
 
+
+# ★493.377 刀3：残损 JSON 字符串聚合计数（模块级，避免逐行栈噪音）
+_M377_DECODE_FAIL_COUNT = 0
+_M377_DECODE_FAIL_SAMPLE = ""
 
 # ★493.368 刀3：L1 压缩登记 TTL（21600s=6h），note 与 classify 同源
 _M231C_COMPACTED_TTL_SEC = 21600.0
@@ -4275,22 +4280,25 @@ class PulseSnapshot:
 
     @staticmethod
     def _decode_parquet_value(raw: Any) -> str:
-        """★14.52：兼容新旧 Parquet value 列。
-        新格式：原生 str 直接返回；旧格式：json.dumps 后的字符串需 json.loads 还原。
-        用 try/except 区分：json.loads 成功且结果为 str 则是旧格式，否则新格式。
-        """
+        """★14.52 + ★493.377 刀3：仅首尾均为双引号的完整 JSON 字符串形态才尝试 json.loads；
+        残损串不逐行记录异常，改聚合计数（每 50 条一条 DEBUG，不输出 JSONDecodeError 栈）。"""
         if not isinstance(raw, str) or not raw:
             return str(raw) if raw else ""
-        # ★493.314 刀5：先看首字符再决定要不要 loads——绝大多数 value 是普通中文，
-        #   旧实现每行必抛一次 JSONDecodeError（异常+栈+debug 日志的纯噪音）。
-        _s = raw.lstrip()
-        if _s[:1] not in ('"', "{", "["):
+        _s = raw.strip()
+        if len(_s) < 2 or not (_s.startswith('"') and _s.endswith('"')):
             return raw
         try:
             decoded = json.loads(raw)
             return decoded if isinstance(decoded, str) else raw
-        except (json.JSONDecodeError, TypeError) as _e169:
-            silent_exc(_e169, where="nucleus/mnemosyne/PulseSnapshot.py::_decode_parquet_value.3301", level="debug")
+        except (json.JSONDecodeError, TypeError):
+            global _M377_DECODE_FAIL_COUNT, _M377_DECODE_FAIL_SAMPLE
+            _M377_DECODE_FAIL_COUNT += 1
+            if not _M377_DECODE_FAIL_SAMPLE:
+                _M377_DECODE_FAIL_SAMPLE = raw[:80]
+            if _M377_DECODE_FAIL_COUNT % 50 == 1:
+                logging.getLogger("pulse").debug(
+                    "[493.377 P0-4] parquet value JSON解码失败累计=%d 样例=%r",
+                    _M377_DECODE_FAIL_COUNT, _M377_DECODE_FAIL_SAMPLE)
             return raw
 
     def _parquet_row_to_dict(self, _row: dict[str, Any], level: str | None = None) -> dict[str, Any]:

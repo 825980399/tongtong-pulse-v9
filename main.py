@@ -6365,7 +6365,8 @@ def main():
                                     f"stall={_stall}(~{_stall * 10}s) handled={_handled}\n"
                                 )
                                 _crash_fh.flush()
-                            _fh.dump_traceback(_crash_fh or sys.stderr)
+                            from nucleus.faulthandler_watch import dump_all_thread_stacks as _m377_dump
+                            _m377_dump(_crash_fh or sys.stderr)
                         except Exception as _se:
                             logging.getLogger("pulse").warning(f"[假死探测器] dump_traceback 失败: {type(_se).__name__}: {_se}")
                     _stall = 0  # 避免刷屏，下次再报需再静默约220秒

@@ -762,7 +762,7 @@ class PulseCodeLearner(BasePulseOrgan):
                     # 从快照恢复 pending 列表
                     _restored_pending = _restored.get("pending", [])
                     if _restored_pending:
-                        progress["pending"] = _restored_pending
+                        progress["pending"] = self._m377_normalize_pending_list(_restored_pending)
                         progress["total_methods"] = _restored.get("total_methods", len(_restored_pending))
                         # ★L17修复：恢复日志同口径，钳制 understood 不超过 total_methods
                         _safe_total = max(progress.get("total_methods", 0), 1)
@@ -811,7 +811,7 @@ class PulseCodeLearner(BasePulseOrgan):
                         methods = organ_info.get("methods", [])
                         for method in methods:
                             method_name = method.get("name", "")
-                            progress["pending"].append({
+                            self._enqueue_pending_entry(progress, {
                                 "organ": organ_name,
                                 "method": method_name,
                                 "has_doc": bool(method.get("doc", "")),
@@ -819,7 +819,6 @@ class PulseCodeLearner(BasePulseOrgan):
                                 "file_path": _file_path,       # ★v17.0新增：文件路径
                                 "file_mtime": _file_mtime,     # ★v17.0新增：文件指纹
                             })
-                            progress["total_methods"] += 1
 
                     # ★493.298 刀3：知识库计数只作日志参考，不写进 progress["understood"]
                     #   （唯一口径 = pending 真值，回填后统一赋值）
@@ -869,7 +868,7 @@ class PulseCodeLearner(BasePulseOrgan):
                                     _method_name = _m.get("name", "")
                                     # 使用文件名（去掉.py后缀）作为器官名
                                     _organ_name = _file_name[:-3]
-                                    progress["pending"].append({
+                                    self._enqueue_pending_entry(progress, {
                                         "organ": _organ_name,
                                         "method": _method_name,
                                         "has_doc": bool(_m.get("doc", "")),
@@ -877,7 +876,6 @@ class PulseCodeLearner(BasePulseOrgan):
                                         "file_path": _file_path,
                                         "file_mtime": _file_mtime,
                                     })
-                                    progress["total_methods"] += 1
 
                     # ★v17.0方向四：扫描根目录下的独立Python文件
                     _root_files = ["main.py", "config.py", "pulse_doctor.py"]
@@ -894,7 +892,7 @@ class PulseCodeLearner(BasePulseOrgan):
                         for _m in _rf_methods:
                             _method_name = _m.get("name", "")
                             _organ_name = _rf[:-3]
-                            progress["pending"].append({
+                            self._enqueue_pending_entry(progress, {
                                 "organ": _organ_name,
                                 "method": _method_name,
                                 "has_doc": bool(_m.get("doc", "")),
@@ -902,7 +900,6 @@ class PulseCodeLearner(BasePulseOrgan):
                                 "file_path": _rf_path,
                                 "file_mtime": _rf_mtime,
                             })
-                            progress["total_methods"] += 1
                     # ★v17.0新增：扫描docs目录下的核心设计文档
                     # 这些文档定义了框架的根本原则和设计规范，是曈曈理解"为什么"的关键
                     _docs_dir = os.path.join(_project_root, "docs")
@@ -1275,18 +1272,19 @@ class PulseCodeLearner(BasePulseOrgan):
                     continue
 
                 if not method_detail:
-                    # ★493.302 刀2：取不到方法体 = 没学到，不许算「已理解」。
-                    #   只打 m292_nodoc 标记（不删条目、不动 total，分母口径与 301 一致），
-                    #   mtime 变化时既有 pop 会救回。
-                    current["m292_nodoc"] = True
-                    current["m308_nofetch"] = True
-                    _m308_nofetch_marked += 1
+                    current["attempt_count"] = int(current.get("attempt_count", 0) or 0) + 1
+                    current["last_error"] = "nofetch:method_body_unavailable"
+                    if current["attempt_count"] >= 3:
+                        current["m292_nodoc"] = True
+                        current["m308_nofetch"] = True
+                        _m308_nofetch_marked += 1
                     _m302_nofetch += 1
                     _m338_nofetch_items.append(
                         f"{organ_name}.{method_name}"
                         f"@{(current or {}).get('file_path') or (current or {}).get('file', '?')}")
                     self._log(LogLevel.DEBUG,
-                              f"[493.303] 结局 {organ_name}.{method_name} = nofetch")
+                              f"[493.303] 结局 {organ_name}.{method_name} = nofetch "
+                              f"(attempt={current['attempt_count']})")
                     continue
 
                 # 构建深度知识内容（先用原始数据初始化）
@@ -4167,6 +4165,8 @@ class PulseCodeLearner(BasePulseOrgan):
                                 "args": v.get("args", ""),
                                 "understood_at": 0,
                             }
+                    if isinstance(code_progress.get("pending"), list):
+                        code_progress["pending"] = self._m377_normalize_pending_list(code_progress.get("pending"))
                     return code_progress
         except Exception as e:
             self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
@@ -4767,6 +4767,117 @@ class PulseCodeLearner(BasePulseOrgan):
             silent_exc(_e, where="PulseCodeLearner._m306_scan_candidates", level="debug")
             return list(getattr(self, "_m306_candidates", []) or [])
 
+    def _normalize_pending_entry(self, entry: dict) -> dict:
+        """★493.377 刀2(P0-2)：pending 条目单一真源规范化（organ/method/file_path/attempt_count/last_error）。"""
+        d = dict(entry or {})
+        _fp = str(d.get("file_path") or "")
+        if _fp:
+            _fp = os.path.abspath(_fp)
+        d["file_path"] = _fp
+        _organ = str(d.get("organ") or "")
+        if (not _organ) or ("/" in _organ) or ("\\" in _organ):
+            _organ = os.path.splitext(os.path.basename(_fp))[0] if _fp else _organ
+        d["organ"] = _organ
+        d["method"] = str(d.get("method") or "").strip()
+        d["attempt_count"] = int(d.get("attempt_count") or 0)
+        d["last_error"] = str(d.get("last_error") or "")
+        if "has_doc" not in d:
+            d["has_doc"] = bool(d.get("doc", ""))
+        d.setdefault("doc", str(d.get("doc", "") or ""))
+        d.setdefault("understood", False)
+        d.setdefault("file_mtime", 0.0)
+        return d
+
+    def _m377_merge_pending_entry(self, old: dict, new: dict) -> None:
+        try:
+            if new.get("understood"):
+                old["understood"] = True
+            if new.get("doc") and not old.get("doc"):
+                old["doc"] = new.get("doc")
+            if new.get("has_doc"):
+                old["has_doc"] = True
+            if new.get("m292_nodoc"):
+                old["m292_nodoc"] = True
+            old["attempt_count"] = max(int(old.get("attempt_count", 0) or 0),
+                                       int(new.get("attempt_count", 0) or 0))
+            if new.get("last_error") and not old.get("last_error"):
+                old["last_error"] = new.get("last_error")
+            if new.get("file_mtime") and not old.get("file_mtime"):
+                old["file_mtime"] = new.get("file_mtime")
+        except Exception as _e377m:
+            silent_exc(_e377m, "PulseCodeLearner._m377_merge_pending_entry", level="debug")
+
+    def _m377_pending_index(self, pending: list):
+        _c = getattr(self, "_m377_pending_index_cache", None)
+        if _c is not None and _c[0] is pending:
+            return _c[1], _c[2]
+        _km, _om = {}, {}
+        for _e in pending:
+            if not isinstance(_e, dict):
+                continue
+            _fk = os.path.normcase(os.path.abspath(str(_e.get("file_path") or "")))
+            _k = (_fk, str(_e.get("method") or ""))
+            _km.setdefault(_k, _e)
+            _om.setdefault((str(_e.get("organ") or ""), str(_e.get("method") or "")), set()).add(_fk)
+        self._m377_pending_index_cache = (pending, _km, _om)
+        return _km, _om
+
+    def _m377_normalize_pending_list(self, entries: list) -> list:
+        """★493.377：恢复/重建列表统一规范化 + 去重（同文件同 method 去重、跨文件同 organ+method 歧义拒绝）。"""
+        _out = []
+        _km, _om = {}, {}
+        for _raw in (entries or []):
+            _e = self._normalize_pending_entry(_raw if isinstance(_raw, dict) else {})
+            _fk = os.path.normcase(os.path.abspath(str(_e.get("file_path") or "")))
+            _k = (_fk, _e.get("method", ""))
+            if _k in _km:
+                self._m377_merge_pending_entry(_km[_k], _e)
+                continue
+            _omk = (_e.get("organ", ""), _e.get("method", ""))
+            _files = _om.get(_omk)
+            if _files and _fk not in _files:
+                self._m377_ambiguous_rejected = int(getattr(self, "_m377_ambiguous_rejected", 0)) + 1
+                self._log(LogLevel.WARNING,
+                          f"[493.377 P0-2] 队列歧义拒绝入队: organ={_e.get('organ')} "
+                          f"method={_e.get('method')} file={_e.get('file_path')} 已有={sorted(_files)[:2]}")
+                continue
+            _out.append(_e)
+            _km[_k] = _e
+            _om.setdefault(_omk, set()).add(_fk)
+        self._m377_pending_index_cache = (_out, _km, _om)
+        return _out
+
+    def _enqueue_pending_entry(self, progress: dict, entry: dict, bump_total: bool = True) -> bool:
+        """★493.377 刀2：唯一入队口（规范化/去重/歧义拒绝/attempt_count 默认 0）。"""
+        try:
+            _e = self._normalize_pending_entry(entry)
+            if _e.get("m292_nodoc"):
+                return False
+            _pending = progress.setdefault("pending", [])
+            _km, _om = self._m377_pending_index(_pending)
+            _fk = os.path.normcase(os.path.abspath(str(_e.get("file_path") or "")))
+            _k = (_fk, _e.get("method", ""))
+            if _k in _km:
+                self._m377_merge_pending_entry(_km[_k], _e)
+                return False
+            _omk = (_e.get("organ", ""), _e.get("method", ""))
+            _files = _om.get(_omk)
+            if _files and _fk not in _files:
+                self._m377_ambiguous_rejected = int(getattr(self, "_m377_ambiguous_rejected", 0)) + 1
+                self._log(LogLevel.WARNING,
+                          f"[493.377 P0-2] 队列歧义拒绝入队: organ={_e.get('organ')} "
+                          f"method={_e.get('method')} file={_e.get('file_path')} 已有={sorted(_files)[:2]}")
+                return False
+            _pending.append(_e)
+            _km[_k] = _e
+            _om.setdefault(_omk, set()).add(_fk)
+            if bump_total:
+                progress["total_methods"] = int(progress.get("total_methods", 0) or 0) + 1
+            return True
+        except Exception as _e377q:
+            silent_exc(_e377q, "PulseCodeLearner._enqueue_pending_entry", level="warning")
+            return False
+
     def _m300_ensure_organ_coverage(self, progress, code_summary) -> dict:
         """493.300 刀3：器官覆盖补差——organs/ 的器官若不在 pending，按方法追加（幂等）。
 
@@ -4814,7 +4925,7 @@ class PulseCodeLearner(BasePulseOrgan):
                         _old["has_doc"] = True
                         _doc_backfilled += 1
                     continue
-                _pending.append({
+                if self._enqueue_pending_entry(progress, {
                     "organ": str(_c.get("organ", "")),
                     "method": str(_c.get("method", "")),
                     "has_doc": bool(_c.get("has_doc")),
@@ -4822,12 +4933,12 @@ class PulseCodeLearner(BasePulseOrgan):
                     "understood": False,
                     "file_path": str(_c.get("file_path", "")),
                     "file_mtime": float(_c.get("file_mtime", 0.0) or 0.0),
-                })
-                _seen_map[_key] = _pending[-1]
-                _have.add(str(_c.get("organ", "")))
-                _added += 1
-                if _c.get("has_doc"):
-                    _doc_count += 1
+                }, bump_total=False):
+                    _seen_map[_key] = _pending[-1]
+                    _have.add(str(_c.get("organ", "")))
+                    _added += 1
+                    if _c.get("has_doc"):
+                        _doc_count += 1
             _covered = len(set(_organs) & _have)
             _elapsed = (time.time() - _t0) * 1000.0
             # ★493.301 刀1：total_methods 唯一写点后移到去重/瘦身之后

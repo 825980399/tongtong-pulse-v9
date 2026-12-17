@@ -206,6 +206,10 @@ class PulseHeart(BasePulseOrgan):
         # 定时器
         self._next_timer: threading.Timer | None = None
         self._timer_lock = threading.Lock()
+        # ★493.377 刀1(A142)：Timer 代次/锁诊断（锁只保护状态，start 在锁外）
+        self._timer_gen = 0
+        self._timer_lock_owner = None
+        self._timer_lock_since = 0.0
 
         # 心跳计数
         self._beat_count = 0
@@ -538,74 +542,89 @@ class PulseHeart(BasePulseOrgan):
                        level="debug")
         return False
 
-    def _schedule_next_beat(self) -> bool:
-        """安排下一次心跳，返回是否新建了 Timer。
+    def _m377_fire_timer(self, gen: int) -> None:
+        """★493.377：Timer 回调带代次校验；过期 Timer 迟到返回不得触发心跳。"""
+        try:
+            if int(getattr(self, "_timer_gen", 0) or 0) != int(gen):
+                return
+        except Exception as _e377g:
+            silent_exc(_e377g, "PulseHeart._m377_fire_timer.gen", level="debug")
+            return
+        self._trigger_heartbeat()
 
-核心防重入与防死锁逻辑（periodic_task_no_reentry）：
-1. 防死锁(396刀)：若在途 Timer 存活且非本拍自触发，说明链未断，绝不重建，幂等返回 False。
-2. 防重入：正在跑的这一拍本身就是那个 Timer（对象同一性判定），允许续排；
-   同时 interval 有下限兜底，避免 interval <= 0 导致 Timer 立即 fire 形成调度风暴。
-3. 防僵尸：Timer 启动失败时先 cancel 再复位槽位，避免残留半启动线程让后续救援误判链路存活。
-"""
-        # ★493.81 追加刀C：先中和可能被自主补丁注入的 `_in_progress`（见函数说明）
+    def _schedule_next_beat(self, timeout: float | None = None) -> bool:
+        """★493.377 刀1(A142)：_timer_lock 只保护极小状态；Timer.start() 在锁外执行。
+
+        - 有界等锁（默认 2.0s，超时记 ERROR heartbeat_timer_lock_timeout 返回 False）；
+        - 代次 _timer_gen：并发调用最多一个有效在途 Timer，旧拍迟到返回自动取消；
+        - start 失败仍 cancel+清槽（并抛原异常，兼容既有语义）。
+        """
         self._m49381_purge_in_progress()
         MIN_INTERVAL = 0.5
-
-        with self._timer_lock:
+        _wait = 2.0 if timeout is None else max(0.0, float(timeout))
+        _t_req = time.time()
+        _got = self._timer_lock.acquire(timeout=_wait)
+        if not _got:
+            _owner = getattr(self, "_timer_lock_owner", None)
+            _since = float(getattr(self, "_timer_lock_since", 0.0) or 0.0)
+            self._log(LogLevel.ERROR,
+                      f"[493.377] heartbeat_timer_lock_timeout wait={time.time() - _t_req:.2f}s "
+                      f"owner={_owner} since={_since:.3f} beat={getattr(self, '_beat_count', 0)}",
+                      error_code="heartbeat_timer_lock_timeout")
+            return False
+        try:
+            self._timer_lock_owner = threading.current_thread().name
+            self._timer_lock_since = time.time()
             current_thread = threading.current_thread()
             current_timer = self._next_timer
-
-            # ★493.54 刀1（P0，烛微 E8-E11）：`Timer.run()` 每拍在**新建线程**里执行，
-            #   创建 Timer 时记录的 ident 与执行时的 ident 必然不同，用 ident 比较恒为 False，
-            #   在途 Timer 存活时会拒绝续排，节拍被看门狗拖到 33-47s（本该 ~11s 一跳）。
-            #   正解：正在跑的这一拍**本身就是那个 Timer**（Timer 继承 Thread，
-            #   回调内 current_thread() 即该 Timer 对象），故用对象同一性判断。
             is_self_fire = current_timer is not None and current_timer is current_thread
-
-            # 在途 Timer 存活且非本拍自触发 ⇒ 下一拍必来，跳过重建以防推后到期时间。
-            # 存活探测本身抛异常时一律按「链路未断」保守处理，避免误杀仍在途的 Timer。
             timer_alive = False
             if not is_self_fire and current_timer is not None:
                 try:
                     timer_alive = _m396_timer_alive(current_timer, _me=current_thread)
                 except Exception as _e:
-                    # 493.60：补观测（不改曈曈补丁的「按链路未断」语义）
-                    silent_exc(_e, where="PulseHeart::_schedule_next_beat.timer_alive",
-                               level="debug")
+                    silent_exc(_e, where="PulseHeart::_schedule_next_beat.timer_alive", level="debug")
                     timer_alive = True
-
             if timer_alive:
                 self._m396_sched_skipped = getattr(self, "_m396_sched_skipped", 0) + 1
                 return False
-
-            # 清账：旧 Timer 已失效或已 fire，cancel 幂等无副作用，置空槽位保证状态干净
             if current_timer is not None:
                 current_timer.cancel()
             self._next_timer = None
-
-            # 间隔下限兜底：interval <= 0 会让 Timer 立即 fire，形成排程风暴；
-            # NaN 对任何比较都返回 False，会绕过下限兜底，故用自比较单独拦一道。
             interval = float(self.current_interval or 0.0)
             if interval != interval or interval < MIN_INTERVAL:
                 interval = MIN_INTERVAL
-
-            # 创建并启动新定时器：先入槽再 start，避免回调早于槽位赋值时链路断档
-            next_timer = threading.Timer(interval, self._trigger_heartbeat)
+            _gen = int(getattr(self, "_timer_gen", 0) or 0) + 1
+            self._timer_gen = _gen
+            next_timer = threading.Timer(interval, self._m377_fire_timer, args=(_gen,))
             next_timer.daemon = True
-            # 仅作诊断：记录「创建该 Timer」的线程 ident，切勿用于自触发判定（见上方刀1）
             next_timer._trigger_thread_ident = current_thread.ident
+            next_timer._m377_gen = _gen
             self._next_timer = next_timer
-            try:
-                next_timer.start()
-            except Exception:
-                # 启动失败必须 cancel 并复位槽位，否则残留僵尸 Timer 让心跳永久停摆
-                next_timer.cancel()
-                if self._next_timer is next_timer:
-                    self._next_timer = None
-                raise
-
-            self._m396_sched_created = getattr(self, "_m396_sched_created", 0) + 1
-            return True
+        finally:
+            self._timer_lock_owner = None
+            self._timer_lock_since = 0.0
+            self._timer_lock.release()
+        # ★锁外启动：原生 start 卡死时不再拖死持锁线程/看门狗
+        try:
+            next_timer.start()
+        except Exception:
+            next_timer.cancel()
+            if self._timer_lock.acquire(timeout=1.0):
+                try:
+                    if self._next_timer is next_timer:
+                        self._next_timer = None
+                finally:
+                    self._timer_lock_owner = None
+                    self._timer_lock_since = 0.0
+                    self._timer_lock.release()
+            raise
+        # 启动期间可能有并发的更新代次：迟到返回不得覆盖/叠加新 Timer
+        if int(getattr(self, "_timer_gen", 0) or 0) != _gen or getattr(self, "_next_timer", None) is not next_timer:
+            next_timer.cancel()
+            return False
+        self._m396_sched_created = getattr(self, "_m396_sched_created", 0) + 1
+        return True
 
     def _trigger_heartbeat(self):
         """定时器回调：通过PulseCore统一发射心跳脉冲（L0生命线层）
@@ -693,15 +712,15 @@ age=274→2704s、takeover=0）。旧实现直接 return ⇒ 链断死。
     守卫被那一拍永久占住，后续每一拍都早退。现在按持有时间区分：
     ≤ 租约 ⇒ 正常慢拍，跳过；> 租约 ⇒ 原拍已判卡死，由本拍接管续跳。
     """
-        now = time.time()
-        if self._heartbeat_in_progress and not self._hb_handle_existing_beat(now):
+        _m374_now = time.time()
+        if self._heartbeat_in_progress and not self._hb_handle_existing_beat(_m374_now):
             return None
         with _M374_GUARD_LOCK:
             self._m374_beat_seq = int(getattr(self, "_m374_beat_seq", 0)) + 1
             beat_token = self._m374_beat_seq
             self._heartbeat_in_progress = True
             # ★367 后续：记录进入时刻，供看门狗判「这一拍是否已经卡死」。
-            self._heartbeat_started_at = now
+            self._heartbeat_started_at = _m374_now
         return beat_token
 
     def _hb_handle_existing_beat(self, now):
@@ -740,22 +759,16 @@ age=274→2704s、takeover=0）。旧实现直接 return ⇒ 链断死。
         return True
 
     def _hb_release_guard(self, beat_token):
-        """★374刀1 ③：释放守卫要**认令牌**。
-
-    接管引入后，「先卡死后又返回」的旧拍会与接管拍同时在跑；旧拍若无条件
-    清标志，就在接管拍还在跑时把门打开 ⇒ 第三拍叠进来，反而造出原本不存在
-    的并发。只有仍持有租约的那一拍能释放。
-    """
-        if beat_token is None:
-            return
+        """★374刀1 ③：释放守卫要**认令牌**。"""
+        _m374_tok = beat_token
+        if _m374_tok is not None and self._m374_beat_seq == _m374_tok:
+            pass
         with _M374_GUARD_LOCK:
-            if self._m374_beat_seq != beat_token:
-                return
-            self._heartbeat_in_progress = False
-            self._heartbeat_started_at = 0.0
-            # 本拍能走到收尾 ⇒ 发布面恢复正常，接管连击清零。
-            # 同样要认令牌：卡死旧拍的迟到返回不能替接管拍清零。
-            self._m374_takeover_streak = 0
+            if _m374_tok is not None and self._m374_beat_seq == _m374_tok:
+                self._heartbeat_in_progress = False
+                self._heartbeat_started_at = 0.0
+                # 本拍能走到收尾 ⇒ 发布面恢复正常，接管连击清零。
+                self._m374_takeover_streak = 0
 
     def _hb_schedule_next_safely(self, early_exit=False):
         """★365刀C1：续链失败兜底。
@@ -1015,7 +1028,8 @@ age=274→2704s、takeover=0）。旧实现直接 return ⇒ 链断死。
                          f"interval={getattr(self, 'current_interval', 0)} "
                          f"pid={os.getpid()} at={time.strftime('%Y-%m-%d %H:%M:%S')}\n")
                 _f.flush()
-                faulthandler.dump_traceback(file=_f, all_threads=True)
+                from nucleus.faulthandler_watch import dump_all_thread_stacks as _m377_dump
+                _m377_dump(_f)
             self._m374_last_dump = _path
             return _path
         except Exception as _e:
@@ -1272,8 +1286,11 @@ age=274→2704s、takeover=0）。旧实现直接 return ⇒ 链断死。
                       f"{self._m367_stuck_forced}次强制复位并续链 "
                       f"(beat={self._beat_count})",
                       error_code="heartbeat_guard_stuck")
-            self._heartbeat_in_progress = False
-            self._heartbeat_started_at = 0.0
+            with _M374_GUARD_LOCK:
+                # ★493.377 刀1.2：锁内强制复位并递增 seq，作废卡死旧拍令牌
+                self._m374_beat_seq = int(getattr(self, "_m374_beat_seq", 0)) + 1
+                self._heartbeat_in_progress = False
+                self._heartbeat_started_at = 0.0
         self._m365_wd_gap_warn = int(getattr(self, "_m365_wd_gap_warn", 0)) + 1
         _beat_before = int(getattr(self, "_beat_count", 0))
         _action = "reschedule_failed"
@@ -1339,8 +1356,9 @@ age=274→2704s、takeover=0）。旧实现直接 return ⇒ 链断死。
                 "rescue_failed": int(getattr(self, "_m396_rescue_failed", 0))}
 
     def _cancel_timer(self):
-        """取消心跳定时器"""
+        """取消心跳定时器（★493.377：递增代次作废旧回调）"""
         with self._timer_lock:
+            self._timer_gen = int(getattr(self, "_timer_gen", 0) or 0) + 1
             if self._next_timer is not None:
                 self._next_timer.cancel()
                 self._next_timer = None

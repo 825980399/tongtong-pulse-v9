@@ -67,3 +67,70 @@ def _loop() -> None:
                 from nucleus._silent_except import silent_exc
                 silent_exc(_e, "faulthandler_watch.dump", level="warning")
                 touch()
+
+def dump_all_thread_stacks(file_obj) -> None:
+    """★493.377 刀1.3：抓全线程栈；3.14t freed thread state 时用 Python 层 fallback。"""
+    try:
+        import faulthandler
+        import sys
+        import tempfile
+        import traceback
+        _txt = ""
+        _tmp = None
+        try:
+            _tmp = tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace")
+            faulthandler.dump_traceback(file=_tmp, all_threads=True)
+            _tmp.seek(0)
+            _txt = _tmp.read()
+        except Exception as _e:
+            silent_exc(_e, "faulthandler_watch.dump_all.stage1", level="debug")
+            _txt = ""
+        finally:
+            if _tmp is not None:
+                try:
+                    _tmp.close()
+                except Exception as _e:
+                    silent_exc(_e, "faulthandler_watch.dump_all.close", level="debug")
+        _clean = _txt.replace("<freed thread state>", "").strip()
+        _valid = bool(_clean) and (('File "' in _txt) or ("Traceback" in _txt))
+        if _valid:
+            try:
+                file_obj.write(_txt)
+                file_obj.flush()
+            except Exception as _e:
+                silent_exc(_e, "faulthandler_watch.dump_all.write1", level="debug")
+        # 始终追加 Python 层线程名/栈段（3.14t 常态无有效 faulthandler 栈；测试/排障需 MainThread 名）
+        try:
+            file_obj.write("=== [493.377] thread stacks (python fallback) ===\n")
+            _frames = sys._current_frames()
+            _cur = threading.current_thread()
+            _all = list(threading.enumerate())
+            if _cur not in _all:
+                _all.insert(0, _cur)
+            for _t in _all:
+                _fr = _frames.get(_t.ident)
+                try:
+                    _state = "alive" if _t.is_alive() else "dead"
+                except Exception as _e:
+                    silent_exc(_e, "faulthandler_watch.dump_all.state", level="debug")
+                    _state = "unknown"
+                try:
+                    file_obj.write(
+                        f"\nThread name={_t.name} ident={_t.ident} daemon={_t.daemon} "
+                        f"state={_state}\n")
+                except Exception as _e:
+                    silent_exc(_e, "faulthandler_watch.dump_all.head", level="debug")
+                if _fr is not None:
+                    try:
+                        file_obj.write("".join(traceback.format_stack(_fr)))
+                    except Exception as _e:
+                        silent_exc(_e, "faulthandler_watch.dump_all.stack", level="debug")
+                        try:
+                            file_obj.write(f"<format_stack failed: {type(_e).__name__}>\n")
+                        except Exception as _e2:
+                            silent_exc(_e2, "faulthandler_watch.dump_all.failnote", level="debug")
+            file_obj.flush()
+        except Exception as _e:
+            silent_exc(_e, "faulthandler_watch.dump_all.fallback", level="debug")
+    except Exception as _e:
+        silent_exc(_e, "faulthandler_watch.dump_all.outer", level="debug")

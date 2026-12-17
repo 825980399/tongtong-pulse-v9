@@ -1394,6 +1394,42 @@ class SelfInspector(SilentLogMixin):
                     "doc": doc[:100] if doc else "",
                     "line_number": line_number,
                 })
+            # ★493.377 刀2(P0-2)：AST 补全嵌套函数限定名（outer.inner）与 async def
+            try:
+                _tree377 = ast.parse(content)
+                _have377 = {(m["name"], int(m.get("line_number", 0) or 0)) for m in methods}
+                def _walk377(_node, _scope):
+                    for _ch in ast.iter_child_nodes(_node):
+                        if isinstance(_ch, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                            _qname = ".".join(_scope[-1:] + [_ch.name]) if _scope else _ch.name
+                            if _scope:
+                                _key = (_qname, int(_ch.lineno))
+                                if _key not in _have377:
+                                    try:
+                                        _args_s = ast.unparse(_ch.args)
+                                    except Exception as _e377a:
+                                        silent_exc(_e377a, "self_inspector._parse_methods.args377", level="debug")
+                                        _args_s = ""
+                                    try:
+                                        _doc_s = (ast.get_docstring(_ch) or "").strip().splitlines()[0][:100]
+                                    except Exception as _e377d:
+                                        silent_exc(_e377d, "self_inspector._parse_methods.doc377", level="debug")
+                                        _doc_s = ""
+                                    methods.append({
+                                        "name": _qname,
+                                        "args": _args_s.replace("self, ", "").replace("self", ""),
+                                        "doc": _doc_s,
+                                        "line_number": int(_ch.lineno),
+                                    })
+                                    _have377.add(_key)
+                            _walk377(_ch, _scope + [_ch.name])
+                        elif isinstance(_ch, ast.ClassDef):
+                            _walk377(_ch, _scope)
+                        else:
+                            _walk377(_ch, _scope)
+                _walk377(_tree377, [])
+            except Exception as _e377n:
+                silent_exc(_e377n, "self_inspector._parse_methods.nested", level="debug")
         except Exception as e:
             self._log(LogLevel.DEBUG, f"数据处理异常已忽略: {type(e).__name__}: {e}")
 
