@@ -10413,6 +10413,9 @@ M49397_READ_PILOT_EMIT = False
 M49397_OPEN_URL_TERMINAL_ONLY = True
 # ★493.375 刀2(A127 第一步)：open_url 异步化灰度开关（默认 False，不启用）
 A127_ASYNC_OPEN_URL = False
+# ★493.382 刀1(A127 第二步)：select_model 异步化灰度开关（默认 False，不启用）
+A127_ASYNC_SELECT_MODEL = False
+A127_SELECT_DEADLINE_SEC = 55  # 秒；异步 select_model 单请求超时上限
 
 # ═══════════════════════════════════════════════════════════════════
 # ★493.98 刀8（E-01，G-21）：**国际搜索总开关**

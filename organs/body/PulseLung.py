@@ -258,6 +258,12 @@ class PulseLung(BasePulseOrgan):
         self._current_task_is_background = False
         self._current_call_is_background = False
         self._m49_tls = threading.local()
+        # ★493.382 刀1：select_model 异步状态/锁/独立池（默认关，惰性构造池）
+        self._A127_SELECT_STATE: dict[str, Any] = {}
+        self._A127_LOCK = threading.Lock()
+        self._A127_EMIT_LOCK = threading.Lock()
+        self._a127_token_seq = 0
+        self._a127_executor = None
 
     # ========== ★239刀1：检索器影子档接线（半天级，零行为） ==========
     def _wire_shadow_v2_retriever(self):
@@ -440,6 +446,332 @@ class PulseLung(BasePulseOrgan):
         self._recent_requests.append((_now, _hash))
         return False
 
+    # ========== ★493.382 刀1(A127 第二步)：select_model 异步化（默认关） ==========
+    def _m382_async_config(self):
+        try:
+            import config as _c382
+            return (bool(getattr(_c382, "A127_ASYNC_SELECT_MODEL", False)),
+                    float(getattr(_c382, "A127_SELECT_DEADLINE_SEC", 55) or 55))
+        except Exception as _e382c:
+            silent_exc(_e382c, "PulseLung.m382.async_config", level="debug")
+            return False, 55.0
+
+    def _m382_ensure_state(self):
+        if not hasattr(self, "_A127_SELECT_STATE"):
+            self._A127_SELECT_STATE = {}
+        if not hasattr(self, "_A127_LOCK"):
+            self._A127_LOCK = threading.Lock()
+        if not hasattr(self, "_A127_EMIT_LOCK"):
+            self._A127_EMIT_LOCK = threading.Lock()
+        if not hasattr(self, "_a127_token_seq"):
+            self._a127_token_seq = 0
+        return self._A127_SELECT_STATE
+
+    def _m382_get_executor(self):
+        self._m382_ensure_state()
+        _ex = getattr(self, "_a127_executor", None)
+        if _ex is None:
+            from nucleus.async_ops import BoundedAsyncExecutor as _BAE382
+            _ex = _BAE382(max_workers=2, max_queue=8)
+            self._a127_executor = _ex
+            self._A127_EXECUTOR = _ex
+            self._a127_select_executor = _ex
+        return _ex
+
+    def _m382_cleanup_locked(self, now):
+        try:
+            _ttl = 300.0
+            for _k, _e in list(self._A127_SELECT_STATE.items()):
+                if _e.get("state") in ("done", "timed_out", "rejected"):
+                    _fin = float(_e.get("finished_at") or 0)
+                    if _fin > 0 and now - _fin > _ttl:
+                        self._A127_SELECT_STATE.pop(_k, None)
+            if len(self._A127_SELECT_STATE) > 1024:
+                _term = sorted(
+                    [(float(_e.get("finished_at") or 0), _k) for _k, _e in self._A127_SELECT_STATE.items()
+                     if _e.get("state") in ("done", "timed_out", "rejected")])
+                for _, _k in _term[:len(self._A127_SELECT_STATE) - 1024]:
+                    self._A127_SELECT_STATE.pop(_k, None)
+        except Exception as _e382cl:
+            silent_exc(_e382cl, "PulseLung.m382.cleanup", level="debug")
+
+    def _m382_submit_async(self, payload, prompt, user_name, model_name, dd, dd_key):
+        self._m382_ensure_state()
+        _on, _deadline = self._m382_async_config()
+        if not _on:
+            return None
+        _now = time.time()
+        _cid = str(payload.get("correlation_id") or "")
+        with self._A127_LOCK:
+            self._m382_cleanup_locked(_now)
+            _old = self._A127_SELECT_STATE.get(_cid) if _cid else None
+            if _cid and _old is not None and _old.get("state") in ("queued", "running"):
+                self._log(LogLevel.INFO,
+                          f"[493.382 A127] select_model 同 cid 去重: cid={_cid[:16]} state={_old.get('state')}")
+                return {"status": "accepted_async", "correlation_id": _cid,
+                        "token": _old.get("token"), "dedup": True}
+            self._a127_token_seq = int(getattr(self, "_a127_token_seq", 0) or 0) + 1
+            _token = self._a127_token_seq
+            _key = _cid or f"anon:{os.getpid()}:{time.monotonic_ns()}"
+            _entry = {
+                "state": "queued", "token": _token, "deadline": _now + _deadline,
+                "timer": None, "started_at": 0.0, "queued_at": _now,
+                "finished_at": None, "published": False,
+                "payload": dict(payload or {}), "prompt": prompt,
+                "user_name": user_name, "model_name": model_name,
+                "dd": dd, "dd_key": dd_key,
+                "is_dialogue": bool(payload.get("is_dialogue", False)),
+                "is_background": bool(payload.get("is_background_learning", False)),
+            }
+            _entry["state"] = "running"
+            _entry["started_at"] = _now
+            self._A127_SELECT_STATE[_key] = _entry
+        def _done_cb(_res):
+            self._m382_on_done(_key, _token, _res)
+        try:
+            _ex = self._m382_get_executor()
+            _sub = _ex.submit(f"{_key}:{_token}", self._m382_async_work, _entry,
+                              deadline_s=None, on_done=_done_cb)
+        except Exception as _e382s:
+            silent_exc(_e382s, "PulseLung.m382.submit", level="warning")
+            _sub = {"status": "rejected", "reason": "submit_error"}
+        if _sub.get("status") == "rejected":
+            with self._A127_LOCK:
+                _entry["state"] = "rejected"
+                _entry["finished_at"] = time.time()
+            self._m382_publish_rejected(_key, _entry)
+            return {"status": "rejected", "reason": "async_queue_full",
+                    "correlation_id": _cid, "token": _token}
+        _timer = threading.Timer(max(0.01, float(_deadline)), self._a127_on_deadline,
+                                 args=(_key, _token))
+        _timer.daemon = True
+        _start = False
+        with self._A127_LOCK:
+            if _entry.get("state") == "running" and _entry.get("token") == _token:
+                _entry["timer"] = _timer
+                _start = True
+        if _start:
+            _timer.start()
+        return {"status": "accepted_async", "correlation_id": _cid, "token": _token}
+
+    def _m382_async_work(self, entry):
+        """worker：只做远程调用/质量/整合（不 emit/不碰状态/不碰 pending）。"""
+        try:
+            payload = entry.get("payload") or {}
+            prompt = entry.get("prompt", "")
+            user_name = entry.get("user_name", "用户")
+            model_name = entry.get("model_name", "")
+            _is_bg = bool(entry.get("is_background", False))
+            self._m49_mark_call_source(_is_bg)
+            self._current_task_is_background = _is_bg
+            _is_dialogue = bool(entry.get("is_dialogue", False))
+            _memory_context = payload.get("memory_context", None)
+            if _is_dialogue and _memory_context:
+                _enhanced_prompt = self._build_chat_prompt(prompt, user_name, _memory_context)
+            else:
+                _enhanced_prompt = prompt
+            _enhanced_prompt = self._append_background_learning_requirement(_enhanced_prompt, payload)
+            if payload.get("remediation_flag", False):
+                _original_answer = payload.get("original_answer", "")
+                if _original_answer:
+                    _enhanced_prompt = (
+                        f"[系统提示] 本地推理曾给出以下答案，但被输出相关性验证判定为不相关"
+                        f"（可能偏离问题或答非所问）。请基于此残骸纠正并给出更准确的回答，"
+                        f"不要复述这条提示。\n\n被阻断的本地答案：{_original_answer}\n\n"
+                        f"原始问题：{_enhanced_prompt}")
+            _is_bg_learning = bool(payload.get("is_background_learning", False)
+                                   and payload.get("is_dialogue", False) is False)
+            _task_type = payload.get("task_type", "chat")
+            _enable_thinking = (not payload.get("is_background_learning", False)
+                                and payload.get("is_dialogue", False)
+                                and _task_type in ("deep_think", "complex_reasoning"))
+            self._m44_prompt_version = self._M44_PROMPT_VERSION_ENTRY
+            reply = self._call_remote_api(_enhanced_prompt, model_name,
+                                          enable_thinking=_enable_thinking)
+            if not reply:
+                return {"status": "no_reply", "reply": ""}
+            quality = self._assess_remote_reply_quality(reply, prompt)
+            _final_reply = reply
+            _integration_note = ""
+            _is_remed = payload.get("is_remediation", False) or payload.get("remediation_flag", False)
+            if _is_remed:
+                _original = payload.get("original_answer", "")
+                if _original and len(_original) > 10:
+                    _integrated = self._integrate_answers(_original, reply, prompt)
+                    if _integrated and _integrated != reply:
+                        _final_reply = _integrated
+                        _integration_note = "（已整合原始答案与大模型答案）"
+            _remote_verified = True
+            if _is_remed and _final_reply:
+                _remote_verified = self._verify_remote_reply_relevance(prompt, _final_reply)
+                if not _remote_verified:
+                    _retry_prompt = (f"请严格围绕以下问题回答，不要偏离主题：\n\n问题：{prompt}\n\n"
+                                     f"要求：回答必须直接针对问题中的核心概念。")
+                    self._m44_prompt_version = self._M44_PROMPT_VERSION_RETRY
+                    _retry_reply = self._call_remote_api(_retry_prompt, model_name, enable_thinking=False)
+                    if _retry_reply and len(_retry_reply) > 10:
+                        if self._verify_remote_reply_relevance(prompt, _retry_reply):
+                            _final_reply = _retry_reply
+            return {"status": "replied", "reply": reply, "final_reply": _final_reply,
+                    "quality": quality, "integration_note": _integration_note,
+                    "remote_verified": _remote_verified}
+        except Exception as _e382w:
+            silent_exc(_e382w, "PulseLung.m382.worker", level="warning")
+            return {"status": "error", "error": f"{type(_e382w).__name__}: {_e382w}"}
+
+    def _m382_on_done(self, key, token, result):
+        self._m382_ensure_state()
+        with self._A127_LOCK:
+            _entry = self._A127_SELECT_STATE.get(key)
+            if not _entry or _entry.get("token") != token or _entry.get("state") != "running":
+                self._log(LogLevel.WARNING,
+                          f"[493.382 A127_ASYNC_LATE_DROP] select_model 晚到结果丢弃 key={key} "
+                          f"token={token} state={( _entry or {}).get('state')}")
+                return
+            _entry["state"] = "done"
+            _entry["finished_at"] = time.time()
+            _timer = _entry.get("timer")
+            _entry["timer"] = None
+        if _timer is not None:
+            try:
+                _timer.cancel()
+            except Exception as _e382tc:
+                silent_exc(_e382tc, "PulseLung.m382.timer_cancel_done", level="debug")
+        with self._A127_EMIT_LOCK:
+            if _entry.get("published"):
+                return
+            _entry["published"] = True
+            self._m382_publish_result(_entry, result)
+
+    def _m382_publish_result(self, entry, result):
+        try:
+            payload = entry.get("payload") or {}
+            prompt = entry.get("prompt", "")
+            user_name = entry.get("user_name", "用户")
+            model_name = entry.get("model_name", "")
+            is_dialogue = bool(entry.get("is_dialogue", False))
+            dd = entry.get("dd"); dd_key = entry.get("dd_key")
+            if result.get("status") != "replied":
+                self._log(LogLevel.WARNING,
+                          f"[493.382 A127] select_model 异步失败: {result.get('status')} "
+                          f"{str(result.get('error') or '')[:120]}")
+                if dd is not None and dd_key:
+                    dd.cancel(dd_key)
+                if is_dialogue:
+                    self.append_dialog_turn("assistant", "远程模型暂时不可用，请稍后再试。")
+                    self._emit(MouthEvent.SPEAK, {
+                        "correlation_id": payload.get("correlation_id", ""),
+                        "content": "远程模型暂时不可用，请稍后再试。",
+                        "source": "lung", "user_name": user_name,
+                    }, priority=8, layer="L1")
+                return
+            final = result.get("final_reply") or result.get("reply") or ""
+            quality = result.get("quality") or {}
+            try:
+                self._feedback_quality_result(quality=quality, prompt=prompt,
+                                              model_source="remote", model_name=model_name)
+            except Exception as _e382fq:
+                silent_exc(_e382fq, "PulseLung.m382.feedback_quality", level="warning")
+            if is_dialogue:
+                self.append_dialog_turn("assistant", final)
+                self._emit(MouthEvent.SPEAK, {
+                    "correlation_id": payload.get("correlation_id", ""),
+                    "content": final, "source": "lung", "user_name": user_name,
+                    "reasoning_path": "remote_model_generation", "quality": quality,
+                    "integration": result.get("integration_note", ""),
+                    "remote_verified": result.get("remote_verified", True),
+                    "async_select_model": True,
+                }, priority=8, layer="L1")
+                try:
+                    from nucleus import dialog_latency_trace as _dlt382
+                    _dlt382.record(payload.get("correlation_id", ""), "mouth_speak",
+                                   "L1", "PulseLung", "emit")
+                except Exception as _e382dl:
+                    silent_exc(_e382dl, "PulseLung.m382.dialog_trace", level="debug")
+            else:
+                self._log(LogLevel.INFO, "后台学习消化: 大模型回复已消化为知识（不对外输出）")
+            try:
+                if quality.get("passed"):
+                    _skip = (self._m65_digest_adaptive_enabled()
+                             and self._m65_get_load_level() in ("high", "critical"))
+                    if not _skip and quality.get("level") == "high":
+                        self._emit(DigestEvent.KNOWLEDGE, {
+                            "content": result.get("reply") or final,
+                            "source_organ": self.organ_name,
+                            "trigger_reason": f"remote_model.{model_name}",
+                            "importance": "A", "view_mode": "OUTER_VIEW",
+                            "quality": quality,
+                        }, priority=3, layer="L2")
+                else:
+                    self._log(LogLevel.WARNING,
+                              f"大模型回复质量不通过: {quality.get('level')}("
+                              f"{quality.get('score')}/4) 问题: {', '.join(quality.get('issues', []))}")
+            except Exception as _e382dz:
+                silent_exc(_e382dz, "PulseLung.m382.digest_emit", level="warning")
+            self._call_success_count += 1
+            if dd is not None and dd_key:
+                try:
+                    dd.complete(dd_key, final)
+                except Exception as _e382dc:
+                    silent_exc(_e382dc, "PulseLung.m382.dd_complete", level="warning")
+        except Exception as _e382p:
+            silent_exc(_e382p, "PulseLung.m382.publish_result", level="warning")
+
+    def _m382_publish_rejected(self, key, entry):
+        with self._A127_EMIT_LOCK:
+            if entry.get("published"):
+                return
+            entry["published"] = True
+            payload = entry.get("payload") or {}
+            if entry.get("is_dialogue"):
+                self._emit(MouthEvent.SPEAK, {
+                    "correlation_id": payload.get("correlation_id", ""),
+                    "content": "系统当前请求较多，请稍后再试。",
+                    "source": "lung", "user_name": entry.get("user_name", "用户"),
+                }, priority=8, layer="L1")
+            else:
+                self._log(LogLevel.WARNING,
+                          f"[493.382 A127] select_model 队列满拒绝（后台静默） key={key}")
+            _dd = entry.get("dd"); _dk = entry.get("dd_key")
+            if _dd is not None and _dk:
+                try:
+                    _dd.cancel(_dk)
+                except Exception as _e382rc:
+                    silent_exc(_e382rc, "PulseLung.m382.rejected.dd_cancel", level="debug")
+
+    def _a127_on_deadline(self, key, token):
+        self._m382_ensure_state()
+        with self._A127_LOCK:
+            _entry = self._A127_SELECT_STATE.get(key)
+            if not _entry or _entry.get("token") != token or _entry.get("state") != "running":
+                return
+            _entry["state"] = "timed_out"
+            _entry["finished_at"] = time.time()
+            _entry["timer"] = None
+        with self._A127_EMIT_LOCK:
+            if _entry.get("published"):
+                return
+            _entry["published"] = True
+            payload = _entry.get("payload") or {}
+            if _entry.get("is_dialogue"):
+                self._emit(MouthEvent.SPEAK, {
+                    "correlation_id": payload.get("correlation_id", ""),
+                    "content": "这次回答等待超时了，请稍后再试。",
+                    "source": "lung", "user_name": _entry.get("user_name", "用户"),
+                    "async_select_model": True, "async_timeout": True,
+                }, priority=8, layer="L1")
+                self._log(LogLevel.WARNING,
+                          f"[493.382 A127] select_model 异步超时（对话兜底） cid={str(payload.get('correlation_id', ''))[:16]}")
+            else:
+                self._log(LogLevel.WARNING,
+                          f"[493.382 A127] select_model 异步超时（后台静默） key={key}")
+            _dd = _entry.get("dd"); _dk = _entry.get("dd_key")
+            if _dd is not None and _dk:
+                try:
+                    _dd.cancel(_dk)
+                except Exception as _e382td:
+                    silent_exc(_e382td, "PulseLung.m382.timeout.dd_cancel", level="debug")
+
     @_m364_observe_handler(_M364_EV)
     def _on_select_model(self, payload: dict) -> dict[str, Any]:
         """收到模型调用请求，优先使用远程大模型生成回复"""
@@ -449,6 +781,20 @@ class PulseLung(BasePulseOrgan):
         # 178批 刀2：写入当前请求 user_name 供 RequestDeduplicator OBSERVE 埋点（线程局部，shadow）
         from nucleus.field.request_dedup_observe import set_current_user
         set_current_user(user_name)
+
+        # ★493.382 刀1：异步在途同 cid 先去重（不得被旧 3s 止血吞掉/重复提交）
+        _m382_on0, _ = self._m382_async_config()
+        if _m382_on0:
+            _cid0 = str(payload.get("correlation_id") or "")
+            if _cid0:
+                _state0 = self._m382_ensure_state()
+                with self._A127_LOCK:
+                    _ent0 = _state0.get(_cid0)
+                    if _ent0 is not None and _ent0.get("state") in ("queued", "running"):
+                        self._log(LogLevel.INFO,
+                                  f"[493.382 A127] select_model 同 cid 在途去重: cid={_cid0[:16]}")
+                        return {"status": "accepted_async", "correlation_id": _cid0,
+                                "token": _ent0.get("token"), "dedup": True}
 
         # ★P0修复：短时间去重，防止同一问题被重复脉冲触发导致重复输出
         # ★v26.0优化：对话链路的重复请求不跳过，只对后台学习/搜索做去重
@@ -613,6 +959,13 @@ class PulseLung(BasePulseOrgan):
                     _remote_model_name = api_cfg.get("default_model", "deepseek-v4-flash")
         except Exception as _exc:
             _module_logger.debug(f"[异常已忽略] type={type(_exc).__name__} {_exc}")
+        # ★493.382 刀1：select_model 异步灰度（默认关；开且远程可用 ⇒ 提交独立池立即返回）
+        _m382_on, _ = self._m382_async_config()
+        if _remote_available and _m382_on:
+            _m382_res = self._m382_submit_async(payload, prompt, user_name,
+                                                _remote_model_name, _dd, _dd_key)
+            if _m382_res is not None:
+                return _m382_res
         # 核心修改：只要远程API可用，就优先使用它
         if _remote_available:
             # ★363刀B4：原文案无条件宣称「优先使用远程大模型」，但 360 刀0-1 之后
