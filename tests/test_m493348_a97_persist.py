@@ -53,6 +53,7 @@ def test_persona_roundtrip_and_core_lock(tmp_path):
 
 def test_persona_save_fields_only(tmp_path):
     o = _sa(tmp_path); o._save_personas_to_disk()
-    d = json.load(open(tmp_path / "personas.json", encoding="utf-8"))
+    with open(tmp_path / "personas.json", encoding="utf-8") as f:
+        d = json.load(f)
     row = d["小林"]
     assert set(row) <= {"relationship_type", "dimensions", "interactions", "last_seen"}
