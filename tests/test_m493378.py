@@ -309,6 +309,7 @@ def test_t3_watchdog_loop_timeout_still_snapshots_and_traces(tmp_path, monkeypat
     h._m49381_purge_in_progress = lambda: None
     h._m396_confirm_rescue = lambda *a, **k: None
     h._m374_dump_stall = lambda held: None
+    h.info_field = _FakeInfo(); h._trigger_heartbeat = lambda: None
     h._m396_stall_snapshot_path = lambda: str(tmp_path / "hs.json")
     calls = []
     orig_snap = PulseHeart._m396_stall_snapshot
@@ -339,6 +340,7 @@ def test_t3_watchdog_loop_timeout_still_snapshots_and_traces(tmp_path, monkeypat
     h._m365_watchdog_loop()
     monkeypatch.setattr(PH.time, "sleep", orig_sleep)
     assert calls.count("snap") >= 2 and calls.count("trace") >= 2
+    PulseHeart._cancel_timer(h)
 
 
 def test_t6_real_heartbeat_start_stop():
@@ -349,6 +351,7 @@ def test_t6_real_heartbeat_start_stop():
         def publish(self, p): pass
     h.info_field = IF(); h.current_interval = 0.5
     h._m365_start_watchdog = lambda: None
+    before = {id(t) for t in threading.enumerate()}
     try:
         h.start()
         h.on_pulse({"event_type": SystemEvent.BOOT, "payload": {}, "priority": 3, "layer": "L0"})
@@ -359,6 +362,9 @@ def test_t6_real_heartbeat_start_stop():
         time.sleep(0.9)
         assert h._beat_count == b1
         assert h._next_timer is None
+        leftover = [t for t in threading.enumerate()
+                    if isinstance(t, threading.Timer) and id(t) not in before and t.is_alive()]
+        assert leftover == [], leftover
     finally:
         h.stop()
 
@@ -421,3 +427,143 @@ def test_a140_parent_check_exception_does_not_unbound(tmp_path, monkeypatch):
         with contextlib.suppress(Exception):
             if fw._fh: fw._fh.close()
         fw._started = False
+
+
+# ---------------- 493.380: T14a/T14b true _on_inference_result + T3 direct ----------------
+def _cortex_low_rel(correction_dict, monkeypatch, cid="cid_493380"):
+    import organs.brain.PulseCortex as PCmod
+    from organs.brain.PulseCortex import PulseCortex
+    import nucleus.dialogue_process_trace as _dpt
+    import nucleus.observation.output_quality as _oq
+    import nucleus.LLMDependencyMetrics as _lm
+    import nucleus.reasoning.ReasoningExperienceIndexer as _rei
+
+    class _SelfCorr:
+        def should_correct(self, v, retry): return True
+        def generate_correction(self, verify, context=None, retry_count=0):
+            return dict(correction_dict)
+    class _Traj:
+        def __init__(self): self.rows = []
+        def record(self, **k): self.rows.append(k)
+    class _Vl:
+        def __init__(self): self.rows = []
+        def record(self, **k): self.rows.append(k)
+    class _Idx:
+        def __init__(self):
+            self.failure_modes = []; self.success_calls = []
+        def record_failure_mode(self, **k): self.failure_modes.append(k)
+        def record_remediation_success(self, *a, **k): self.success_calls.append((a, k))
+
+    monkeypatch.setattr(_dpt, "finish", lambda *a, **k: None)
+    monkeypatch.setattr(_oq, "record", lambda *a, **k: None)
+    monkeypatch.setattr(_lm, "record_remediation_entered_verification", lambda *a, **k: None)
+    monkeypatch.setattr(_lm, "record_remediation_blocked", lambda *a, **k: None)
+    monkeypatch.setattr(_lm, "record_remediation_attempt", lambda *a, **k: None)
+    _idx = _Idx()
+    monkeypatch.setattr(_rei, "get_reasoning_experience_indexer", lambda: _idx)
+    c = PulseCortex.__new__(PulseCortex)
+    c._pending_inner_world = {cid: {"content": "你的胃是怎么消化食物的？", "user_name": "小林",
+                                   "timestamp": __import__("time").time() - 1.0}}
+    c._correction_retry_count = 0
+    c._trajectory = _Traj(); c._vl_hub = _Vl()
+    c._feedback_loop = None; c._self_corrector = _SelfCorr()
+    c._remediation_pending = set(); c._remediation_lock_time = {}
+    c._remediation_lock_meta = {}; c._remediation_lock_extra = {}
+    c._decision_count = 0; c.emits = []; c.ledger = []; c.delegates = []
+    c.logs = []
+    c._log = lambda lvl, msg, *a, **k: c.logs.append(str(msg))
+    c._log_ignored_exception = lambda *a, **k: c.logs.append(str(a))
+    c._m487_dialog_trace = lambda *a, **k: None
+    c._cleanup_expired_remediation_locks = lambda: None
+    c._strategy_selector = None
+    c._verify_output_relevance = lambda q, a, m: {
+        "needs_verification": True, "relevance_score": 0.2, "reason": "low"}
+    c._add_narrative_continuity = lambda answer, q: answer
+    c._maybe_append_self_state = lambda answer, *a, **k: answer
+    c.enhance_reply = lambda **k: k.get("answer", "")
+    c._dialog_should_output = lambda cid_: True
+    c._dialog_mark_output_done = lambda cid_: None
+    c._m40_observe_self_awareness = lambda *a, **k: None
+    c._b3_receipt_settle = lambda *a, **k: None
+    c._get_guidance = lambda *a, **k: ""
+    c._claim_select_model_emit = lambda *a, **k: (c.ledger.append((a, k)) or True)
+    c._receipt_ledger_record = lambda *a, **k: None
+    c._m458_note_delegate = lambda *a, **k: c.delegates.append((a, k))
+    c._emit = lambda et, payload=None, **kw: c.emits.append((et, payload, kw))
+    return c, _idx, cid
+
+
+def test_t14a_on_inference_result_low_rel_strategy_only(monkeypatch):
+    from nucleus.const import LungEvent, MouthEvent
+    corr = {"correction_id": "c1", "strategy": "increase_top_k",
+            "params": {"top_k": 30}, "reason": "低相关", "retry_count": 1}
+    c, idx, cid = _cortex_low_rel(corr, monkeypatch)
+    payload = {"correlation_id": cid, "answer": "胃负责消化，通过胃酸分解食物。",
+               "method": "rule", "question": "你的胃怎么消化食物？", "user_name": "小林"}
+    out = c._on_inference_result(payload)
+    assert c._correction_retry_count == 1
+    sc_traj = [r for r in c._trajectory.rows
+               if r.get("event_type") == "self_correction" and r.get("result") == "attempting"]
+    assert len(sc_traj) >= 1
+    assert out.get("status") == "output_verification_failed", out
+    assert "answer" not in out and "corrected_answer" not in out
+    assert idx.success_calls == [], idx.success_calls
+    assert not any(et == MouthEvent.SPEAK for et, _, _ in c.emits)
+    sel = [(p, kw) for et, p, kw in c.emits if et == LungEvent.SELECT_MODEL]
+    assert len(sel) == 1, c.emits
+    p, kw = sel[0]
+    assert p.get("is_remediation") is True and p.get("remediation_flag") is True
+    sc = p.get("self_correction")
+    assert isinstance(sc, dict) and sc.get("strategy") == "increase_top_k"
+    assert "corrected_answer" not in sc and "self_corrected" not in sc
+
+
+def test_t14b_on_inference_result_forged_corrected_answer_ignored(monkeypatch):
+    from nucleus.const import LungEvent, MouthEvent
+    forged = "这是一个超过十五个字的伪造纠错答案内容绝不能当作成功输出"
+    corr = {"correction_id": "c1", "strategy": "increase_top_k",
+            "params": {"top_k": 30}, "reason": "低相关", "retry_count": 1,
+            "corrected_answer": forged, "self_corrected": True, "answer": forged}
+    c, idx, cid = _cortex_low_rel(corr, monkeypatch)
+    payload = {"correlation_id": cid, "answer": "胃负责消化，通过胃酸分解食物。",
+               "method": "rule", "question": "你的胃怎么消化食物？", "user_name": "小林"}
+    out = c._on_inference_result(payload)
+    assert out.get("status") == "output_verification_failed", out
+    assert "answer" not in out and "corrected_answer" not in out
+    assert out.get("self_corrected") is not True
+    assert idx.success_calls == [], idx.success_calls
+    assert not any(et == MouthEvent.SPEAK for et, _, _ in c.emits)
+    dumped = str(c.emits) + str(out) + str(c._trajectory.rows)
+    assert forged not in dumped
+    sel = [(p, kw) for et, p, kw in c.emits if et == LungEvent.SELECT_MODEL]
+    assert len(sel) == 1, c.emits
+    p, kw = sel[0]
+    assert p.get("is_remediation") is True
+    sc = p.get("self_correction")
+    assert isinstance(sc, dict)
+    assert set(sc) <= {"correction_id", "strategy", "params", "reason", "retry_count"}
+    assert "corrected_answer" not in sc and "self_corrected" not in sc and "answer" not in sc
+    assert all(r.get("result") != "success" for r in c._trajectory.rows if r.get("event_type") == "self_correction")
+    rows = c._trajectory.rows
+    assert any(r.get("event_type") == "self_correction" and r.get("result") == "attempting" for r in rows)
+
+
+def test_t3_schedule_default_wait_bounded_and_log(monkeypatch):
+    from organs.body.PulseHeart import PulseHeart
+    h = _real_heart_378()
+    calls = []
+    h._log = lambda lvl, msg, *a, **k: calls.append((str(lvl), str(msg), k))
+    held = threading.Event(); done = threading.Event()
+    def holder():
+        h._timer_lock.acquire(); held.set(); time.sleep(3.0); h._timer_lock.release(); done.set()
+    t = threading.Thread(target=holder, daemon=True); t.start(); assert held.wait(1.0)
+    t0 = time.perf_counter()
+    r = PulseHeart._schedule_next_beat(h)
+    dt = time.perf_counter() - t0
+    assert r is False
+    assert 1.8 <= dt <= 2.6, dt
+    assert h._next_timer is None
+    errs = [(m, k) for lvl, m, k in calls if k.get("error_code") == "heartbeat_timer_lock_timeout"]
+    assert errs, calls
+    msg = errs[0][0]
+    assert "owner=" in msg and "since=" in msg and "beat=" in msg, msg

@@ -1999,7 +1999,7 @@ class PulseCortex(BasePulseOrgan):
         return None
 
     def _m378_self_correction_attempt(self, ctx: dict, method: str, _verify: dict) -> dict | None:
-        """★493.378 刀3：B20 纠错尝试（只产策略/attempting 轨迹，不产答案/不冒功）。"""
+        """★493.378 刀3 + ★493.380：B20 纠错尝试（白名单策略字段，不产/不透传假答案）。"""
         _opt_params = {"top_k": 20, "resonance_threshold": 0.5, "confidence_threshold": 0.6}
         if getattr(self, "_feedback_loop", None):
             try:
@@ -2016,20 +2016,34 @@ class PulseCortex(BasePulseOrgan):
                      "confidence_threshold": float(_opt_params.get("confidence_threshold", 0.6))},
             retry_count=self._correction_retry_count,
         )
-        if _correction:
-            self._correction_retry_count += 1
-            self._log(LogLevel.INFO,
-                      f"自我纠错: 策略={_correction.get('strategy')}，"
-                      f"原因={_correction.get('reason')}，"
-                      f"第{_correction.get('retry_count')}次尝试")
+        if isinstance(_correction, dict):
+            _safe = {k: _correction[k] for k in ("correction_id", "strategy", "params", "reason", "retry_count") if k in _correction}
+            if _safe:
+                self._correction_retry_count += 1
+                self._log(LogLevel.INFO,
+                          f"自我纠错: 策略={_safe.get('strategy')}，"
+                          f"原因={_safe.get('reason')}，"
+                          f"第{_safe.get('retry_count')}次尝试")
+            if getattr(self, "_trajectory", None):
+                try:
+                    self._trajectory.record(
+                        event_type="self_correction",
+                        source="PulseCortex",
+                        content=f"输出相关性{_verify.get('relevance_score')}，策略={_safe.get('strategy', '')}",
+                        result="attempting",
+                        reason=_safe.get("reason", ""),
+                    )
+                except Exception as e:
+                    self._log_ignored_exception(e)
+            return _safe
         if getattr(self, "_trajectory", None):
             try:
                 self._trajectory.record(
                     event_type="self_correction",
                     source="PulseCortex",
-                    content=f"输出相关性{_verify.get('relevance_score')}，策略={(_correction or {}).get('strategy', '')}",
+                    content=f"输出相关性{_verify.get('relevance_score')}，策略=",
                     result="attempting",
-                    reason=(_correction or {}).get("reason", ""),
+                    reason="",
                 )
             except Exception as e:
                 self._log_ignored_exception(e)
@@ -2562,10 +2576,7 @@ class PulseCortex(BasePulseOrgan):
                         _rec_att(1)
                         # ★第170批 C2 刀1（RC-1）：转肺补救成功回执（原链路只加分母、无分子）
                         # ★284批刀2：success 埋点已搬进 indexer 入口（灭 165 条差额），此处不再重复记
-                        _idx.record_remediation_success(
-                            question=ctx.get("content", ""),
-                            correct_answer="",
-                            rule_candidate="lung_remediation:delegated")
+                                                # ★493.380 刀3：转肺补救尚未返回，不调用 record_remediation_success 冒充成功
 
                     except Exception as e:
                         self._log_ignored_exception(e)

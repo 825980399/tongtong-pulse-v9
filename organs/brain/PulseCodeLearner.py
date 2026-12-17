@@ -4725,14 +4725,17 @@ class PulseCodeLearner(BasePulseOrgan):
             if getattr(self, "_m306_cand_sig", None) == _sig:
                 return list(getattr(self, "_m306_candidates", []) or [])
             _out = []
+            from nucleus.self_inspector import _m378_get_tree as _m378_gt
             for _fp, _mt in _files:
                 try:
-                    from nucleus.self_inspector import _m378_get_tree as _m378_gt
+                    with open(_fp, encoding="utf-8", errors="ignore") as _f:
+                        _src = _f.read()
+                    if "def " not in _src:
+                        continue
                     _tree = _m378_gt(_fp)[0]
                     if _tree is None:
-                        with open(_fp, encoding="utf-8", errors="ignore") as _f:
-                            _src = _f.read()
                         _tree = _ast306.parse(_src, filename="<m306-scan>")
+
                 except Exception as _e:
                     silent_exc(_e, where="PulseCodeLearner._m306_scan_candidates[parse]",
                                level="debug")
