@@ -34,7 +34,8 @@ def test_conf_changes_not_constant():
 
 
 def test_generated_hierarchy_26():
-    d = json.load(open("data/qica/intent_hierarchy.json", encoding="utf-8"))
+    with open("data/qica/intent_hierarchy.json", encoding="utf-8") as f:
+        d = json.load(f)
     assert d["intent_count"] == 26 and len(d["intent_to_l1"]) == 26
     assert d["intent_to_l1"]["自我查询"] == "自我认知类"
     assert d["intent_to_l1"]["子代理任务"] == "交互与执行类"
