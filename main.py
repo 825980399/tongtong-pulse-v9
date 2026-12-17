@@ -23,7 +23,8 @@ import sys
 # ★493.350 刀2(A67)：重型 import 之前启用 faulthandler（独立句柄）
 try:
     from nucleus.faulthandler_watch import enable as _fh350_enable, touch as _fh350_touch
-    _fh350_enable()
+    if __name__ != "__mp_main__":  # ★493.378 刀4：spawn 导入期不得启用 faulthandler-watch
+        _fh350_enable()
 except Exception as _e_fh350:
     from nucleus._silent_except import silent_exc as _sx_fh350
     def _fh350_touch() -> None:  # ★493.370 刀1(A141)：导入失败兜底 no-op

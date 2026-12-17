@@ -1998,6 +1998,43 @@ class PulseCortex(BasePulseOrgan):
             return _res.display
         return None
 
+    def _m378_self_correction_attempt(self, ctx: dict, method: str, _verify: dict) -> dict | None:
+        """★493.378 刀3：B20 纠错尝试（只产策略/attempting 轨迹，不产答案/不冒功）。"""
+        _opt_params = {"top_k": 20, "resonance_threshold": 0.5, "confidence_threshold": 0.6}
+        if getattr(self, "_feedback_loop", None):
+            try:
+                _rec = self._feedback_loop.get_recommended_params()
+                if _rec:
+                    _opt_params.update({k: v for k, v in _rec.items() if v > 0})
+            except Exception as e:
+                self._log_ignored_exception(e)
+        _correction = self._self_corrector.generate_correction(
+            _verify,
+            context={"method": method, "question": ctx.get("content", "")[:200],
+                     "top_k": int(_opt_params.get("top_k", 20)),
+                     "resonance_threshold": float(_opt_params.get("resonance_threshold", 0.5)),
+                     "confidence_threshold": float(_opt_params.get("confidence_threshold", 0.6))},
+            retry_count=self._correction_retry_count,
+        )
+        if _correction:
+            self._correction_retry_count += 1
+            self._log(LogLevel.INFO,
+                      f"自我纠错: 策略={_correction.get('strategy')}，"
+                      f"原因={_correction.get('reason')}，"
+                      f"第{_correction.get('retry_count')}次尝试")
+        if getattr(self, "_trajectory", None):
+            try:
+                self._trajectory.record(
+                    event_type="self_correction",
+                    source="PulseCortex",
+                    content=f"输出相关性{_verify.get('relevance_score')}，策略={(_correction or {}).get('strategy', '')}",
+                    result="attempting",
+                    reason=(_correction or {}).get("reason", ""),
+                )
+            except Exception as e:
+                self._log_ignored_exception(e)
+        return _correction
+
     def _on_inference_result(self, payload: dict) -> dict[str, Any]:
         """收到内在世界的推理结果（L2认知思考层），路由到嘴巴输出"""
         correlation_id = payload.get("correlation_id", "")
@@ -2436,42 +2473,7 @@ class PulseCortex(BasePulseOrgan):
                 # ★P0 自我纠错：先尝试本地纠错，失败再切换远程大模型
                 _correction = None
                 if self._self_corrector and self._self_corrector.should_correct(_verify, self._correction_retry_count):
-                    # ★v25.1修复: 使用反馈循环优化后的自适应参数，而非硬编码
-                    _opt_params = {"top_k": 20, "resonance_threshold": 0.5, "confidence_threshold": 0.6}
-                    if self._feedback_loop:
-                        try:
-                            _rec = self._feedback_loop.get_recommended_params()
-                            if _rec:
-                                _opt_params.update({k: v for k, v in _rec.items() if v > 0})
-                        except Exception as e:
-                            self._log_ignored_exception(e)
-                    _correction = self._self_corrector.generate_correction(
-                        _verify,
-                        context={"method": method, "question": ctx.get("content", "")[:200],
-                                 "top_k": int(_opt_params.get("top_k", 20)),
-                                 "resonance_threshold": float(_opt_params.get("resonance_threshold", 0.5)),
-                                 "confidence_threshold": float(_opt_params.get("confidence_threshold", 0.6))},
-                        retry_count=self._correction_retry_count,
-                    )
-                    if _correction:
-                        # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
-                        self._correction_retry_count += 1
-                        self._log(LogLevel.INFO,
-                                 f"自我纠错: 策略={_correction['strategy']}，"
-                                 f"原因={_correction['reason']}，"
-                                 f"第{_correction['retry_count']}次尝试")
-                    # ★P0 运行轨迹：自我纠错
-                    if self._trajectory:
-                        try:
-                            self._trajectory.record(
-                                event_type="self_correction",
-                                source="PulseCortex",
-                                content=f"输出相关性{_verify['relevance_score']}，策略={_correction['strategy']}",
-                                result="attempting",
-                                reason=_correction.get("reason", ""),
-                            )
-                        except Exception as e:
-                            self._log_ignored_exception(e)
+                    _correction = self._m378_self_correction_attempt(ctx, method, _verify)
 
                 # 记录到终身学习引擎Hub
                 if self._vl_hub:

@@ -610,7 +610,8 @@ class PulseHeart(BasePulseOrgan):
             next_timer.start()
         except Exception:
             next_timer.cancel()
-            if self._timer_lock.acquire(timeout=1.0):
+            _got_clean = self._timer_lock.acquire(timeout=1.0)
+            if _got_clean:
                 try:
                     if self._next_timer is next_timer:
                         self._next_timer = None
@@ -618,6 +619,17 @@ class PulseHeart(BasePulseOrgan):
                     self._timer_lock_owner = None
                     self._timer_lock_since = 0.0
                     self._timer_lock.release()
+            else:
+                # ★493.378 刀2：清理锁超时也不得留半启动 Timer 占槽
+                self._log(LogLevel.ERROR,
+                          f"[493.378] heartbeat_timer_lock_timeout on start-failure cleanup "
+                          f"owner={getattr(self, '_timer_lock_owner', None)} "
+                          f"since={float(getattr(self, '_timer_lock_since', 0.0) or 0.0):.3f} "
+                          f"wait=1.00s beat={getattr(self, '_beat_count', 0)}",
+                          error_code="heartbeat_timer_lock_timeout")
+                if self._next_timer is next_timer:
+                    self._next_timer = None
+                self._timer_gen = int(getattr(self, "_timer_gen", 0) or 0) + 1
             raise
         # 启动期间可能有并发的更新代次：迟到返回不得覆盖/叠加新 Timer
         if int(getattr(self, "_timer_gen", 0) or 0) != _gen or getattr(self, "_next_timer", None) is not next_timer:

@@ -720,6 +720,30 @@ def _m348_reset_tests_corpus() -> None:
     _M348_TESTS_SRC.update({"built": False, "rows": [], "files": 0, "bytes": 0})
 
 
+_M378_TREE_CACHE = {}
+
+
+def _m378_get_tree(file_path: str):
+    """★493.378：进程内文件 AST 缓存（mtime 校验，上限 600），避免扫描阶段重复 ast.parse。"""
+    try:
+        _mt = os.path.getmtime(file_path)
+        _hit = _M378_TREE_CACHE.get(file_path)
+        if _hit is not None and _hit[0] == _mt:
+            return _hit[1], _hit[2]
+        with open(file_path, encoding="utf-8-sig") as _f:
+            _content = _f.read()
+        _tree = ast.parse(_content)
+        if len(_M378_TREE_CACHE) > 600:
+            try:
+                _M378_TREE_CACHE.pop(next(iter(_M378_TREE_CACHE)))
+            except Exception as _e:
+                silent_exc(_e, "self_inspector._m378_get_tree.evict", level="debug")
+        _M378_TREE_CACHE[file_path] = (_mt, _tree, _content)
+        return _tree, _content
+    except Exception as _e378t:
+        silent_exc(_e378t, "self_inspector._m378_get_tree", level="debug")
+        return None, None
+
 class SelfInspector(SilentLogMixin):
     """
     框架自描述生成器。
@@ -1331,109 +1355,53 @@ class SelfInspector(SilentLogMixin):
         return self._parse_methods(file_path)
 
     def _parse_methods(self, file_path: str) -> list[dict[str, Any]]:
-        """
-        解析Python文件中的所有方法定义。
-        提取方法名、参数列表、docstring首行。
-        
-        Args:
-            file_path: .py文件的绝对路径
-        
-        Returns:
-            方法信息列表 [{"name", "args", "doc", "line_number"}, ...]
-        """
+        """★493.378 刀1：单次 AST 解析索引全部 def（含类方法/模块函数/嵌套 async），
+        每个 def 仅一条记录；嵌套用完整词法作用域链限定名；直接名无需额外条目（lookup 兼容）。"""
         methods = []
         try:
-            with open(file_path, encoding="utf-8-sig") as f:
-                content = f.read()
-
-            # 匹配方法定义：def xxx(self, ...):
-            method_pattern = re.compile(
-                r'^\s*(?:async\s+)?def\s+(\w+)\s*\((.*?)\)\s*(?:->\s*\S+)?\s*:',
-                re.MULTILINE
-            )
-
-            lines = content.split('\n')
-            for match in method_pattern.finditer(content):
-                method_name = match.group(1)
-                # 跳过内部方法和特殊方法
-                if method_name.startswith('_') and method_name != '__init__':
-                    if not method_name.startswith('__') or method_name == '__init__':
-                        pass
+            tree, content = _m378_get_tree(file_path)
+            if tree is None or content is None:
+                with open(file_path, encoding="utf-8-sig") as f:
+                    content = f.read()
+                tree = ast.parse(content)
+            def _walk(node, scope):
+                for ch in ast.iter_child_nodes(node):
+                    if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        nm = ch.name
+                        if nm.startswith("__") and nm != "__init__":
+                            continue
+                        qual = ".".join(scope + [nm]) if scope else nm
+                        try:
+                            _raw_args = ast.get_source_segment(content, ch.args) or ""
+                        except Exception as _e378a:
+                            silent_exc(_e378a, "self_inspector._parse_methods.args378", level="debug")
+                            _raw_args = ""
+                        if _raw_args.startswith("(") and _raw_args.endswith(")"):
+                            _raw_args = _raw_args[1:-1]
+                        _args = _raw_args.replace("self, ", "").replace("self", "")
+                        try:
+                            _doc_full = ast.get_docstring(ch) or ""
+                            _doc_first = _doc_full.strip().splitlines()[0][:100] if _doc_full.strip() else ""
+                        except Exception as _e378d:
+                            silent_exc(_e378d, "self_inspector._parse_methods.doc378", level="debug")
+                            _doc_first = ""
+                        methods.append({
+                            "name": qual,
+                            "args": _args,
+                            "doc": _doc_first,
+                            "line_number": int(ch.lineno),
+                            "direct_name": nm,
+                        })
+                        _walk(ch, scope + [nm])
+                    elif isinstance(ch, ast.ClassDef):
+                        _walk(ch, scope)
                     else:
-                        continue
-
-                args = match.group(2)
-                line_number = content[:match.start()].count('\n') + 1
-
-                # 提取docstring（方法定义后的三引号字符串）
-                doc = ""
-                start_line = line_number
-                while start_line < len(lines):
-                    line = lines[start_line].strip()
-                    if line.startswith(('"""', "'''")):
-                        doc = line.strip('"\'').strip()
-                        # 如果是多行docstring，继续读取直到闭合
-                        if doc and line.count('"') < 2 and line.count("'") < 2:
-                            start_line += 1
-                            while start_line < len(lines):
-                                next_line = lines[start_line].strip()
-                                doc += " " + next_line.strip('"\'').strip()
-                                if '"""' in next_line or "'''" in next_line:
-                                    break
-                                start_line += 1
-                        break
-                    elif line.startswith('#') or line == '':
-                        start_line += 1
-                        continue
-                    else:
-                        break
-
-                methods.append({
-                    "name": method_name,
-                    "args": args.replace("self, ", "").replace("self", ""),
-                    "doc": doc[:100] if doc else "",
-                    "line_number": line_number,
-                })
-            # ★493.377 刀2(P0-2)：AST 补全嵌套函数限定名（outer.inner）与 async def
-            try:
-                _tree377 = ast.parse(content)
-                _have377 = {(m["name"], int(m.get("line_number", 0) or 0)) for m in methods}
-                def _walk377(_node, _scope):
-                    for _ch in ast.iter_child_nodes(_node):
-                        if isinstance(_ch, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                            _qname = ".".join(_scope[-1:] + [_ch.name]) if _scope else _ch.name
-                            if _scope:
-                                _key = (_qname, int(_ch.lineno))
-                                if _key not in _have377:
-                                    try:
-                                        _args_s = ast.unparse(_ch.args)
-                                    except Exception as _e377a:
-                                        silent_exc(_e377a, "self_inspector._parse_methods.args377", level="debug")
-                                        _args_s = ""
-                                    try:
-                                        _doc_s = (ast.get_docstring(_ch) or "").strip().splitlines()[0][:100]
-                                    except Exception as _e377d:
-                                        silent_exc(_e377d, "self_inspector._parse_methods.doc377", level="debug")
-                                        _doc_s = ""
-                                    methods.append({
-                                        "name": _qname,
-                                        "args": _args_s.replace("self, ", "").replace("self", ""),
-                                        "doc": _doc_s,
-                                        "line_number": int(_ch.lineno),
-                                    })
-                                    _have377.add(_key)
-                            _walk377(_ch, _scope + [_ch.name])
-                        elif isinstance(_ch, ast.ClassDef):
-                            _walk377(_ch, _scope)
-                        else:
-                            _walk377(_ch, _scope)
-                _walk377(_tree377, [])
-            except Exception as _e377n:
-                silent_exc(_e377n, "self_inspector._parse_methods.nested", level="debug")
+                        _walk(ch, scope)
+            _walk(tree, [])
         except Exception as e:
             self._log(LogLevel.DEBUG, f"数据处理异常已忽略: {type(e).__name__}: {e}")
-
         return methods
+
     def _read_method_body(self, file_path: str, start_line: int,
                           method_name: str = "") -> str | None:
         """
@@ -2265,6 +2233,7 @@ class SelfInspector(SilentLogMixin):
                     if not _ci:
                         continue
                     if any(str(_m.get("name", "")) == method_name
+                           or str(_m.get("direct_name") or "") == method_name
                            for _m in (_ci.get("methods") or [])):
                         organ_info = _ci
                         _m302_from_module = organ_name
@@ -2273,7 +2242,8 @@ class SelfInspector(SilentLogMixin):
                     # ★493.302 刀1（覆盖扩展）：模块级函数兜底（不混入器官索引）
                     _fmap = getattr(self, "_module_func_index", None) or {}
                     _hit_fn = next((_m for _m in _fmap.get(organ_name, [])
-                                    if str(_m.get("name", "")) == method_name), None)
+                                    if str(_m.get("name", "")) == method_name
+                                    or str(_m.get("direct_name") or "") == method_name), None)
                     if _hit_fn is not None:
                         _fpath = (getattr(self, "_module_file_index", None) or {}).get(
                             organ_name, "")
@@ -2290,10 +2260,12 @@ class SelfInspector(SilentLogMixin):
 
         # ★493.302 刀1（覆盖扩展）：类命中但类里没有这个方法 ⇒ 再试模块级函数。
         if organ_info and not any(str(_mm.get("name", "")) == method_name
+                                  or str(_mm.get("direct_name") or "") == method_name
                                   for _mm in (organ_info.get("methods") or [])):
             _fmap2 = getattr(self, "_module_func_index", None) or {}
             _hit_fn2 = next((_mm for _mm in _fmap2.get(organ_name, [])
-                             if str(_mm.get("name", "")) == method_name), None)
+                             if str(_mm.get("name", "")) == method_name
+                             or str(_mm.get("direct_name") or "") == method_name), None)
             if _hit_fn2 is not None:
                 _fpath2 = (getattr(self, "_module_file_index", None) or {}).get(organ_name, "")
                 if _fpath2:
@@ -2302,7 +2274,7 @@ class SelfInspector(SilentLogMixin):
                                   "classes": [], "methods": [_hit_fn2], "method_count": 1}
                     _m302_from_module = organ_name
         for method in organ_info.get("methods", []):
-            if method["name"] == method_name:
+            if method["name"] == method_name or str(method.get("direct_name") or "") == method_name:
                 file_path = organ_info.get("file_path", "")
                 # ★主线第65批 T3/P2：文件级缓存命中（mtime 未变直接复用，省去文件读取/解析）
                 _cached = self._get_method_body_cached(file_path, method_name)

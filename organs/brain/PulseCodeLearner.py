@@ -1272,19 +1272,16 @@ class PulseCodeLearner(BasePulseOrgan):
                     continue
 
                 if not method_detail:
-                    current["attempt_count"] = int(current.get("attempt_count", 0) or 0) + 1
-                    current["last_error"] = "nofetch:method_body_unavailable"
-                    if current["attempt_count"] >= 3:
+                    _att377, _stop377 = self._m377_handle_nofetch(current, organ_name, method_name)
+                    if _stop377:
                         current["m292_nodoc"] = True
-                        current["m308_nofetch"] = True
                         _m308_nofetch_marked += 1
                     _m302_nofetch += 1
                     _m338_nofetch_items.append(
                         f"{organ_name}.{method_name}"
                         f"@{(current or {}).get('file_path') or (current or {}).get('file', '?')}")
                     self._log(LogLevel.DEBUG,
-                              f"[493.303] 结局 {organ_name}.{method_name} = nofetch "
-                              f"(attempt={current['attempt_count']})")
+                              f"[493.303] 结局 {organ_name}.{method_name} = nofetch (attempt={_att377})")
                     continue
 
                 # 构建深度知识内容（先用原始数据初始化）
@@ -4730,9 +4727,12 @@ class PulseCodeLearner(BasePulseOrgan):
             _out = []
             for _fp, _mt in _files:
                 try:
-                    with open(_fp, encoding="utf-8", errors="ignore") as _f:
-                        _src = _f.read()
-                    _tree = _ast306.parse(_src, filename="<m306-scan>")
+                    from nucleus.self_inspector import _m378_get_tree as _m378_gt
+                    _tree = _m378_gt(_fp)[0]
+                    if _tree is None:
+                        with open(_fp, encoding="utf-8", errors="ignore") as _f:
+                            _src = _f.read()
+                        _tree = _ast306.parse(_src, filename="<m306-scan>")
                 except Exception as _e:
                     silent_exc(_e, where="PulseCodeLearner._m306_scan_candidates[parse]",
                                level="debug")
@@ -4846,6 +4846,15 @@ class PulseCodeLearner(BasePulseOrgan):
             _om.setdefault(_omk, set()).add(_fk)
         self._m377_pending_index_cache = (_out, _km, _om)
         return _out
+
+    def _m377_handle_nofetch(self, current: dict, organ_name: str, method_name: str) -> tuple:
+        """★493.378 刀1：nofetch 失败计数（attempt_count/last_error）；>=3 返回 True 停投。"""
+        current["attempt_count"] = int(current.get("attempt_count", 0) or 0) + 1
+        current["last_error"] = "nofetch:method_body_unavailable"
+        if current["attempt_count"] >= 3:
+            current["m308_nofetch"] = True
+            return current["attempt_count"], True
+        return current["attempt_count"], False
 
     def _enqueue_pending_entry(self, progress: dict, entry: dict, bump_total: bool = True) -> bool:
         """★493.377 刀2：唯一入队口（规范化/去重/歧义拒绝/attempt_count 默认 0）。"""

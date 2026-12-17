@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import threading
 import time
+from nucleus._silent_except import silent_exc
 
 _fh = None
 _last_hb = time.time()
@@ -23,13 +24,14 @@ def touch() -> None:
 
 def enable(log_path: str = "", heartbeat_sec: float = 120.0) -> bool:
     global _fh, _fh_sec, _started
-    # ★493.369 刀4(A140)：spawn/fork 子进程不启用 faulthandler-watch（防假 dump）
+    # ★493.369 刀4(A140) + ★493.378 刀4：spawn/fork 子进程双重早退（含导入期 SpawnProcess）
     try:
         import multiprocessing as _mp
         if _mp.parent_process() is not None:
             return False
+        if _mp.current_process().name != "MainProcess":
+            return False
     except Exception as _e140:
-        from nucleus._silent_except import silent_exc
         silent_exc(_e140, "faulthandler_watch.enable.parent_check", level="debug")
     try:
         p = log_path or os.path.join("logs", "faulthandler.log")
@@ -46,7 +48,6 @@ def enable(log_path: str = "", heartbeat_sec: float = 120.0) -> bool:
         _fh.flush()
         return True
     except Exception as _e:
-        from nucleus._silent_except import silent_exc
         silent_exc(_e, "faulthandler_watch.enable", level="warning")
         return False
 
@@ -64,7 +65,6 @@ def _loop() -> None:
                     _fh.flush()
                 touch()
             except Exception as _e:
-                from nucleus._silent_except import silent_exc
                 silent_exc(_e, "faulthandler_watch.dump", level="warning")
                 touch()
 

@@ -170,16 +170,19 @@ def test_t7_self_inspector_nested_async(tmp_path):
     insp = SelfInspector()
     methods = insp.parse_methods(str(fp))
     names = {m["name"] for m in methods}
-    assert "class_m" in names and "module_f" in names and "async_f" in names
-    assert "outer.inner" in names and "visit_FunctionDef" in names
+    assert len(methods) == 7, names
+    assert names == {"class_m", "module_f", "module_f.outer", "module_f.outer.inner",
+                     "async_f", "parse", "parse.visit_FunctionDef"}
     # 真调 get_method_body（patch scan 返回真实 parse 结果）
     insp._scan_all_organs = lambda: {"demo377": {
         "file_path": str(fp), "directory": "tmp", "classes": [], "methods": methods,
         "method_count": len(methods)}}
-    for nm in ("class_m", "module_f", "async_f", "outer.inner"):
+    for nm in ("class_m", "module_f", "async_f", "module_f.outer.inner", "parse.visit_FunctionDef"):
         d = insp.get_method_body("demo377", nm)
         assert d and d["body"] and d["line_number"] > 0, nm
-    assert "return w" in insp.get_method_body("demo377", "outer.inner")["body"]
+    assert "return w" in insp.get_method_body("demo377", "module_f.outer.inner")["body"]
+    assert "return w" in insp.get_method_body("demo377", "inner")["body"]
+    assert "return x + 1" in insp.get_method_body("demo377", "class_m")["body"]
 
 
 def _learner():
@@ -226,13 +229,12 @@ def test_t10_nofetch_attempt_schema_and_nodoc_filter():
          "has_doc": True, "understood": False}
     assert o._enqueue_pending_entry(prog, p) is True
     cur = prog["pending"][0]
-    # 模拟三次 nofetch 分支语义（与 _learn 分支同字段）
     for i in range(1, 4):
-        cur["attempt_count"] = int(cur.get("attempt_count", 0) or 0) + 1
-        cur["last_error"] = "nofetch:method_body_unavailable"
-        if cur["attempt_count"] >= 3:
+        _att, _stop = o._m377_handle_nofetch(cur, "Mod", "missing.inner")
+        assert _att == i and cur["last_error"] == "nofetch:method_body_unavailable"
+        if _stop:
             cur["m292_nodoc"] = True
-    assert cur["attempt_count"] == 3 and cur["m292_nodoc"] is True
+    assert cur["attempt_count"] == 3 and cur["m292_nodoc"] is True and cur.get("m308_nofetch") is True
     pending_view = [x for x in prog["pending"] if not x.get("m292_nodoc")]
     assert cur not in pending_view
     assert o._enqueue_pending_entry(prog, {**p, "m292_nodoc": True}) is False
