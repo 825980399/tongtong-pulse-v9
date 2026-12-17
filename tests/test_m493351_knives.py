@@ -70,6 +70,7 @@ def test_j10_j11_a95_baseline_and_preset(tmp_path, monkeypatch):
     o._log = lambda *a, **k: None
     o._init_preset_personas()
     o._save_personas_to_disk()
-    d = json.load(open(tmp_path / "personas.json", encoding="utf-8"))
+    with open(tmp_path / "personas.json", encoding="utf-8") as f:
+        d = json.load(f)
     assert {"小林", "路灯", "<CREATOR_DAUGHTER>", "星轨"} <= set(d)
     assert o._infer_relation_type(o._personas["星轨"]["dimensions"], "partner") == "partner"
