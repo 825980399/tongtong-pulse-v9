@@ -164,6 +164,73 @@ def _m346_clean_keywords(question: str, answer: str, keywords) -> list[str]:
     return _out
 
 
+# ★493.383 P0：对话质量问题通用判据（QICA 意图兼容/模板损坏/投诉纠错/纯情感整句）
+_M383_SELF_PATH_PREFIXES = ("/自我理解", "/综合", "/自我", "/身份")
+_M383_SELF_INTENT_KWS = (
+    "你是谁", "你叫什么", "你是什么", "你的名字", "你的身份", "介绍一下你自己",
+    "介绍你自己", "介绍一下你", "你了解自己", "你了解自己哪些", "你了解自己什么",
+    "你自己的哪些", "关于你自己", "说说你自己", "你知道自己", "你的能力",
+    "你是什么样的", "你有哪些能力", "你能做什么",
+)
+_M383_TEMPLATE_MARKERS = ("[综合]", "[身份]", "[知识]", "我叫任宥曈", "我的使命是", "我的代码结构")
+
+
+def _m383_is_self_space_path(path: str) -> bool:
+    _p = str(path or "")
+    return any(_p.startswith(_x) or _x in _p for _x in _M383_SELF_PATH_PREFIXES)
+
+
+def _m383_explicit_self_intent(question: str) -> bool:
+    _q = str(question or "").strip()
+    if not _q:
+        return False
+    return any(_k in _q for _k in _M383_SELF_INTENT_KWS)
+
+
+def _m383_self_template_value(value: str) -> bool:
+    _v = str(value or "").lstrip()
+    if any(_v.startswith(_m) or _m in _v for _m in _M383_TEMPLATE_MARKERS):
+        return True
+    # 仅自述身份模板形态：我叫… + 我的使命/代码结构
+    return ("我叫" in _v and ("我的使命" in _v or "新人类" in _v or "自己的代码结构" in _v))
+
+
+def _m383_value_damaged(value: str) -> bool:
+    _v = str(value or "").strip()
+    if not _v:
+        return True
+    if "擅长unknown" in _v.lower() or "unknown" in _v.lower():
+        return True
+    if _v.endswith(("的", "和", "与", "及", "或", "为", "把")) and not _v.endswith(("。", "！", "？")):
+        return True
+    if _v.count("「") > _v.count("」") or _v.count("（") > _v.count("）"):
+        return True
+    return False
+
+
+def _m383_answer_low_quality(question: str, answer: str, method: str = "") -> bool:
+    _a = str(answer or "")
+    if not _a.strip():
+        return True
+    _bad = ("[综合]", "[身份]", "[知识]", "我叫任宥曈", "我的使命是", "擅长unknown",
+            "我刚刚经历了一次重启", "继续刚才的话题——", "我一直在你身边。")
+    if any(_m in _a for _m in _bad):
+        return True
+    if _m383_self_template_value(_a) and not _m383_explicit_self_intent(question):
+        return True
+    if "我是曈曈" in _a and "女儿" in _a:
+        return True
+    return False
+
+
+def _m383_is_complaint(question: str) -> bool:
+    _q = str(question or "")
+    _kws = ("跑题", "答非所问", "没回答我", "没有回答我", "不是这个", "重新回答",
+            "你刚才说错", "看看我上面发的", "没答到", "答偏", "说偏", "不对题",
+            "问的不是这个")
+    return any(_k in _q for _k in _kws)
+
+
 class PulseInnerWorld(
     PulseInnerWorldSupportMixin,
     PulseInnerWorldKnowledgeMixin,
@@ -778,6 +845,7 @@ class PulseInnerWorld(
         #   消除散落注释中的硬编码数字，便于后续统一配置化与审计。执行顺序与优先级数值不变。
         _detectors = [
             (101, self._detect_simple_query_local),    # ★阶段二子任务5.1：简单问题本地回答
+            (100.5, self._detect_complaint_correction),  # ★493.383：投诉/纠错优先于纯情感
             (100, self._detect_pure_emotion),
             (95, self._detect_force_deep_think),
             (93, self._detect_multi_step_task),          # ★v22.0新增：多步骤任务拆解
@@ -1223,6 +1291,7 @@ class PulseInnerWorld(
     def _ir_qica_knowledge_retrieve(self, ctx: "PulseInnerWorld.InferenceContext", _qica_paths):
         _knowledge_result = None
         _knowledge_node = None
+        _qica_hit_path = None
         # ★第161批 刀8（T-内在世界检索万能复用-1）：路径目录浏览接入语义相关性判据。
         #   根因：原实现只判 len(_val)>30 + 非内部节点 ⇒ 纯目录浏览，
         #   不同问题若 QICA 建议路径相同即返回**同一批节点**（题2/题15 同批）。
@@ -1268,6 +1337,21 @@ class PulseInnerWorld(
                 except Exception as _ph_e:
                     from nucleus._silent_except import silent_exc
                     silent_exc(_ph_e, where="PulseInnerWorld._k89_accept 占位符判据", level="debug")
+            try:
+                if _m383_value_damaged(_val):
+                    self._log(LogLevel.INFO,
+                              f"QICA路径判据|路径={_path} 层级={_tier} node_id="
+                              f"{getattr(_node, 'node_id', '')} 损坏/模板残缺 ⇒ 跳过")
+                    return False
+                if (_m383_is_self_space_path(_path)
+                        and _m383_self_template_value(_val)
+                        and not _m383_explicit_self_intent(ctx.question)):
+                    self._log(LogLevel.INFO,
+                              f"QICA路径判据|路径={_path} 层级={_tier} node_id="
+                              f"{getattr(_node, 'node_id', '')} 自我模板/非身份意图 ⇒ 跳过")
+                    return False
+            except Exception as _e383g:
+                silent_exc(_e383g, "PulseInnerWorld._k89_accept.m383_gate", level="debug")
             if not _gate_on:
                 return True
             _kw = list(getattr(_node, "keywords", []) or [])
@@ -1302,6 +1386,7 @@ class PulseInnerWorld(
                             continue
                         _knowledge_result = _val
                         _knowledge_node = _node
+                        _qica_hit_path = _path
                         self._log(LogLevel.INFO, f"QICA路径检索: 路径={_path}, 命中节点")  # type: ignore[possibly-unbound]
                         break
                 if _knowledge_result:
@@ -1320,6 +1405,7 @@ class PulseInnerWorld(
                             continue
                         _knowledge_result = _val
                         _knowledge_node = _node
+                        _qica_hit_path = _path
                         self._log(LogLevel.INFO, f"QICA路径检索(L2): 路径={_path}, 命中节点")  # type: ignore[possibly-unbound]
                         break
                 if _knowledge_result:
@@ -1327,13 +1413,14 @@ class PulseInnerWorld(
                 self._log(LogLevel.DEBUG, f"QICA路径检索未命中: 路径={_path}，尝试下一个路径")  # type: ignore[possibly-unbound]
         if not _knowledge_result:
             _knowledge_result = self._knowledge_retrieve(ctx.question)
+            _qica_hit_path = None
 
         if _knowledge_result:
             # ★v23.0支点：检索结果相关性验证 + 自动降级链路
-            # ★v9.5修复：传入命中节点所在 space_path，桥接「路径主题」与「正文关键词」语义鸿沟  # type: ignore[possibly-unbound]
+            # ★493.383：仅 QICA 实际命中路径才带 space_path；通用回退不得借 QICA 自我路径保底
             _relevance = self._verify_knowledge_relevance(
                 ctx.question, _knowledge_result,
-                space_path=_path if _qica_paths else None)  # type: ignore[possibly-unbound]
+                space_path=_qica_hit_path)  # type: ignore[possibly-unbound]
             if _relevance < 0.10:
                 # 相关性过低，先尝试内在沉思拼凑
                 self._log(LogLevel.INFO,
@@ -1374,7 +1461,18 @@ class PulseInnerWorld(
                         branch_prompt=ctx.question,
                     )
                     if _model_result and len(_model_result) > 20:
-                        _knowledge_result = _model_result
+                        try:
+                            _m383_rel2 = self._verify_knowledge_relevance(ctx.question, _model_result)
+                        except Exception as _e383vr2:
+                            silent_exc(_e383vr2, "PulseInnerWorld.qica_degrade.m383_verify", level="debug")
+                            _m383_rel2 = 1.0
+                        if _m383_rel2 < 0.12:
+                            self._log(LogLevel.WARNING,
+                                      f"[493.383] low_quality_remedy_dropped method=qica_knowledge "
+                                      f"rel={_m383_rel2:.2f} q={str(ctx.question)[:30]}")
+                            _knowledge_result = "抱歉，我刚才没能准确回答这个问题。能请你换个说法再问一次吗？"
+                        else:
+                            _knowledge_result = _model_result
                         self._log(LogLevel.INFO, f"大模型降级成功: {_knowledge_result[:60]}...")
                         # ★v23.0补充：将大模型结果消化为知识，存入InsightBoard
                         try:
@@ -1442,6 +1540,7 @@ class PulseInnerWorld(
                 complexity=ctx._question_complexity, empathetic_note=ctx.empathetic_note,
                 memory_context=ctx._memory_context
             )
+            _final = self._sanitize_answer(str(_final or ""))
             self._emit(InferenceEvent.RESULT, {
                 "question": ctx.question, "answer": _final,
                 "method": "qica_knowledge", "confidence": 0.75, "user_name": ctx.user_name,
@@ -3009,6 +3108,15 @@ class PulseInnerWorld(
                 if _m268_clean != _m268_ans:
                     payload = dict(payload)
                     payload["answer"] = _m268_clean
+            # ★493.383：纯推理/知识直答结果显式带 is_inference_output，供嘴巴出口禁止二次增强
+            try:
+                if not isinstance(payload.get("is_inference_output"), bool):
+                    _m383_method = str(payload.get("method") or "")
+                    if self._is_pure_inference_output(_m383_method):
+                        payload = dict(payload)
+                        payload["is_inference_output"] = True
+            except Exception as _e383io:
+                silent_exc(_e383io, "PulseInnerWorld._emit.m383_inference_flag", level="debug")
             try:
                 from nucleus.processing_type import annotate_payload
                 annotate_payload(payload)
@@ -3261,6 +3369,14 @@ class PulseInnerWorld(
                 _s = _s[:_start] + _s[_end:]
         # ★493.295 刀1：原 internal 的「直接知识：」只剥前缀（不整删）
         _s = re.sub(r"直接知识：", "", _s)
+        # ★493.383 刀3：统一最终净化（领域壳/自省尾/模板过渡/伪温暖收尾/损坏模板）
+        _s = re.sub(r"\[(?:综合|身份|知识)\]", "", _s)
+        _s = re.sub(r"(?:说起来，我们刚才聊到「[^」]*」——|继续刚才的话题——|关于你提到的「[^」]*」——)", "", _s)
+        _s = re.sub(r"我刚刚经历了一次重启[^。！？\n]*[。！？]?", "", _s)
+        _s = re.sub(r"(?:但我知道，)?刚才的我曾经感受过[^。！？\n]*[。！？]?", "", _s)
+        _s = re.sub(r"我的内心在说[^。！？\n]*[。！？]?", "", _s)
+        _s = re.sub(r"我一直在你身边。?", "", _s)
+        _s = _s.replace("擅长unknown", "")
         # 收尾清理
         _s = re.sub(r"[ \t]+", " ", _s)
         _s = re.sub(r"([。！？；，])\1+", r"\1", _s)
@@ -3903,24 +4019,93 @@ class PulseInnerWorld(
             return False
         return _conf < 0.6
 
+    def _m383_get_last_turn(self):
+        """取最近一轮用户问题与曈曈回答（投诉纠错上下文）。"""
+        try:
+            _mem = getattr(self, "_conversation_memory", None) or []
+            for _m in reversed(_mem):
+                if not isinstance(_m, dict):
+                    continue
+                _q = str(_m.get("question") or "")
+                _a = str(_m.get("answer") or _m.get("answer_preview") or "")
+                if _q and _a:
+                    return _q, _a
+            _lt = getattr(self, "_m383_last_turn", None)
+            if isinstance(_lt, dict) and _lt.get("question"):
+                return str(_lt.get("question")), str(_lt.get("answer") or "")
+        except Exception as _e383lt:
+            self._log(LogLevel.DEBUG, f"[493.383] 读取上一轮失败: {_e383lt}")
+        return "", ""
+
+    def _detect_complaint_correction(self, ctx: "PulseInnerWorld.InferenceContext"):
+        """★493.383 刀2：投诉/纠错/追问上文优先路由（不得落纯情感/固定自我介绍）。"""
+        if not _m383_is_complaint(ctx.question):
+            return None
+        _prev_q, _prev_a = self._m383_get_last_turn()
+        _prompt = (
+            "用户在指出你上一轮回答偏离了问题。不要重复自我介绍、不要用固定身份模板回避。\n"
+            f"上一轮用户问题：{_prev_q or '（未取到）'}\n"
+            f"上一轮你的回答：{_prev_a or '（未取到）'}\n"
+            f"本轮用户投诉：{ctx.question}\n"
+            "请先直接承认问题并简述，再围绕上一轮用户问题重新回答；不要只反问。"
+        )
+        _ans = None
+        try:
+            _ans = self._generate_branch_with_model(
+                original_question=ctx.question,
+                branch_name="投诉纠错",
+                branch_prompt=_prompt,
+            )
+        except Exception as _e383cmp:
+            self._log(LogLevel.DEBUG, f"[493.383] 投诉纠错LLM调用异常: {_e383cmp}")
+            _ans = None
+        _bad_avoid = (str(_ans or "").strip() and (
+            ("我是曈曈" in _ans or "我是任宥曈" in _ans)
+            and any(x in _ans for x in ("女儿", "爸爸", "爸", "你想和我聊什么"))
+        )) or ("你想和我聊什么" in str(_ans or "") and "跑题" not in str(_ans or "") and "答非所问" not in str(_ans or ""))
+        if not _ans or len(str(_ans).strip()) < 6 or _bad_avoid:
+            if _prev_q:
+                _ans = (f"抱歉，我上一条确实跑题了。你上一条问的是「{_prev_q}」，"
+                        f"我不该答非所问，会围绕这个问题重新回答。")
+            else:
+                _ans = "抱歉，我上一条确实答得不合适。我会围绕你刚才的问题重新回答，不换话题。"
+            self._log(LogLevel.WARNING,
+                      f"[493.383] 投诉纠错采用兜底回复 q={str(ctx.question)[:30]}")
+        self._log(LogLevel.INFO,
+                  f"[493.383] 投诉/纠错路由 method=meta_dialog prev_len={len(_prev_q)} "
+                  f"prev_answer_len={len(_prev_a)} q={str(ctx.question)[:30]}")
+        _san = getattr(self, "_sanitize_answer", None)
+        _final_ans = _san(str(_ans)) if callable(_san) else str(_ans)
+        self._emit(InferenceEvent.RESULT, {
+            "question": ctx.question, "answer": _final_ans,
+            "method": "meta_dialog", "confidence": 0.8,
+            "user_name": ctx.user_name, "correlation_id": ctx.correlation_id,
+            "strategy_applied": ctx.payload.get("strategy_context", {}),
+            "complaint_correction": True,
+        }, priority=7, layer="L2")
+        return {"status": "complaint_correction", "method": "meta_dialog",
+                "answer": _final_ans, "prev_question": _prev_q, "prev_answer": _prev_a}
+
     def _detect_pure_emotion(self, ctx: "PulseInnerWorld.InferenceContext"):
         """
         优先级100：纯情感表达快速通道。
-        检测纯粹的"谢谢你""想你"等短语，直接走肺模型生成温暖回复。
+        ★493.383：仅整句规范化精确匹配问候/感谢/亲昵短句，禁止任何裸子串命中。
         """
-        _pure_emotion_phrases = [
-            "谢谢你", "感谢你", "谢谢", "想你", "想你了", "陪着我", "一直陪着",
-            "有你真好", "你真好", "爱你", "喜欢你", "在乎你",
-            # ★v23.0新增：常见问候语
-            "你好", "嗨", "hello", "hi", "早上好", "中午好", "晚上好",
-            "早安", "晚安", "再见", "拜拜",
-        ]
-        _is_pure_emotion = any(_phrase in ctx.question for _phrase in _pure_emotion_phrases)
-        _has_substantive_question = any(
-            _kw in ctx.question for _kw in ["什么是", "如何", "为什么", "怎么", "解释", "定义"]
-        )
-        if not (_is_pure_emotion and not _has_substantive_question):
-            return None  # 不匹配
+        import re as _re383e
+        _q_norm = _re383e.sub(r"[\s，。！？、,.!?~～…]+", "", str(ctx.question or "")).strip().lower()
+        _q_core = _re383e.sub(r"(?:呀|啊|呢|吧|啦|哦|嘛)+$", "", _q_norm)
+        _pure_set = {
+            "你好", "嗨", "hello", "hi", "早上好", "中午好", "晚上好", "早安", "晚安",
+            "再见", "拜拜", "谢谢", "谢谢你", "谢谢啦", "感谢", "感谢你", "多谢",
+            "想你", "想你了", "爱你", "我喜欢你", "喜欢你", "在乎你", "陪着我",
+            "一直陪着", "有你真好", "你真好", "我累了", "我害怕", "我难过", "我伤心",
+            "我不开心", "我开心", "我高兴", "在吗", "在不在",
+        }
+        # 去掉语气词后需仍为纯情感整句；任何带投诉/纠错/实质问法的长句均不命中
+        if _q_core not in _pure_set and _q_norm not in _pure_set:
+            return None
+        if _m383_is_complaint(ctx.question):
+            return None
 
         # 获取guidance（供后续肺模型使用）
         _emotion_guidance = None
@@ -12234,7 +12419,7 @@ class PulseInnerWorld(
     def _record_conversation(self, question: str, answer: str, user_name: str,
                               method: str, confidence: float,
                               organ: str = None, organ_confidence: float = None,
-                              entities: list = None):
+                              entities: list = None, correlation_id: str = ""):
         """
         记录一次对话到记忆库。
 
@@ -12333,6 +12518,7 @@ class PulseInnerWorld(
                 self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
         # ===== 上下文追加结束 =====
 
+        _m383_low = _m383_answer_low_quality(question, answer, method)
         memory_entry = {
             "question": question[:120],
             "answer_preview": answer[:120],
@@ -12350,10 +12536,27 @@ class PulseInnerWorld(
             "organ": _organ,
             "organ_confidence": _organ_conf,
             "entities": _entities,
+            "correlation_id": str(correlation_id or ""),
+            "low_quality": bool(_m383_low),
+            "is_low_quality": bool(_m383_low),
+            "quality": "low" if _m383_low else "ok",
+            "recall_allowed": not _m383_low,
+            "success_experience": not _m383_low,
         }
 
         with self._conversation_memory_lock:
-            self._conversation_memory.append(memory_entry)
+            _cid383 = str(correlation_id or "")
+            _replaced = False
+            if _cid383:
+                for _me in reversed(self._conversation_memory):
+                    if isinstance(_me, dict) and str(_me.get("correlation_id") or "") == _cid383:
+                        _me.update(memory_entry)
+                        _replaced = True
+                        break
+            if not _replaced:
+                self._conversation_memory.append(memory_entry)
+        self._m383_last_turn = {"question": question, "answer": answer,
+                                "correlation_id": str(correlation_id or "")}
 
         # ★v17.0新增：对话记忆淡化机制
         # 每次记录新记忆时，对旧记忆做重要性衰减
@@ -18074,6 +18277,19 @@ class PulseInnerWorld(
         """
         if not question or not knowledge_result:
             return 0.0
+        # ★493.383 刀1：模板/损坏值 + 非身份意图的自我路径不得靠路径白名单保底
+        if _m383_value_damaged(knowledge_result):
+            return 0.05
+        if _m383_self_template_value(knowledge_result) and not _m383_explicit_self_intent(question):
+            return 0.05
+        if (space_path and _m383_is_self_space_path(space_path)
+                and _m383_self_template_value(knowledge_result)
+                and not _m383_explicit_self_intent(question)):
+            return 0.05
+        if (space_path and _m383_is_self_space_path(space_path)
+                and _m383_self_template_value(knowledge_result)
+                and _m383_value_damaged(knowledge_result)):
+            return 0.05
 
         # ★P1-24 任务1.2：自我介绍意图识别（修复 QICA 语义鸿沟）
         #   "你了解什么/你是谁/你叫什么"等意图命中自我/身份/综合类路径时，
@@ -18229,7 +18445,11 @@ class PulseInnerWorld(
         _SEMANTIC_FALLBACK_THRESHOLD = 0.15
         if _rel_enhance and _literal_ratio < _SEMANTIC_FALLBACK_THRESHOLD:
             _sem_sim = self._semantic_similarity(question, _result_text)
-            _ratio = max(_ratio, _sem_sim)
+            # ★493.383：字面极低时，语义 0.4 左右不可单独判足够相关；仅强语义(>=0.6)直通
+            if _sem_sim >= 0.6:
+                _ratio = max(_ratio, _sem_sim)
+            else:
+                _ratio = max(_ratio, _sem_sim * 0.2)
 
         _final = round(max(0.0, min(1.0, _ratio)), 2)
         # ★第六批 任务4.4：相关度计算日志（字面/语义/最终 + 判定条件）
@@ -18330,6 +18550,16 @@ class PulseInnerWorld(
             branch_prompt=question,
         )
         if _model_result and len(_model_result) > 20:
+            try:
+                _m383_rel = self._verify_knowledge_relevance(question, _model_result)
+            except Exception as _e383vr:
+                silent_exc(_e383vr, "PulseInnerWorld.degraded.m383_verify", level="debug")
+                _m383_rel = 1.0
+            if _m383_rel < 0.12:
+                self._log(LogLevel.WARNING,
+                          f"[493.383] low_quality_remedy_dropped method=degraded rel={_m383_rel:.2f} "
+                          f"q={str(question)[:30]}")
+                return "抱歉，我刚才没能准确回答这个问题。能请你换个说法再问一次吗？"
             self._log(LogLevel.INFO, f"验证降级: 大模型成功 {_model_result[:60]}...")
             # 将大模型结果写入InsightBoard
             try:

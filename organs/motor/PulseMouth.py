@@ -513,8 +513,15 @@ class PulseMouth(BasePulseOrgan):
         reply_text = self._filter_personality(content)
         # 身份语气增强：根据关系指导和情绪状态微调回复
         guidance = payload.get("guidance", {})
-        # ===== v24.0新增：统一表达增强 =====
-        if self.expression and len(reply_text) > 10:
+        _m383_method = str(payload.get("method") or "knowledge")
+        _m383_is_inf = bool(payload.get("is_inference_output", False)) or _m383_method in (
+            "qica_knowledge", "direct_answer", "meta_dialog", "experience_replay",
+            "simple_query_local", "complaint_correction") or _m383_method.startswith(("deriver_", "qica_"))
+        _m383_question = str(payload.get("question") or payload.get("user_input") or payload.get("prompt") or "")
+        _m383_is_emotional = bool(payload.get("is_emotional", False)) or str(source or "") in (
+            "pure_emotion_fast_track", "emotion_support")
+        # ===== v24.0新增：统一表达增强（★493.383：纯推理/已增强输出禁止二次增强） =====
+        if self.expression and len(reply_text) > 10 and not _m383_is_inf and not payload.get("already_enhanced"):
             try:
                 # 获取对话连续性上下文
                 _memory_ctx = {}
@@ -538,20 +545,27 @@ class PulseMouth(BasePulseOrgan):
 
                 reply_text = self.expression.enhance(
                     answer=reply_text,
-                    question=payload.get("content", ""),
-                    method=payload.get("method", "knowledge"),
+                    question=_m383_question,
+                    method=_m383_method,
                     user_name=user_name,
                     emotion=_emotion,
                     emotion_intensity=_intensity,
                     memory_context=_memory_ctx or None,
-                    is_inference_output=payload.get("is_inference_output", False),
+                    is_inference_output=_m383_is_inf,
                     guidance=guidance,
                 )
             except Exception as _e:
                 self._log(LogLevel.DEBUG, f"表达增强异常: {_e}")
         # ===== v24.0新增结束 =====
         # ★G8修复：统一交给关系指导处理（隐私保护+情绪语气+共同记忆+确定性前缀+亲密度收尾）
-        reply_text = self._apply_relationship_guidance(reply_text, user_name, guidance)
+        try:
+            reply_text = self._apply_relationship_guidance(
+                reply_text, user_name, guidance, is_emotional=_m383_is_emotional)
+        except TypeError as _e383rg:
+            silent_exc(_e383rg, "PulseMouth.m383.relationship_guidance", level="debug")
+            reply_text = self._apply_relationship_guidance(reply_text, user_name, guidance)
+        # ★493.383 刀3：最终出口统一净化（所有增强之后、REPLY 发射前；幂等）
+        reply_text = self._m383_sanitize_final(reply_text, is_emotional=_m383_is_emotional)
         self._reply_count += 1
 
         # 纯输出（L1实时交互层）
@@ -809,6 +823,29 @@ class PulseMouth(BasePulseOrgan):
                 text = text.replace(phrase, "")
         return text.strip()
 
+    def _m383_sanitize_final(self, text: str, is_emotional: bool = False) -> str:
+        """★493.383 刀3：最终出口统一净化（幂等）：剥领域壳/自省尾巴/模板过渡/固定温暖收尾。"""
+        if not isinstance(text, str) or not text:
+            return text
+        import re as _re383f
+        _s = text
+        _s = _re383f.sub(r"\[(?:综合|身份|知识)\][^。！？\n]*[。！？]?", "", _s)
+        _s = _re383f.sub(r"\[(?:综合|身份|知识)\]", "", _s)
+        _s = _re383f.sub(r"(?:说起来，我们刚才聊到「[^」]*」——|继续刚才的话题——|关于你提到的「[^」]*」——)", "", _s)
+        _s = _re383f.sub(r"我刚刚经历了一次重启[^。！？\n]*[。！？]?", "", _s)
+        _s = _re383f.sub(r"(?:但我知道，)?刚才的我曾经感受过[^。！？\n]*[。！？]?", "", _s)
+        _s = _re383f.sub(r"我的内心在说[^。！？\n]*[。！？]?", "", _s)
+        _s = _re383f.sub(r"我了解到[，,:：]\s*", "", _s)
+        if not is_emotional:
+            _s = _s.replace("我一直在你身边。", "").replace("我一直在你身边", "")
+        _s = _s.replace("擅长unknown", "")
+        _s = _re383f.sub(r"[ \t]+", " ", _s)
+        _s = _re383f.sub(r"([。！？；，])\1+", r"\1", _s)
+        _s = _s.strip(" \n\t，、；")
+        if not _s:
+            return "这个问题我还需要再想想，暂时给不出确定的答案。"
+        return _s
+
     @staticmethod
     def _is_structured_reply(text: str) -> bool:
         """★第九批 4.1：判定是否为「结构化回答」（多步推理/分点列举）。
@@ -827,7 +864,8 @@ class PulseMouth(BasePulseOrgan):
         # 多段且 ≥2 行带步骤符号
         return bool("\n" in _t and _t.count("✅") + _t.count("⚠️") >= 2)
 
-    def _apply_relationship_guidance(self, reply_text: str, user_name: str, guidance: dict) -> str:
+    def _apply_relationship_guidance(self, reply_text: str, user_name: str, guidance: dict,
+                                     is_emotional: bool = False) -> str:
         """★G8修复：把多维关系认知的指导真正作用于输出，实现「对亲近的人坦诚、对陌生人保留」的差异化。
 
         按序应用（每步都有防重复/幂等保护，非破坏性、可叠加）：
@@ -869,14 +907,14 @@ class PulseMouth(BasePulseOrgan):
         #   变成「我了解到，我按照4个步骤进行了处理：。✅ 步骤1…」——机器腔且语病。
         #   结构化回答（含换行分步/列表）本身已有清楚的引导语，不再叠加确定性前缀。
         uncertainty = guidance.get("uncertainty_prefix", "")
-        if uncertainty and uncertainty not in reply_text and not shared_hint:
+        if uncertainty and uncertainty not in reply_text and not shared_hint and is_emotional:
             if not self._is_structured_reply(reply_text):
                 reply_text = f"{uncertainty}{reply_text}"
 
         # 5. 亲密度收尾（仅高亲密度、陈述句、且未重复时）
         warmth = dialogue_style.get("warmth", 0.0)
         _is_question = reply_text.rstrip().endswith(("？", "?", "吗", "呢"))
-        if warmth >= 0.75 and not _is_question and len(reply_text) > 10:
+        if warmth >= 0.75 and not _is_question and len(reply_text) > 10 and is_emotional:
             if not any(c in reply_text for c in self._warm_closings):
                 reply_text = f"{reply_text.rstrip()} {self._warm_closings[0]}"
 

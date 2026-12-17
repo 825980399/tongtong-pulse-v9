@@ -477,6 +477,11 @@ class PulseStomach(BasePulseOrgan):
             if not _ok346:
                 self._log(LogLevel.INFO,
                           f"[493.346][胃入库闸] 拒 reason={_why346} content={str(content)[:20]}")
+                try:
+                    from nucleus.knowledge.ingest_gate import mark_rejected as _mr383
+                    _mr383(content, _why346)
+                except Exception as _e383mr:
+                    silent_exc(_e383mr, "PulseStomach.m383.mark_rejected", level="debug")
                 return {"status": "rejected", "reason": _why346}
         except Exception as _e346g:
             self._log(LogLevel.WARNING,

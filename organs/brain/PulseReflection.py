@@ -298,6 +298,32 @@ class PulseReflection(BasePulseOrgan):
         if relation_check.get("insight"):
             insights.append(relation_check["insight"])
 
+        # ★493.383 刀4：答非所问/固定模板/低质量补救/胃拒信号纳入质量评估（不得打满分）
+        _m383_reasons = []
+        _resp_txt = str(response or "")
+        _q_txt = str(user_input or "")
+        if any(_mk in _resp_txt for _mk in (
+                "[综合]", "[身份]", "[知识]", "我叫任宥曈", "我的使命是",
+                "擅长unknown", "我刚刚经历了一次重启", "继续刚才的话题——",
+                "我一直在你身边。")):
+            _m383_reasons.append("回复含固定模板/自省尾巴或答非所问")
+        if record.get("low_quality") or record.get("stomach_rejected") or record.get("remedy_dropped"):
+            _m383_reasons.append("记录标记低质量/胃拒/低质量补救")
+        try:
+            if record.get("quality_score") is not None and float(record.get("quality_score")) < 0.5:
+                _m383_reasons.append("上游质量分低")
+        except Exception as _e383q:
+            silent_exc(_e383q, "PulseReflection.m383.quality_parse", level="debug")
+        if "qica_knowledge" in str(reasoning_path or ""):
+            import re as _re383r
+            _qt = {_w for _w in _re383r.findall(r"[\u4e00-\u9fff]{2,4}", _q_txt)
+                   if _w not in ("什么", "怎么", "如何", "为什么", "这个", "那个", "我们", "你")}
+            _rt = set(_re383r.findall(r"[\u4e00-\u9fff]{2,4}", _resp_txt))
+            _ov = len(_qt & _rt) / max(1, len(_qt))
+            if _m383_reasons or _ov < 0.15:
+                _m383_reasons.append("知识直答与问题相关性不足（qica_knowledge 弱相关）")
+        issues.extend(_m383_reasons)
+
         # ===== 新增: 社交反馈感知——检查对方是否回应了主动表达 =====
         social_feedback = self._check_social_feedback(user_input, response, user_name)
         if social_feedback.get("issue"):
@@ -391,6 +417,9 @@ class PulseReflection(BasePulseOrgan):
         if not optimization_hints:
             optimization_hints.append(f"回顾{domain}领域的回复质量，寻找可以进一步提升的细节")
 
+        _m383_quality = self._calculate_quality_score(issues)
+        if _m383_reasons:
+            _m383_quality = min(float(_m383_quality), 0.3)
         reflection_result = {
             "timestamp": time.time(),
             "user_input": user_input[:100],
@@ -401,7 +430,10 @@ class PulseReflection(BasePulseOrgan):
             "issues": issues,
             "insights": insights,
             "domain": domain,
-            "quality_score": self._calculate_quality_score(issues),
+            "quality_score": _m383_quality,
+            "quality": _m383_quality,
+            "problem": len(issues),
+            "low_quality": bool(_m383_reasons),
         }
 
         with self._lock:
@@ -589,7 +621,7 @@ class PulseReflection(BasePulseOrgan):
                 _success_imp, _issue_imp = "B", "B"
             _imp_map = {"A": PulseNode.IMPORTANCE_A, "B": PulseNode.IMPORTANCE_B, "C": PulseNode.IMPORTANCE_C}
 
-            if quality >= 0.8 and not has_issues:
+            if quality >= 0.8 and not has_issues and not result.get("low_quality") and int(result.get("problem", 0) or 0) == 0:
                 # 高质量无问题：成功经验，L2级别
                 evol_level = PulseNode.EVOL_L2
                 importance = _imp_map.get(_success_imp, PulseNode.IMPORTANCE_B)

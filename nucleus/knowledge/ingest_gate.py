@@ -31,3 +31,26 @@ def should_ingest(text: str, source: str = "") -> tuple[bool, str]:
     if any(_w in _s for _w in _EXPLICIT):
         return True, "EXPLICIT"
     return True, "OK"
+
+# ★493.383 刀4：胃拒收登记（同一内容肝侧不再吸收/合并增信；进程内仅保留最近 256 条）
+_REJECTED_CONTENT: dict[str, str] = {}
+
+
+def mark_rejected(text: str, reason: str = "") -> None:
+    _t = str(text or "").strip()
+    if not _t:
+        return
+    _REJECTED_CONTENT[_t[:500]] = str(reason or "rejected")
+    while len(_REJECTED_CONTENT) > 256:
+        _oldk = next(iter(_REJECTED_CONTENT), None)
+        if _oldk is None:
+            break
+        _REJECTED_CONTENT.pop(_oldk, None)
+
+
+def is_recently_rejected(text: str) -> bool:
+    _t = str(text or "").strip()
+    if not _t:
+        return False
+    return _t[:500] in _REJECTED_CONTENT
+

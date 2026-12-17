@@ -313,6 +313,32 @@ class PulseLiver(BasePulseOrgan):
             silent_exc(_e369c, "PulseLiver._on_digest_knowledge.src_counts", level="debug")
         if not _content:
             return
+        # ★493.383 刀4：胃拒收同源联动——坏答案/被拒内容不吸收、不合并增信
+        try:
+            from nucleus.knowledge.ingest_gate import (
+                should_ingest as _si383, is_recently_rejected as _ir383)
+            _txt383 = str(_content)
+            _src383 = str((payload or {}).get("source_organ") or "")
+            _flag383 = (bool((payload or {}).get("stomach_rejected"))
+                        or bool((payload or {}).get("rejected_by_stomach"))
+                        or bool((payload or {}).get("low_quality"))
+                        or bool((payload or {}).get("remedy_dropped"))
+                        or _ir383(_txt383)
+                        or any(_m in _txt383 for _m in (
+                            "[综合]", "[身份]", "我叫任宥曈", "擅长unknown",
+                            "我刚刚经历了一次重启", "继续刚才的话题——")))
+            if not _flag383 and (_src383 in ("嘴巴", "PulseMouth")
+                                 or str((payload or {}).get("source") or "") in ("mouth", "assistant")):
+                _ok383, _why383 = _si383(_txt383, "")
+                if not _ok383:
+                    _flag383 = True
+            if _flag383:
+                self._log(LogLevel.INFO,
+                          f"[493.383][肝入库联动] 拒吸收（胃拒/坏答案/低质量） src={_src383 or '-'} "
+                          f"content={_txt383[:30]}")
+                return
+        except Exception as _e383lg:
+            silent_exc(_e383lg, "PulseLiver.m383.ingest_gate", level="debug")
         # ★493.277 D1：肝吸收入口三内容门（问句/纯标题/自身输出前缀）
         _m277_c = str(_content).strip()
         # ★493.277b E1：默认拒 + 陈述白名单（「是」不再单独豁免）

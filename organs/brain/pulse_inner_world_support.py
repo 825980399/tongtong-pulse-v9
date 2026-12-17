@@ -2159,7 +2159,8 @@ class PulseInnerWorldSupportMixin:
             f"(len={len(answer or '')}/{_min_answer_len}, conf={confidence:.2f}/{_min_confidence}, method={method})",
         )
         if _pooled:
-            self._record_conversation(question, answer, user_name, method, confidence)
+            self._record_conversation(question, answer, user_name, method, confidence,
+                                      correlation_id=str(correlation_id or ""))
         # ===== 【v15.3新增】推理成功后自动沉淀经验 =====
         if confidence >= 0.5 and method.startswith("deriver_"):
             try:
