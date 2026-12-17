@@ -27,7 +27,9 @@ def test_no_double_prefix_safe_print():
 
 def test_safe_print_accepts_kwargs_in_ast():
     p = os.path.join(ROOT, "functions", "chat", "chat_service.py")
-    tree = ast.parse(open(p, encoding="utf-8").read())
+    with open(p, encoding="utf-8") as f:
+        source = f.read()
+    tree = ast.parse(source)
     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
               and n.name == "_m188_safe_print")
     assert fn.args.kwarg is not None and fn.args.kwarg.arg == "kwargs"
