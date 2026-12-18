@@ -824,24 +824,11 @@ class PulseMouth(BasePulseOrgan):
         return text.strip()
 
     def _m383_sanitize_final(self, text: str, is_emotional: bool = False) -> str:
-        """★493.383 刀3：最终出口统一净化（幂等）：剥领域壳/自省尾巴/模板过渡/固定温暖收尾。"""
+        """★493.383 补交：最终出口统一净化（与 PulseInnerWorld._sanitize_answer 同源共享 helper，幂等）。"""
         if not isinstance(text, str) or not text:
             return text
-        import re as _re383f
-        _s = text
-        _s = _re383f.sub(r"\[(?:综合|身份|知识)\][^。！？\n]*[。！？]?", "", _s)
-        _s = _re383f.sub(r"\[(?:综合|身份|知识)\]", "", _s)
-        _s = _re383f.sub(r"(?:说起来，我们刚才聊到「[^」]*」——|继续刚才的话题——|关于你提到的「[^」]*」——)", "", _s)
-        _s = _re383f.sub(r"我刚刚经历了一次重启[^。！？\n]*[。！？]?", "", _s)
-        _s = _re383f.sub(r"(?:但我知道，)?刚才的我曾经感受过[^。！？\n]*[。！？]?", "", _s)
-        _s = _re383f.sub(r"我的内心在说[^。！？\n]*[。！？]?", "", _s)
-        _s = _re383f.sub(r"我了解到[，,:：]\s*", "", _s)
-        if not is_emotional:
-            _s = _s.replace("我一直在你身边。", "").replace("我一直在你身边", "")
-        _s = _s.replace("擅长unknown", "")
-        _s = _re383f.sub(r"[ \t]+", " ", _s)
-        _s = _re383f.sub(r"([。！？；，])\1+", r"\1", _s)
-        _s = _s.strip(" \n\t，、；")
+        from nucleus.final_output_sanitizer import sanitize_final_text as _sft383
+        _s = _sft383(text, is_emotional=is_emotional)
         if not _s:
             return "这个问题我还需要再想想，暂时给不出确定的答案。"
         return _s

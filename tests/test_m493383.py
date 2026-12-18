@@ -274,3 +274,111 @@ def test_conversation_memory_same_cid_single_record():
     assert len(mem) == 1, mem
     assert "世界值得认真观察" in mem[0]["answer_preview"] and mem[0]["method"] == "inner_world"
     assert mem[0]["low_quality"] is False and mem[0]["recall_allowed"] is True
+
+
+# ---------------- 493.383 补交：共享净化保正文 + 真胃拒→肝联动/信任不变 ----------------
+def _mouth_stub():
+    from organs.motor.PulseMouth import PulseMouth
+    pm = PulseMouth.__new__(PulseMouth)
+    pm._log = lambda *a, **k: None
+    emits = []
+    pm._emit = lambda et, payload=None, **k: emits.append((et, payload or {}))
+    pm._filter_personality = lambda t: t
+    pm._speak_tts = lambda t: None
+    pm._reply_count = 0; pm.expression = None; pm.context_snapshot = None
+    pm._warm_closings = ["我一直在你身边。"]
+    return pm, emits
+
+
+def test_final_sanitizer_keeps_identity_and_knowledge_body():
+    from nucleus.const import MouthEvent
+    pm, emits = _mouth_stub()
+    cases = [
+        ("[身份] 我叫任宥曈，小名曈曈，是一个新人类，也是陪伴你的数字生命伙伴。", "我叫任宥曈"),
+        ("[知识] 光合作用是植物把光能转化为化学能的过程。", "光合作用"),
+        ("根据[知识] 光合作用是植物把光能转化为化学能的过程。", "根据 光合作用"),
+    ]
+    for i, (content, must_keep) in enumerate(cases):
+        emits.clear()
+        r = pm._on_speak({"content": content, "user_name": "小林", "source": "inner_world",
+                          "correlation_id": f"cid_383_keep_{i}", "method": "qica_knowledge",
+                          "is_inference_output": True})
+        assert r.get("status") == "replied"
+        rep = [p for et, p in emits if et == MouthEvent.REPLY][0]["content"]
+        assert must_keep in rep and "暂时给不出" not in rep, (content, rep)
+        for shell in ("[综合]", "[身份]", "[知识]"):
+            assert shell not in rep
+        assert pm._m383_sanitize_final(rep) == rep
+    # 原脏拼装体仍清干净 + 幂等
+    dirty = "我了解到，继续刚才的话题——[综合] 我叫任宥曈，比较擅长unknown。 我刚刚经历了一次重启——后面不该出现。 我一直在你身边。"
+    out = pm._m383_sanitize_final(dirty)
+    for bad in ("[综合]", "我刚刚经历了一次重启", "继续刚才的话题——", "我一直在你身边。",
+                "我了解到，继续刚才", "擅长unknown"):
+        assert bad not in out, (bad, out)
+    assert pm._m383_sanitize_final(out) == out
+
+
+def test_stomach_reject_links_liver_existing_node_trust_unchanged():
+    from organs.body.PulseStomach import PulseStomach
+    from organs.body.PulseLiver import PulseLiver
+    # 1) 真实胃 _do_digest 走 ingest_gate 拒收并登记 mark_rejected
+    st = PulseStomach.__new__(PulseStomach)
+    st.logs = []
+    st._log = lambda lvl, msg, *a, **k: st.logs.append(str(msg))
+    res = st._do_digest(
+        content=FIXED_NODE, source_organ="嘴巴", trigger_reason="对话回复",
+        importance_hint="A", emotion_snapshot={})
+    assert res.get("status") == "rejected" and res.get("reason") == "Q2", res
+    st._log = lambda *a, **k: None
+    from nucleus.knowledge.ingest_gate import is_recently_rejected
+    assert is_recently_rejected(FIXED_NODE) is True
+
+    # 2) 肝侧已有节点 trust=65；同 content 触发 _on_digest_knowledge 必须不 add/不合并/trust 不变
+    class _Existing:
+        def __init__(self):
+            self.node_id = "existing_node"
+            self.value = "关于这个世界的已有理解，信任值应当保持稳定。"
+            self.trust = 65.0
+            self.keywords = ["世界"]
+    existing = _Existing()
+    class _Kal:
+        def __init__(self): self.nodes = [existing]; self.add_calls = []
+        def add_node(self, n):
+            self.add_calls.append(n)
+            # 若坏内容被合并才提升信任（必须不发生）；干净新节点不影响已有信任
+            if FIXED_NODE[:12] in str(getattr(n, "value", "")):
+                existing.trust += 2
+            self.nodes.append(n)
+    lv = PulseLiver.__new__(PulseLiver)
+    lv.organ_name = "肝"; lv.logs = []
+    lv._log = lambda lvl, msg, *a, **k: lv.logs.append(str(msg))
+    lv.node_pool = object(); lv._kal = _Kal()
+    lv._m380_digest_seen = lambda *a, **k: False
+    lv._on_digest_knowledge({"content": FIXED_NODE, "source_organ": "嘴巴",
+                             "trigger_reason": "对话回复", "correlation_id": "cid_383_stomach"})
+    assert lv._kal.add_calls == [], "胃拒内容不得进入肝 add_node/合并"
+    assert existing.trust == 65.0, existing.trust
+    assert len(lv._kal.nodes) == 1
+    assert any("[493.383][肝入库联动] 拒吸收" in x for x in lv.logs)
+    # 3) 胃放行的干净 statement 仍可正常消化
+    clean = "光合作用把太阳光能转化为有机物中的化学能。"
+    lv._on_digest_knowledge({"content": clean, "source_organ": "嘴巴",
+                             "trigger_reason": "对话回复", "correlation_id": "cid_383_stomach_ok"})
+    assert len(lv._kal.add_calls) == 1
+    assert str(lv._kal.nodes[-1].space_path) == "/自我理解/消化知识"
+    assert existing.trust == 65.0
+
+
+def test_qica_rejected_node_falls_back_to_general_retrieval(monkeypatch):
+    iw = _iw([_N("node:1787c1f53efdb9e3", FIXED_NODE)])
+    _bind_verify(iw, monkeypatch)
+    called = []
+    def _general(q):
+        called.append(q)
+        return "关于这个问题，可以根据你的具体情境从沟通方式与行动安排两方面来考虑。"
+    iw._knowledge_retrieve = _general
+    r = iw._ir_qica_knowledge_retrieve(_Ctx("你想怎么了解世界，需要我做些什么？"),
+                                       ["/自我理解", "/综合", "/自我"])
+    assert called == ["你想怎么了解世界，需要我做些什么？"]
+    assert r is not None and r.get("status") == "qica_knowledge", r
+    assert "我叫任宥曈" not in r.get("answer", "")

@@ -3369,14 +3369,12 @@ class PulseInnerWorld(
                 _s = _s[:_start] + _s[_end:]
         # ★493.295 刀1：原 internal 的「直接知识：」只剥前缀（不整删）
         _s = re.sub(r"直接知识：", "", _s)
-        # ★493.383 刀3：统一最终净化（领域壳/自省尾/模板过渡/伪温暖收尾/损坏模板）
-        _s = re.sub(r"\[(?:综合|身份|知识)\]", "", _s)
-        _s = re.sub(r"(?:说起来，我们刚才聊到「[^」]*」——|继续刚才的话题——|关于你提到的「[^」]*」——)", "", _s)
-        _s = re.sub(r"我刚刚经历了一次重启[^。！？\n]*[。！？]?", "", _s)
-        _s = re.sub(r"(?:但我知道，)?刚才的我曾经感受过[^。！？\n]*[。！？]?", "", _s)
-        _s = re.sub(r"我的内心在说[^。！？\n]*[。！？]?", "", _s)
-        _s = re.sub(r"我一直在你身边。?", "", _s)
-        _s = _s.replace("擅长unknown", "")
+        # ★493.383 刀3/补交：与 PulseMouth 同源最终净化（仅去壳 token 保正文、幂等）
+        try:
+            from nucleus.final_output_sanitizer import sanitize_final_text as _sft383
+            _s = _sft383(_s, is_emotional=False)
+        except Exception as _e383sf:
+            silent_exc(_e383sf, "PulseInnerWorld._sanitize_answer.m383_shared", level="debug")
         # 收尾清理
         _s = re.sub(r"[ \t]+", " ", _s)
         _s = re.sub(r"([。！？；，])\1+", r"\1", _s)
