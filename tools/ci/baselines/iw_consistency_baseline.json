@@ -125,8 +125,8 @@
  "delta_reason": "493.351 刀2 A89 采纳即emit + 心跳 touch; 493.383 P0对话质量：QICA意图/损坏门+投诉纠错检测(emit priority7 +1)+最终净化标记",
  "expected_delta": {
   "organs/brain/PulseInnerWorld.py": {
-   "try": 9,
-   "except": 9,
+   "try": 10,
+   "except": 10,
    "if": 39,
    "for": 4,
    "return": 33,
