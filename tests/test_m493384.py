@@ -201,6 +201,26 @@ def test_incident_machine_patch_blocked_not_applied(tmp_path, monkeypatch):
         assert saved[0].get("safety_blocked_reason") or saved[0].get("reject_reason") or saved[0].get("apply_error")
 
 
+def _qualified_machine_patch(tmp_path):
+    tgt = tmp_path / "organs" / "senses" / "PulseTouch.py"
+    tgt.parent.mkdir(parents=True, exist_ok=True)
+    orig = "def _on_touch(self):\n    # 旧注释\n    return 1\n"
+    modi = "def _on_touch(self):\n    # 新注释\n    return 1\n"
+    tgt.write_text(orig, encoding="utf-8")
+    return tgt, {
+        "id": "patch_auto_qualified", "file": str(tgt), "method": "_on_touch",
+        "original_code": orig, "modified_code": modi,
+        "verification": {"passed": True}, "no_regression": True,
+        "post_apply_errors": None, "verified": True,
+        "risk_level": "低", "trust_score": 95,
+        "status": "approved", "auto_approved": True,
+        "approved_source": "auto_single_file", "repair_source": "llm",
+        "m406_risk": {"eligible": True, "checks": {"unit_tests_green": True}},
+        "reprobe_verdict": "true_pass", "reprobe_baseline_hits": 2,
+        "reprobe_after_hits": 0,
+    }
+
+
 def test_machine_gate_matrix(tmp_path, monkeypatch):
     import config
     from nucleus.reasoning.PatchManager import PatchManager
@@ -208,6 +228,7 @@ def test_machine_gate_matrix(tmp_path, monkeypatch):
         auto_apply_enabled=True, auto_apply_max_risk=2, auto_apply_min_trust=50,
         auto_apply_cooldown=0))
     tgt, base = _patch_incident(tmp_path)
+    _, qbase = _qualified_machine_patch(tmp_path)
     pm = PatchManager(str(tmp_path)); pm._last_apply_time = 0.0
     # human approval (no auto markers / approved_by) bypasses
     hp = {"status": "approved", "trust_score": 10, "risk_level": "高", "file": str(tgt)}
@@ -215,28 +236,57 @@ def test_machine_gate_matrix(tmp_path, monkeypatch):
     hp2 = dict(hp, approved_by="星轨", repair_source="llm_multi_file")
     assert pm._check_patch_safety(hp2)["safe"] is True
     # eligible False even if high trust/low risk
-    bad = dict(base, auto_approved=True, approved_source="auto_multi_file",
-               repair_source="llm_multi_file", trust_score=95, risk_level="低",
-               m406_risk={"eligible": False}, unit_tests_green=True,
-               reprobe_verdict="true_pass", problem_fixed=True)
+    bad = dict(qbase, m406_risk={"eligible": False, "checks": {"unit_tests_green": True}})
     r = pm._check_patch_safety(bad)
     assert r["safe"] is False and "M406" in r["reason"], r
     # missing M406 fail-closed
-    miss = dict(bad); miss.pop("m406_risk")
+    miss = dict(qbase); miss.pop("m406_risk")
     assert pm._check_patch_safety(miss)["safe"] is False
-    # tests not green
-    unt = dict(bad, m406_risk={"eligible": True}, unit_tests_green=False)
+    # production shape: unit_tests_green only nested in m406_risk.checks; no top fields -> passes
+    r_ok = pm._check_patch_safety(dict(qbase))
+    assert r_ok["safe"] is True, r_ok
+    # tests not green (nested false)
+    unt = dict(qbase, m406_risk={"eligible": True, "checks": {"unit_tests_green": False}})
     assert pm._check_patch_safety(unt)["safe"] is False
     # ineffective / reprobe fail
-    ineff = dict(bad, m406_risk={"eligible": True}, unit_tests_green=True,
-                 reprobe_verdict="ineffective", problem_fixed=False)
+    ineff = dict(qbase, reprobe_verdict="ineffective", reprobe_after_hits=2)
     assert pm._check_patch_safety(ineff)["safe"] is False
-    # qualified machine patch passes
-    ok = dict(bad, m406_risk={"eligible": True}, unit_tests_green=True,
-              reprobe_verdict="true_pass", problem_fixed=True, risk_level="低",
-              trust_score=95)
-    r_ok = pm._check_patch_safety(ok)
-    assert r_ok["safe"] is True, r_ok
+    # machine strict: after_hits missing or >0 not accepted
+    noafter = dict(qbase); noafter.pop("reprobe_after_hits")
+    assert pm._check_patch_safety(noafter)["safe"] is False
+    after1 = dict(qbase, reprobe_after_hits=1)
+    assert pm._check_patch_safety(after1)["safe"] is False
+    # forged eligible=True with real logic diff -> real narrow gate rejects
+    forged = dict(qbase,
+        original_code="def _on_touch(self):\n    return 1\n",
+        modified_code="def _on_touch(self):\n    # _in_progress\n    return 2\n",
+        m406_risk={"eligible": True, "checks": {"unit_tests_green": True}},
+        verified=True)
+    gate_ok, gate_why = PatchManager._m406_narrow_gate(forged)
+    assert gate_ok is False and "logic" in str(gate_why), (gate_ok, gate_why)
+    r_forged = pm._check_patch_safety(forged)
+    assert r_forged["safe"] is False and "窄闸" in r_forged["reason"], r_forged
+
+
+def test_annotate_rows_real_qualified_machine_patch_passes(tmp_path, monkeypatch):
+    import config
+    from nucleus.reasoning.PatchManager import PatchManager
+    from nucleus.evolution.patch_risk_gate import annotate_rows
+    monkeypatch.setattr(config, "EVOLUTION_CONFIG", dict(config.EVOLUTION_CONFIG,
+        auto_apply_enabled=True, auto_apply_max_risk=2, auto_apply_min_trust=50,
+        auto_apply_cooldown=0))
+    _, patch = _qualified_machine_patch(tmp_path)
+    patch.pop("m406_risk", None)
+    # use status recognized as verified while annotating, then machine-approved
+    ann_patch = dict(patch, status="verified")
+    ar = annotate_rows([ann_patch])
+    assert ar["changed"] >= 1 and ann_patch.get("m406_risk", {}).get("eligible") is True, ann_patch.get("m406_risk")
+    assert ann_patch["m406_risk"]["checks"]["unit_tests_green"] is True
+    # now real machine-approved row (production shape: no top unit_tests_green/problem_fixed)
+    ann_patch["status"] = "approved"
+    pm = PatchManager(str(tmp_path)); pm._last_apply_time = 0.0
+    r = pm._check_patch_safety(ann_patch)
+    assert r["safe"] is True, r
 
 
 def test_verify_and_save_multi_marks_auto_approved(monkeypatch):
@@ -330,3 +380,21 @@ def test_reprobe_true_pass_requires_full_after_zero_and_derive():
     # ineffective / after hits >0 never True
     assert derive_problem_fixed({"reprobe_verdict": "ineffective", "reprobe_baseline_hits": 2})[0] is not True
     assert derive_problem_fixed({"reprobe_verdict": "true_pass", "reprobe_baseline_hits": 2, "reprobe_after_hits": 1})[0] is not True
+
+
+def test_historical_unmarked_machine_shape_rejected_still(tmp_path, monkeypatch):
+    """★493.384 补交：事故历史形状（无 auto_approved/approved_source，仅 repair_source=llm_multi_file）按来源识别为机器并拒绝。"""
+    import config
+    from nucleus.reasoning.PatchManager import PatchManager
+    monkeypatch.setattr(config, "EVOLUTION_CONFIG", dict(config.EVOLUTION_CONFIG,
+        auto_apply_enabled=True, auto_apply_max_risk=2, auto_apply_min_trust=60,
+        auto_apply_cooldown=0))
+    tgt, p = _patch_incident(tmp_path)
+    p.pop("auto_approved", None); p.pop("approved_source", None)
+    p.update({"trust_score": 50, "risk_level": "中", "repair_source": "llm_multi_file",
+              "m406_risk": {"eligible": False}, "unit_tests_green": False,
+              "reprobe_verdict": "ineffective", "problem_fixed": False})
+    assert PatchManager._m384_is_machine_approval(p) is True
+    pm = PatchManager(str(tmp_path)); pm._last_apply_time = 0.0
+    r = pm._check_patch_safety(p)
+    assert r["safe"] is False, r

@@ -410,13 +410,19 @@ class TestM96ApprovalGovernance(unittest.TestCase):
             self.skipTest(f"PatchManager 不可导入: {e}")
         pm = object.__new__(PatchManager)
         pm._last_apply_time = 0.0
-        _r = pm._check_patch_safety({"status": "approved", "auto_approved": True,
-                                     "trust_score": 90, "risk_level": "低",
-                                     # ★493.384 新契约：机器自动批准须带 M406/tests/reprobe 证据
-                                     "m406_risk": {"eligible": True},
-                                     "unit_tests_green": True,
-                                     "reprobe_verdict": "true_pass",
-                                     "problem_fixed": True})
+        _r = pm._check_patch_safety({
+            "status": "approved", "auto_approved": True,
+            "trust_score": 90, "risk_level": "低",
+            "file": "organs/senses/PulseTouch.py", "method": "_on_touch",
+            "original_code": "def _on_touch(self):\n    # 旧注释\n    return 1\n",
+            "modified_code": "def _on_touch(self):\n    # 新注释\n    return 1\n",
+            "verification": {"passed": True}, "no_regression": True,
+            "post_apply_errors": None, "verified": True,
+            # ★493.384 新契约：机器自动批准须带 M406 嵌套单测证据 + 复现证据（无顶层字段）
+            "m406_risk": {"eligible": True, "checks": {"unit_tests_green": True}},
+            "reprobe_verdict": "true_pass",
+            "reprobe_baseline_hits": 2, "reprobe_after_hits": 0,
+        })
         self.assertTrue(_r["safe"], f"三关全过应放行: {_r}")
 
     def test_B7_entry_gate_source_wired(self):

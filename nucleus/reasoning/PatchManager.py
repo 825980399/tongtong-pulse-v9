@@ -6559,15 +6559,51 @@ class PatchManager:
                 if not isinstance(_m406, dict) or _m406.get("eligible") is not True:
                     _why = "机器批准缺少M406合格证据(eligible!=True)"
                     if isinstance(_m406, dict):
-                        _why += f":{str(_m406.get('reasons') or _m406.get('reason') or '')[:80]}"
+                        _why += f":{str(_m406.get('reasons') or _m406.get('reason') or _m406.get('why') or '')[:80]}"
                     patch["safe_blocked_reason"] = _why
                     return {"safe": False, "reason": _why}
-                if patch.get("unit_tests_green") is not True:
-                    patch["safe_blocked_reason"] = "机器批准单测未全绿(unit_tests_green!=True)"
-                    return {"safe": False, "reason": "机器批准单测未全绿(unit_tests_green!=True)"}
-                _rp = str(patch.get("reprobe_verdict") or "")
-                if _rp != "true_pass" or patch.get("problem_fixed") is not True:
-                    _why = f"机器批准复现未通过(reprobe_verdict={_rp or '缺失'}, problem_fixed={patch.get('problem_fixed')})"
+                # ★493.384 补交：必须动态真调 M406 窄闸（不信落盘 eligible 字段，防陈旧/伪造绕过）
+                _gate_ok384, _gate_why384 = PatchManager._m406_narrow_gate(patch)
+                if _gate_ok384 is not True:
+                    _why = f"机器批准被M406窄闸拒绝({_gate_why384})"
+                    patch["safe_blocked_reason"] = _why
+                    return {"safe": False, "reason": _why}
+                # 真实生产链 unit_tests_green 在 m406_risk.checks.unit_tests_green；兼容顶层显式值
+                _checks384 = _m406.get("checks") if isinstance(_m406.get("checks"), dict) else {}
+                if "unit_tests_green" in _checks384:
+                    _utg384 = _checks384.get("unit_tests_green")
+                else:
+                    _utg384 = patch.get("unit_tests_green")
+                if _utg384 is not True:
+                    patch["safe_blocked_reason"] = "机器批准单测未全绿(M406 checks.unit_tests_green!=True)"
+                    return {"safe": False, "reason": "机器批准单测未全绿(M406 checks.unit_tests_green!=True)"}
+                # 复现真值：机器分支严格要求 before>0 / after==0（不接受缺 after_hits 的 legacy true_pass）
+                _rp384 = str(patch.get("reprobe_verdict") or "")
+                try:
+                    _bh384 = int(patch.get("reprobe_baseline_hits")) if patch.get("reprobe_baseline_hits") is not None else None
+                except (TypeError, ValueError) as _e384bh:
+                    silent_exc(_e384bh, "PatchManager._check_patch_safety.m383_bh", level="debug")
+                    _bh384 = None
+                try:
+                    _ah384 = int(patch.get("reprobe_after_hits")) if patch.get("reprobe_after_hits") is not None else None
+                except (TypeError, ValueError) as _e384ah:
+                    silent_exc(_e384ah, "PatchManager._check_patch_safety.m383_ah", level="debug")
+                    _ah384 = None
+                if (_rp384 != "true_pass" or _bh384 is None or _bh384 <= 0
+                        or _ah384 is None or _ah384 != 0
+                        or patch.get("problem_fixed") is False):
+                    _why = (f"机器批准复现未通过(reprobe_verdict={_rp384 or '缺失'}, "
+                            f"baseline_hits={_bh384}, after_hits={_ah384})")
+                    patch["safe_blocked_reason"] = _why
+                    return {"safe": False, "reason": _why}
+                try:
+                    from nucleus.evolution.patch_verification_split import derive_problem_fixed as _dpf384
+                    _pf384, _pf_code384 = _dpf384(patch)
+                except Exception as _e384pf:
+                    silent_exc(_e384pf, "PatchManager._check_patch_safety.m383_derive", level="warning")
+                    _pf384, _pf_code384 = None, "derive_error"
+                if _pf384 is not True:
+                    _why = f"机器批准复现派生 problem_fixed!=True({_pf_code384})"
                     patch["safe_blocked_reason"] = _why
                     return {"safe": False, "reason": _why}
         except Exception as _e:
