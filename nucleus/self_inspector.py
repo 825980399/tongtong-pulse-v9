@@ -5815,7 +5815,15 @@ class SelfInspector(SilentLogMixin):
         #   `_m374_schedule_ahead` / `_hb_schedule_next_safely` / `_on_system_boot`
         #   这些**只是触发一次**的包装方法被误判成「周期任务缺重入守卫」
         #   （实测 PulseHeart 因此仍有 3 条命中）。它们本身不创建 Timer、不需要重入守卫。
-        _has_periodic = ('threading.Timer' in body or 'Timer(' in body)
+        # ★493.384 刀4：区分单次超时 Timer（deadline/on_deadline/timeout/one-shot）与周期 Timer；
+        #   不得因 PulseLung._m382_submit_async 的 55s 单次超时误报周期重入。
+        _has_periodic = False
+        for _tm in re.finditer(r"(?:threading\.)?Timer\s*\(", body):
+            _seg = body[_tm.start():_tm.start() + 300]
+            if re.search(r"(?:deadline|on_deadline|timeout|one[_-]?shot)", _seg, re.I):
+                continue
+            _has_periodic = True
+            break
         if not _has_periodic:
             return
         # ★493.82 刀1（活账 #28 **根治**，烛微/星轨 493.81 遗留）：等价重入守卫识别。
@@ -5831,13 +5839,23 @@ class SelfInspector(SilentLogMixin):
         #   修法：把「锁 / Timer 对象同一性 / 存活判定」也认作守卫，从源头掐掉误报。
         #   注意：**不能**只靠 493.81 的 `_m49381_purge_in_progress`（它让子串
         #   `_in_progress` 恰好命中而"意外闭嘴"，属巧合，清掉调用就复活）。
-        _has_guard = (
-            '_in_progress' in body or '_is_running' in body or '_busy' in body
-            or '_timer_lock' in body or '_next_timer' in body
-            or '_m396_timer_alive' in body
-            or 'is_alive()' in body
-            or ('acquire(' in body and 'release(' in body)
-        )
+        # ★493.384 刀4：守卫识别改用真实代码标识符（AST），拒绝注释/命名子串冒充
+        try:
+            _ids = set()
+            _t_guard = ast.parse(textwrap.dedent(body))
+            for _n in ast.walk(_t_guard):
+                if isinstance(_n, ast.Name):
+                    _ids.add(_n.id)
+                elif isinstance(_n, ast.Attribute):
+                    _ids.add(_n.attr)
+        except Exception as _e_ids384:
+            silent_exc(_e_ids384, "self_inspector._check_periodic_task_no_reentry.ids", level="debug")
+            _ids = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", re.sub(r"#.*", "", body)))
+        _guard_strong = {
+            "_in_progress", "_is_running", "_busy", "_timer_lock", "_next_timer",
+            "_m396_timer_alive", "is_alive",
+        }
+        _has_guard = bool(_ids & _guard_strong) or ({"acquire", "release"} <= _ids)
         if _has_guard:
             return
         suggestion = self._generate_fix_suggestion("periodic_task_no_reentry", file_path, method, start_line)

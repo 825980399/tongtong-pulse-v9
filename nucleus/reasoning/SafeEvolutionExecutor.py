@@ -7022,6 +7022,14 @@ class SafeEvolutionExecutor:
                                         f"{patch['id'][:16]}... → {patch['file']}")
                             else:
                                 patch["status"] = _m365_status_out(patch, "approved")
+                                if patch.get("status") == "approved":
+                                    # ★493.384 刀3：机器自动批准显式标记来源（人工批准路径不写）
+                                    patch.update({
+                                        "auto_approved": True,
+                                        "approved_source": ("auto_llm_fix"
+                                                            if patch.get("repair_source") == "llm"
+                                                            else "auto_single_file"),
+                                    })
                     else:
                         patch["status"] = _m365_status_out(patch, "verified")
                     # ★493.149 刀1：未入队不得打「验证通过(已入队)」
@@ -8773,6 +8781,9 @@ class SafeEvolutionExecutor:
                                 f"{patch.get('id', '')} → {patch.get('file', '')}")
                     else:
                         patch["status"] = "approved"
+                        # ★493.384 刀3：机器自动批准必须显式标记 auto_approved/approved_source
+                        patch.update({"auto_approved": True,
+                                      "approved_source": "auto_multi_file"})
             else:
                 patch["status"] = "verified"
             # ★493.149 刀1：save 失败不得当成功上报

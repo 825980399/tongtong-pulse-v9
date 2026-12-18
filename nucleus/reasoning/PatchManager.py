@@ -6476,6 +6476,30 @@ class PatchManager:
             "regression_timeout": _regression_timeout_count,
         }
 
+    @staticmethod
+    def _m384_is_machine_approval(patch: dict) -> bool:
+        """★493.384 刀3：区分真人工批准与机器自动批准（含历史无 auto 标记按来源识别）。"""
+        if not isinstance(patch, dict):
+            return False
+        _ap_by = str(patch.get("approved_by") or "").strip()
+        _ap_reason = str(patch.get("approval_reason") or "").strip()
+        if _ap_by in ("小林", "星轨") or _ap_reason:
+            return False  # 人工 approve_patch 留痕：真人工批准
+        if patch.get("auto_approved") or patch.get("auto_released"):
+            return True
+        _asrc = str(patch.get("approved_source") or "").strip().lower()
+        if _asrc and (("auto" in _asrc) or ("llm_auto" in _asrc) or ("machine" in _asrc)):
+            return True
+        _esrc = str(patch.get("entry_source") or "").strip().lower()
+        if _esrc.startswith("llm_auto") or _esrc.startswith("auto"):
+            return True
+        _rsrc = str(patch.get("repair_source") or "").strip().lower()
+        if _rsrc in ("llm_multi_file", "llm_auto_fix", "llm_auto", "auto_multi_file"):
+            return True
+        if _rsrc == "llm" and not (_ap_by or _ap_reason):
+            return True
+        return False
+
     def _check_patch_safety(self, patch: dict[str, Any]) -> dict[str, Any]:
         """落地前校验信任分/风险等级/冷却时间（A3：与自动审批共用安全门）。
         ★FIX(2026-09-07): 人工批准(status=approved)绕过自动安全门。
@@ -6498,9 +6522,8 @@ class PatchManager:
             # ★T-113e②（2026-09-23）：堵「auto_released 借道」。
             #   仅「无任何 auto_* 标记」的纯人工批准才放行；
             #   auto_approved / auto_released 一律走信任/风险/冷却三关。
-            if (patch.get("status") == "approved"
-                    and not patch.get("auto_approved")
-                    and not patch.get("auto_released")):
+            _is_machine = PatchManager._m384_is_machine_approval(patch)
+            if patch.get("status") == "approved" and not _is_machine:
                 return {"safe": True, "reason": "人工批准"}
             import config
             _evo_cfg = getattr(config, 'EVOLUTION_CONFIG', {})
@@ -6530,6 +6553,23 @@ class PatchManager:
             _last = getattr(self, "_last_apply_time", 0.0)
             if time.time() - _last < _cooldown:
                 return {"safe": False, "reason": f"冷却中({int(_cooldown)}s)"}
+            # ★493.384 刀3：机器自动批准 fail-closed——必须带 M406 合格证据/单测全绿/复现 true_pass
+            if _is_machine:
+                _m406 = patch.get("m406_risk")
+                if not isinstance(_m406, dict) or _m406.get("eligible") is not True:
+                    _why = "机器批准缺少M406合格证据(eligible!=True)"
+                    if isinstance(_m406, dict):
+                        _why += f":{str(_m406.get('reasons') or _m406.get('reason') or '')[:80]}"
+                    patch["safe_blocked_reason"] = _why
+                    return {"safe": False, "reason": _why}
+                if patch.get("unit_tests_green") is not True:
+                    patch["safe_blocked_reason"] = "机器批准单测未全绿(unit_tests_green!=True)"
+                    return {"safe": False, "reason": "机器批准单测未全绿(unit_tests_green!=True)"}
+                _rp = str(patch.get("reprobe_verdict") or "")
+                if _rp != "true_pass" or patch.get("problem_fixed") is not True:
+                    _why = f"机器批准复现未通过(reprobe_verdict={_rp or '缺失'}, problem_fixed={patch.get('problem_fixed')})"
+                    patch["safe_blocked_reason"] = _why
+                    return {"safe": False, "reason": _why}
         except Exception as _e:
             silent_exc(_e, where="nucleus/reasoning/PatchManager.py::_check_patch_safety L4978", level="warning")
             return {"safe": False, "reason": f"安全校验异常: {_e}"}

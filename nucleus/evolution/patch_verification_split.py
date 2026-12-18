@@ -138,10 +138,13 @@ def derive_problem_fixed(patch: dict[str, Any]) -> tuple[bool | None, str]:
     """
     _rp = patch.get(F_REPROBE_VERDICT)
     _hits = _as_int(patch.get("reprobe_baseline_hits"))
+    _after_hits = _as_int(patch.get("reprobe_after_hits"))
     if _rp == "true_pass":
-        if _hits is not None and _hits > 0:
+        if _hits is not None and _hits > 0 and (_after_hits is None or _after_hits == 0):
             return True, PF_TRUE_PASS
-        # ★165批B1：标记 true_pass 但复现基线未命中 ⇒ 复现未真正发生，不判 True
+        # ★165批B1 + ★493.384：基线未命中或修复后仍有命中 ⇒ 不得判 True
+        if _after_hits is not None and _after_hits > 0:
+            return False, PF_INEFFECTIVE
         return None, PF_NO_PROBE
     if _rp == "false_pass":
         return False, PF_FALSE_PASS

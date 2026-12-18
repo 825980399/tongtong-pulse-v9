@@ -411,7 +411,12 @@ class TestM96ApprovalGovernance(unittest.TestCase):
         pm = object.__new__(PatchManager)
         pm._last_apply_time = 0.0
         _r = pm._check_patch_safety({"status": "approved", "auto_approved": True,
-                                     "trust_score": 90, "risk_level": "低"})
+                                     "trust_score": 90, "risk_level": "低",
+                                     # ★493.384 新契约：机器自动批准须带 M406/tests/reprobe 证据
+                                     "m406_risk": {"eligible": True},
+                                     "unit_tests_green": True,
+                                     "reprobe_verdict": "true_pass",
+                                     "problem_fixed": True})
         self.assertTrue(_r["safe"], f"三关全过应放行: {_r}")
 
     def test_B7_entry_gate_source_wired(self):

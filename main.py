@@ -94,6 +94,7 @@ def _m49381_console_ready() -> tuple[bool, str]:
     """
     try:
         import ctypes
+        import config as _cfg381  # ★493.384 刀1：避免顶层 config 未导入时 NameError
         _k = ctypes.windll.kernel32  # type: ignore[attr-defined]
         if not _k.GetConsoleWindow():
             return False, "no_hwnd"
@@ -105,7 +106,7 @@ def _m49381_console_ready() -> tuple[bool, str]:
             silent_exc(_e_w, where="main.py::_m49381_console_ready.write",
                        level="debug")
             return False, "conout_write_fail"
-        if not _k.SetConsoleTitleW(f"{config.SYSTEM_NAME} 接班人进程"):
+        if not _k.SetConsoleTitleW(f"{_cfg381.SYSTEM_NAME} 接班人进程"):
             return False, "set_title_fail"
         return True, "ok"
     except Exception as _e:  # noqa: BLE001
@@ -114,30 +115,35 @@ def _m49381_console_ready() -> tuple[bool, str]:
 
 
 _M473_RESTART_STDIN_FH = None
+_M473_RESTART_STDIN_OK = None
 
 
 def _m473_rebind_restart_stdin() -> None:
-    """★493.357 刀3(A129)：接班进程把 stdin 重绑回自己的新控制台（stdout 对偶）。
+    """★493.357 刀3(A129) + ★493.384 刀1：接班进程把 stdin 重绑回自己的新控制台。
 
-    仅在 PULSE_SELF_RESTART_CHILD=1 时生效；失败只告警、绝不阻断启动。
+    不再用 io.TextIOWrapper(io.FileIO(0)) 包裹（Windows 控制台 input() 会抛
+    OSError [Errno 22] Invalid argument）；直接把 CONIN$ 文本流赋给 sys.stdin。
+    仅在 PULSE_SELF_RESTART_CHILD=1 时生效；失败只告警并降级（不阻断启动）。
     """
-    global _M473_RESTART_STDIN_FH
+    global _M473_RESTART_STDIN_FH, _M473_RESTART_STDIN_OK
     try:
         import os as _os357
         import sys as _sys357
-        import io as _io357
         if _os357.environ.get("PULSE_SELF_RESTART_CHILD") != "1":
             return
         if _sys357.platform != "win32":
             return
         _f = open("CONIN$", "r", encoding="utf-8", errors="replace", buffering=1)  # noqa: SIM115
-        _os357.dup2(_f.fileno(), 0)
+        try:
+            _os357.dup2(_f.fileno(), 0)
+        except (OSError, ValueError) as _e_dup:
+            silent_exc(_e_dup, "main.py::_m473_rebind_restart_stdin.dup2", level="debug")
         _M473_RESTART_STDIN_FH = _f
-        _sys357.stdin = _io357.TextIOWrapper(_io357.FileIO(0, "r", closefd=False),
-                                             encoding="utf-8", errors="replace",
-                                             line_buffering=True)
-        logging.getLogger("pulse").warning("[493.357][A129] 接班进程 stdin 已重绑 CONIN$ fd0")
+        _sys357.stdin = _f
+        _M473_RESTART_STDIN_OK = True
+        logging.getLogger("pulse").warning("[493.357][A129] 接班进程 stdin 已重绑 CONIN$")
     except Exception as _e357s:
+        _M473_RESTART_STDIN_OK = False
         silent_exc(_e357s, "main.py::_m473_rebind_restart_stdin", level="warning")
         try:
             logging.getLogger("pulse").warning(
@@ -162,6 +168,7 @@ def _m473_rebind_restart_stdout() -> None:
     try:
         import os as _os473
         import sys as _sys473
+        import config as _cfg473  # ★493.384 刀1：避免顶层 config 未导入时 NameError
         if _os473.environ.get("PULSE_SELF_RESTART_CHILD") != "1":
             return
         if _sys473.platform != "win32":
@@ -175,7 +182,7 @@ def _m473_rebind_restart_stdout() -> None:
                 import ctypes as _ct
                 _k = _ct.windll.kernel32  # type: ignore[attr-defined]
                 if _k.AllocConsole():
-                    _k.SetConsoleTitleW(f"{config.SYSTEM_NAME} 接班人进程")
+                    _k.SetConsoleTitleW(f"{_cfg473.SYSTEM_NAME} 接班人进程")
                     try:
                         _k.SetForegroundWindow(_k.GetConsoleWindow())
                     except Exception as _e_fg:  # noqa: BLE001
@@ -4758,6 +4765,39 @@ class PulseFramework:
 _SELF_RESTART_CHILD_PIDS: set = set()
 _SELF_RESTART_PIDS_LOCK = threading.Lock()
 
+_BOOT_CRASH_LOG_MAX_BYTES = 50 * 1024 * 1024  # ★493.384 刀2：boot_crash.log 上限 50MB
+
+
+def _m384_prepare_boot_crash_log(path: str, max_bytes: int = _BOOT_CRASH_LOG_MAX_BYTES) -> str:
+    """★493.384 刀2：写 boot_crash.log 前按大小上限轮转（保留 .1 一份，旧 .1 可覆盖）。"""
+    try:
+        import os as _os384
+        if max_bytes and int(max_bytes) > 0 and _os384.path.exists(path):
+            try:
+                _sz = _os384.path.getsize(path)
+            except OSError as _e_sz:
+                silent_exc(_e_sz, "main._m384_prepare_boot_crash_log.getsize", level="debug")
+                _sz = 0
+            if _sz >= int(max_bytes):
+                _bak = path + ".1"
+                try:
+                    _os384.replace(path, _bak)
+                except OSError as _e_rep:
+                    silent_exc(_e_rep, "main._m384_prepare_boot_crash_log.replace", level="warning")
+                    try:
+                        with open(path, "w", encoding="utf-8"):
+                            pass
+                    except OSError as _e_tr:
+                        silent_exc(_e_tr, "main._m384_prepare_boot_crash_log.truncate", level="warning")
+                try:
+                    with open(path, "a", encoding="utf-8"):
+                        pass
+                except OSError as _e_mk:
+                    silent_exc(_e_mk, "main._m384_prepare_boot_crash_log.recreate", level="warning")
+    except Exception as _e384b:
+        silent_exc(_e384b, "main._m384_prepare_boot_crash_log", level="warning")
+    return path
+
 
 def _spawn_self_restart(reason: str = "self_restart") -> bool:
     """拉起一个新的框架进程接管（自重启），并登记其 PID 以免被退出清理误杀。
@@ -4777,9 +4817,11 @@ def _spawn_self_restart(reason: str = "self_restart") -> bool:
         #   避免启动期崩溃信息随控制台丢失、无迹可查。
         try:
             _os.makedirs(_os.path.join(_project_root, "logs"), exist_ok=True)
+            _boot_log_path = _os.path.join(_project_root, "logs", "boot_crash.log")
+            _m384_prepare_boot_crash_log(_boot_log_path)
             # SIM115 豁免（理由）：长生命周期句柄 —— 本行之后要交给 Popen 的 stdout，
             #   用 with 会在 Popen 起来之前就把它关掉（不是漏关，是不能关）
-            _boot_log_fh = open(_os.path.join(_project_root, "logs", "boot_crash.log"),  # noqa: SIM115
+            _boot_log_fh = open(_boot_log_path,  # noqa: SIM115
                                  "a", encoding="utf-8")
         except Exception as e:
             silent_exc(e, "main:_spawn_self_restart:boot_crash.log打开失败", level="warning")

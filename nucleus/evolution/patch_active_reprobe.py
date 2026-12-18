@@ -732,6 +732,15 @@ def active_reprobe(patch: dict[str, Any]) -> dict[str, Any]:
                        "★修复前未检出该问题（复现失败）→ 假通过；"
                        "修复后检出 %d 处" % _na, _scope)
 
+    # ★493.384 刀4：true_pass 必须要求修复后全块/真实作用域命中为 0（不得只看 diff 子区间）
+    _full_b = _det(_orig)
+    _full_a = _det(_modi)
+    if _na == 0 and len(_full_a) > 0:
+        _fa = _full_a[0]
+        _v_after = V_INEFFECTIVE if len(_full_a) >= max(1, len(_full_b)) else V_PARTIAL_FIX
+        return _result(_v_after, _issue, len(_full_b), len(_full_a),
+                       "修复后完整代码块仍有 %d 处命中（首处 L%s: %s）→ 不得 true_pass"
+                       % (len(_full_a), _fa.get("line"), _fa.get("why")), S_BLOCK)
     if _na >= _nb:
         _first = _after_hits[0]
         return _result(V_INEFFECTIVE, _issue, _nb, _na,

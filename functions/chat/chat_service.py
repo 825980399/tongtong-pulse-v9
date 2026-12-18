@@ -90,6 +90,11 @@ def _m185_disk_cold_count() -> int:
     return 0
 
 
+# ★493.384 刀2：对话循环防刷屏/熔断常量
+_M384_ERR_BACKOFF_SEC = 0.5
+_M384_MAX_CONSECUTIVE_ERR = 3
+
+
 class ChatService:
     """对话交互功能模块（v9.5 异步双向版）"""
 
@@ -439,6 +444,8 @@ class ChatService:
     # ========== 主对话循环 (完全非阻塞) ==========
 
     def _chat_loop(self):
+        """★493.384 刀2：stdin 句柄类 OSError/ValueError 一次性退出；其他异常有退避/上限熔断。"""
+        _consecutive_err = 0
         while self._running:
             try:
                 # 回复通过全局监听器 _on_global_event 实时打印，无需在此轮询
@@ -455,6 +462,17 @@ class ChatService:
                               f"（非交互启动属预期，{type(e).__name__}）")
                     silent_exc(e, where="functions/chat/chat_service.py:322", level="debug")
                     break
+                except (OSError, ValueError) as e_io:
+                    # ★493.384 刀2：Errno 22 等 stdin 句柄错误不得热重试刷屏；记录一次并退出
+                    self._m384_stdin_disabled = True
+                    self._log(LogLevel.ERROR,
+                              f"[493.384] stdin 句柄异常（停止交互循环，不再重试）: "
+                              f"{type(e_io).__name__}: {e_io}")
+                    silent_exc(e_io, "functions/chat/chat_service.py:493.384.stdin_error", level="debug")
+                    break
+
+                # 任意一次成功 input() 后清零连续异常计数
+                _consecutive_err = 0
 
                 if not user_input:
                     continue
@@ -477,8 +495,19 @@ class ChatService:
                 self._running = False
                 break
             except Exception as e:
-                self._log(LogLevel.ERROR, f"对话循环异常: {e}")
+                _consecutive_err += 1
+                self._log(LogLevel.ERROR,
+                          f"[493.384] 对话循环异常（连续 {_consecutive_err}/{_M384_MAX_CONSECUTIVE_ERR}）: {e}")
+                if _consecutive_err >= _M384_MAX_CONSECUTIVE_ERR:
+                    self._log(LogLevel.CRITICAL,
+                              f"[493.384] 对话循环连续异常达上限 {_M384_MAX_CONSECUTIVE_ERR} 次，熔断退出")
+                    self._running = False
+                    break
                 _m188_safe_print("💭 曈曈: 抱歉，我走神了。可以再说一次吗？")
+                try:
+                    time.sleep(_M384_ERR_BACKOFF_SEC)
+                except Exception as _e_sleep:
+                    silent_exc(_e_sleep, "chat_service.py:493.384.backoff", level="debug")
 
     # ========== 系统命令处理 ==========
 
