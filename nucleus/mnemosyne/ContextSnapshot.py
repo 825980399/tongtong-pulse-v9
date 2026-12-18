@@ -284,16 +284,36 @@ class ContextSnapshot(SilentLogMixin):
 
                 user_partition = existing["users"][user_name]
 
-                mem_id = memory_entry.get("question", "") + str(memory_entry.get("timestamp", 0))
-                for m in user_partition["memories"]:
-                    if m.get("question", "") + str(m.get("timestamp", 0)) == mem_id:
-                        return True  # 已存在，跳过
-
                 # ★第181批 刀4：对话记忆写入前自动打情景标签（幂等，已有则不覆盖）
                 tag_dialog_entry(memory_entry, participants=[user_name])
                 # ★493.347 刀6(A96)：实时路径同样过隐私过滤（blood/family 原样）
                 memory_entry = self._filter_memory_by_privacy(
                     memory_entry, relationship_type)
+                _cid385 = str(memory_entry.get("correlation_id") or "").strip()
+                if _cid385:
+                    # ★493.385 刀3：按 cid upsert（同 cid 只保留最终一条；历史多条合并为 1 条）
+                    _same_idx = [i for i, m in enumerate(user_partition["memories"])
+                                 if isinstance(m, dict)
+                                 and str(m.get("correlation_id") or "").strip() == _cid385]
+                    if _same_idx:
+                        _first_i = _same_idx[0]
+                        _new_mems = []
+                        for _i, _m in enumerate(user_partition["memories"]):
+                            if _i == _first_i:
+                                _new_mems.append(memory_entry)
+                            elif isinstance(_m, dict) and str(_m.get("correlation_id") or "").strip() == _cid385:
+                                continue
+                            else:
+                                _new_mems.append(_m)
+                        user_partition["memories"] = _new_mems
+                        user_partition["total_count"] = len(_new_mems)
+                        user_partition["last_updated"] = time.time()
+                        return self._atomic_write(self._conversation_path, existing)
+                else:
+                    mem_id = memory_entry.get("question", "") + str(memory_entry.get("timestamp", 0))
+                    for m in user_partition["memories"]:
+                        if m.get("question", "") + str(m.get("timestamp", 0)) == mem_id:
+                            return True  # 已存在，跳过
                 user_partition["memories"].append(memory_entry)
 
                 if len(user_partition["memories"]) > self._max_conversation_per_user:

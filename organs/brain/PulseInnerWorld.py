@@ -209,19 +209,15 @@ def _m383_value_damaged(value: str) -> bool:
 
 
 def _m383_answer_low_quality(question: str, answer: str, method: str = "") -> bool:
-    _a = str(answer or "")
-    if not _a.strip():
-        return True
-    _bad = ("[综合]", "[身份]", "[知识]", "我叫任宥曈", "我的使命是", "擅长unknown",
-            "我刚刚经历了一次重启", "继续刚才的话题——", "我一直在你身边。")
-    if any(_m in _a for _m in _bad):
-        return True
-    if _m383_self_template_value(_a) and not _m383_explicit_self_intent(question):
-        return True
-    if "我是曈曈" in _a and "女儿" in _a:
-        return True
-    return False
-
+    try:
+        from nucleus.reply_history import evaluate_reply_quality as _erq385
+        return bool(_erq385(question, answer, method))
+    except Exception as _e_lq385:
+        silent_exc(_e_lq385, "PulseInnerWorld._m383_answer_low_quality.fallback", level="debug")
+        _a = str(answer or "")
+        return (not _a.strip()) or any(_m in _a for _m in (
+            "[综合]", "[身份]", "[知识]", "我叫任宥曈", "我的使命是", "擅长unknown",
+            "我刚刚经历了一次重启", "继续刚才的话题——", "我一直在你身边。"))
 
 def _m383_is_complaint(question: str) -> bool:
     _q = str(question or "")

@@ -291,6 +291,112 @@ class PulseLiver(BasePulseOrgan):
         elif event_type == SystemEvent.STATUS_REQUEST:
             return self._on_status_request()
 
+    _A133_SRC_MAP = {
+        "代码学习": "code_learning", "code_learning": "code_learning",
+        "潜意识": "subconscious", "subconscious": "subconscious",
+        "内在世界": "inner_world", "inner_world": "inner_world",
+        "嘴巴": "assistant", "pulsemouth": "assistant", "耳朵": "assistant",
+        "pulseears": "assistant", "assistant": "assistant",
+        "双腿": "web_external", "web_external": "web_external",
+        "肺": "llm_external", "pulselung": "llm_external", "llm_external": "llm_external",
+        "控制器": "browser_external", "pulsecontroller": "browser_external",
+        "百科查询器": "browser_external", "browser_external": "browser_external",
+        "肝": "liver_internal", "liver_internal": "liver_internal",
+    }
+
+    def _m385_a133_canonical_source(self, source_organ) -> str:
+        _raw = str(source_organ or "").strip()
+        _low = _raw.lower()
+        return self._A133_SRC_MAP.get(_raw) or self._A133_SRC_MAP.get(_low) or "external"
+
+    def _a133_should_ingest(self, payload: dict, content: str) -> dict:
+        """★493.385 刀4(A133)：肝来源门（SRC/质量/外部限流与落点）；只读，不删存量。"""
+        try:
+            import config as _c
+            _on = bool(getattr(_c, "ENABLE_A133_LIVER_SOURCE_GATE", True))
+            _shadow = bool(getattr(_c, "A133_LIVER_GATE_SHADOW", False))
+            _qblock = bool(getattr(_c, "A133_QUALITY_BLOCK", True))
+            _max_ext = int(getattr(_c, "A133_EXTERNAL_MAX", 3) or 3)
+            _win_sec = float(getattr(_c, "A133_EXTERNAL_WINDOW_SEC", 300) or 300)
+            _unknown_pol = str(getattr(_c, "A133_UNKNOWN_SOURCE_POLICY", "external") or "external")
+        except Exception as _e_g:
+            silent_exc(_e_g, "PulseLiver.a133.cfg", level="debug")
+            return {"action": "allow", "external": False, "reason": "cfg_error",
+                    "canonical": "external", "would_reject": False}
+        if not _on:
+            return {"action": "allow", "external": False, "reason": "gate_off",
+                    "canonical": "", "would_reject": False}
+        _txt = str(content or "")
+        _src_raw = str((payload or {}).get("source_organ") or "").strip()
+        _canon = self._m385_a133_canonical_source(_src_raw)
+        _reject_reason = ""
+        _review_only = False
+        # 1) SRC 自产/assistant 拒收
+        if _canon in ("inner_world", "assistant"):
+            _reject_reason = f"SRC:{_canon}"
+        # 2) 质量子门
+        if not _reject_reason and _qblock:
+            _qflag = str((payload or {}).get("quality_flag") or "").strip()
+            if _qflag and _qflag != "clean":
+                if _qflag == "REVIEW":
+                    _review_only = True
+                else:
+                    _reject_reason = f"quality_flag={_qflag}"
+            if not _reject_reason and ("功能: (待大模型分析)" in _txt or "功能: Args:" in _txt):
+                _reject_reason = "quality_placeholder"
+            if not _reject_reason and _canon == "code_learning":
+                if (payload or {}).get("m292_nodoc") is True or (payload or {}).get("has_doc") is False:
+                    _reject_reason = "quality_nodoc"
+                elif _txt.startswith("[自我理解·") and not (payload or {}).get("has_doc") and "def " not in _txt:
+                    _reject_reason = "quality_self_placeholder"
+        # 3) 外部来源限流/落点
+        _external = False
+        _over_limit = False
+        if _canon in ("llm_external", "browser_external", "external", "web_external"):
+            _now = time.time()
+            _wins = getattr(self, "_a133_windows", None)
+            if not isinstance(_wins, dict):
+                _wins = {}
+                self._a133_windows = _wins
+            _lst = [t for t in _wins.get(_canon, []) if _now - float(t) < _win_sec]
+            _over_limit = len(_lst) >= _max_ext
+            _lst.append(_now)
+            _wins[_canon] = _lst
+            if _canon in ("llm_external", "browser_external"):
+                _external = True
+            elif _canon == "external":
+                _external = (_unknown_pol == "external")
+            elif _canon == "web_external" and _over_limit:
+                _external = True
+        if _review_only and not _reject_reason:
+            try:
+                self._a133_shadow_review = int(getattr(self, "_a133_shadow_review", 0)) + 1
+            except Exception as _e_sr385:
+                silent_exc(_e_sr385, "PulseLiver.a133.shadow_review_count", level="debug")
+        _would_reject = bool(_reject_reason)
+        if _shadow:
+            try:
+                self._a133_would_reject = int(getattr(self, "_a133_would_reject", 0)) + (1 if _would_reject else 0)
+            except Exception as _e_wr385:
+                silent_exc(_e_wr385, "PulseLiver.a133.shadow_would_reject", level="debug")
+            self._log(LogLevel.INFO,
+                      f"[A133_GATE_SHADOW] would_reject={_would_reject} would_external={_external} "
+                      f"src={_src_raw or '-'} canonical={_canon} reason={_reject_reason or 'allow'}")
+            return {"action": "allow", "external": False, "reason": "shadow",
+                    "canonical": _canon, "would_reject": _would_reject}
+        if _would_reject:
+            self._log(LogLevel.INFO,
+                      f"[A133_GATE_REJECT] src={_src_raw or '-'} canonical={_canon} reason={_reject_reason}")
+            return {"action": "reject", "external": False, "reason": _reject_reason,
+                    "canonical": _canon, "would_reject": True}
+        if _external:
+            self._log(LogLevel.INFO,
+                      f"[A133_GATE_EXTERNAL] src={_src_raw or '-'} canonical={_canon} "
+                      f"over_limit={_over_limit} -> /外部参考/")
+        return {"action": "allow", "external": bool(_external),
+                "reason": ("external_rate_limit" if _over_limit else "allow"),
+                "canonical": _canon, "would_reject": False}
+
     def _on_digest_knowledge(self, payload: dict[str, Any]) -> None:
         """★第98批 相关任务：消费 digest.knowledge 脉冲（代码学习等器官发射）。
 
@@ -339,6 +445,17 @@ class PulseLiver(BasePulseOrgan):
                 return
         except Exception as _e383lg:
             silent_exc(_e383lg, "PulseLiver.m383.ingest_gate", level="debug")
+        # ★493.385 刀4(A133)：来源分流门（保留 493.383 胃拒联动门之后、G1/G2/G3 之前）
+        _a133_ext385 = False
+        try:
+            _a133_dec385 = self._a133_should_ingest(payload or {}, str(_content))
+            if _a133_dec385.get("canonical") == "external":
+                _m369_counts["unknown"] = int(_m369_counts.get("unknown", 0)) + 1
+            if _a133_dec385.get("action") == "reject":
+                return
+            _a133_ext385 = bool(_a133_dec385.get("external"))
+        except Exception as _e_a133:
+            silent_exc(_e_a133, "PulseLiver.a133.gate", level="warning")
         # ★493.277 D1：肝吸收入口三内容门（问句/纯标题/自身输出前缀）
         _m277_c = str(_content).strip()
         # ★493.277b E1：默认拒 + 陈述白名单（「是」不再单独豁免）
@@ -385,7 +502,7 @@ class PulseLiver(BasePulseOrgan):
         if _self_origin:
             _keywords.append("origin=self")
         # ★493.272 刀2 + ★493.375 刀1：外脑来源（subagent/肺/控制器/百科/llm）落 /外部参考/ + source=llm_unverified
-        _m272_ext = self._m272_is_external_source(payload or {})
+        _m272_ext = bool(_a133_ext385 or self._m272_is_external_source(payload or {}))
         _m272_path = "/外部参考/" if _m272_ext else "/自我理解/消化知识"
         if _m272_ext:
             self._log(LogLevel.INFO,

@@ -10416,6 +10416,13 @@ A127_ASYNC_OPEN_URL = False
 # ★493.382 刀1(A127 第二步)：select_model 异步化灰度开关（默认 False，不启用）
 A127_ASYNC_SELECT_MODEL = False
 A127_SELECT_DEADLINE_SEC = 55  # 秒；异步 select_model 单请求超时上限
+# ★493.385 刀4(A133)：肝来源分流门（拍板直接启用拦截；回滚改 ENABLE_A133_LIVER_SOURCE_GATE=False）
+ENABLE_A133_LIVER_SOURCE_GATE = True
+A133_LIVER_GATE_SHADOW = False
+A133_QUALITY_BLOCK = True
+A133_EXTERNAL_MAX = 3
+A133_EXTERNAL_WINDOW_SEC = 300
+A133_UNKNOWN_SOURCE_POLICY = "external"
 
 # ═══════════════════════════════════════════════════════════════════
 # ★493.98 刀8（E-01，G-21）：**国际搜索总开关**

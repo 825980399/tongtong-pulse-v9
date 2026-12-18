@@ -789,6 +789,25 @@ class PulseCortex(BasePulseOrgan):
                 # ★458 刀1：委派结算（肺正常输出 ⇒ 出账，看门狗不再管它）
                 self._m458_settle_delegate(_cid, reason="reply")
                 self._dialog_mark_output_done(_cid)
+            # ★493.385 刀3：终答 REPLY 同步校正对话记忆（同 cid upsert 为最终文本；跳过进度/主动）
+            try:
+                if (_cid and not payload.get("is_progress")
+                        and not str(_source).startswith("initiative_")
+                        and getattr(self, "inner_world", None) is not None
+                        and str(payload.get("content") or "").strip()):
+                    with self._m345_lock:
+                        _c385 = dict(self._m345_dialog_ctx.get(_cid) or {})
+                    _q385 = str(_c385.get("question") or "")
+                    if _q385:
+                        _m385 = str(payload.get("method") or payload.get("reasoning_path")
+                                     or _source or "cortex")
+                        self.inner_world._record_conversation(
+                            _q385, str(payload.get("content") or ""),
+                            str(payload.get("user_name") or _c385.get("user_name") or "用户"),
+                            _m385, float(payload.get("confidence", 0.8) or 0.8),
+                            correlation_id=_cid)
+            except Exception as _e385rd:
+                self._log_ignored_exception(_e385rd, "493.385 终答记忆落账")
             return {"status": "output_done_acked", "correlation_id": _cid}
 
         if event_type == ChatEvent.MESSAGE:
@@ -1065,6 +1084,11 @@ class PulseCortex(BasePulseOrgan):
                     _old = sorted(self._m345_dialog_ctx.items(), key=lambda kv: kv[1].get("ts", 0))
                     for _k, _v in _old[:len(self._m345_dialog_ctx) - 200]:
                         self._m345_dialog_ctx.pop(_k, None)
+                try:
+                    from nucleus import reply_history as _rh385q
+                    _rh385q.register_question(correlation_id, content, user_name)
+                except Exception as _e385q:
+                    self._log_ignored_exception(_e385q, "493.385 登记问题")
         except Exception as _e345q:
             self._log_ignored_exception(_e345q, "345 登记对话上下文")
         self._pending_messages[correlation_id] = {

@@ -527,12 +527,18 @@ def _find_organ(organs, kw):
     if not kw:
         return None
     _kw = kw.strip()
+    # ★493.385 刀2：复合动词（查看/检查/查询/排查/观察/调查/审查/复查）不得进入器官位置匹配
+    if any(_v in _kw for _v in ("查看", "检查", "查询", "排查", "观察", "调查", "审查", "复查")):
+        return None
     # 第一路：name / file 子串
     for _o in organs:
         _n = str(_o.get("name") or "")
         _f = str(_o.get("file") or "")
         if _kw in _n or _kw.lower() in _f.lower():
             return _o
+    if len(_kw) < 2:
+        # ★493.385 刀2：单字不得靠别名子串（「看」命中「看东西的」→ 眼睛）；仅允许精确器官名（上面第一路）
+        return None
     if not _organ_alias_match_on():
         return None
     _k = _kw.lower()
@@ -545,6 +551,9 @@ def _find_organ(organs, kw):
             for _layer in ("name", "func", "sys"):
                 for _a in (_L.get(_layer) or []):
                     _al = str(_a or "").lower()
+                    if len(_al) < 2:
+                        # ★493.385 刀2：单字别名（如「看」）不得做子串匹配，防「查看」→眼睛
+                        continue
                     if _al and (_k in _al or _al in _k):
                         _hit_names.append(_name)
                         break
@@ -1105,20 +1114,25 @@ def _action_result_usable(r) -> bool:
 
 
 def _answer_repeat() -> str | None:
-    """493.6-4：再说一遍刚才的话 → lung.dialog_history 取最后一条回复。"""
+    """★493.385 刀2：再说一遍 → 只读 canonical 最终 REPLY 注册表（覆盖 lung/cortex/inner_world/fastpath）。"""
     try:
-        from nucleus.self_index.action_executor import execute_action
-        _r = execute_action("lung.dialog_history", {"n": 1})
-        if _action_result_usable(_r):
-            _hist = _r.get("result") or []
-            if isinstance(_hist, list) and _hist:
-                _last = _hist[-1]
-                _txt = _last.get("reply") or _last.get("content") or _last.get("text") or ""
-                if _txt:
-                    return f"刚才我说的是：「{_txt}」"
+        from nucleus import reply_history as _rh385
+        _last = _rh385.get_last_final_reply()
+        if _last and _last.get("text"):
+            return f"刚才我说的是：「{_last['text']}」"
     except Exception as _e:
         silent_exc(_e, where="_answer_repeat", level="debug")
     return None
+
+
+def _m385_speculative_no_location(q: str) -> bool:
+    """★493.385 刀2：思辨/自我优化长句且无明确位置词 → 不让位置快路接管。"""
+    _q = str(q or "")
+    _spec = re.search(
+        r"(?:如果|要是|假如|能不能|可不可以|怎么|为什么|如何|应该).{0,16}(?:自己|自我)"
+        r"|(?:自己|自我).{0,16}(?:优化|不足|完善|改进|提升|了解|认识|查看)", _q)
+    _loc = re.search(r"(?:在哪|哪里|哪个文件|什么文件|哪个位置|什么位置|什么地方|文件|代码路径|路径|位置|定位|何处)", _q)
+    return bool(_spec and not _loc)
 
 
 def _answer_backpressure(query) -> str | None:
@@ -2489,6 +2503,9 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
         return _explain
     _q = str(query).strip()
     _t0 = _time.time()
+    if _m385_speculative_no_location(_q):
+        _explain["elapsed_ms"] = (_time.time() - _t0) * 1000
+        return _explain
     # 493.19 刀1：影子态建议——从 absorb_trace 的真实规则算「主笔路径 vs 影子路径」。
     # 只填充 explain 字段，不改变任何主笔答案/判定/emit（纯影子）。
     try:
@@ -2555,8 +2572,14 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
                         confidence=confidence, organ=organ, intent=intent)
         _explain["elapsed_ms"] = (_time.time() - _t0) * 1000
 
-    # 0) 复读：再说一遍刚才的话（严格本地，不调大模型）
-    if re.search(r"再说一遍|重复.*(刚才|上面|之前|的话)|刚才.*(说|讲|回)|刚刚.*(说|讲|回)", _q):
+    # 0) 复读：仅明确复读意图；投诉/纠错句（不对照/跑题/答非所问等）显式排除
+    _q385_plain = re.sub(r"[\s，。！？,.!?、]+", "", _q)
+    _m385_is_complaint = bool(re.search(
+        r"不对照|不对|错|跑题|答非所问|没回答我|不是这个|重新回答|投诉|纠正", _q))
+    _m385_repeat_pat = (r"^(?:请)?(?:你)?(?:再)?(?:说|讲|重复)(?:一遍|一次|刚才|刚刚)"
+                        r"|^刚才(?:你)?说的是什么"
+                        r"|^重复(?:一下)?刚才(?:的话|的回复)")
+    if (not _m385_is_complaint) and re.search(_m385_repeat_pat, _q385_plain):
         _rep = _answer_repeat()
         if _rep:
             _set(_rep, "repeat", 0.9, intent="repeat")
@@ -2615,6 +2638,43 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
              _r49364.get("confidence"), organ=_r49364.get("organ"),
              intent=_r49364.get("intent"))
         return _explain
+    # ★493.385 刀2：显式位置词 + 真实器官/模块 → 稳定返回真实位置（不被深水区截成解剖/索要类名）
+    if re.search(r"(?:在哪|哪里|哪个文件|什么文件|哪个位置|什么位置|什么地方|文件|代码路径|路径|位置|地方|何处)", _q) \
+            and not _m385_speculative_no_location(_q):
+        _r385_loc = None
+        _o385_loc = None
+        # 模块 token 优先
+        for _w385 in re.findall(rf"{_TOKEN}", _q):
+            if len(_w385) >= 3:
+                _mo385 = _find_module(_mg, _w385)
+                if _mo385:
+                    _r385_loc = f"{_w385} 模块在代码路径 {_mo385.get('file')}（模块 {_mo385.get('module')}）。"
+                    break
+        if _r385_loc is None:
+            for _o385 in _organs:
+                _nm385 = str(_o385.get("name") or "")
+                if _nm385 and len(_nm385) >= 1 and _nm385 in _q:
+                    _o385_loc = _o385
+                    _r385_loc = _answer_organ_location(_o385)
+                    break
+        if _r385_loc is None and re.search(r"的器官|哪个器官|什么器官|负责.{1,6}的|管.{1,6}的", _q):
+            try:
+                from nucleus.self_index.exporters import link_organ as _lo385
+                _lr385 = _lo385(_q)
+            except Exception as _e385lo:
+                silent_exc(_e385lo, "fastpath.m385.early_location.link", level="debug")
+                _lr385 = None
+            if isinstance(_lr385, dict) and _lr385.get("organ"):
+                for _o385 in _organs:
+                    if str(_o385.get("name") or "") == str(_lr385.get("organ")):
+                        _o385_loc = _o385
+                        _r385_loc = _answer_organ_location(_o385)
+                        break
+        if _r385_loc:
+            _set(_r385_loc, "organ.location", 0.9,
+                 organ=(_o385_loc.get("name") if _o385_loc else None), intent="location")
+            return _explain
+
     # ★493.64 刀2：器官清单 / 模块位置（同样必须早于深水区）
     _r49364_d2 = _m49364_d2_route(_q, _organs, _mg)
     if _r49364_d2:
@@ -2721,10 +2781,21 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
     # 3b) 493.23 刀4：定位/查找类真实缺口（「帮我定位肾」「找一下胃」「查一下胃的位置」）。
     #   分支3 的位置词已覆盖「位置/地方」，这里补「定位/找/查一下」动作词在前的情况。
     _m2 = re.search(
-        r"(?:帮我)?(?:定位|找一下?|查找?|查一下?)\s*"
-        r"([一-龥]{1,8}?)\s*(?:器官|模块)?\s*(?:的)?\s*(?:位置|在哪|哪里)?", _q)
+        r"(?:帮我)?(?:定位|找一下?|查找|查一下)\s*"
+        r"([一-龥]{1,8}?)\s*(?:器官|模块)?\s*(?:的)?\s*(?:位置|在哪|哪里|文件|路径|地方)?", _q)
     if _m2:
         _kw2 = _m2.group(1)
+        if len(_kw2) == 1:
+            # 单字必须精确等于某器官中文名（如 肝/肾/胃）；禁止「看/听/想/说」泛动词靠别名命中
+            _single_o = next((_oo for _oo in _organs
+                              if str(_oo.get("name") or "") == _kw2), None)
+            if _single_o is None:
+                _kw2 = ""
+        if not _kw2:
+            pass
+    else:
+        _kw2 = ""
+    if _m2 and _kw2:
         if _m49310_on():
             from nucleus.self_index.exporters import is_module_token
             if is_module_token(_kw2):

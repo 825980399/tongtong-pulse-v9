@@ -662,7 +662,7 @@ class PulseLung(BasePulseOrgan):
                     self._emit(MouthEvent.SPEAK, {
                         "correlation_id": payload.get("correlation_id", ""),
                         "content": "远程模型暂时不可用，请稍后再试。",
-                        "source": "lung", "user_name": user_name,
+                        "source": "lung", "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True, "user_name": user_name,
                     }, priority=8, layer="L1")
                 return
             final = result.get("final_reply") or result.get("reply") or ""
@@ -676,7 +676,7 @@ class PulseLung(BasePulseOrgan):
                 self.append_dialog_turn("assistant", final)
                 self._emit(MouthEvent.SPEAK, {
                     "correlation_id": payload.get("correlation_id", ""),
-                    "content": final, "source": "lung", "user_name": user_name,
+                    "content": final, "source": "lung", "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True, "user_name": user_name,
                     "reasoning_path": "remote_model_generation", "quality": quality,
                     "integration": result.get("integration_note", ""),
                     "remote_verified": result.get("remote_verified", True),
@@ -727,7 +727,7 @@ class PulseLung(BasePulseOrgan):
                 self._emit(MouthEvent.SPEAK, {
                     "correlation_id": payload.get("correlation_id", ""),
                     "content": "系统当前请求较多，请稍后再试。",
-                    "source": "lung", "user_name": entry.get("user_name", "用户"),
+                    "source": "lung", "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True, "user_name": entry.get("user_name", "用户"),
                 }, priority=8, layer="L1")
             else:
                 self._log(LogLevel.WARNING,
@@ -757,7 +757,7 @@ class PulseLung(BasePulseOrgan):
                 self._emit(MouthEvent.SPEAK, {
                     "correlation_id": payload.get("correlation_id", ""),
                     "content": "这次回答等待超时了，请稍后再试。",
-                    "source": "lung", "user_name": _entry.get("user_name", "用户"),
+                    "source": "lung", "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True, "user_name": _entry.get("user_name", "用户"),
                     "async_select_model": True, "async_timeout": True,
                 }, priority=8, layer="L1")
                 self._log(LogLevel.WARNING,
@@ -870,7 +870,7 @@ class PulseLung(BasePulseOrgan):
                           f"{str(payload.get('correlation_id'))[:16]}")
                 self._emit(MouthEvent.SPEAK, {
                     "content": "我这边没拿到你的问题内容，所以没能开始回答。请你再发一次。",
-                    "source": "lung",
+                    "source": "lung", "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True,
                     "user_name": user_name,
                     "correlation_id": payload.get("correlation_id"),
                 }, priority=7, layer="L1")
@@ -909,7 +909,7 @@ class PulseLung(BasePulseOrgan):
                     self.append_dialog_turn("assistant", _reused)
                     self._emit(MouthEvent.SPEAK, {
                         "content": _reused,
-                        "source": "lung",
+                        "source": "lung", "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True,
                         "user_name": user_name,
                         "correlation_id": payload.get("correlation_id", ""),
                         "dedup_reused": True,
@@ -1089,7 +1089,7 @@ class PulseLung(BasePulseOrgan):
                     self._emit(MouthEvent.SPEAK, {
                         "correlation_id": payload.get("correlation_id", ""),
                         "content": _final_reply,  # type: ignore[possibly-unbound]
-                        "source": "lung",
+                        "source": "lung", "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True,
                         "user_name": user_name,
                         "reasoning_path": "remote_model_generation",
                         "quality": quality,
@@ -1182,7 +1182,7 @@ class PulseLung(BasePulseOrgan):
             self._emit(MouthEvent.SPEAK, {
                 "correlation_id": payload.get("correlation_id", ""),
                 "content": reply,  # type: ignore[possibly-unbound]
-                "source": "lung",
+                "source": "lung", "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True,
                 "user_name": user_name,
             }, priority=8, layer="L1")
         return {
@@ -1211,7 +1211,7 @@ class PulseLung(BasePulseOrgan):
                 self._emit(MouthEvent.SPEAK, {
                     "correlation_id": payload.get("correlation_id", ""),
                     "content": reply,  # type: ignore[possibly-unbound]
-                    "source": "lung",
+                    "source": "lung", "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True,
                     "user_name": user_name,
                 }, priority=8, layer="L1")
             return {
@@ -3931,7 +3931,7 @@ class PulseLung(BasePulseOrgan):
                     self._emit(MouthEvent.SPEAK, {
                         "correlation_id": correlation_id,
                         "content": reply,  # type: ignore[possibly-unbound]
-                        "source": "lung",
+                        "source": "lung", "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True,
                         "user_name": user_name,
                         "reasoning_path": "model_generation",
                     }, priority=8, layer="L1")
@@ -3952,7 +3952,7 @@ class PulseLung(BasePulseOrgan):
                     self._emit(MouthEvent.SPEAK, {
                         "correlation_id": correlation_id,
                         "content": reply,  # type: ignore[possibly-unbound]
-                        "source": "lung",
+                        "source": "lung", "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True,
                         "user_name": user_name,
                         "reasoning_path": "model_generation",
                     }, priority=8, layer="L1")
@@ -3965,7 +3965,7 @@ class PulseLung(BasePulseOrgan):
             self._emit(MouthEvent.SPEAK, {
                 "correlation_id": correlation_id,
                 "content": reply,  # type: ignore[possibly-unbound]
-                "source": "lung",
+                "source": "lung", "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True,
                 "user_name": user_name,
                 "reasoning_path": "model_generation",
             }, priority=8, layer="L1")

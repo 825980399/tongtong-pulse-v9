@@ -252,9 +252,13 @@ def test_liver_rejects_bad_mouth_answer_and_accepts_clean():
                              "trigger_reason": "对话回复"})
     assert lv._kal.nodes == []
     assert any("[493.383][肝入库联动]" in x for x in lv.logs)
-    # clean statement mouth answer still absorbed
+    # ★493.385 A133 新契约：嘴巴（assistant）→ SRC 拒，不得入肝
     lv._on_digest_knowledge({"content": "光合作用把太阳光能转化为有机物中的化学能。",
                              "source_organ": "嘴巴", "trigger_reason": "对话回复"})
+    assert lv._kal.nodes == [] and any("A133_GATE_REJECT" in x for x in lv.logs)
+    # 干净答案改以代码学习来源消化
+    lv._on_digest_knowledge({"content": "光合作用把太阳光能转化为有机物中的化学能。",
+                             "source_organ": "代码学习", "trigger_reason": "对话回复"})
     assert len(lv._kal.nodes) == 1
     assert str(lv._kal.nodes[0].space_path) == "/自我理解/消化知识"
 
@@ -360,9 +364,12 @@ def test_stomach_reject_links_liver_existing_node_trust_unchanged():
     assert existing.trust == 65.0, existing.trust
     assert len(lv._kal.nodes) == 1
     assert any("[493.383][肝入库联动] 拒吸收" in x for x in lv.logs)
-    # 3) 胃放行的干净 statement 仍可正常消化
+    # 3) ★493.385 A133：嘴巴来源 SRC 拒；干净 statement 改代码学习来源仍可正常消化
     clean = "光合作用把太阳光能转化为有机物中的化学能。"
     lv._on_digest_knowledge({"content": clean, "source_organ": "嘴巴",
+                             "trigger_reason": "对话回复", "correlation_id": "cid_383_stomach_ok"})
+    assert lv._kal.add_calls == [] and existing.trust == 65.0
+    lv._on_digest_knowledge({"content": clean, "source_organ": "代码学习",
                              "trigger_reason": "对话回复", "correlation_id": "cid_383_stomach_ok"})
     assert len(lv._kal.add_calls) == 1
     assert str(lv._kal.nodes[-1].space_path) == "/自我理解/消化知识"

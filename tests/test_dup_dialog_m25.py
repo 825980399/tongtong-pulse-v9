@@ -359,13 +359,16 @@ class TestT3TruncationConfig(unittest.TestCase):
         self.assertEqual(_e._apply_length_smoothing(_txt, False), _txt)
 
     def test_28_small_limit_still_truncates(self):
-        """阈值调小后仍能截断（保持既有能力可用）。"""
+        """★493.385：知识/问答/观点长答不截断；仅明确情感陪伴闲聊保留轻量平滑能力。"""
         _e = PulseExpression.__new__(PulseExpression)
         _txt = self._long_text(20)
         with _Switch(DIALOG_REPLY_TRUNCATE_CHARS=300,
                      DIALOG_REPLY_TRUNCATE_MIN_SENTENCES=6):
             _out = _e._apply_length_smoothing(_txt, False)
-        self.assertLess(len(_out), len(_txt))
+            self.assertEqual(_out, _txt, "知识/问答长答不得截断")
+            _emo = "我一直在你身边。" + _txt
+            _out2 = _e._apply_length_smoothing(_emo, False)
+            self.assertLess(len(_out2), len(_emo))
 
     def test_29_inference_output_never_truncated(self):
         _e = PulseExpression.__new__(PulseExpression)

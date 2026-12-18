@@ -11,7 +11,7 @@ def test_liver_source_counts_and_duplicate_entry_count():
     o._on_digest_knowledge({"content": "量子纠缠在测试环境下表现为确定性关联", "source_organ": "代码学习"})
     o._on_digest_knowledge({"content": "光合作用把光能转成化学能储存起来", "source_organ": "肺"})
     o._on_digest_knowledge({"content": "奥氏体不锈钢在低温下韧性良好", "source_organ": ""})
-    assert o._m369_src_counts == {"代码学习": 1, "肺": 1, "(empty)": 1}
+    assert o._m369_src_counts == {"代码学习": 1, "肺": 1, "(empty)": 1, "unknown": 1}
     assert any("来源=" in x for x in logs)
     # 同正文重复：入口计数 +1（代码学习 1→2），不重复建节点（node_pool None，吸收计数不增）
     ab = int(getattr(o, "_m343_absorbed", 0))

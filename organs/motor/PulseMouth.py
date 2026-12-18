@@ -513,10 +513,18 @@ class PulseMouth(BasePulseOrgan):
         reply_text = self._filter_personality(content)
         # 身份语气增强：根据关系指导和情绪状态微调回复
         guidance = payload.get("guidance", {})
-        _m383_method = str(payload.get("method") or "knowledge")
-        _m383_is_inf = bool(payload.get("is_inference_output", False)) or _m383_method in (
-            "qica_knowledge", "direct_answer", "meta_dialog", "experience_replay",
-            "simple_query_local", "complaint_correction") or _m383_method.startswith(("deriver_", "qica_"))
+        _m385_reasoning = str(payload.get("reasoning_path") or "")
+        _m383_method = str(payload.get("method") or "")
+        if not _m383_method and (str(source or "") == "lung" or _m385_reasoning):
+            _m383_method = _m385_reasoning or "remote_model_generation"
+        if not _m383_method:
+            _m383_method = "knowledge"
+        _m383_is_inf = bool(payload.get("is_inference_output", False)) or bool(payload.get("already_enhanced")) or (
+            str(source or "") == "lung" or _m385_reasoning == "remote_model_generation"
+            or _m383_method in (
+                "qica_knowledge", "direct_answer", "meta_dialog", "experience_replay",
+                "simple_query_local", "complaint_correction", "remote_model_generation",
+                "remote_model") or _m383_method.startswith(("deriver_", "qica_")))
         _m383_question = str(payload.get("question") or payload.get("user_input") or payload.get("prompt") or "")
         _m383_is_emotional = bool(payload.get("is_emotional", False)) or str(source or "") in (
             "pure_emotion_fast_track", "emotion_support")
@@ -566,6 +574,42 @@ class PulseMouth(BasePulseOrgan):
             reply_text = self._apply_relationship_guidance(reply_text, user_name, guidance)
         # ★493.383 刀3：最终出口统一净化（所有增强之后、REPLY 发射前；幂等）
         reply_text = self._m383_sanitize_final(reply_text, is_emotional=_m383_is_emotional)
+        # ★493.385 刀3：最终 REPLY 唯一同步落账点（canonical 历史 + 对话记忆 cid upsert + 质量标记）
+        try:
+            from nucleus import reply_history as _rh385
+            _m385_q = _m383_question or _rh385.get_question(correlation_id)
+            _m385_low = _rh385.evaluate_reply_quality(_m385_q, reply_text, _m383_method)
+            if correlation_id and not payload.get("is_progress") and not str(source or "").startswith("initiative_"):
+                _rh385.record_final_reply(correlation_id, user_name, _m385_q, reply_text,
+                                          source or "cortex", _m383_method, _m385_low)
+                _cs385 = getattr(self, "context_snapshot", None)
+                if _cs385 is not None and _m385_q and hasattr(_cs385, "append_conversation_memory"):
+                    _mem385 = {
+                        "question": _m385_q[:120], "answer_preview": reply_text[:120],
+                        "user_name": user_name, "method": _m383_method,
+                        "source": source or "cortex", "confidence": 0.8,
+                        "keywords": [], "timestamp": time.time(), "summary": _m385_q[:60],
+                        "emotion": "中性", "relationship_type": "stranger", "closeness": 0.0,
+                        "organ": None, "organ_confidence": None, "entities": None,
+                        "correlation_id": str(correlation_id),
+                        "low_quality": bool(_m385_low), "is_low_quality": bool(_m385_low),
+                        "quality": "low" if _m385_low else "ok",
+                        "recall_allowed": not _m385_low,
+                        "success_experience": not _m385_low,
+                    }
+                    try:
+                        _cs385.append_conversation_memory(_mem385, None)
+                    except Exception as _e385mem:
+                        silent_exc(_e385mem, "PulseMouth.m385.memory_append", level="debug")
+                _iw385 = getattr(self, "inner_world", None)
+                if _iw385 is not None and _m385_q and hasattr(_iw385, "_record_conversation"):
+                    try:
+                        _iw385._record_conversation(_m385_q, reply_text, user_name,
+                                                    _m383_method, 0.8, correlation_id=str(correlation_id))
+                    except Exception as _e385iw:
+                        silent_exc(_e385iw, "PulseMouth.m385.inner_world_record", level="debug")
+        except Exception as _e385rec:
+            silent_exc(_e385rec, "PulseMouth.m385.final_record", level="debug")
         self._reply_count += 1
 
         # 纯输出（L1实时交互层）

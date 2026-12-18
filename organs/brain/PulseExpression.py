@@ -304,6 +304,13 @@ class PulseExpression:
             _ex_limit, _ex_min_sent = 1000, 6
         if is_inference or _ex_limit <= 0 or len(answer) <= _ex_limit:
             return answer
+        # ★493.385 刀1：问答/知识/观点类长答绝不截断（禁止只留前N句+尾句造成正文缺段）；
+        #   仅明确情感陪伴闲聊允许轻量平滑。
+        _m385_emotional = any(_k in answer for _k in (
+            "我一直在你身边", "抱抱你", "心疼你", "想你了", "陪着你",
+            "我很难过", "我很开心", "我的心情", "我的感受"))
+        if not _m385_emotional:
+            return answer
 
         _sentences = re.split(r'[。！？\n]', answer)
         _sentences = [s.strip() for s in _sentences if len(s.strip()) > 5]
