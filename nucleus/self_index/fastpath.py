@@ -1113,11 +1113,11 @@ def _action_result_usable(r) -> bool:
     return True
 
 
-def _answer_repeat() -> str | None:
-    """★493.385 刀2：再说一遍 → 只读 canonical 最终 REPLY 注册表（覆盖 lung/cortex/inner_world/fastpath）。"""
+def _answer_repeat(user_name: str | None = None) -> str | None:
+    """★493.385 刀2 + ★493.386 刀3：再说一遍 → 只读 canonical 最终 REPLY（按 user_name 过滤）。"""
     try:
         from nucleus import reply_history as _rh385
-        _last = _rh385.get_last_final_reply()
+        _last = _rh385.get_last_final_reply(user_name)
         if _last and _last.get("text"):
             return f"刚才我说的是：「{_last['text']}」"
     except Exception as _e:
@@ -1132,7 +1132,9 @@ def _m385_location_query_ok(q: str) -> bool:
         return False
     _content_q = re.search(
         r"(?:文件|代码|模块)(?:里|中).{0,12}(?:写了|有哪些|有什么|负责|功能|逻辑|作用|内容)"
-        r"|(?:负责什么|功能是什么|什么功能|有哪些逻辑|什么逻辑|写了什么)", _q)
+        r"|(?:负责什么|功能是什么|什么功能|有哪些逻辑|什么逻辑|写了什么)"
+        r"|(?:看看|看一看|写得|写得好不好|实现|了解|扫描).{0,14}(?:代码|源码|文件)"
+        r"|(?:代码|源码|文件).{0,10}(?:写得好不好|实现|质量|了解|怎样|怎么样)", _q)
     _loc_q = re.search(
         r"(?:在哪|哪里|哪个文件|什么文件|文件在哪|哪个位置|什么位置|什么地方|何处|"
         r"代码路径|文件路径|路径|位置|地方)", _q)
@@ -1618,14 +1620,35 @@ def _m49345_deep(q, organs, mg, events, context_organ=None):
                            if _m49364_flag("M49364_D4_TEMPLATE_FIX")
                            else f"我查到的候选器官：{_cand}（你给的名称未收录）。"),
                 "action_id": "unknown.suggest", "confidence": 0.6, "intent": "unknown"}
-    # 10 代码指称（类名 → 代码路径）
+    # 10 代码指称（类名 → 代码路径）★493.386 A146 收紧：只有明确问路径/位置/类名才需类名
     if re.search(r"类|代码|源码|文件|实现|定义|指纹", _q):
         for _cls, _f in _CLASS_TO_FILE.items():
             if _cls in _q:
                 return {"answer": f"{_cls} 在代码路径 {_f}。",
                         "action_id": "code.reference", "confidence": 0.85, "intent": "code_reference"}
-        return {"answer": "请给具体类名（如 SelfIndexStore），我查它的代码路径。",
-                "action_id": "code.need_name", "confidence": 0.6, "intent": "code_reference"}
+        _m386_tight = True
+        _m386_shadow = True
+        try:
+            import config as _c386
+            _m386_tight = bool(getattr(_c386, "A146_FASTPATH_NEED_NAME_TIGHTEN", True))
+            _m386_shadow = bool(getattr(_c386, "A146_FASTPATH_NEED_NAME_SHADOW", True))
+        except Exception as _e386c:
+            silent_exc(_e386c, "fastpath.m386.A146_cfg", level="debug")
+        if (not _m386_tight) or re.search(
+                r"代码路径|路径|在哪|哪个文件|什么文件|类名|哪个类|什么类", _q):
+            return {"answer": "请给具体类名（如 SelfIndexStore），我查它的代码路径。",
+                    "action_id": "code.need_name", "confidence": 0.6, "intent": "code_reference"}
+        if _m386_shadow:
+            try:
+                import logging as _lg386
+                import sys as _sy386
+                _lgname386 = ("a146_fastpath_shadow" if "pytest" in _sy386.modules
+                              else "pulse")
+                _lg386.getLogger(_lgname386).info(
+                    "[493.386][A146][SHADOW] query=%s old_action_id=code.need_name new=fallthrough",
+                    _q[:60])
+            except Exception as _e386l:
+                silent_exc(_e386l, "fastpath.m386.A146_shadow_log", level="debug")
     # 13 多轮指代（无 context 给候选）
     if re.search(r"它呢|它在哪|它现在|这个呢|那个呢|器官呢|它俩|接着说|再问|隔一轮", _q):
         if context_organ:
@@ -2508,7 +2531,7 @@ def _m49344_extend(q, organs, mg, events, context_organ):
     return None
 
 
-def self_query_fastpath_explain(query, context_organ=None) -> dict:
+def self_query_fastpath_explain(query, context_organ=None, user_name: str | None = None) -> dict:
     """自我查询 fast path（解释版）：返回 dict，含 answer/action_id/organ/confidence/intent/elapsed_ms。
 
     命中且查到真实信息 → answer 非空；未命中/查不到/开关关 → answer 为 None。
@@ -2600,7 +2623,7 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
                         r"|^刚才(?:你)?说的是什么"
                         r"|^重复(?:一下)?刚才(?:的话|的回复)")
     if (not _m385_is_complaint) and re.search(_m385_repeat_pat, _q385_plain):
-        _rep = _answer_repeat()
+        _rep = _answer_repeat(user_name)
         if _rep:
             _set(_rep, "repeat", 0.9, intent="repeat")
             return _explain

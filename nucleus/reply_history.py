@@ -105,6 +105,7 @@ def get_last_final_reply(user_name: str | None = None) -> dict | None:
             for _e in reversed(_REPLIES):
                 if str(_e.get("user_name") or "") == str(user_name):
                     return dict(_e)
+            return None  # ★493.386 刀3：指定 user 无匹配必须 None，不落他人最末答
         return dict(_REPLIES[-1])
 
 

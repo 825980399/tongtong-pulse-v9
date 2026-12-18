@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import threading
 import time
+import sys
 from nucleus._silent_except import silent_exc
 
 _fh = None
@@ -24,6 +25,8 @@ def touch() -> None:
 
 def enable(log_path: str = "", heartbeat_sec: float = 120.0) -> bool:
     global _fh, _fh_sec, _started
+    if not log_path and ("pytest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST")):
+        return False
     # ★493.369 刀4(A140) + ★493.378 刀4：spawn/fork 子进程双重早退（含导入期 SpawnProcess）
     try:
         import multiprocessing as _mp

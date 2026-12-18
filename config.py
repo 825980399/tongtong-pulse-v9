@@ -10423,6 +10423,9 @@ A133_QUALITY_BLOCK = True
 A133_EXTERNAL_MAX = 3
 A133_EXTERNAL_WINDOW_SEC = 300
 A133_UNKNOWN_SOURCE_POLICY = "external"
+# ★493.386 刀2(A146)：fastpath code.need_name 收紧 + 影子日志（回滚：TIGHTEN=False）
+A146_FASTPATH_NEED_NAME_TIGHTEN = True
+A146_FASTPATH_NEED_NAME_SHADOW = True
 
 # ═══════════════════════════════════════════════════════════════════
 # ★493.98 刀8（E-01，G-21）：**国际搜索总开关**

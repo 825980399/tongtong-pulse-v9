@@ -5443,7 +5443,8 @@ class SelfInspector(SilentLogMixin):
         if 'self._emit' not in body:
             return
         try:
-            _tree = ast.parse(textwrap.dedent(body))
+            # ★493.386 刀4(A147)：统一缩进包裹（7 空格注释行不再触发 IndentationError）；行号回正 -1
+            _tree = ast.parse("if True:\n" + textwrap.indent(body, "    "))
         except (SyntaxError, ValueError) as _pe:
             silent_exc(_pe, where="self_inspector::_check_lock_with_emit parse", level="debug")
             return
@@ -5478,7 +5479,7 @@ class SelfInspector(SilentLogMixin):
                 break
         if _hit is None:
             return
-        line_num = start_line + _hit.lineno - 1
+        line_num = start_line + _hit.lineno - 2  # 包裹插入 1 行 if True: 行号回正
         suggestion = self._generate_fix_suggestion("lock_with_emit", file_path, method, line_num)
         issues.append({
             "file": file_path,

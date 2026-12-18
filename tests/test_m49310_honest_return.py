@@ -141,16 +141,16 @@ def test_answer_repeat_ignores_bad_result(monkeypatch):
     assert "这是坏数据" not in str(_fp._answer_backpressure("L2 队列多深"))
 
 
-def test_answer_repeat_with_good_result(monkeypatch):
-    _good = {"ok": True, "verified": {"ok": True},
-             "result": [{"reply": "上一句真实回复"}]}
-
-    def _fake(action_id, params=None, **kw):
-        return _good
-
-    import nucleus.self_index.action_executor as _mod
-    monkeypatch.setattr(_mod, "execute_action", _fake)
-    assert "上一句真实回复" in _fp._answer_repeat()
+def test_answer_repeat_with_good_result():
+    """★493.386 刀6：按 493.385 新契约，复读只读 reply_history canonical 注册表。"""
+    from nucleus import reply_history as _rh
+    _rh.clear_for_tests()
+    try:
+        _rh.record_final_reply("dlg:10", "小林", "过去的问题", "上一句真实回复",
+                               "lung", "remote_model_generation", False)
+        assert "上一句真实回复" in _fp._answer_repeat()
+    finally:
+        _rh.clear_for_tests()
 
 
 def test_backpressure_uses_good_result(monkeypatch):

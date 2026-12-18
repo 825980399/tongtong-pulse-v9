@@ -799,17 +799,19 @@ class PulseCortex(BasePulseOrgan):
                         _c385 = dict(self._m345_dialog_ctx.get(_cid) or {})
                     _txt385 = str(payload.get("content") or "")
                     _rec385 = None
+                    _rh385c = None
                     try:
                         from nucleus import reply_history as _rh385c
                         _rec385 = _rh385c.get_final_reply(_cid)
                     except Exception as _e385rh:
                         self._log_ignored_exception(_e385rh, "493.385 canonical读取")
+                        _rh385c = None
                     if _rec385 and str(_rec385.get("text") or "") != _txt385:
                         _rec385 = None
                     _q385 = (str(payload.get("question") or "")
                              or str(_c385.get("question") or "")
                              or str((_rec385 or {}).get("question") or "")
-                             or self._m383_get_question_385(_cid))
+                             or (str(_rh385c.get_question(_cid) or "") if _rh385c is not None else ""))
                     if _q385:
                         _m385 = str(payload.get("method") or (_rec385 or {}).get("method")
                                      or payload.get("reasoning_path")
@@ -1145,7 +1147,7 @@ class PulseCortex(BasePulseOrgan):
                             guard_reason="m4937_guard",
                             is_synthetic=_m49333_is_synthetic)
                 else:
-                    _explain = self_query_fastpath_explain(content)
+                    _explain = self_query_fastpath_explain(content, user_name=user_name)
                     # ★493.49 刀4：fastpath 灰度接线（pct=0 纯影子不变；pct=100 全量；
                     #   pct=1 约 1%）。_fp_on 是「无灰度全量」旧总开关；灰度命中时即使
                     #   _fp_on=False 也只对命中部分正式回答，未命中继续原 LLM/器官链路。
