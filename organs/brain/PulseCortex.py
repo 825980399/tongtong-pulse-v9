@@ -789,7 +789,7 @@ class PulseCortex(BasePulseOrgan):
                 # ★458 刀1：委派结算（肺正常输出 ⇒ 出账，看门狗不再管它）
                 self._m458_settle_delegate(_cid, reason="reply")
                 self._dialog_mark_output_done(_cid)
-            # ★493.385 刀3：终答 REPLY 同步校正对话记忆（同 cid upsert 为最终文本；跳过进度/主动）
+            # ★493.385 退补：终答对话记忆唯一最终落账点（同步一次；真实 method/source 由 Mouth/canonical 透传）
             try:
                 if (_cid and not payload.get("is_progress")
                         and not str(_source).startswith("initiative_")
@@ -797,29 +797,34 @@ class PulseCortex(BasePulseOrgan):
                         and str(payload.get("content") or "").strip()):
                     with self._m345_lock:
                         _c385 = dict(self._m345_dialog_ctx.get(_cid) or {})
-                    _q385 = str(_c385.get("question") or "")
-                    if _q385:
-                        _txt385 = str(payload.get("content") or "")
+                    _txt385 = str(payload.get("content") or "")
+                    _rec385 = None
+                    try:
+                        from nucleus import reply_history as _rh385c
+                        _rec385 = _rh385c.get_final_reply(_cid)
+                    except Exception as _e385rh:
+                        self._log_ignored_exception(_e385rh, "493.385 canonical读取")
+                    if _rec385 and str(_rec385.get("text") or "") != _txt385:
                         _rec385 = None
-                        try:
-                            from nucleus import reply_history as _rh385c
-                            _rec385 = _rh385c.get_final_reply(_cid)
-                        except Exception as _e385rh:
-                            self._log_ignored_exception(_e385rh, "493.385 canonical读取")
-                        if _rec385 and str(_rec385.get("text") or "") != _txt385:
-                            _rec385 = None
+                    _q385 = (str(payload.get("question") or "")
+                             or str(_c385.get("question") or "")
+                             or str((_rec385 or {}).get("question") or "")
+                             or self._m383_get_question_385(_cid))
+                    if _q385:
                         _m385 = str(payload.get("method") or (_rec385 or {}).get("method")
                                      or payload.get("reasoning_path")
                                      or ("remote_model_generation" if str(_source) == "lung"
-                                         else _source or "cortex"))
-                        _src385 = str((_rec385 or {}).get("source") or payload.get("source")
+                                         else (_source or "cortex")))
+                        _src385 = str(payload.get("source") or (_rec385 or {}).get("source")
                                       or _source or "cortex")
+                        _conf385 = payload.get("confidence")
+                        if _conf385 is None:
+                            _conf385 = (_rec385 or {}).get("confidence", 0.8)
                         self.inner_world._record_conversation(
                             _q385, _txt385,
                             str(payload.get("user_name") or _c385.get("user_name") or "用户"),
-                            _m385, float(payload.get("confidence", 0.8) or 0.8),
-                            correlation_id=_cid, source=_src385,
-                            skip_snapshot=bool(_rec385))
+                            _m385, float(_conf385 if _conf385 is not None else 0.8),
+                            correlation_id=_cid, source=_src385)
             except Exception as _e385rd:
                 self._log_ignored_exception(_e385rd, "493.385 终答记忆落账")
             return {"status": "output_done_acked", "correlation_id": _cid}

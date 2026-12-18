@@ -72,7 +72,8 @@ def evaluate_reply_quality(question: str, answer: str, method: str = "") -> bool
 
 
 def record_final_reply(correlation_id: str, user_name: str, question: str, text: str,
-                       source: str = "", method: str = "", low_quality: bool = False) -> bool:
+                       source: str = "", method: str = "", low_quality: bool = False,
+                       confidence: float | None = None) -> bool:
     _t = str(text or "")
     if not _t.strip():
         return False
@@ -85,7 +86,9 @@ def record_final_reply(correlation_id: str, user_name: str, question: str, text:
         "correlation_id": _cid, "user_name": str(user_name or ""),
         "question": _q, "text": _t, "content": _t,
         "source": _src, "method": str(method or _src or "knowledge"),
-        "low_quality": bool(low_quality), "ts": time.time(),
+        "low_quality": bool(low_quality),
+        "confidence": (None if confidence is None else float(confidence)),
+        "ts": time.time(),
     }
     with _LOCK:
         _REPLIES.append(_entry)

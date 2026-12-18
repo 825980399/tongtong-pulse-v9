@@ -574,7 +574,7 @@ class PulseMouth(BasePulseOrgan):
             reply_text = self._apply_relationship_guidance(reply_text, user_name, guidance)
         # ★493.383 刀3：最终出口统一净化（所有增强之后、REPLY 发射前；幂等）
         reply_text = self._m383_sanitize_final(reply_text, is_emotional=_m383_is_emotional)
-        # ★493.385 刀3：最终 REPLY 唯一同步落账点（canonical 历史 + 对话记忆 cid upsert + 质量标记）
+        # ★493.385 退补：Mouth 只写 canonical“实际发出的话”+ 透传元数据；最终记忆唯一落账点=Cortex.on_pulse(REPLY)
         try:
             from nucleus import reply_history as _rh385
             _m385_q = _m383_question or _rh385.get_question(correlation_id)
@@ -582,33 +582,6 @@ class PulseMouth(BasePulseOrgan):
             if correlation_id and not payload.get("is_progress") and not str(source or "").startswith("initiative_"):
                 _rh385.record_final_reply(correlation_id, user_name, _m385_q, reply_text,
                                           source or "cortex", _m383_method, _m385_low)
-                _cs385 = getattr(self, "context_snapshot", None)
-                if _cs385 is not None and _m385_q and hasattr(_cs385, "append_conversation_memory"):
-                    _mem385 = {
-                        "question": _m385_q[:120], "answer_preview": reply_text[:120],
-                        "user_name": user_name, "method": _m383_method,
-                        "source": source or "cortex", "confidence": 0.8,
-                        "keywords": [], "timestamp": time.time(), "summary": _m385_q[:60],
-                        "emotion": "中性", "relationship_type": "stranger", "closeness": 0.0,
-                        "organ": None, "organ_confidence": None, "entities": None,
-                        "correlation_id": str(correlation_id),
-                        "low_quality": bool(_m385_low), "is_low_quality": bool(_m385_low),
-                        "quality": "low" if _m385_low else "ok",
-                        "recall_allowed": not _m385_low,
-                        "success_experience": not _m385_low,
-                    }
-                    try:
-                        _cs385.append_conversation_memory(_mem385, None)
-                    except Exception as _e385mem:
-                        silent_exc(_e385mem, "PulseMouth.m385.memory_append", level="debug")
-                _iw385 = getattr(self, "inner_world", None)
-                if _iw385 is not None and _m385_q and hasattr(_iw385, "_record_conversation"):
-                    try:
-                        _iw385._record_conversation(_m385_q, reply_text, user_name,
-                                                    _m383_method, 0.8, correlation_id=str(correlation_id),
-                                                    source=str(source or "cortex"), skip_snapshot=True)
-                    except Exception as _e385iw:
-                        silent_exc(_e385iw, "PulseMouth.m385.inner_world_record", level="debug")
         except Exception as _e385rec:
             silent_exc(_e385rec, "PulseMouth.m385.final_record", level="debug")
         self._reply_count += 1
@@ -619,6 +592,10 @@ class PulseMouth(BasePulseOrgan):
             "user_name": user_name,
             "source": source or "cortex",
             "method": _m383_method,
+            "reasoning_path": _m385_reasoning,
+            "question": _m383_question,
+            "confidence": payload.get("confidence"),
+            "is_progress": bool(payload.get("is_progress", False)),
             "correlation_id": correlation_id,  # ★v27.1修复：传递对话ID用于输出完成回调
         }, priority=8, layer="L1")
         # ★492.5-6：补「嘴节点」出词完成打点（复用 486 对话框 trace 开关，

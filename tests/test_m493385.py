@@ -180,32 +180,40 @@ def test_knife3_record_conversation_single_cid_and_quality(tmp_path):
 def test_knife3_mouth_final_single_ledger_interim_then_lung(tmp_path):
     from nucleus.const import MouthEvent
     from nucleus import reply_history as rh
-    from organs.motor.PulseMouth import PulseMouth
+    from organs.brain.PulseCortex import PulseCortex
     m = _mouth(tmp_path)
+    iw = _iw_with_snapshot(tmp_path)
     rh.register_question("dlg:3", "你对技术架构了解多少？", "小林")
-    # 模拟 Cortex 先写一条 interim 记忆（contemplation/cortex_watchdog）
-    m.context_snapshot.append_conversation_memory({
-        "question": "你对技术架构了解多少？", "answer_preview": "interim 占位旧答",
-        "user_name": "小林", "method": "cortex_watchdog", "confidence": 0.5,
-        "keywords": [], "timestamp": time.time(), "summary": "q",
-        "emotion": "中性", "relationship_type": "stranger", "closeness": 0.0,
-        "correlation_id": "dlg:3", "low_quality": True, "recall_allowed": False,
-        "success_experience": False}, None)
+    # 模拟 Cortex 先写 interim 记忆（contemplation/cortex_watchdog）
+    iw._record_conversation("你对技术架构了解多少？", "interim 占位旧答", "小林",
+                            "cortex_watchdog", 0.5, correlation_id="dlg:3")
     final = "技术架构可以分成感知层、认知层与表达层，各层通过事件总线协作并保留观测日志。"
     m._on_speak({"content": final, "source": "lung", "user_name": "小林",
-                 "correlation_id": "dlg:3", "reasoning_path": "remote_model_generation",
+                 "correlation_id": "dlg:3", "question": "你对技术架构了解多少？",
+                 "reasoning_path": "remote_model_generation",
                  "method": "remote_model_generation", "is_inference_output": True})
+    rep_payload = [p for et, p in m.emits if et == MouthEvent.REPLY][-1]
+    assert rep_payload.get("method") == "remote_model_generation" and rep_payload.get("source") == "lung"
+    # Mouth 不直接落盘记忆；终答唯一落账点是 Cortex.on_pulse(REPLY)
+    c = PulseCortex.__new__(PulseCortex)
+    c._m345_lock = threading.Lock(); c.inner_world = iw
+    c._m345_dialog_ctx = {"dlg:3": {"question": "你对技术架构了解多少？", "user_name": "小林", "ts": time.time()}}
+    c._m458_settle_delegate = lambda *a, **k: None
+    c._dialog_mark_output_done = lambda *a, **k: None
+    c._log_ignored_exception = lambda *a, **k: None
+    PulseCortex.on_pulse(c, {"event_type": MouthEvent.REPLY, "payload": rep_payload})
     disk = json.load(open(m.context_snapshot._conversation_path, encoding="utf-8"))
     rows = [x for x in disk["users"]["小林"]["memories"] if x.get("correlation_id") == "dlg:3"]
     assert len(rows) == 1 and rows[0]["answer_preview"] == final[:120]
     assert rows[0]["method"] == "remote_model_generation" and rows[0]["source"] == "lung"
-    assert rows[0]["low_quality"] is False
-    last = rh.get_last_final_reply("小林")
-    assert last["text"] == final
-    # 坏终答 Q5 眼睛入账必须 low_quality=True
+    assert rows[0]["low_quality"] is False and rows[0]["recall_allowed"] is True
+    # 坏终答 Q5 眼睛经同一 Mouth→Cortex 链落盘 low_quality=True 不可召回
     m._on_speak({"content": "眼睛 在代码路径 organs/senses/PulseEyes.py，主要负责 感知层类、非核心器官。",
                  "source": "cortex", "user_name": "小林", "correlation_id": "dlg:5",
                  "method": "cortex", "question": Q5})
+    rep5 = [p for et, p in m.emits if et == MouthEvent.REPLY][-1]
+    c._m345_dialog_ctx["dlg:5"] = {"question": Q5, "user_name": "小林", "ts": time.time()}
+    PulseCortex.on_pulse(c, {"event_type": MouthEvent.REPLY, "payload": rep5})
     disk2 = json.load(open(m.context_snapshot._conversation_path, encoding="utf-8"))
     r5 = [x for x in disk2["users"]["小林"]["memories"] if x.get("correlation_id") == "dlg:5"][0]
     assert r5["low_quality"] is True and r5["recall_allowed"] is False and r5["success_experience"] is False
@@ -343,15 +351,24 @@ def test_blocker_q5_q6_full_chat_message_chain_and_complaint_prompt(tmp_path, mo
     assert not any(et == MouthEvent.SPEAK and "眼睛" in str(p or {})
                    for et, p, _ in c.emits)
     assert any(et == InferenceEvent.REQUEST or "classify" in str(et).lower() for et, _, _ in c.emits) or r5["status"] == "classifying"
-    # 模拟 Q5 最终 REPLY 落账（经 Mouth 真实入口）
+    # Q5 最终 REPLY 经 Mouth→Cortex(REPLY) 唯一落账（canonical + 对话记忆 + _m383_last_turn）
     from nucleus import reply_history as rh
-    from nucleus.const import MouthEvent as _ME
     m5 = _mouth(tmp_path)
+    iw = _iw_with_snapshot(tmp_path)
     q5_answer = "我会先梳理自己不足的地方，再按优先级逐项优化，而不是停留在口号上。"
     m5._on_speak({"content": q5_answer, "source": "lung", "user_name": "小林",
                   "correlation_id": "dlg:5", "question": Q5,
                   "method": "remote_model_generation", "reasoning_path": "remote_model_generation"})
+    rep5 = [p for et, p in m5.emits if et == MouthEvent.REPLY][-1]
+    assert rep5.get("method") == "remote_model_generation" and rep5.get("question") == Q5
+    c._m345_dialog_ctx["dlg:5"] = {"question": Q5, "user_name": "小林", "ts": time.time()}
+    c.inner_world = iw
+    c._log_ignored_exception = lambda *a, **k: None
+    c._m458_settle_delegate = lambda *a, **k: None
+    c._dialog_mark_output_done = lambda *a, **k: None
+    PulseCortex.on_pulse(c, {"event_type": MouthEvent.REPLY, "payload": rep5})
     assert rh.get_final_reply("dlg:5")["text"] == q5_answer
+    assert iw._m383_last_turn.get("question") == Q5 and iw._m383_last_turn.get("answer") == q5_answer
     # Q6 真调同一 Cortex._on_chat_message：不得复读 Q4/旧答，应进正常分类/投诉链
     r6 = c._on_chat_message({"content": Q6, "user_name": "小林",
                              "correlation_id": "dlg:6", "session_id": "sess385"})
@@ -359,17 +376,13 @@ def test_blocker_q5_q6_full_chat_message_chain_and_complaint_prompt(tmp_path, mo
     assert not any(et == MouthEvent.SPEAK and ("刚才我说的是" in str(p or {}) or Q4_OLD in str(p or {}))
                    for et, p, _ in c.emits)
     # 投诉链 fake LLM 捕获真实上下文（Q5 问 + Q5 终答 + Q6 投诉）
-    from organs.brain.PulseInnerWorld import PulseInnerWorld
-    iw = PulseInnerWorld.__new__(PulseInnerWorld)
-    iw._log = lambda *a, **k: None
-    iw._emit = lambda *a, **k: None
-    iw._conversation_memory = [{"question": Q5, "answer_preview": q5_answer,
-                               "correlation_id": "dlg:5", "method": "remote_model_generation"}]
     captured = {}
     def fake_llm(original_question, branch_name, branch_prompt):
         captured.update(q=original_question, name=branch_name, prompt=branch_prompt)
         return "抱歉，上一条确实没对照你的问题。你问的是如何了解自己不足并优化，我会围绕它重新回答。"
     iw._generate_branch_with_model = fake_llm
+    iw._sanitize_answer = lambda t: t
+    iw._emit = lambda *a, **k: None
     class _Ctx:
         question = Q6; user_name = "小林"; correlation_id = "dlg:6"
         payload = {}; _strategy_context = {}
@@ -383,34 +396,55 @@ Q4_OLD = "刚才我说的是：「这是一个触及我核心本质的好问题�
 
 
 def test_blocker_cortex_reply_uses_canonical_method_source_single_disk_row(tmp_path):
-    """★493.385 补：Mouth 终答后 Cortex REPLY 不得用 lung/cortex 覆盖 method/source，不得再写第二条。"""
+    """★退补1：Mouth 只发 canonical；Cortex REPLY 是唯一终答落点，真实 method/source 单写单条。"""
     from nucleus.const import MouthEvent
+    from organs.brain.PulseCortex import PulseCortex
     m = _mouth(tmp_path)
+    iw = _iw_with_snapshot(tmp_path)
     q = "你对技术架构了解多少？"
     final = "技术架构由感知层、认知层和表达层组成，各层通过事件总线协作并保留观测日志。"
     m._on_speak({"content": final, "source": "lung", "user_name": "小林",
                  "correlation_id": "dlg:7", "method": "remote_model_generation",
                  "reasoning_path": "remote_model_generation", "question": q})
-    # 此时磁盘唯一一条 method/source 正确
-    disk0 = json.load(open(m.context_snapshot._conversation_path, encoding="utf-8"))
-    row0 = [x for x in disk0["users"]["小林"]["memories"] if x.get("correlation_id") == "dlg:7"]
-    assert len(row0) == 1 and row0[0]["method"] == "remote_model_generation" and row0[0]["source"] == "lung"
-    assert row0[0]["source"] is not None
-    # 真调 Cortex.on_pulse(REPLY)（payload 只带 source/content 的旧形状）→ 用 canonical 真实 method/source，且不重复写盘
-    from organs.brain.PulseCortex import PulseCortex
+    rep = [p for et, p in m.emits if et == MouthEvent.REPLY][-1]
+    # Mouth 不直接写对话记忆；此时磁盘尚无 dlg:7
+    assert iw._conversation_memory == []
     c = PulseCortex.__new__(PulseCortex)
     c._m345_lock = threading.Lock()
     c._m345_dialog_ctx = {"dlg:7": {"question": q, "user_name": "小林", "ts": time.time()}}
     c._m458_settle_delegate = lambda *a, **k: None
     c._dialog_mark_output_done = lambda *a, **k: None
-    c.inner_world = _iw_with_snapshot(tmp_path / "iw")
-    c.inner_world._record_conversation(q, final, "小林", "remote_model_generation", 0.8,
-                                       correlation_id="dlg:7", source="lung", skip_snapshot=True)
-    PulseCortex.on_pulse(c, {"event_type": MouthEvent.REPLY, "payload": {
-        "content": final, "source": "lung", "user_name": "小林", "correlation_id": "dlg:7"}})
-    disk1 = json.load(open(m.context_snapshot._conversation_path, encoding="utf-8"))
-    row1 = [x for x in disk1["users"]["小林"]["memories"] if x.get("correlation_id") == "dlg:7"]
-    assert len(row1) == 1 and row1[0]["method"] == "remote_model_generation" and row1[0]["source"] == "lung"
-    memiw = [x for x in c.inner_world._conversation_memory if x.get("correlation_id") == "dlg:7"]
+    c._log_ignored_exception = lambda *a, **k: None
+    c.inner_world = iw
+    calls = {"append": 0}
+    orig_append = iw._context_snapshot.append_conversation_memory
+    def spy_append(*a, **k):
+        calls["append"] += 1
+        return orig_append(*a, **k)
+    iw._context_snapshot.append_conversation_memory = spy_append
+    PulseCortex.on_pulse(c, {"event_type": MouthEvent.REPLY, "payload": rep})
+    assert calls["append"] == 1, "终答落盘必须唯一一次（不得 Mouth+Cortex 双写）"
+    disk = json.load(open(m.context_snapshot._conversation_path, encoding="utf-8"))
+    rows = [x for x in disk["users"]["小林"]["memories"] if x.get("correlation_id") == "dlg:7"]
+    assert len(rows) == 1 and rows[0]["method"] == "remote_model_generation" and rows[0]["source"] == "lung"
+    assert rows[0]["answer_preview"] == final[:120]
+    memiw = [x for x in iw._conversation_memory if x.get("correlation_id") == "dlg:7"]
     assert len(memiw) == 1 and memiw[0]["method"] == "remote_model_generation" and memiw[0]["source"] == "lung"
 
+
+def test_blocker_fastpath_short_reply_mouth_then_repeat_end_to_end(tmp_path):
+    """★退补3.3：fastpath 位置短答经 Mouth 最终发出后，显式复读逐字等于实际 REPLY。"""
+    from nucleus.self_index.fastpath import self_query_fastpath_explain
+    from nucleus.const import MouthEvent
+    ex = self_query_fastpath_explain("肝在哪个文件")
+    assert ex.get("action_id") == "organ.location" and ex.get("answer")
+    m = _mouth(tmp_path)
+    m._on_speak({"content": ex["answer"], "source": "cortex", "user_name": "小林",
+                 "correlation_id": "dlg:fp", "reasoning_path": "self_query_fastpath"})
+    rep = [p for et, p in m.emits if et == MouthEvent.REPLY][-1]["content"]
+    from nucleus import reply_history as rh
+    assert rh.get_final_reply("dlg:fp")["method"] == "self_query_fastpath"
+    assert rh.get_final_reply("dlg:fp")["source"] == "cortex"
+    rr = self_query_fastpath_explain("再说一遍你刚才的话")
+    assert rr.get("action_id") == "repeat"
+    assert rr.get("answer") == f"刚才我说的是：「{rep}」"
