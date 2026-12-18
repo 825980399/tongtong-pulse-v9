@@ -1125,6 +1125,26 @@ def _answer_repeat() -> str | None:
     return None
 
 
+def _m385_location_query_ok(q: str) -> bool:
+    """★493.385 补：内容/功能询问（文件里写了什么/代码里有哪些/负责什么）不得走位置路由。"""
+    _q = str(q or "")
+    if _m385_speculative_no_location(_q):
+        return False
+    _content_q = re.search(
+        r"(?:文件|代码|模块)(?:里|中).{0,12}(?:写了|有哪些|有什么|负责|功能|逻辑|作用|内容)"
+        r"|(?:负责什么|功能是什么|什么功能|有哪些逻辑|什么逻辑|写了什么)", _q)
+    _loc_q = re.search(
+        r"(?:在哪|哪里|哪个文件|什么文件|文件在哪|哪个位置|什么位置|什么地方|何处|"
+        r"代码路径|文件路径|路径|位置|地方)", _q)
+    if _content_q and not _loc_q:
+        return False
+    # 「肺的文件里…」含 文件 但不是位置问法：若只有「文件」而无 哪/路径/位置 等强位置词，也跳过
+    if re.search(r"(?:文件|代码)(?:里|中)", _q) and not re.search(
+            r"(?:在哪|哪里|哪个文件|什么文件|哪个位置|什么位置|什么地方|何处|路径|位置)", _q):
+        return False
+    return True
+
+
 def _m385_speculative_no_location(q: str) -> bool:
     """★493.385 刀2：思辨/自我优化长句且无明确位置词 → 不让位置快路接管。"""
     _q = str(q or "")
@@ -2640,7 +2660,7 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
         return _explain
     # ★493.385 刀2：显式位置词 + 真实器官/模块 → 稳定返回真实位置（不被深水区截成解剖/索要类名）
     if re.search(r"(?:在哪|哪里|哪个文件|什么文件|哪个位置|什么位置|什么地方|文件|代码路径|路径|位置|地方|何处)", _q) \
-            and not _m385_speculative_no_location(_q):
+            and _m385_location_query_ok(_q):
         _r385_loc = None
         _o385_loc = None
         # 模块 token 优先
@@ -2740,10 +2760,12 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
     # 3) 单器官 / 模块位置（493.7-5：器官名/模块名 + 在哪/文件 即可，不必带「器官」关键词）
     # 493.23 刀4：放宽位置词（位置/地方/定位/何处/哪个位置/什么地方）以覆盖
     #   「查一下胃的位置」「肾在哪个位置」「肾长在什么地方」等真实缺口措辞。
-    _m = re.search(
-        rf"(?:你的|我的)?({_TOKEN})|([A-Za-z0-9_]+\.py)|"
-        rf"(?:你的|我的)?([一-龥]{{1,8}}?)\s*(?:器官|模块)?\s*(?:在|的|于|到)?\s*"
-        r"(?:哪|什么位置|哪里|哪个位置|什么地方|文件|路径|代码|位置|地方|定位|何处)", _q)
+    _m = None
+    if _m385_location_query_ok(_q):
+        _m = re.search(
+            rf"(?:你的|我的)?({_TOKEN})|([A-Za-z0-9_]+\.py)|"
+            rf"(?:你的|我的)?([一-龥]{{1,8}}?)\s*(?:器官|模块)?\s*(?:在|的|于|到)?\s*"
+            r"(?:哪|什么位置|哪里|哪个位置|什么地方|文件|路径|代码|位置|地方|定位|何处)", _q)
     if _m:
         _kw = _m.group(1) or _m.group(2) or _m.group(3)
         # 493.24 刀1：类名别名（SelfIndexStore → nucleus/self_index/store.py）
@@ -2780,9 +2802,11 @@ def self_query_fastpath_explain(query, context_organ=None) -> dict:
 
     # 3b) 493.23 刀4：定位/查找类真实缺口（「帮我定位肾」「找一下胃」「查一下胃的位置」）。
     #   分支3 的位置词已覆盖「位置/地方」，这里补「定位/找/查一下」动作词在前的情况。
-    _m2 = re.search(
-        r"(?:帮我)?(?:定位|找一下?|查找|查一下)\s*"
-        r"([一-龥]{1,8}?)\s*(?:器官|模块)?\s*(?:的)?\s*(?:位置|在哪|哪里|文件|路径|地方)?", _q)
+    _m2 = None
+    if _m385_location_query_ok(_q):
+        _m2 = re.search(
+            r"(?:帮我)?(?:定位|找一下?|查找|查一下)\s*"
+            r"([一-龥]{1,8}?)\s*(?:器官|模块)?\s*(?:的)?\s*(?:位置|在哪|哪里|文件|路径|地方)?", _q)
     if _m2:
         _kw2 = _m2.group(1)
         if len(_kw2) == 1:

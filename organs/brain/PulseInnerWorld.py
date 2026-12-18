@@ -12413,7 +12413,8 @@ class PulseInnerWorld(
     def _record_conversation(self, question: str, answer: str, user_name: str,
                               method: str, confidence: float,
                               organ: str = None, organ_confidence: float = None,
-                              entities: list = None, correlation_id: str = ""):
+                              entities: list = None, correlation_id: str = "",
+                              source: str = "", skip_snapshot: bool = False):
         """
         记录一次对话到记忆库。
 
@@ -12531,6 +12532,7 @@ class PulseInnerWorld(
             "organ_confidence": _organ_conf,
             "entities": _entities,
             "correlation_id": str(correlation_id or ""),
+            "source": str(source or method or "cortex"),
             "low_quality": bool(_m383_low),
             "is_low_quality": bool(_m383_low),
             "quality": "low" if _m383_low else "ok",
@@ -12599,7 +12601,7 @@ class PulseInnerWorld(
 
         # ===== 实时持久化：每条对话记忆立即写入磁盘 =====
         try:
-            if hasattr(self, '_context_snapshot') and self._context_snapshot:
+            if (not skip_snapshot) and hasattr(self, '_context_snapshot') and self._context_snapshot:
                 # 隐私保护降级：self_awareness 未注入时，使用预置用户判断
                 _awareness = getattr(self, 'self_awareness', None)
                 if _awareness is None:

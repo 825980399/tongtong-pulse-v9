@@ -799,13 +799,27 @@ class PulseCortex(BasePulseOrgan):
                         _c385 = dict(self._m345_dialog_ctx.get(_cid) or {})
                     _q385 = str(_c385.get("question") or "")
                     if _q385:
-                        _m385 = str(payload.get("method") or payload.get("reasoning_path")
-                                     or _source or "cortex")
+                        _txt385 = str(payload.get("content") or "")
+                        _rec385 = None
+                        try:
+                            from nucleus import reply_history as _rh385c
+                            _rec385 = _rh385c.get_final_reply(_cid)
+                        except Exception as _e385rh:
+                            self._log_ignored_exception(_e385rh, "493.385 canonical读取")
+                        if _rec385 and str(_rec385.get("text") or "") != _txt385:
+                            _rec385 = None
+                        _m385 = str(payload.get("method") or (_rec385 or {}).get("method")
+                                     or payload.get("reasoning_path")
+                                     or ("remote_model_generation" if str(_source) == "lung"
+                                         else _source or "cortex"))
+                        _src385 = str((_rec385 or {}).get("source") or payload.get("source")
+                                      or _source or "cortex")
                         self.inner_world._record_conversation(
-                            _q385, str(payload.get("content") or ""),
+                            _q385, _txt385,
                             str(payload.get("user_name") or _c385.get("user_name") or "用户"),
                             _m385, float(payload.get("confidence", 0.8) or 0.8),
-                            correlation_id=_cid)
+                            correlation_id=_cid, source=_src385,
+                            skip_snapshot=bool(_rec385))
             except Exception as _e385rd:
                 self._log_ignored_exception(_e385rd, "493.385 终答记忆落账")
             return {"status": "output_done_acked", "correlation_id": _cid}

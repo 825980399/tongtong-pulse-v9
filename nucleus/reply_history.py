@@ -105,6 +105,17 @@ def get_last_final_reply(user_name: str | None = None) -> dict | None:
         return dict(_REPLIES[-1])
 
 
+def get_final_reply(correlation_id: str) -> dict | None:
+    _cid = str(correlation_id or "")
+    if not _cid:
+        return None
+    with _LOCK:
+        for _e in reversed(_REPLIES):
+            if str(_e.get("correlation_id") or "") == _cid:
+                return dict(_e)
+    return None
+
+
 def clear_for_tests() -> None:
     with _LOCK:
         _REPLIES.clear()

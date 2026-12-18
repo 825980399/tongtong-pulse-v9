@@ -605,7 +605,8 @@ class PulseMouth(BasePulseOrgan):
                 if _iw385 is not None and _m385_q and hasattr(_iw385, "_record_conversation"):
                     try:
                         _iw385._record_conversation(_m385_q, reply_text, user_name,
-                                                    _m383_method, 0.8, correlation_id=str(correlation_id))
+                                                    _m383_method, 0.8, correlation_id=str(correlation_id),
+                                                    source=str(source or "cortex"), skip_snapshot=True)
                     except Exception as _e385iw:
                         silent_exc(_e385iw, "PulseMouth.m385.inner_world_record", level="debug")
         except Exception as _e385rec:
@@ -617,6 +618,7 @@ class PulseMouth(BasePulseOrgan):
             "content": reply_text,
             "user_name": user_name,
             "source": source or "cortex",
+            "method": _m383_method,
             "correlation_id": correlation_id,  # ★v27.1修复：传递对话ID用于输出完成回调
         }, priority=8, layer="L1")
         # ★492.5-6：补「嘴节点」出词完成打点（复用 486 对话框 trace 开关，
