@@ -29,7 +29,7 @@
     "3": 25,
     "4": 10,
     "5": 22,
-    "6": 7,
+    "6": 6,
     "7": 33,
     "8": 6
    },
@@ -131,7 +131,7 @@
    "for": 8,
    "return": 38,
    "methods": 15,
-   "emit_calls": 2
+   "emit_calls": 1
   },
   "organs/brain/pulse_inner_world_support.py": {
    "try": 9,
