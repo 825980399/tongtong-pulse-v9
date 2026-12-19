@@ -2867,6 +2867,24 @@ class PulseSelfAwareness(BasePulseOrgan):
             style["warmth"] = max(0.0, style["warmth"] - 0.2)
 
         return style
+    def _m387_care_target_user(self):
+        """★493.387 刀5：当前关怀目标用户（优先 _active_user，否则 config.PULSE_DEFAULT_USER）。"""
+        try:
+            _active = str(getattr(self, "_active_user", "") or "").strip()
+            _personas = getattr(self, "_personas", {}) or {}
+            if _active and _active not in ("", "访客", "用户") and _active in _personas:
+                return _active
+            try:
+                import config as _c387u
+                _def = str(getattr(_c387u, "PULSE_DEFAULT_USER", "小林") or "小林")
+            except Exception as _e387cd:
+                silent_exc(_e387cd, "PulseSelfAwareness.m387.care_default_user", level="debug")
+                _def = "小林"
+            return _def if _def in _personas else None
+        except Exception as _e387tu:
+            silent_exc(_e387tu, "PulseSelfAwareness.m387.care_target", level="debug")
+            return None
+
     def _check_relationship_maintenance(self) -> dict[str, Any] | None:
         """
         关系维护检查：审视与核心人物的关系状态，决定是否需要主动关怀。
@@ -2881,8 +2899,19 @@ class PulseSelfAwareness(BasePulseOrgan):
         # 冷却检查：30分钟内不重复发送关怀
         if not hasattr(self, '_care_cooldowns'):
             self._care_cooldowns: dict[str, dict[str, float]] = {}
-        # 优先检查小林的关系状态
-        for user_name in ["小林", "路灯"]:
+        # ★493.387 刀5：关怀仅针对当前/默认用户（小林），不再遍历给路灯等他人发关怀
+        try:
+            import config as _c387c
+            _active_only = bool(getattr(_c387c, "M387_CARE_ACTIVE_USER_ONLY", True))
+        except Exception as _e387cc:
+            silent_exc(_e387cc, "PulseSelfAwareness.m387.care_flag", level="debug")
+            _active_only = True
+        if _active_only:
+            _target = self._m387_care_target_user()
+            _care_users = [_target] if _target else []
+        else:
+            _care_users = ["小林", "路灯"]
+        for user_name in _care_users:
             persona = self._personas.get(user_name)
             if not persona:
                 continue

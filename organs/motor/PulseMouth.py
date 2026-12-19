@@ -76,6 +76,8 @@ class PulseMouth(BasePulseOrgan):
         ]
 
         self._reply_count = 0
+        self._m387_turn_probe = None
+        self._m387_gate_stats = {"blocked": 0, "probed": 0}
         self._tts_enabled = True          # 文字转语音开关
         self._tts_engine = None           # pyttsx3引擎实例
         self._tts_lock = threading.Lock() # 朗读锁（防止同时朗读多条）
@@ -245,6 +247,32 @@ class PulseMouth(BasePulseOrgan):
             self._m49386_speak_active_until = time.time() + 2.0
             return self._on_speak(payload)
         elif event_type == ChatEvent.INITIATIVE:
+            # ★493.387 刀4：用户轮在途禁发主动发言（arbitrate 之前；probe 异常/None fail-open）
+            try:
+                import config as _c387m
+                _gate387 = bool(getattr(_c387m, "M387_INITIATIVE_TURN_GATE", True))
+            except Exception as _e387mg:
+                silent_exc(_e387mg, "PulseMouth.m387.gate_cfg", level="debug")
+                _gate387 = True
+            _probe387 = getattr(self, "_m387_turn_probe", None)
+            if _gate387 and callable(_probe387):
+                try:
+                    _busy387 = bool(_probe387())
+                    _st387 = getattr(self, "_m387_gate_stats", None)
+                    if not isinstance(_st387, dict):
+                        _st387 = {}; self._m387_gate_stats = _st387
+                    _st387["probed"] = int(_st387.get("probed", 0)) + 1
+                except Exception as _e387mp:
+                    silent_exc(_e387mp, "PulseMouth.m387.turn_probe", level="debug")
+                    _busy387 = False
+                if _busy387:
+                    _st387 = getattr(self, "_m387_gate_stats", None)
+                    if not isinstance(_st387, dict):
+                        _st387 = {}; self._m387_gate_stats = _st387
+                    _st387["blocked"] = int(_st387.get("blocked", 0)) + 1
+                    self._log(LogLevel.INFO,
+                              f"[493.387] 主动发言让路在途用户轮 type={payload.get('initiative_type', '')}")
+                    return None
             _ok86, _why86 = self._m49386_arbitrate("ChatEvent.INITIATIVE", "on_pulse")
             if not _ok86:
                 self._log(LogLevel.DEBUG,
@@ -330,7 +358,7 @@ class PulseMouth(BasePulseOrgan):
         # 原名保留到 initiative_source，原始分类另存 initiative_type 供分组。
         # 回滚：ENABLE_M482_INITIATIVE_SOURCE_TRACE=False ⇒ 逐字回到旧 REPLY payload。
         if _flag("ENABLE_M482_INITIATIVE_SOURCE_TRACE"):
-            _itype = str(payload.get("initiative_type") or "unspecified")
+            _itype = str(payload.get("initiative_type") or "unknown")
             self._emit(MouthEvent.REPLY, {
                 "content": reply_text,
                 "user_name": user_name,
@@ -711,6 +739,10 @@ class PulseMouth(BasePulseOrgan):
     def set_expression(self, expression):
         """★v24.0新增：注入表达增强模块"""
         self.expression = expression
+
+    def set_turn_probe(self, probe):
+        """★493.387 刀4：注入用户轮在途探测 callable（PulseCortex.has_inflight_user_turn）。"""
+        self._m387_turn_probe = probe
 
     def set_context_snapshot(self, snapshot):
         """★v24.0新增：注入上下文快照管理器"""

@@ -559,6 +559,31 @@ from organs.senses.PulseVisualCortex import (
 )
 
 
+def _m387_describe_alive_threads(threads) -> str:
+    """★493.387 刀6：残留非守护线程栈顶帧（最多10个，单行截断500字；不建线程）。"""
+    try:
+        import traceback as _tb387
+        _frames = sys._current_frames()
+        _parts = []
+        for _t in list(threads or [])[:10]:
+            _fr = _frames.get(getattr(_t, "ident", None))
+            _top = "<no-frame>"
+            if _fr is not None:
+                try:
+                    _st = _tb387.extract_stack(_fr)
+                    if _st:
+                        _f = _st[-1]
+                        _top = f"{_f.filename}:{_f.lineno} in {_f.name}"
+                except Exception as _e_t387:
+                    silent_exc(_e_t387, "main.m387.thread_stack.frame", level="debug")
+                    _top = "<no-frame>"
+            _parts.append(f"{getattr(_t, 'name', '?')}<-{_top}")
+        return "; ".join(_parts)[:500]
+    except Exception as _e_d387:
+        silent_exc(_e_d387, "main.m387.thread_stack", level="debug")
+        return "<no-frame>"
+
+
 class PulseFramework:
     """
     v9.5 脉冲框架（自进化基座版）
@@ -2321,6 +2346,11 @@ class PulseFramework:
         self.expression = PulseExpression()
         self.mouth.set_expression(self.expression)
         self.mouth.set_context_snapshot(get_context_snapshot())
+        try:
+            if getattr(self, "cortex", None) is not None and hasattr(self.mouth, "set_turn_probe"):
+                self.mouth.set_turn_probe(self.cortex.has_inflight_user_turn)
+        except Exception as _e387w:
+            self._log(LogLevel.WARNING, f"[493.387] 接线 active initiative 回合门失败: {_e387w}")
         # ===== v24.0新增结束 =====
         if FEATURE.get("enable_motor", True):
             self.hands = self._create_organ(PulseHands, "双手")
@@ -3732,6 +3762,21 @@ class PulseFramework:
     # 框架优雅退出（v9.5增强: InfoField线程池关闭）
     # ========================================================================
 
+    def _m387_release_aux_pools(self) -> None:
+        """★493.387 刀6：退出前有界回收 dns49398 / gw_guidance 两池（任一失败不阻断另一）。"""
+        try:
+            from nucleus.ssrf_guard import shutdown_dns_pool as _sdns387
+            _sdns387()
+        except Exception as _e_dns387:
+            silent_exc(_e_dns387, "main.m387.release_dns_pool", level="debug")
+        try:
+            _iw387 = getattr(self, "inner_world", None)
+            _sg387 = getattr(_iw387, "shutdown_guidance_pool", None) if _iw387 is not None else None
+            if callable(_sg387):
+                _sg387()
+        except Exception as _e_gw387:
+            silent_exc(_e_gw387, "main.m387.release_guidance_pool", level="debug")
+
     def stop(self):
         """优雅退出：停止所有器官、保存快照、关闭信息场线程池、输出运行统计"""
         _stop_t0 = time.time()
@@ -3780,7 +3825,7 @@ class PulseFramework:
             if organ and getattr(organ, "is_running", False):
                 _stop_tasks.append((organ_name, organ))
         if _stop_tasks:
-            _stopexec = _TPE(max_workers=min(8, len(_stop_tasks)))
+            _stopexec = _TPE(max_workers=min(8, len(_stop_tasks)), thread_name_prefix="m387_stop_organs")
             _sfutures = {}
             _stop_start = time.time()
             for _name, _o in _stop_tasks:
@@ -3808,6 +3853,15 @@ class PulseFramework:
                              f"器官{_name}停止超时(>15s)，将在后台强制结束")
             # 不使用with上下文管理器，避免卡住的线程阻塞整个退出
             _stopexec.shutdown(wait=False)
+            _jdead = time.time() + 1.0
+            for _jt in list(getattr(_stopexec, "_threads", ()) or ()):
+                _jrem = _jdead - time.time()
+                if _jrem <= 0:
+                    break
+                try:
+                    _jt.join(timeout=min(0.25, _jrem))
+                except Exception as _je:
+                    silent_exc(_je, "main.stop.m387_stopexec_join", level="debug")
             self._log(LogLevel.INFO,
                      f"器官并行停止完成: {len(_stop_tasks)}个 "
                      f"(耗时{time.time()-_stop_start:.1f}s, 总耗时{time.time()-_stop_t0:.1f}s)")
@@ -3916,7 +3970,7 @@ class PulseFramework:
                     return _result
             return None
 
-        with _TPE2(max_workers=3) as _cexec:
+        with _TPE2(max_workers=3, thread_name_prefix="m387_collect_state") as _cexec:
             _cf1 = _cexec.submit(_collect_subcon)
             _cf2 = _cexec.submit(_collect_hormones)
             _cf3 = _cexec.submit(_collect_narrative)
@@ -4148,6 +4202,8 @@ class PulseFramework:
                   f"节点: 总数{stats_pool['total_nodes']} "
                   f"添加{stats_pool['total_added']} "
                   f"淘汰{stats_pool['total_removed']}")
+        # ★493.387 刀6：退出诊断之前有界回收 dns49398 / gw_guidance 两池
+        self._m387_release_aux_pools()
         # ★v25.1: 退出前诊断——记录残留非守护线程和子进程，帮助定位退出不干净的问题
         try:
             import multiprocessing as _mp_diag
@@ -4157,6 +4213,8 @@ class PulseFramework:
                 self._log(LogLevel.WARNING,
                          f"退出诊断: 仍有{len(_alive)}个非守护线程存活: "
                          + ", ".join(f"{t.name}(存活{t.is_alive()})" for t in _alive[:5]))
+                self._log(LogLevel.WARNING,
+                         f"退出诊断线程栈: {_m387_describe_alive_threads(_alive)}")
             # 检查子进程（active_children只返回multiprocessing创建的子进程）
             _children = _mp_diag.active_children()
             if _children:
@@ -4186,7 +4244,9 @@ class PulseFramework:
         arm_reasoning_pool_after_stop()
         _rp_refused = is_reasoning_pool_refused()
         _rp_pool = get_reasoning_pool()
-        _nd_threads = len([t for t in _th_a2diag.enumerate() if t.is_alive() and not t.daemon])
+        _nd_threads = len([t for t in _th_a2diag.enumerate()
+                           if t.is_alive() and not t.daemon
+                           and t != _th_a2diag.current_thread()])
         _nd_children = _mp_a2diag.active_children()
         # 残留子进程强清：经 _is_self_restart_child 精确排除「自重启接班进程」
         # （其 PID 登记于 _SELF_RESTART_CHILD_PIDS，受 _SELF_RESTART_PIDS_LOCK 保护），

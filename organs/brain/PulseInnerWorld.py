@@ -219,6 +219,28 @@ def _m383_answer_low_quality(question: str, answer: str, method: str = "") -> bo
             "[综合]", "[身份]", "[知识]", "我叫任宥曈", "我的使命是", "擅长unknown",
             "我刚刚经历了一次重启", "继续刚才的话题——", "我一直在你身边。"))
 
+def _m387_extract_complaint_topic(question: str) -> str:
+    """★493.387 刀2(A151)：只从明确中文主题句式提取投诉指向主题；否则返回空串。"""
+    _q = str(question or "")
+    _cands = []
+    for _pat in (
+        r"对(.{1,20}?)的(?:了解|理解|看法|认识)",
+        r"关于(.{1,20}?)(?:的|，|,|？|\?|$)",
+        r"你对(.{1,16}?)(?:了解|理解|怎么看|怎么想)",
+    ):
+        _m = re.search(_pat, _q)
+        if _m:
+            _cands.append(_m.group(1).strip())
+    for _c in _cands:
+        _t = _c.strip(" 	，。但？?！!、")
+        if not _t or len(_t) < 2:
+            continue
+        if any(_w == _t or _w in _t for _w in ("什么", "这个", "那个", "刚才", "上一条", "问题", "回答", "你", "我")):
+            continue
+        return _t
+    return ""
+
+
 def _m383_is_complaint(question: str) -> bool:
     _q = str(question or "")
     _kws = ("跑题", "答非所问", "没回答我", "没有回答我", "不是这个", "重新回答",
@@ -762,6 +784,36 @@ class PulseInnerWorld(
         return _ctx
 
     # ========== ★493.36 刀3：guidance 渠道 LLM 异步化（移出 on_pulse 同步路径） ==========
+    def shutdown_guidance_pool(self, wait: bool = True) -> None:
+        """★493.387 刀6：有界关闭 gw_guidance 线程池（幂等；总等待≤1.0s）。"""
+        try:
+            _p = getattr(self, "_guidance_pool", None)
+            self._guidance_pool = None
+            if _p is None:
+                return
+            try:
+                _p.shutdown(wait=False, cancel_futures=True)
+            except Exception as _e_sh:
+                silent_exc(_e_sh, "PulseInnerWorld.shutdown_guidance_pool.shutdown", level="debug")
+            _deadline = time.time() + 1.0
+            for _t in list(getattr(_p, "_threads", ()) or ()):
+                _rem = _deadline - time.time()
+                if _rem <= 0:
+                    break
+                try:
+                    _t.join(timeout=min(0.25, _rem))
+                except Exception as _e_j:
+                    silent_exc(_e_j, "PulseInnerWorld.shutdown_guidance_pool.join", level="debug")
+        except Exception as _e:
+            silent_exc(_e, "PulseInnerWorld.shutdown_guidance_pool", level="debug")
+
+    def stop(self):
+        """★493.387 刀6：停止内在世界时一并有界回收 guidance 池。"""
+        try:
+            super().stop()
+        finally:
+            self.shutdown_guidance_pool()
+
     def _get_guidance_async(self, user_name: str):
         """guidance 渠道 LLM（可达15s）异步化：移出 on_pulse 同步路径。
 
@@ -4031,40 +4083,89 @@ class PulseInnerWorld(
             self._log(LogLevel.DEBUG, f"[493.383] 读取上一轮失败: {_e383lt}")
         return "", ""
 
+    _m387_extract_complaint_topic = staticmethod(_m387_extract_complaint_topic)
+
+    def _m387_get_complaint_turn(self, question: str):
+        """★493.387 刀2：有明确投诉主题→只回溯含该主题的上一轮；无主题→最近一轮。"""
+        _topic = _m387_extract_complaint_topic(question)
+        try:
+            import config as _c387
+            _bt = bool(getattr(_c387, "M387_COMPLAINT_TOPIC_BACKTRACK", True))
+        except Exception as _e387bt:
+            silent_exc(_e387bt, "PulseInnerWorld.m387.backtrack_flag", level="debug")
+            _bt = True
+        if _topic and _bt:
+            _mem = getattr(self, "_conversation_memory", None) or []
+            for _m in reversed(_mem):
+                if not isinstance(_m, dict):
+                    continue
+                _q = str(_m.get("question") or "")
+                _a = str(_m.get("answer") or _m.get("answer_preview") or "")
+                if _q and _a and _topic in _q:
+                    return _q, _a, _topic
+            return "", "", _topic
+        _pq, _pa = self._m383_get_last_turn()
+        return _pq, _pa, _topic
+
     def _detect_complaint_correction(self, ctx: "PulseInnerWorld.InferenceContext"):
-        """★493.383 刀2：投诉/纠错/追问上文优先路由（不得落纯情感/固定自我介绍）。"""
+        """★493.383 刀2 + ★493.387 刀2/3：投诉/纠错按主题回溯 + 分支生成一次短退避重试 + 中性兜底。"""
         if not _m383_is_complaint(ctx.question):
             return None
-        _prev_q, _prev_a = self._m383_get_last_turn()
+        _prev_q, _prev_a, _topic = self._m387_get_complaint_turn(ctx.question)
         _prompt = (
             "用户在指出你上一轮回答偏离了问题。不要重复自我介绍、不要用固定身份模板回避。\n"
-            f"上一轮用户问题：{_prev_q or '（未取到）'}\n"
+            f"上一轮用户问题：{_prev_q or '未定位到明确上一轮问题'}\n"
             f"上一轮你的回答：{_prev_a or '（未取到）'}\n"
             f"本轮用户投诉：{ctx.question}\n"
-            "请先直接承认问题并简述，再围绕上一轮用户问题重新回答；不要只反问。"
+            "请先直接承认问题并简述，再针对用户投诉内容回应；若已定位到上一轮问题，请围绕它重新回答；"
+            "若未定位到明确上一轮问题，请直接回应本次投诉，不要引用无关的上一问；不要只反问。"
         )
-        _ans = None
+        _retry_on = True; _backoff = 0.6
         try:
-            _ans = self._generate_branch_with_model(
-                original_question=ctx.question,
-                branch_name="投诉纠错",
-                branch_prompt=_prompt,
-            )
-        except Exception as _e383cmp:
-            self._log(LogLevel.DEBUG, f"[493.383] 投诉纠错LLM调用异常: {_e383cmp}")
-            _ans = None
+            import config as _c387r
+            _retry_on = bool(getattr(_c387r, "M387_COMPLAINT_RETRY_ONCE", True))
+            _backoff = float(getattr(_c387r, "M387_COMPLAINT_RETRY_BACKOFF_SEC", 0.6) or 0.6)
+        except Exception as _e387r:
+            silent_exc(_e387r, "PulseInnerWorld.m387.retry_cfg", level="debug")
+        _backoff = max(0.0, min(1.0, _backoff))
+
+        def _call_branch():
+            try:
+                return self._generate_branch_with_model(
+                    original_question=ctx.question,
+                    branch_name="投诉纠错",
+                    branch_prompt=_prompt,
+                )
+            except Exception as _e383cmp:
+                self._log(LogLevel.DEBUG, f"[493.383] 投诉纠错LLM调用异常: {_e383cmp}")
+                return None
+
+        _ans = _call_branch()
+        if not _ans and _retry_on:
+            try:
+                time.sleep(_backoff)
+            except Exception as _e387sl:
+                silent_exc(_e387sl, "PulseInnerWorld.m387.retry_sleep", level="debug")
+            self._log(LogLevel.INFO,
+                      f"[493.387] 投诉纠错分支生成重试 attempt=1 reason=empty_or_error "
+                      f"backoff={_backoff:.2f}s")
+            _ans = _call_branch()
         _bad_avoid = (str(_ans or "").strip() and (
             ("我是曈曈" in _ans or "我是任宥曈" in _ans)
             and any(x in _ans for x in ("女儿", "爸爸", "爸", "你想和我聊什么"))
         )) or ("你想和我聊什么" in str(_ans or "") and "跑题" not in str(_ans or "") and "答非所问" not in str(_ans or ""))
         if not _ans or len(str(_ans).strip()) < 6 or _bad_avoid:
             if _prev_q:
-                _ans = (f"抱歉，我上一条确实跑题了。你上一条问的是「{_prev_q}」，"
-                        f"我不该答非所问，会围绕这个问题重新回答。")
+                _ans = (f"抱歉，我上一条确实跑题了。你问的是「{_prev_q}」；"
+                        f"这次我没能重新组织好回答，不想敷衍你，换一种问法再问我一次好吗？")
             else:
-                _ans = "抱歉，我上一条确实答得不合适。我会围绕你刚才的问题重新回答，不换话题。"
+                _ans = ("抱歉，我上一条确实答得不合适；这次我没能重新组织好回答，"
+                        "不想敷衍你，换一种问法再问我一次好吗？")
             self._log(LogLevel.WARNING,
                       f"[493.383] 投诉纠错采用兜底回复 q={str(ctx.question)[:30]}")
+        self._log(LogLevel.INFO,
+                  f"[493.387] 投诉纠错主题回溯 topic={_topic} matched={1 if _prev_q else 0} "
+                  f"prev_q={str(_prev_q)[:30]}")
         self._log(LogLevel.INFO,
                   f"[493.383] 投诉/纠错路由 method=meta_dialog prev_len={len(_prev_q)} "
                   f"prev_answer_len={len(_prev_a)} q={str(ctx.question)[:30]}")
@@ -4076,9 +4177,11 @@ class PulseInnerWorld(
             "user_name": ctx.user_name, "correlation_id": ctx.correlation_id,
             "strategy_applied": ctx.payload.get("strategy_context", {}),
             "complaint_correction": True,
+            "prev_question": _prev_q, "prev_answer": _prev_a,
         }, priority=7, layer="L2")
         return {"status": "complaint_correction", "method": "meta_dialog",
-                "answer": _final_ans, "prev_question": _prev_q, "prev_answer": _prev_a}
+                "answer": _final_ans, "prev_question": _prev_q, "prev_answer": _prev_a,
+                "complaint_topic": _topic}
 
     def _detect_pure_emotion(self, ctx: "PulseInnerWorld.InferenceContext"):
         """

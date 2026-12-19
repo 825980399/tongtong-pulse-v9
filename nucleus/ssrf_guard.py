@@ -306,6 +306,32 @@ def _m49398_dns_resolve(host: str):
 _M49398_DNS_POOL = None
 
 
+def shutdown_dns_pool(wait: bool = True) -> None:
+    """★493.387 刀6：退出时有界关闭 dns49398 线程池（幂等、异常自吞；总等待≤1.0s）。"""
+    global _M49398_DNS_POOL
+    try:
+        with _m49398_dns_lock():
+            _p = _M49398_DNS_POOL
+            _M49398_DNS_POOL = None
+        if _p is None:
+            return
+        try:
+            _p.shutdown(wait=False, cancel_futures=True)
+        except Exception as _e_sh:
+            silent_exc(_e_sh, "ssrf_guard.shutdown_dns_pool.shutdown", level="debug")
+        _deadline = time.time() + 1.0
+        for _t in list(getattr(_p, "_threads", ()) or ()):
+            _rem = _deadline - time.time()
+            if _rem <= 0:
+                break
+            try:
+                _t.join(timeout=min(0.25, _rem))
+            except Exception as _e_j:
+                silent_exc(_e_j, "ssrf_guard.shutdown_dns_pool.join", level="debug")
+    except Exception as _e:
+        silent_exc(_e, "ssrf_guard.shutdown_dns_pool", level="debug")
+
+
 def m49398_dns_stats() -> dict:
     """★493.98 刀9：DNS 缓存/熔断统计（供 health / 诊断读）。"""
     with _m49398_dns_lock():

@@ -400,6 +400,28 @@ def _log_in_test_env() -> bool:
         return False
 
 
+def _m387_should_attach_file_logger(env_log_file: str | None = None,
+                                     main_file: str | None = None,
+                                     in_test: bool | None = None) -> bool:
+    """★493.387 刀7(A149)：仅显式 PULSE_LOG_FILE / 生产 main.py 进程挂文件日志；探针脚本不写生产。"""
+    try:
+        _env = (os.environ.get("PULSE_LOG_FILE", "") if env_log_file is None
+                else str(env_log_file or "")).strip()
+        if _env:
+            return True
+        _it = _log_in_test_env() if in_test is None else bool(in_test)
+        if _it:
+            return False
+        if main_file is None:
+            _mn = sys.modules.get("__main__")
+            main_file = str(getattr(_mn, "__file__", "") or "")
+        _base = os.path.basename(str(main_file or "").replace("\\", "/"))
+        return _base == "main.py"
+    except Exception as _e387:
+        silent_exc(_e387, "logger.m387.should_attach_file", level="debug")
+        return False
+
+
 def log_retention_days() -> int:
     """超期日志保留天数；返回 0 表示不清理（开关关闭 / 配置非法）。"""
     try:
@@ -1236,13 +1258,26 @@ def _init_root_logger():
         SanitizingFilter(enabled=_m153_sanitizer_enabled()))
     root.addHandler(console_handler)
 
+    # ★493.387 刀7(A149)：非主进程/pytest（且无显式 PULSE_LOG_FILE）不得挂文件 handler/队列/桥
+    _env_log_file387 = os.environ.get("PULSE_LOG_FILE", "").strip()
+    _attach_file387 = True
+    if bool(getattr(config, "M387_LOGGER_SAFE_INIT", True)):
+        _attach_file387 = _m387_should_attach_file_logger(_env_log_file387)
+    if not _attach_file387:
+        try:
+            if not _log_in_test_env():
+                console_handler.setLevel(min(int(console_handler.level), int(logging.INFO)))
+        except Exception as _e_c387:
+            silent_exc(_e_c387, "logger.m387.console_level", level="debug")
+        return
+
     # 文件 handler（带轮转）
     file_level_str = getattr(config, "LOG_LEVEL_FILE", LogLevel.DEBUG)
     file_level = _LEVEL_MAP.get(file_level_str, logging.DEBUG)
     log_file = os.path.join(_log_dir, getattr(config, "LOG_FILE", "pulse.log"))
     # ★PeriodicTestScheduler隔离：子进程通过 PULSE_LOG_FILE 环境变量指定独立日志文件，
     #   避免测试脚本的 VectorStore/VectorEncoder 日志混入主进程 pulse.log 造成混淆。
-    _env_log_file = os.environ.get("PULSE_LOG_FILE", "").strip()
+    _env_log_file = _env_log_file387
     if _env_log_file:
         log_file = _env_log_file
         os.makedirs(os.path.dirname(log_file) or ".", exist_ok=True)
@@ -1274,6 +1309,11 @@ def _init_root_logger():
     root.addHandler(_queue_handler)
     _queue_listener = logging.handlers.QueueListener(_log_queue, file_handler)
     _queue_listener.start()
+    try:
+        import atexit as _at387
+        _at387.register(flush_queue_logs)
+    except Exception as _e_at387:
+        silent_exc(_e_at387, "logger.m387.atexit_flush", level="debug")
     global _FILE_HANDLER, _QUEUE_LISTENER, _QUEUE_HANDLER
     _FILE_HANDLER = file_handler
     _QUEUE_LISTENER = _queue_listener
@@ -1297,7 +1337,7 @@ def _init_root_logger():
         file_handler.addFilter(LogAggregationFilter(window_seconds=_agg_window))
 
     # ★主线第42批 T1（P0-272）：日志留存治理（测试环境跳过，避免污染生产 logs/）
-    if not _log_in_test_env():
+    if _attach_file387 and not _log_in_test_env():
         try:
             _removed = cleanup_old_logs()
             if _removed:

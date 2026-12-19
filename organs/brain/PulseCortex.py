@@ -136,6 +136,8 @@ class PulseCortex(BasePulseOrgan):
         # ★493.345 刀3(A88)：出口对话账（问题/已记账 cid），只记问答，不记主动输出
         self._m345_dialog_ctx: dict[str, dict[str, Any]] = {}
         self._m345_ledgered: dict[str, float] = {}
+        # ★493.387 刀4：用户轮在途台账（cid→登记时间；REPLY/取消销账；TTL 120s）
+        self._m387_user_turn_open: dict[str, float] = {}
         self._m345_lock = threading.Lock()
         # ★P0 输出会话锁：补救中阻止原始答案输出，避免并行竞争导致错误答案泄露
         self._remediation_pending: set[str] = set()
@@ -789,6 +791,13 @@ class PulseCortex(BasePulseOrgan):
                 # ★458 刀1：委派结算（肺正常输出 ⇒ 出账，看门狗不再管它）
                 self._m458_settle_delegate(_cid, reason="reply")
                 self._dialog_mark_output_done(_cid)
+                if not payload.get("is_progress"):
+                    try:
+                        _o387 = getattr(self, "_m387_user_turn_open", None)
+                        if isinstance(_o387, dict):
+                            _o387.pop(str(_cid), None)
+                    except Exception as _e387r:
+                        self._log_ignored_exception(_e387r, "493.387 REPLY销账")
             # ★493.385 退补：终答对话记忆唯一最终落账点（同步一次；真实 method/source 由 Mouth/canonical 透传）
             try:
                 if (_cid and not payload.get("is_progress")
@@ -1110,6 +1119,13 @@ class PulseCortex(BasePulseOrgan):
                     _rh385q.register_question(correlation_id, content, user_name)
                 except Exception as _e385q:
                     self._log_ignored_exception(_e385q, "493.385 登记问题")
+                try:
+                    _open387 = getattr(self, "_m387_user_turn_open", None)
+                    if not isinstance(_open387, dict):
+                        _open387 = {}; self._m387_user_turn_open = _open387
+                    _open387[correlation_id] = time.time()
+                except Exception as _e387o:
+                    self._log_ignored_exception(_e387o, "493.387 登记用户轮在途")
         except Exception as _e345q:
             self._log_ignored_exception(_e345q, "345 登记对话上下文")
         self._pending_messages[correlation_id] = {
@@ -1944,8 +1960,35 @@ class PulseCortex(BasePulseOrgan):
                        level="debug")
         return _n
 
+    def has_inflight_user_turn(self) -> bool:
+        """★493.387 刀4：是否存在用户轮在途（含待处理/内在世界/委派/补救；TTL 120s）。"""
+        try:
+            _open = getattr(self, "_m387_user_turn_open", None)
+            if not isinstance(_open, dict):
+                _open = {}; self._m387_user_turn_open = _open
+            _now = time.time()
+            for _k in [k for k, v in list(_open.items()) if _now - float(v or 0) > 120.0]:
+                _open.pop(_k, None)
+            if _open:
+                return True
+            for _attr in ("_pending_messages", "_pending_inner_world",
+                          "_delegate_pending", "_remediation_pending"):
+                _v = getattr(self, _attr, None)
+                if _v:
+                    return True
+            return False
+        except Exception as _e387h:
+            self._log_ignored_exception(_e387h, "493.387 has_inflight_user_turn")
+            return False
+
     def _dialog_mark_output_done(self, correlation_id: str) -> None:
         """标记某会话已输出完毕，并尝试派发队列中的下一条。"""
+        try:
+            _open387 = getattr(self, "_m387_user_turn_open", None)
+            if isinstance(_open387, dict) and correlation_id:
+                _open387.pop(str(correlation_id), None)
+        except Exception as _e387p:
+            self._log_ignored_exception(_e387p, "493.387 销账用户轮")
         if correlation_id:
             if len(self._dialog_output_done) == self._dialog_output_done.maxlen:
                 self._dialog_output_done_set.discard(self._dialog_output_done[0])

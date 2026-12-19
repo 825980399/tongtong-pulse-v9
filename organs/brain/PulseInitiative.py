@@ -232,7 +232,24 @@ class PulseInitiative(BasePulseOrgan):
 
         if not message:
             return {"status": "skipped", "reason": "空消息"}
-
+        # ★493.387 刀5：称谓兜底——关怀只发给当前用户（小林），纠正路灯等漂移称谓
+        try:
+            import config as _c387g
+            _guard = bool(getattr(_c387g, "M387_CARE_CURRENT_USER_GUARD", True))
+        except Exception as _e387gg:
+            silent_exc(_e387gg, "PulseInitiative.m387.care_guard_flag", level="debug")
+            _guard = True
+        if _guard:
+            _cur = str(getattr(self, "_last_active_user", "") or payload.get("user_name", "小林") or "小林")
+            if _cur and str(user_name) != _cur:
+                self._log(LogLevel.WARNING,
+                          f"[493.387] 关怀称谓纠正 old={user_name} new={_cur}")
+                user_name = _cur
+                import re as _re387i
+                if _re387i.match(r"^(?:小林|路灯|星轨)(?=[，,])", message):
+                    message = _re387i.sub(r"^(?:小林|路灯|星轨)(?=[，,])", f"{_cur}，", message, count=1)
+                else:
+                    message = f"{_cur}，" + message
         # 直接发射为主动交互
         self._emit(ChatEvent.INITIATIVE, {
             "content": message,

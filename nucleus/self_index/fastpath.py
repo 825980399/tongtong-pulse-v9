@@ -1125,6 +1125,24 @@ def _answer_repeat(user_name: str | None = None) -> str | None:
     return None
 
 
+def _m387_flag(name: str, default: bool = True) -> bool:
+    try:
+        import config as _c387
+        return bool(getattr(_c387, name, default))
+    except Exception as _e387f:
+        silent_exc(_e387f, "fastpath._m387_flag", level="debug")
+        return default
+
+
+def _m387_generic_organ_question(q: str) -> bool:
+    """★493.387 刀1(A150)：泛问「各/全身/身体…器官状态/情况」——不得截答 unknown.suggest。"""
+    _q = str(q or "")
+    return bool(
+        re.search(r"(?:各|所有|全部|全身|整个|每个|你身体|身体).{0,6}器官", _q)
+        or re.search(r"器官.{0,6}(?:状态|情况|怎么样|如何|都还好|正常|运转|工作)", _q)
+    )
+
+
 def _m385_location_query_ok(q: str) -> bool:
     """★493.385 补：内容/功能询问（文件里写了什么/代码里有哪些/负责什么）不得走位置路由。"""
     _q = str(q or "")
@@ -1614,7 +1632,9 @@ def _m49345_deep(q, organs, mg, events, context_organ=None):
     #     计数应由下方 organ.count 分支作答。
     if (re.search(r"\.py|器官|瞎编|不存在|查无|未收录", _q)
             and not _has_organ_ref(_q) and not _has_module_ref(_q)
-            and not re.search(r"多少|几个|几只|数量|数目|有多少", _q)):
+            and not re.search(r"多少|几个|几只|数量|数目|有多少", _q)
+            and not (_m387_flag("M387_FASTPATH_GENERIC_ORGAN_EXEMPT")
+                     and _m387_generic_organ_question(_q))):
         # ★493.64 刀4：同上，用户没给名称时不得说「未收录」
         return {"answer": (f"该名称在本地器官/模块表未收录，无法判断它是哪个器官；已收录的候选：{_cand}——你问其中哪一个？"
                            if _m49364_flag("M49364_D4_TEMPLATE_FIX")
@@ -2512,7 +2532,9 @@ def _m49344_extend(q, organs, mg, events, context_organ):
         return {"answer": "这个指代不够明确，请说明具体器官/模块/问题，我再查。",
                 "action_id": "ambiguous.clarify", "confidence": 0.6, "intent": "ambiguous"}
     # 18 未知器官模块
-    if re.search(r"器官", _q) and not _has_organ_ref(_q) and not _has_module_ref(_q):
+    if (re.search(r"器官", _q) and not _has_organ_ref(_q) and not _has_module_ref(_q)
+            and not (_m387_flag("M387_FASTPATH_GENERIC_ORGAN_EXEMPT")
+                     and _m387_generic_organ_question(_q))):
         return {"answer": "我查不到你说的这个器官/模块，请确认名称是否正确。",
                 "action_id": "unknown.organ_module", "confidence": 0.6, "intent": "unknown"}
     # 20 反问否定长文本（★493.48 刀1：长文本→给具体问题；反问质疑→正面澄清，不礼貌拒答）
