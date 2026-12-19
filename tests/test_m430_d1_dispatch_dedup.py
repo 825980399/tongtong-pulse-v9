@@ -75,7 +75,8 @@ class TestM430D1PoolDiagnosis(unittest.TestCase):
             _p(id="g_risk", risk_level="高"),                           # risk
             _p(id="g_trust", trust_score=10),                           # trust
             _p(id="g_frag", modified_code="def m(self):\n    a = 1\n"),  # fragment
-            _p(id="g_sbx", sandbox_incompatible=True),                  # sandbox
+            _p(id="g_sbx", sandbox_incompatible=True,
+               modified_code="eval('1+1')\n"),                           # sandbox（真实危险码，过 468 复核）
         ]
         d = ped.pending_pool_diagnosis(rows=rows)
         self.assertEqual(d["rows"], 6)

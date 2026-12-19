@@ -5626,13 +5626,11 @@ class PulseInnerWorld(
                      f"矛盾仲裁({method}): 保留{winner_id[:12]}... 淘汰{loser_id[:12]}...")
             # ★修复：矛盾仲裁是内部知识管理，不属于对话内容，绝不能发射
             # InferenceEvent.RESULT（会被大脑皮层路由为对话输出）。改为内部知识事件通知。
-            self._emit(KnowledgeEvent.ARBITRATED, {
-                "winner_id": winner_id,
-                "loser_id": loser_id,
-                "winner_value": val_a[:80] if winner_id == node_a_id else val_b[:80],
-                "method": method,
-                "confidence": 0.85,
-            }, priority=6, layer="L2")
+            # ★493.388 刀1(B16)：knowledge.arbitrated 真空壳事件收口 → DEBUG 日志（枚举常量保留）
+            self._log(LogLevel.DEBUG,
+                      f"[493.388] knowledge.arbitrated winner={str(winner_id)[:16]} "
+                      f"loser={str(loser_id)[:16]} method={method} confidence=0.85 "
+                      f"winner_value={(val_a[:60] if winner_id == node_a_id else val_b[:60])!r}")
             return {
                 "status": "arbitrated",
                 "winner_id": winner_id,

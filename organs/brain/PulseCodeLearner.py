@@ -4677,19 +4677,11 @@ class PulseCodeLearner(BasePulseOrgan):
                         "with_doc_text": len(_doc), "nodoc": len(_no)}
 
     def _m306_scan_candidates(self, _root_override: str | None = None) -> list[dict]:
-        """493.306 刀1：扫 organs/ + nucleus/ 全树的 (file, method, has_doc, doc) 候选。
-
-        结果按"文件数 + 最新 mtime"做进程内缓存；文件树变化才重扫。
-        不做队列去重（调用方按 (归一化 file_path, method) 对差）。
-        """
-        import ast as _ast306
+        """493.306 + ★493.388 性能：正则快扫 (file, method, has_doc, doc) 候选（语义对齐原 AST 顶层/类方法）。"""
+        import re as _re306
         try:
-            _root = _root_override or os.path.dirname(os.path.dirname(os.path.dirname(
-                os.path.abspath(__file__))))
-            # ★493.313：base/ 是器官基类骨架，属身体组成部分（小林 18:35 拍），必须可学。
-            #   目录不存在时 os.walk 自然空转，不影响候选集（他部署可能没有 base/）。
-            _dirs = [os.path.join(_root, "organs"), os.path.join(_root, "nucleus"),
-                     os.path.join(_root, "base")]
+            _root = _root_override or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            _dirs = [os.path.join(_root, "organs"), os.path.join(_root, "nucleus"), os.path.join(_root, "base")]
             _files = []
             _sig_parts = [0, 0]
             for _d in _dirs:
@@ -4702,66 +4694,77 @@ class PulseCodeLearner(BasePulseOrgan):
                         try:
                             _mt = os.path.getmtime(_fp)
                         except OSError as _e_mt:
-                            silent_exc(_e_mt, where="PulseCodeLearner._m306_scan_candidates[mtime]",
-                                       level="debug")
+                            silent_exc(_e_mt, where="PulseCodeLearner._m306_scan_candidates[mtime]", level="debug")
                             continue
-                        _files.append((_fp, _mt))
-                        _sig_parts[0] += 1
-                        _sig_parts[1] = max(_sig_parts[1], _mt)
-            # ★493.311 刀2：根文件不在 organs/nucleus 两棵树里，os.walk 扫不到，须逐个追加。
-            #   170 条长期"在队列但排不上学"就是这个原因。
+                        _files.append((_fp, _mt)); _sig_parts[0] += 1; _sig_parts[1] = max(_sig_parts[1], _mt)
             for _rf in ("main.py", "config.py", "pulse_doctor.py"):
                 _rfp = os.path.join(_root, _rf)
                 try:
                     _rmt = os.path.getmtime(_rfp)
                 except OSError as _e_rf:
-                    silent_exc(_e_rf, where="PulseCodeLearner._m306_scan_candidates[rootfile]",
-                               level="debug")
+                    silent_exc(_e_rf, where="PulseCodeLearner._m306_scan_candidates[rootfile]", level="debug")
                     continue
-                _files.append((_rfp, _rmt))
-                _sig_parts[0] += 1
-                _sig_parts[1] = max(_sig_parts[1], _rmt)
+                _files.append((_rfp, _rmt)); _sig_parts[0] += 1; _sig_parts[1] = max(_sig_parts[1], _rmt)
             _sig = tuple(_sig_parts)
             if getattr(self, "_m306_cand_sig", None) == _sig:
                 return list(getattr(self, "_m306_candidates", []) or [])
+            _top_def = _re306.compile(r"^(?:async\s+)?def\s+(\w+)\s*\(")
+            _cls_re = _re306.compile(r"^class\s+\w+")
+            _method_def = _re306.compile(r"^    (?:async\s+)?def\s+(\w+)\s*\(")
+            _q1 = chr(34) * 3; _q2 = chr(39) * 3
             _out = []
             for _fp, _mt in _files:
                 try:
-                    from nucleus.self_inspector import _m378_get_tree as _m378_gt
-                    _tree = _m378_gt(_fp)[0]
-                    if _tree is None:
-                        with open(_fp, encoding="utf-8", errors="ignore") as _f:
-                            _src = _f.read()
-                        _tree = _ast306.parse(_src, filename="<m306-scan>")
-                except Exception as _e:
-                    silent_exc(_e, where="PulseCodeLearner._m306_scan_candidates[parse]",
-                               level="debug")
+                    with open(_fp, encoding="utf-8", errors="ignore") as _f:
+                        _src = _f.read()
+                except OSError as _e_rd:
+                    silent_exc(_e_rd, where="PulseCodeLearner._m306_scan_candidates[read]", level="debug")
                     continue
-                _organ = os.path.splitext(os.path.basename(_fp))[0]
-                _nodes = []
-                for _n in _tree.body:
-                    if isinstance(_n, (_ast306.FunctionDef, _ast306.AsyncFunctionDef)):
-                        _nodes.append(_n)
-                    elif isinstance(_n, _ast306.ClassDef):
-                        for _sub in _n.body:
-                            if isinstance(_sub, (_ast306.FunctionDef, _ast306.AsyncFunctionDef)):
-                                _nodes.append(_sub)
-                for _n in _nodes:
-                    _doc = ""
-                    try:
-                        _doc = (_ast306.get_docstring(_n, clean=True) or "").rstrip()[:200]
-                    except Exception as _e_doc:
-                        silent_exc(_e_doc, where="PulseCodeLearner._m306_scan_candidates[doc]",
-                                   level="debug")
-                        _doc = ""
-                    _out.append({"organ": _organ, "method": _n.name,
-                                 "file_path": _fp, "file_mtime": _mt,
-                                 "has_doc": bool(_doc), "doc": _doc})
-            self._log(LogLevel.INFO,
-                      f"[311] 候选集 {len(_out)} 条（含根文件 "
-                      f"{sum(1 for _c in _out if os.path.basename(_c['file_path']) in ('main.py','config.py','pulse_doctor.py'))} 条）")
-            self._m306_candidates = _out
-            self._m306_cand_sig = _sig
+                if "def " not in _src:
+                    continue
+                _lines = _src.splitlines(); _organ = os.path.splitext(os.path.basename(_fp))[0]; _in_class = False
+                for _i, _ln in enumerate(_lines):
+                    _m = None
+                    if _cls_re.match(_ln):
+                        _in_class = True; continue
+                    if _in_class:
+                        if _ln and not _ln[0].isspace() and not _ln.startswith(("#", ")", "]", "}")):
+                            _in_class = False
+                        else:
+                            _m = _method_def.match(_ln)
+                    if _m is None and not _in_class:
+                        _m = _top_def.match(_ln)
+                    if _m is None:
+                        continue
+                    _doc = ""; _j = _i + 1
+                    _sig_done = _lines[_i].split("#", 1)[0].rstrip().endswith(":")
+                    while _j < min(len(_lines), _i + 14):
+                        _st = _lines[_j].strip()
+                        if not _st or _st.startswith("#"):
+                            _j += 1; continue
+                        if not _sig_done:
+                            if ":" in _st:
+                                _sig_done = True
+                            _j += 1; continue
+                        _q = _q1 if _st.startswith(_q1) else (_q2 if _st.startswith(_q2) else None)
+                        if _q is None:
+                            break
+                        _rest = _st[3:]
+                        if _q in _rest:
+                            _doc = _rest.split(_q, 1)[0].strip()[:200]
+                        else:
+                            _buf = [_rest]; _kk = _j + 1
+                            while _kk < min(len(_lines), _j + 20):
+                                _ss = _lines[_kk].strip()
+                                if _q in _ss:
+                                    _buf.append(_ss.split(_q, 1)[0]); break
+                                _buf.append(_ss); _kk += 1
+                            _doc = " ".join(_buf).strip()[:200]
+                        break
+                    _out.append({"organ": _organ, "method": _m.group(1), "file_path": _fp,
+                                 "file_mtime": _mt, "has_doc": bool(_doc), "doc": _doc})
+            self._log(LogLevel.INFO, f"[311] 候选集 {len(_out)} 条（含根文件 {sum(1 for _c in _out if os.path.basename(_c['file_path']) in ('main.py','config.py','pulse_doctor.py'))} 条）")
+            self._m306_candidates = _out; self._m306_cand_sig = _sig
             return list(_out)
         except Exception as _e:
             silent_exc(_e, where="PulseCodeLearner._m306_scan_candidates", level="debug")

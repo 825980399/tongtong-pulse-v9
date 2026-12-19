@@ -16,6 +16,7 @@ recent_context.py —— 近期上下文加载与检索（第181批 刀4）
     以进程内近期上下文缓存承载等价能力，并暴露检索接口，不落新文件、不改快照。
 """
 import os
+import threading
 
 from nucleus.data.DataAccessLayer import safe_read_json
 from nucleus.mnemosyne.episode_tag import RECENT_CONTEXT_LABEL, tag_dialog_entry
@@ -25,6 +26,7 @@ DEFAULT_BASE_DIR = "data/context"
 CONVERSATION_FILE = "conversation_memory.json"
 
 _CACHE = []
+_CACHE_LOCK = threading.RLock()  # ★493.388 刀3(#51)：模块级可变全局锁（原子替换/快照读）
 
 
 def _episode_ts(entry):
@@ -73,23 +75,28 @@ def load_recent_context(limit=DEFAULT_RECENT_LIMIT, user_name=None, base_dir=DEF
     for _item in _recent:
         _item["recent_context"] = True
         _item["context_label"] = RECENT_CONTEXT_LABEL
-    _CACHE = _recent
-    return _recent
+    _snap = [dict(_x) for _x in _recent]
+    with _CACHE_LOCK:
+        _CACHE = _snap
+    return [dict(_x) for _x in _snap]
 
 
 def get_recent_context():
-    """返回已缓存的近期上下文（副本，防外部篡改缓存）。"""
-    return [dict(_x) for _x in _CACHE]
+    """返回已缓存的近期上下文（锁内快照拷贝，防外部篡改缓存）。"""
+    with _CACHE_LOCK:
+        return [dict(_x) for _x in _CACHE]
 
 
 def search_recent_context(keyword, limit=10):
-    """在近期上下文中按关键词检索（question / answer_preview 子串匹配）。"""
+    """在近期上下文中按关键词检索（question / answer_preview 子串匹配；锁内快照）。"""
     _kw = str(keyword or "").strip()
     if not _kw:
         return []
     _cap = limit if isinstance(limit, int) else 10
+    with _CACHE_LOCK:
+        _snap = [dict(_x) for _x in _CACHE]
     _out = []
-    for _item in _CACHE:
+    for _item in _snap:
         _hay = "{} {}".format(_item.get("question", ""), _item.get("answer_preview", ""))
         if _kw in _hay:
             _out.append(dict(_item))
@@ -101,4 +108,5 @@ def search_recent_context(keyword, limit=10):
 def clear_recent_context():
     """清空近期上下文缓存（测试 / 离场用）。"""
     global _CACHE
-    _CACHE = []
+    with _CACHE_LOCK:
+        _CACHE = []

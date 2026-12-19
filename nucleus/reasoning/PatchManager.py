@@ -1265,6 +1265,20 @@ def _m469_source_precheck(patch: dict, project_root: str = "") -> dict:
     return _out
 
 
+def _m388_pending_serialized(fn):
+    """★493.388 刀2(B9)：save_pending_patch 并发串行化（可重入锁，防并读-改-写竞态）。"""
+    import functools as _ft388
+    @_ft388.wraps(fn)
+    def _wrapped(self, *a, **k):
+        _lk = getattr(PatchManager, "_M388_PENDING_DEDUP_LOCK", None)
+        if _lk is None:
+            _lk = threading.RLock()
+            PatchManager._M388_PENDING_DEDUP_LOCK = _lk
+        with _lk:
+            return fn(self, *a, **k)
+    return _wrapped
+
+
 class PatchManager:
     # ★第298批刀2：入队哨兵计数器（类属性，内存态跨实例共享，供日报四数读取）
     _shape_rejected_count = 0   # 入队形态拒绝数（片段→完整）
@@ -4027,6 +4041,46 @@ class PatchManager:
             _res["skipped_reason"] = f"{type(_e).__name__}: {_e}"
         return _res
 
+    _M388_TERMINAL_STATUSES = frozenset((
+        "applied", "rejected", "verified", "verification_failed", "failed",
+        "runtime_failed", "wont_fix", "archived", "obsolete", "frozen",
+    ))
+
+    @staticmethod
+    def _m388_pending_location_type_key(patch: dict, project_root: str = "") -> str:
+        """★493.388 刀2(B9)：同位置(归一文件+方法/符号)同类型(issue_type/change_type/type/risk)键。"""
+        try:
+            _f = PatchManager._m493_dedup_file_norm(project_root, (patch or {}).get("file", ""))
+            _m = str((patch or {}).get("method") or "").strip()
+            if not _m:
+                try:
+                    _m = str(PatchManager._m280_extract_def_name(
+                        str((patch or {}).get("modified_code") or "")) or "").strip()
+                except Exception as _e_m388m:
+                    silent_exc(_e_m388m, "PatchManager._m388_pending_location_type_key.defname", level="debug")
+                    _m = ""
+            _kind = str((patch or {}).get("issue_type") or (patch or {}).get("change_type")
+                        or (patch or {}).get("type") or (patch or {}).get("risk_level") or "").strip()
+            return f"{_f}|{_m}|{_kind}"
+        except Exception as _e_m388k:
+            silent_exc(_e_m388k, "PatchManager._m388_pending_location_type_key", level="debug")
+            return ""
+
+    def _m388_active_pending_entry(self, entry: dict) -> bool:
+        try:
+            if not isinstance(entry, dict) or entry.get("applied") is True:
+                return False
+            _st = str(entry.get("status") or "").strip().lower()
+            if _st in self._M388_TERMINAL_STATUSES:
+                return False
+            if entry.get("reject_reason") or entry.get("safety_blocked"):
+                return False
+            return True
+        except Exception as _e_m388a:
+            silent_exc(_e_m388a, "PatchManager._m388_active_pending_entry", level="debug")
+            return False
+
+    @_m388_pending_serialized
     def save_pending_patch(self, patch: dict[str, Any]) -> bool:
         """
         保存待应用的补丁到队列。
@@ -4490,6 +4544,23 @@ class PatchManager:
         pending = self._load_patch_list(self._pending_file)
         history = self._load_patch_list(self._history_file)
 
+        # ★493.388 刀2(B9)：同位置同类型活跃 pending 去重（保留原条目，不覆盖/不追加）
+        try:
+            _m388_key = self._m388_pending_location_type_key(patch, self._project_root)
+            if _m388_key:
+                for _m388_ex in pending:
+                    if not self._m388_active_pending_entry(_m388_ex):
+                        continue
+                    if self._m388_pending_location_type_key(_m388_ex, self._project_root) == _m388_key:
+                        _module_logger.info(
+                            "[493.388] pending补丁去重 key=%s existing=%s new_id=%s",
+                            _m388_key, str(_m388_ex.get("id") or "")[:24],
+                            str(patch.get("id") or "")[:24])
+                        return False
+        except Exception as _e_m388dd:
+            silent_exc(_e_m388dd, "PatchManager::save_pending_patch 493.388 B9去重",
+                       level="warning")
+
         # ★v24.0增强：去重检查——相同文件+相同original_code的补丁不重复添加，且检查历史
         # ★多候选择优合并(E6·深化)：同题去重从「先到先得」升级为「按审美+信任综合分择优」——
         #   同一问题可能同时产生本地规则补丁与 LLM 补丁（original_code 相同），
@@ -4522,6 +4593,13 @@ class PatchManager:
         #   判为实质重复直接跳过（不进入择优，也不重复入队）。
         _new_code = patch.get("modified_code", "") or ""
         for _existing in pending:
+            # ★493.388 刀2(B9)：applied/rejected/verified 等终态历史条目不阻断新 pending
+            if not self._m388_active_pending_entry(_existing):
+                continue
+            # ★493.388 B9：不同位置/不同类型允许入队（不落旧同题择优/相似度）
+            _m388_ex_key = self._m388_pending_location_type_key(_existing, self._project_root)
+            if _m388_key and _m388_ex_key and _m388_ex_key != _m388_key:
+                continue
             # 相似度兜底：仅当键失配时才启用，避免误伤「同方法不同来源」的择优空间
             _sim_dup = False
             if self._patch_dedup_key(_existing) != _new_key:

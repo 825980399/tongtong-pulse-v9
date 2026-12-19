@@ -7891,15 +7891,18 @@ def m365_baseline_refresh_report(limit: int = 20) -> dict:
     }
 
 _M325_NAME_INDEX = {"built": False, "names": {}, "ok": False}
+_M325_NAME_INDEX_LOCK = threading.RLock()  # ★493.388 刀3(#51)：构建一次性发布 + 快照读
 
 
 def _m325_build_name_index(project_root=None) -> dict:
-    """一次性扫全仓，建「标识符 → 图外出现证据」索引（惰性、只读、失败不缓存）。
+    """一次性扫全仓，建「标识符 → 图外出现证据」索引（惰性、只读、失败不缓存；★493.388 锁内构建+快照返回）。"""
+    with _M325_NAME_INDEX_LOCK:
+        _idx = _m325_build_name_index_locked(project_root)
+        return {"built": bool(_idx.get("built")), "names": dict(_idx.get("names") or {}),
+                "ok": bool(_idx.get("ok"))}
 
-    为什么失败不缓存：323刀0 的教训——一次读错把空表钉死，整轮判据永久退化。
-    为什么用 AST 不用正则：要区分"字符串里提到这个名字"与"代码里调用它"，
-    正则分不清注释/字符串/真实调用；AST 天然分得清。
-    """
+
+def _m325_build_name_index_locked(project_root=None) -> dict:
     if _M325_NAME_INDEX.get("built"):
         return _M325_NAME_INDEX
     _root = project_root or os.getcwd()
@@ -7949,8 +7952,14 @@ def _m325_build_name_index(project_root=None) -> dict:
     except Exception as _e:
         silent_exc(_e, where="self_inspector::_m325_build_name_index", level="warning")
         return {"built": False, "names": {}, "ok": False}
-    _M325_NAME_INDEX.update({"built": True, "names": _idx, "ok": True})
-    return _M325_NAME_INDEX
+    with _M325_NAME_INDEX_LOCK:
+        _M325_NAME_INDEX.update({"built": True, "names": _idx, "ok": True})
+        return _M325_NAME_INDEX
+
+
+def _m325_name_index_ok_snapshot() -> bool:
+    with _M325_NAME_INDEX_LOCK:
+        return bool(_M325_NAME_INDEX.get("ok"))
 
 
 def _m325_probe_reachable(item: dict, project_root=None) -> list:
@@ -8494,7 +8503,7 @@ def sample_verify_hard_candidates(k: int = 20, items=None, seed: int = 325,
             "misjudged": _bad,
             "misjudge_rate": (round(_rate, 4) if _rate is not None else None),
             "line": _O3_MISJUDGE_LINE, "verdict": ("PASS" if _ok else "FAIL"),
-            "source": _src, "probe_index": bool(_M325_NAME_INDEX.get("ok")),
+            "source": _src, "probe_index": _m325_name_index_ok_snapshot(),
             # ★326批刀2：抽验只代表**池内**；池有上限时必须在结论旁标出来
             "hard_total": int(_DEAD_CODE_REVIEW_STATS.get("hard_total", 0) or 0),
             "pool_capped": bool(_DEAD_CODE_REVIEW_STATS.get("hard_pool_capped")),

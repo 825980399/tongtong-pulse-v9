@@ -3622,8 +3622,10 @@ class PulseCortex(BasePulseOrgan):
         }
         self._created_tools.append(_record)
 
-        # 发射工具创造事件（可观测 + 供后续决策复用）
-        self._emit(Event.TOOL_CREATED, _record, priority=4, layer="L3")
+        # ★493.388 刀1(B16)：tool.created 真空壳事件收口 → INFO 日志（枚举常量保留）
+        self._log(LogLevel.INFO,
+                  f"[493.388] tool.created name={_tool_name} capability={_new_capability} "
+                  f"intent={intent or '-'} description={str(_description)[:80]}")
         self._log(LogLevel.INFO, f"工具创造: 注册新工具「{_tool_name}」能力「{_new_capability}」")
         return _tool_name
 

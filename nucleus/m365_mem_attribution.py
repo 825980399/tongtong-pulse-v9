@@ -119,9 +119,12 @@ def _loop(duration: float, interval: float, warmup: float, top_n: int,
                 _STATE["last"] = _keep[-1]
             if _s["elapsed"] >= float(duration):
                 break
-            if _STATE.get("stop"):
+            with _LOCK:
+                _stop_now = bool(_STATE.get("stop"))
+                _samples_now = _STATE["samples"]
+            if _stop_now:
                 _module_logger.info("[365刀B2] 采样收到停止信号，第 %d 拍退出",
-                                    _STATE["samples"])
+                                    _samples_now)
                 break
             time.sleep(max(0.05, float(interval)))
         with _LOCK:
