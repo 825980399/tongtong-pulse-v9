@@ -241,6 +241,22 @@ class PulseEmergencyHandler(BasePulseOrgan):
             K1b 软恢复：实例可达（假死）→ 重置状态/清队列/补心跳；
             实例不可达（崩溃）→ 诚实 False + 需人工介入（K1c 认账）。
         """
+        if alarm_type == "hardware_critical":
+            # ★493.389 刀3(A153)：真实降载动作（critical）+ 有界 GC，返回以真实降载结果为准
+            _gc_ok = False
+            _down_ok = False
+            try:
+                _gc_ok = bool(self._m473_force_gc())
+            except Exception as _e_gc389:
+                self._log(LogLevel.WARNING, f"[493.389][A153] hardware_critical 强制GC异常: {_e_gc389}")
+            try:
+                _down_ok = bool(self._m473_downgrade("critical"))
+            except Exception as _e_dn389:
+                self._log(LogLevel.WARNING, f"[493.389][A153] hardware_critical 降载失败: {_e_dn389}")
+                _down_ok = False
+            self._log(LogLevel.WARNING if not _down_ok else LogLevel.INFO,
+                      f"[493.389][A153] hardware_critical 恢复动作: 降载critical={_down_ok} 强制GC={_gc_ok}")
+            return bool(_down_ok)
         if alarm_type in ("energy_critical", "memory_high"):
             _gc_ok = self._m473_force_gc()
             _down = self._m473_downgrade("critical" if alarm_type == "energy_critical" else "heavy")

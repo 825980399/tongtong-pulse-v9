@@ -306,6 +306,7 @@ def test_verify_and_save_multi_marks_auto_approved(monkeypatch):
     exe._core_auto_apply_allowed = lambda: False
     patch = {"id": "patch_multi_test_65e3", "file": "organs/body/PulseLung.py",
              "method": "f", "issue_type": "x", "diff_summary": "d",
+             "risk_level": "低",  # ★493.389 A116：自动批准前须过 scope（低风险单文件）
              "repair_source": "llm_multi_file", "trust_score": 70,
              "original_code": "def f(): pass", "modified_code": "def f(): return 1",
              "status": "pending"}

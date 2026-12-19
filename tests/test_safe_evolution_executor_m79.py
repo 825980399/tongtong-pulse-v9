@@ -111,7 +111,7 @@ class TestVerifySavePatchCore(unittest.TestCase):
 
     def _make_patch(self, file):
         return {"id": "pid1234567890abc", "file": file, "modified_code": "x=1",
-                "diff_summary": "x", "repair_source": "rule", "trust_score": 80,
+                "diff_summary": "x", "repair_source": "rule", "trust_score": 80, "risk_level": "低",
                 "issue_type": "t"}
 
     def test_40_core_default_verified(self):

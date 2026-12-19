@@ -1544,6 +1544,49 @@ def _m477_tongtong_revise(patch: dict) -> dict:
             "changes": _rec.get("revision_changes") or []}
 
 
+_M389_MANUAL_MARKED: set = set()
+
+
+def _m389_issue_fp(obj: dict) -> str:
+    """★493.389 刀4(A139)：稳定指纹（file+method+error_type+stack/desc 摘要）。"""
+    try:
+        import hashlib as _hl389
+        _o = obj if isinstance(obj, dict) else {}
+        _file = str(_o.get("file") or _o.get("file_path") or _o.get("path") or "")
+        _method = str(_o.get("method") or "")
+        _etype = str(_o.get("type") or _o.get("issue_type") or _o.get("error_type") or "")
+        _stack = _o.get("stack") or _o.get("traceback") or _o.get("stack_summary")
+        if not _stack:
+            _stack = _o.get("desc") or _o.get("description") or ""
+        _src = f"{_file}|{_method}|{_etype}|{str(_stack)[:240]}"
+        return _hl389.sha1(_src.encode("utf-8", "ignore")).hexdigest()[:16]
+    except Exception as _e389fp:
+        silent_exc(_e389fp, "SafeEvolutionExecutor.m389.issue_fp", level="debug")
+        return ""
+
+
+def _m389_mark_manual_once(obj: dict, fp: str = "") -> bool:
+    """★493.389 刀4：manual_only 标记一次；首次 True，重复 False（同条不刷日志）。"""
+    try:
+        if not isinstance(obj, dict):
+            return False
+        _fp = fp or _m389_issue_fp(obj)
+        obj["manual_only"] = True
+        if _fp:
+            obj["manual_only_fp"] = _fp
+        if not _fp:
+            return True
+        if _fp in _M389_MANUAL_MARKED:
+            return False
+        if len(_M389_MANUAL_MARKED) > 4096:
+            _M389_MANUAL_MARKED.clear()
+        _M389_MANUAL_MARKED.add(_fp)
+        return True
+    except Exception as _e389mk:
+        silent_exc(_e389mk, "SafeEvolutionExecutor.m389.mark_manual_once", level="debug")
+        return True
+
+
 def _m469_align_method_patch(patch: dict) -> dict:
     """★469刀2：把补丁的 original/modified **粒度对齐**，并记录源码指纹。
 
@@ -1618,9 +1661,13 @@ def _m469_align_method_patch(patch: dict) -> dict:
     _fp = str(patch.get("file") or "").strip()
     _method = str(patch.get("method") or "").strip()
     if not _fp or not _method:
+        _m389_fp = _m389_issue_fp(patch)
+        _m389_first = _m389_mark_manual_once(patch, _m389_fp)
         return {"ok": False, "how": "no_target",
                 "detail": "缺 file/method，无法取整段方法",
-                "indent": 0, "orig_before_len": len(_orig)}
+                "indent": 0, "orig_before_len": len(_orig),
+                "manual_only": True, "manual_only_first": _m389_first,
+                "fingerprint": _m389_fp}
     try:
         with open(_fp, "r", encoding="utf-8", errors="replace") as _f469a:
             _raw = _f469a.read()
@@ -3348,19 +3395,33 @@ class SafeEvolutionExecutor:
 
     def _m284_skip_report(self, issue: dict, blocked_at: str, known: str,
                           unknown: str, why: str, next_step: str) -> dict:
-        """D4：统一放弃诊断出口（五要素，缺一不可）。"""
+        """D4：统一放弃诊断出口（五要素 + ★493.389 fingerprint/manual_only 去重）。"""
         _issue = issue if isinstance(issue, dict) else {}
-        _type = str(_issue.get("type") or "?")
+        _type = str(_issue.get("type") or _issue.get("issue_type") or "?")
         _file = str(_issue.get("file") or _issue.get("file_path") or _issue.get("path") or "")
         _line = _issue.get("line")
-        self._m284_bump_skip(blocked_at, _type)
+        _lq = str(_issue.get("location_quality") or "")
+        _is_manual = bool(blocked_at == "manual_only" or _issue.get("manual_only")
+                          or _lq in ("only_log", "file_only")
+                          or _issue.get("patchable") is False)
+        _fp = _m389_issue_fp(_issue)
         _rec = {"type": _type, "file": _file, "line": _line,
                 "blocked_at": blocked_at, "known": known, "unknown": unknown,
-                "why": why, "next": next_step}
+                "why": why, "next": next_step, "fingerprint": _fp,
+                "location_quality": _lq or ("only_log" if not _file else "")}
+        if _is_manual:
+            _first = _m389_mark_manual_once(_issue, _fp)
+            _rec["manual_only"] = True
+            _rec["manual_only_first"] = _first
+            if not _first:
+                return _rec
+        self._m284_bump_skip("manual_only" if _is_manual else blocked_at, _type)
         _module_logger.info(
             "[284 D4] 放弃: blocked_at=%s type=%s file=%s line=%s | "
-            "known=%s | unknown=%s | why=%s | next=%s",
-            blocked_at, _type, _file, _line, known, unknown, why, next_step)
+            "known=%s | unknown=%s | why=%s | next=%s fingerprint=%s%s",
+            "manual_only" if _is_manual else blocked_at, _type, _file, _line,
+            known, unknown, why, next_step, _fp or "-",
+            " manual_only=True" if _is_manual else "")
         return _rec
 
     def _m284_skip_dump(self) -> None:
@@ -3397,6 +3458,31 @@ class SafeEvolutionExecutor:
             if not isinstance(_i, dict):
                 _kept.append(_i)
                 continue
+            # ★493.389 刀4(A139)：定位质量归一；only_log/file_only 不进补丁队列（manual_only 一次留痕）
+            try:
+                from nucleus.audit_problem_pool import enrich_issue_location as _m389_enrich
+                _i_orig = _i
+                _i = _m389_enrich(_i, root=getattr(self, "_project_root", None))
+                _i_lq = _i.get("location_quality") or ""
+                if _i_lq in ("only_log", "file_only") or _i.get("patchable") is False:
+                    self._m284_skip_report(
+                        _i, "manual_only", known=f"location_quality={_i_lq}",
+                        unknown="定位不可补（only_log/file_only）",
+                        why="无可用 file/method/line，不进补丁队列",
+                        next_step="manual_only（同条不重复）")
+                    try:
+                        _i_orig.update({_k: _v for _k, _v in _i.items()
+                                        if _k in ("file", "method", "line", "location_quality",
+                                                  "patchable", "manual_only", "manual_only_fp")})
+                    except Exception as _e389up:
+                        silent_exc(_e389up, "SafeEvolutionExecutor.m389.copy_orig_skip", level="debug")
+                    continue
+                try:
+                    _i_orig.update(_i)
+                except Exception as _e389up2:
+                    silent_exc(_e389up2, "SafeEvolutionExecutor.m389.copy_orig", level="debug")
+            except Exception as _e389en:
+                silent_exc(_e389en, "SafeEvolutionExecutor.m389.enrich_issue", level="debug")
             _t = str(_i.get("type") or "")
             if not m49398_is_code_fixable(_t):
                 _non += 1
@@ -4158,13 +4244,18 @@ class SafeEvolutionExecutor:
                             #   不丢可观测性（判据跟日志实际行为一致，不靠猜测）。
                             _m473_dup = _m473_should_demote_align_log(
                                 _m469_al.get("how"))
-                            _m473_logf = (_module_logger.info if _m473_dup
-                                          else _module_logger.warning)
-                            _m473_logf(
-                                "[469刀2] 跳过补丁构造：粒度无法对齐（%s）—— "
-                                "file=%s, organ=%s, method=%s, type=%s%s",
-                                _m469_al.get("how"), _loc_label, _organ, _method, _type,
-                                "（详细判据见上一条 470刀1）" if _m473_dup else "")
+                            _m389_manual_dup = bool(
+                                _m469_al.get("manual_only")
+                                and not _m469_al.get("manual_only_first", True))
+                            if not _m389_manual_dup:
+                                _m473_logf = (_module_logger.info if _m473_dup
+                                              else _module_logger.warning)
+                                _m473_logf(
+                                    "[469刀2] 跳过补丁构造：粒度无法对齐（%s）—— "
+                                    "file=%s, organ=%s, method=%s, type=%s%s fingerprint=%s",
+                                    _m469_al.get("how"), _loc_label, _organ, _method, _type,
+                                    "（详细判据见上一条 470刀1）" if _m473_dup else "",
+                                    _m469_al.get("fingerprint") or _m389_issue_fp(_llm_patch) or "-")
                             _llm_patch["m469_align_failed"] = str(
                                 _m469_al.get("detail") or _m469_al.get("how"))
                             _llm_verify = {
@@ -8780,10 +8871,39 @@ class SafeEvolutionExecutor:
                                 f"核心文件强制人工审批(安全红线，不自动批准): "
                                 f"{patch.get('id', '')} → {patch.get('file', '')}")
                     else:
-                        patch["status"] = "approved"
-                        # ★493.384 刀3：机器自动批准必须显式标记 auto_approved/approved_source
-                        patch.update({"auto_approved": True,
-                                      "approved_source": "auto_multi_file"})
+                        # ★493.389 刀1(A116)：非核心多文件自动批准前必须过 scope 判定与审批留痕
+                        _m389_ok = False; _m389_why = "scope_check_error"
+                        _m389_root = getattr(self._patch_manager, "_project_root", None)
+                        try:
+                            from nucleus.evolution import approval_bridge as _ab389m
+                            _m389_ok, _m389_why = _ab389m.scope_ok(patch)
+                        except Exception as _e389m:
+                            silent_exc(_e389m, "SafeEvolutionExecutor.m389.scope_ok", level="warning")
+                            _m389_ok, _m389_why = False, "scope_check_error"
+                        if not _m389_ok:
+                            patch["status"] = "verified"
+                            patch["scope_blocked_reason"] = str(_m389_why)
+                            _module_logger.warning(
+                                f"[493.389][A116] 跨文件补丁被 scope 安全边界拒绝，保持 verified: "
+                                f"{patch.get('id', '')[:16]} {patch.get('file', '')} reason={_m389_why}")
+                            try:
+                                _ab389m.note_approval_trace(
+                                    patch, {"gates": {}, "reason": ("scope: " + str(_m389_why))},
+                                    approved=False, hit=str(_m389_why), scope=str(_m389_why),
+                                    blocked="scope", root=_m389_root)
+                            except Exception as _e389mt:
+                                silent_exc(_e389mt, "SafeEvolutionExecutor.m389.note_trace_blocked", level="debug")
+                        else:
+                            patch["status"] = "approved"
+                            # ★493.384 刀3：机器自动批准必须显式标记 auto_approved/approved_source
+                            patch.update({"auto_approved": True,
+                                          "approved_source": "auto_multi_file"})
+                            try:
+                                _ab389m.note_approval_trace(
+                                    patch, {"gates": {}, "reason": "status=approved"}, approved=True,
+                                    hit="", scope=str(_m389_why), blocked="", root=_m389_root)
+                            except Exception as _e389mo:
+                                silent_exc(_e389mo, "SafeEvolutionExecutor.m389.note_trace_ok", level="debug")
             else:
                 patch["status"] = "verified"
             # ★493.149 刀1：save 失败不得当成功上报

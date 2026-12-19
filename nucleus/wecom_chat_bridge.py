@@ -52,6 +52,11 @@ class WeComChatBridge(SilentLogMixin):
     USERID_MAP = {  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         # ★T-101d：不内置任何实际 userid，需显式配置（环境变量 / config_override.json）
     }
+    # ★493.389 刀2(A152)：重连/健康检查参数（类级可测替换，不改 config 生效开关）
+    CONNECT_BACKOFF_BASE = 2.0
+    CONNECT_BACKOFF_MAX = 60.0
+    RECONNECT_TIMEOUT_SEC = 30.0
+    HEALTH_POLL_SEC = 1.0
 
     def __init__(self, bot_id: str, secret: str,
                  info_field=None, pulse_core=None, framework=None,
@@ -67,6 +72,12 @@ class WeComChatBridge(SilentLogMixin):
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
         self._running = False
+        self._stop_event = threading.Event()
+        self._last_connected_ts = 0.0
+        self._disconnected = False
+        self._disconnected_at = 0.0
+        self._m152_unhealthy = False
+        self._health_timer = None
 
         # 回复监听器ID（用于退出时注销）
         self._reply_listener_id = None
@@ -86,6 +97,7 @@ class WeComChatBridge(SilentLogMixin):
         if self._running:
             return
         self._running = True
+        self._stop_event.clear()
         self._thread = threading.Thread(target=self._run_async_loop, daemon=True)
         self._thread.start()
 
@@ -99,8 +111,12 @@ class WeComChatBridge(SilentLogMixin):
         _logger.info("对话桥接器已启动")
 
     def stop(self):
-        """停止服务"""
+        """停止服务（★493.389 A152：唤醒退避等待 + 有界 join，线程及时退出）"""
         self._running = False
+        try:
+            self._stop_event.set()
+        except Exception as _e_stop_ev:
+            silent_exc(_e_stop_ev, "wecom.stop.stop_event", level="debug")
         if self._reply_listener_id and self._info_field:
             try:
                 self._info_field.unregister_condition(self._reply_listener_id)
@@ -116,6 +132,14 @@ class WeComChatBridge(SilentLogMixin):
                 )
             except Exception as e:
                 silent_exc(e, where="nucleus.wecom_chat_bridge::stop L93", level="debug")
+        _th = self._thread
+        if _th is not None and _th.is_alive() and _th is not threading.current_thread():
+            try:
+                _th.join(timeout=2.0)
+            except Exception as _e_stop_j:
+                silent_exc(_e_stop_j, "wecom.stop.join", level="debug")
+            if not _th.is_alive():
+                self._thread = None
 
     async def _async_shutdown(self):
         """异步关闭：断开 WSClient 连接并停止事件循环"""
@@ -148,75 +172,133 @@ class WeComChatBridge(SilentLogMixin):
     # ========== 事件循环 ==========
 
     def _run_async_loop(self):
-        """独立线程中的事件循环（含指数退避自动重连）"""
+        """独立线程事件循环（★493.389 A152：建连失败退避重试、不 run_forever 空等；断线未恢复有界重建）。"""
         _reconnect_count = 0
-        _max_backoff = 60.0  # type: ignore[possibly-unbound]
         while self._running:
             self._loop = asyncio.new_event_loop()
             asyncio.set_event_loop(self._loop)
+            self._m152_unhealthy = False
+            _need_backoff = False
+            _backoff = 0.0
             try:
                 self._loop.run_until_complete(self._async_connect())
-                if self._client is not None:
-                    _reconnect_count = 0
-                    _logger.info("长连接已建立，开始监听消息")
+                if self._client is None:
+                    raise RuntimeError("建连流程结束但客户端为空")
+                _reconnect_count = 0
+                self._last_connected_ts = time.time()
+                self._disconnected = False
+                self._disconnected_at = 0.0
+                _logger.info("长连接已建立，开始监听消息")
+                self._m152_schedule_health()
                 self._loop.run_forever()
+                if self._running and self._m152_unhealthy:
+                    _reconnect_count += 1
+                    _backoff = min(self.CONNECT_BACKOFF_BASE * (2 ** (_reconnect_count - 1)),
+                                   self.CONNECT_BACKOFF_MAX)
+                    _logger.warning(
+                        "企业微信连接断开后重连超时未恢复(第%d次)，重建连接；%.2fs 后重试",
+                        _reconnect_count, _backoff)
+                    _need_backoff = True
             except Exception as e:
                 _reconnect_count += 1
-                _backoff = min(2.0 * (2 ** (_reconnect_count - 1)), _max_backoff)
-                _logger.warning(f"连接异常(第{_reconnect_count}次): {e}，{_backoff:.0f}s后重连")  # type: ignore[possibly-unbound]
+                _backoff = min(self.CONNECT_BACKOFF_BASE * (2 ** (_reconnect_count - 1)),
+                               self.CONNECT_BACKOFF_MAX)
+                _logger.warning(
+                    "企业微信连接失败(第%d次): %s；%.2fs 后重连",
+                    _reconnect_count, e, _backoff)
+                _need_backoff = True
             finally:
+                _client_old = self._client
+                self._client = None
+                self._health_timer = None
+                if _client_old is not None and self._loop is not None:
+                    try:
+                        self._loop.run_until_complete(
+                            asyncio.wait_for(_client_old.disconnect(), timeout=1.0))
+                    except Exception as _e_dis:
+                        silent_exc(_e_dis, "wecom.run_loop.disconnect", level="debug")
                 try:
                     self._loop.close()
                 except Exception as e:
                     self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
-            if self._running and _reconnect_count > 0:
-                time.sleep(_backoff)  # type: ignore[possibly-unbound]
+            if _need_backoff and self._running:
+                self._stop_event.wait(max(0.0, _backoff))
+
+    def _m152_schedule_health(self):
+        try:
+            if self._loop is not None and self._running and self._client is not None:
+                self._health_timer = self._loop.call_later(
+                    max(0.01, float(self.HEALTH_POLL_SEC)), self._m152_health_check)
+        except Exception as _e_hs:
+            silent_exc(_e_hs, "wecom.m152.schedule_health", level="debug")
+
+    def _m152_health_check(self):
+        """★493.389 A152：断线后 SDK 重连超时无 connected ⇒ 标脏并停 loop 由外层重建。"""
+        try:
+            if not self._running or self._client is None or self._loop is None:
+                return
+            if (self._disconnected and self._disconnected_at > 0
+                    and time.time() - self._disconnected_at >= float(self.RECONNECT_TIMEOUT_SEC)):
+                self._m152_unhealthy = True
+                _logger.warning(
+                    "企业微信长连接断开 %.1fs 未恢复(connected 未到) ⇒ 关闭旧客户端并重建",
+                    time.time() - self._disconnected_at)
+                try:
+                    self._loop.stop()
+                except Exception as _e_ls:
+                    silent_exc(_e_ls, "wecom.m152.loop_stop", level="debug")
+                return
+            self._m152_schedule_health()
+        except Exception as _e_hc:
+            silent_exc(_e_hc, "wecom.m152.health_check", level="debug")
 
     async def _async_connect(self):
-        """异步建立连接并注册消息事件"""
+        """异步建立连接并注册消息事件（★493.389 A152：失败向上抛，让主循环走退避重试）。"""
         if WSClientOptions is None or WSClient is None:
-            # ★373刀6：正常路径由 start() 早退挡住；此处守住**直接调用**
-            #   （单测/未来重连重构）不会变成 "'NoneType' object is not callable"。
+            # ★373刀6：缺包直接调用保持 no-op（不抛）
             _logger.warning("[373刀6] aibot SDK 不可用 ⇒ 跳过建连（通道禁用）")
             return
         try:
             options = WSClientOptions(
                 bot_id=self._bot_id,
                 secret=self._secret,
-                # ★v9.5：注入压制 logger（DEBUG/INFO 静默，压制心跳平，WARN/ERROR 转框架日志）
                 logger=get_aibot_logger(),
             )
             self._client = WSClient(options)
-            # 注册消息事件
             self._client.on("message", self._on_wecom_message)
-            # ★P2-2修复（第十批）：注册连接状态事件，补上重连成功/断开的日志。
-            #   此前只注册 message，网络中断后 SDK 内部自动重连，框架层完全无感知，
-            #   星轨 9 小时日志只见「WebSocket connection closed」与
-            #   「Failed to create WebSocket connection」两条底层 ERROR，
-            #   后续无任何「重连成功」日志，无法判断企业微信是否真的恢复在线。
-            #   此处注册 connected/disconnected/reconnecting 三事件，
-            #   断开、重连中、重连成功均有框架日志可追溯。
             try:
                 self._client.on("connected", self._on_ws_connected)
                 self._client.on("disconnected", self._on_ws_disconnected)
                 self._client.on("reconnecting", self._on_ws_reconnecting)
             except Exception:
-                # 旧版 SDK 可能不支持某些事件名，注册失败不影响主流程
                 _logger.debug("连接状态事件注册失败(旧版SDK可能不支持)，忽略")
             await self._client.connect()
+            self._last_connected_ts = time.time()
+            self._disconnected = False
+            self._disconnected_at = 0.0
             _logger.info("长连接已建立")
         except Exception as e:
             _logger.error(f"连接失败: {e}")
             self._client = None
+            raise RuntimeError(f"企业微信建连失败: {e}") from e
 
-    # ========== 企业微信连接状态回调（P2-2） ==========
+    # ========== 企业微信连接状态回调（P2-2 + ★493.389 A152 恢复兜底） ==========
 
     def _on_ws_connected(self, *_args):
         """WebSocket 连接建立（初次或重连成功）。"""
-        _logger.info("企业微信长连接已建立(connected)")
+        _was_down = bool(self._disconnected or self._disconnected_at)
+        self._disconnected = False
+        self._disconnected_at = 0.0
+        self._last_connected_ts = time.time()
+        if _was_down:
+            _logger.info("企业微信长连接已恢复(connected)")
+        else:
+            _logger.info("企业微信长连接已建立(connected)")
 
     def _on_ws_disconnected(self, reason: str = "", *_args):
-        """WebSocket 连接断开，记录原因供排查。"""
+        """WebSocket 连接断开，记录原因并开始未恢复计时。"""
+        self._disconnected = True
+        self._disconnected_at = time.time()
         _logger.warning(f"企业微信长连接断开: {reason or '未知原因'}")
 
     def _on_ws_reconnecting(self, attempt: int = 0, *_args):

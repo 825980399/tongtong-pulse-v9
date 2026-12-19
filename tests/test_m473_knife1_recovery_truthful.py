@@ -189,7 +189,8 @@ class TestD_SourceLevelGuards(unittest.TestCase):
         src = self._src()
         _i = src.find('if alarm_type == "organ_failure":')
         self.assertGreater(_i, 0, "organ_failure 分支不见了")
-        self.assertIn("return False", src[_i:_i + 400],
+        # ★493.389：493.81 K1a 分支扩充后首个 return False 超过旧 400 字窗；扩窗到 900 保持源码守卫语义
+        self.assertIn("return False", src[_i:_i + 900],
                       "organ_failure 分支必须显式 return False")
 
 

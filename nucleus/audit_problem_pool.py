@@ -50,6 +50,7 @@
 `PULSE_AUDIT_POOL_DIR`（给隔离脚本用）。生产不设环境变量 ⇒ 落 `data/reports/audit/`。
 """
 
+import re
 import functools
 from nucleus.pathkey import norm_file
 import hashlib
@@ -614,11 +615,105 @@ def backfill_attribution(entries: list, *, now: float | None = None) -> dict:
     }
 
 
+_M389_LQ_VALUES = ("exact", "method_at_line", "file_only", "only_log")
+_M389_DESC_LOC_RE = re.compile(
+    r"([^\s:：,，;；()\[\]{}]+\.py)::([A-Za-z_][A-Za-z0-9_]*)@(\d+)")
+
+
+def _m389_desc_location(desc: Any) -> tuple[str, str, int]:
+    """★493.389 刀4(A139)：从 desc 的 file::method@line 回填定位（无则空）。"""
+    _m = _M389_DESC_LOC_RE.search(str(desc or ""))
+    if not _m:
+        return "", "", 0
+    try:
+        return _m.group(1), _m.group(2), int(_m.group(3))
+    except Exception as _e389d:
+        silent_exc(_e389d, "audit_problem_pool.m389.desc_location", level="debug")
+        return "", "", 0
+
+
+def enrich_issue_location(issue: dict, root: str | None = None,
+                          inspector: Any = None) -> dict:
+    """★493.389 刀4(A139)：问题定位质量归一（exact/method_at_line/file_only/only_log）。
+
+    有 line 无 method → 用 SelfInspector.method_at_line AST 回填；line=0 → 先尝试 desc
+    `file::method@line` 回填；仍失败/空 file → 最低档 only_log（只观测，不进补丁队列）。
+    纯读不改原 dict（返回新 dict），旧条目兼容 patchable=False。
+    """
+    _i = dict(issue) if isinstance(issue, dict) else {}
+    _file = str(_i.get("file") or _i.get("file_path") or _i.get("path") or "").strip()
+    _method = str(_i.get("method") or "").strip()
+    try:
+        _line = max(0, int(_i.get("line") or 0))
+    except (TypeError, ValueError) as _e389ln:
+        silent_exc(_e389ln, "audit_problem_pool.m389.line_parse", level="debug")
+        _line = 0
+    _desc = str(_i.get("desc") or _i.get("description") or "")
+    _from_desc = False
+    _from_ast = False
+    if _line <= 0:
+        _df, _dm, _dl = _m389_desc_location(_desc)
+        if _df and _dl > 0:
+            if not _file:
+                _file = _df
+            if not _method and _dm:
+                _method = _dm
+            _line = _dl
+            _from_desc = True
+    if not _file:
+        _lq = "only_log"
+    else:
+        if _line > 0 and not _method:
+            try:
+                _ins = inspector
+                if _ins is None:
+                    from nucleus.self_inspector import SelfInspector as _SI389
+                    _ins = _SI389.__new__(_SI389)
+                    _ins._project_root = root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                    _ins._excluded_dirs = ["__pycache__", ".git", "logs", "data",
+                                           "models", "backups", "tmp"]
+                _mf = ""
+                try:
+                    _mf = _ins.method_at_line(_file, _line)
+                except Exception as _e389ma:
+                    silent_exc(_e389ma, "audit_problem_pool.m389.method_at_line", level="debug")
+                    _mf = ""
+                if not _mf and root:
+                    _abs = _file if os.path.isabs(_file) else os.path.join(root, _file)
+                    try:
+                        _mf = _ins.method_at_line(_abs, _line)
+                    except Exception as _e389mb:
+                        silent_exc(_e389mb, "audit_problem_pool.m389.method_at_line_abs", level="debug")
+                        _mf = ""
+                if _mf:
+                    _method = str(_mf).strip()
+                    _from_ast = True
+            except Exception as _e389lq:
+                silent_exc(_e389lq, "audit_problem_pool.m389.method_at_line", level="debug")
+        if _line > 0 and _method:
+            _lq = "method_at_line" if (_from_desc or _from_ast) else "exact"
+        else:
+            _lq = "file_only"
+    _i["file"] = _file
+    _i["method"] = _method
+    _i["line"] = _line
+    _i["location_quality"] = _lq
+    _i["patchable"] = _lq in ("exact", "method_at_line")
+    if _from_desc:
+        _i["location_backfilled_from_desc"] = True
+    if not _i["patchable"]:
+        _i["manual_only"] = True
+    return _i
+
+
 def entry_from_issue(issue: dict, now: float | None = None,
-                     stamps: dict | None = None, proc_gen: str | None = None) -> dict | None:
-    """把一条 issue 转成池条目（16 字段口径）。非 dict 返回 None（不猜）。"""
+                     stamps: dict | None = None, proc_gen: str | None = None,
+                     root: str | None = None) -> dict | None:
+    """把一条 issue 转成池条目（16 字段口径 + ★493.389 location_quality/patchable）。非 dict 返回 None（不猜）。"""
     if not isinstance(issue, dict):
         return None
+    _issue389 = enrich_issue_location(issue, root=root)
+    issue = _issue389
     _ts = float(now if now is not None else time.time())
     _st = stamps if isinstance(stamps, dict) else _version_stamps()
     _file_raw_in = str(issue.get("file", "") or "")
@@ -651,6 +746,9 @@ def entry_from_issue(issue: dict, now: float | None = None,
         "first_seen_ts": _ts,
         "last_seen_ts": _ts,
         "proc_gen_first": str(proc_gen or _proc_gen()),
+        "location_quality": _issue389.get("location_quality", "only_log"),
+        "patchable": bool(_issue389.get("patchable", False)),
+        "manual_only": bool(_issue389.get("manual_only", False)),
         "status": STATUS_OPEN,
         "closed_reason": "",
         "status_history": [{"status": STATUS_OPEN, "at": _ts}],

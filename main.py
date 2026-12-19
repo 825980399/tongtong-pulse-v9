@@ -5756,6 +5756,42 @@ def _m340_install_ctrl_handlers() -> None:
     except Exception as _e:
         silent_exc(_e, "main._m340_install_ctrl_handlers", level="debug")
 
+def _m389_reflection_scope_approve(patch: dict, root: str | None = None) -> bool:
+    """★493.389 刀1(A116)：反思改进版补丁自动批准前必须过 scope 判定并留审批痕；不通过保持 verified。"""
+    try:
+        from nucleus.evolution import approval_bridge as _ab389
+    except Exception as _e389ab:
+        silent_exc(_e389ab, "main.m389.approval_bridge_import", level="warning")
+        patch["status"] = "verified"
+        patch["scope_blocked_reason"] = "approval_bridge_unavailable"
+        return False
+    try:
+        _ok389, _why389 = _ab389.scope_ok(patch)
+    except Exception as _e389sc:
+        silent_exc(_e389sc, "main.m389.scope_ok", level="warning")
+        _ok389, _why389 = False, "scope_check_error"
+    if not _ok389:
+        patch["status"] = "verified"
+        patch["scope_blocked_reason"] = str(_why389)
+        try:
+            _ab389.note_approval_trace(
+                patch, {"gates": {}, "reason": ("scope: " + str(_why389))},
+                approved=False, hit=str(_why389), scope=str(_why389),
+                blocked="scope", root=root)
+        except Exception as _e389tr:
+            silent_exc(_e389tr, "main.m389.note_trace_blocked", level="debug")
+        return False
+    patch["status"] = "approved"
+    patch.update({"auto_approved": True, "approved_source": "auto_reflection_fix"})
+    try:
+        _ab389.note_approval_trace(
+            patch, {"gates": {}, "reason": "status=approved"}, approved=True,
+            hit="", scope=str(_why389), blocked="", root=root)
+    except Exception as _e389tr2:
+        silent_exc(_e389tr2, "main.m389.note_trace_ok", level="debug")
+    return True
+
+
 def _finalize_exit(reason: str = "normal_exit", logs_dir: str | None = None,
                     data_dir: str | None = None) -> None:
     """★493.358 刀1(A130)：退出取证必达（normal_exit / self_restart / 异常兜底）。
@@ -6193,7 +6229,14 @@ def main():
                                     f"[自验证][T7] 反思改进版为核心文件或总开关关闭，置verified待人工: "
                                     f"{_improved.get('file','')}:{_improved.get('method','')}")
                             else:
-                                _improved["status"] = "approved"
+                                # ★493.389 刀1(A116)：scope 判定+审批留痕（不通过保持 verified）
+                                _m389_ok = _m389_reflection_scope_approve(
+                                    _improved, root=os.path.dirname(os.path.abspath(__file__)))
+                                if not _m389_ok:
+                                    _logger.warning(
+                                        "[493.389][A116] 反思改进版被 scope 安全边界拒绝，保持 verified: %s:%s reason=%s",
+                                        _improved.get("file", ""), _improved.get("method", ""),
+                                        _improved.get("scope_blocked_reason", ""))
                             _improved["reflection_of"] = _last_applied.get("id", "")
                             # ★493.150 刀1：save 失败不得打「将在下次应用时自动落地」
                             if _patch_mgr_ref.save_pending_patch(_improved):
