@@ -7891,20 +7891,44 @@ def m365_baseline_refresh_report(limit: int = 20) -> dict:
     }
 
 _M325_NAME_INDEX = {"built": False, "names": {}, "ok": False}
-_M325_NAME_INDEX_LOCK = threading.RLock()  # ★493.388 刀3(#51)：构建一次性发布 + 快照读
+_M325_NAME_INDEX_LOCK = threading.RLock()  # ★493.388 刀3(#51)：锁内一次性发布 + 快照读
+_M325_NAME_INDEX_BUILDING = False  # ★493.388 返工：锁外构建标记（不持锁做 IO）
 
 
 def _m325_build_name_index(project_root=None) -> dict:
-    """一次性扫全仓，建「标识符 → 图外出现证据」索引（惰性、只读、失败不缓存；★493.388 锁内构建+快照返回）。"""
+    """一次性扫全仓建「标识符 → 图外出现证据」索引；★493.388 返工：锁外构建、锁内一次性发布。"""
+    global _M325_NAME_INDEX_BUILDING
+    def _snap():
+        with _M325_NAME_INDEX_LOCK:
+            return {"built": bool(_M325_NAME_INDEX.get("built")),
+                    "names": dict(_M325_NAME_INDEX.get("names") or {}),
+                    "ok": bool(_M325_NAME_INDEX.get("ok"))}
     with _M325_NAME_INDEX_LOCK:
-        _idx = _m325_build_name_index_locked(project_root)
-        return {"built": bool(_idx.get("built")), "names": dict(_idx.get("names") or {}),
-                "ok": bool(_idx.get("ok"))}
+        if _M325_NAME_INDEX.get("built"):
+            return _snap()
+        if _M325_NAME_INDEX_BUILDING:
+            # 另一线程构建中：不阻塞等待，返回旧快照（built=False，不露半构建）
+            return _snap()
+        _M325_NAME_INDEX_BUILDING = True
+    _idx = None
+    try:
+        _idx = _m325_build_name_index_unlocked(project_root)
+    except Exception as _e_b388:
+        silent_exc(_e_b388, "self_inspector::_m325_build_name_index build", level="warning")
+        _idx = None
+    with _M325_NAME_INDEX_LOCK:
+        try:
+            if isinstance(_idx, dict) and not _M325_NAME_INDEX.get("built"):
+                _M325_NAME_INDEX.update({"built": True, "names": _idx, "ok": True})
+        finally:
+            _M325_NAME_INDEX_BUILDING = False
+        return {"built": bool(_M325_NAME_INDEX.get("built")),
+                "names": dict(_M325_NAME_INDEX.get("names") or {}),
+                "ok": bool(_M325_NAME_INDEX.get("ok"))}
 
 
-def _m325_build_name_index_locked(project_root=None) -> dict:
-    if _M325_NAME_INDEX.get("built"):
-        return _M325_NAME_INDEX
+def _m325_build_name_index_unlocked(project_root=None):
+    """★493.388 返工：实际全仓扫描（不持锁、不做全局发布）；失败返回 None（不缓存失败）。"""
     _root = project_root or os.getcwd()
     _skip = {".git", "__pycache__", "tmp", "node_modules", ".arts", "logs", "data",
              "_archive", "_quarantine"}
@@ -7927,7 +7951,7 @@ def _m325_build_name_index_locked(project_root=None) -> dict:
                 _p = os.path.join(_dp, _f)
                 _rel = os.path.relpath(_p, _root).replace(os.sep, "/")
                 try:
-                    _src = open(_p, encoding="utf-8", errors="ignore").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
+                    _src = open(_p, encoding="utf-8", errors="ignore").read()  # noqa: SIM115
                     _tree = ast.parse(_src)
                 except (OSError, SyntaxError, ValueError) as _m369_e:
                     silent_exc(_m369_e, where="nucleus/self_inspector.py:_m325_build_name_index", level="debug")
@@ -7951,10 +7975,8 @@ def _m325_build_name_index_locked(project_root=None) -> dict:
                                 _slot(_a1.value)["setattr"] = True
     except Exception as _e:
         silent_exc(_e, where="self_inspector::_m325_build_name_index", level="warning")
-        return {"built": False, "names": {}, "ok": False}
-    with _M325_NAME_INDEX_LOCK:
-        _M325_NAME_INDEX.update({"built": True, "names": _idx, "ok": True})
-        return _M325_NAME_INDEX
+        return None
+    return _idx
 
 
 def _m325_name_index_ok_snapshot() -> bool:

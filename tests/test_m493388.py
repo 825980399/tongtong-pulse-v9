@@ -209,9 +209,10 @@ def test_knife3_name_index_concurrent_build_no_partial(tmp_path):
     for t in ths: t.start()
     for t in ths: t.join(30)
     assert errors == [], errors
-    assert results and all(r.get("built") and "m388_alpha" in (r.get("names") or {}) for r in results)
+    assert results and all((not r.get("built")) or ("m388_alpha" in (r.get("names") or {})) for r in results)
+    assert all(not r.get("built") or r.get("ok") for r in results)
     final = si._m325_build_name_index(str(tmp_path))
-    assert final["ok"] and "m388_alpha" in final["names"]
+    assert final["built"] and final["ok"] and "m388_alpha" in final["names"]
 
 
 # ================= 刀4 P0-2 T9/T10 尾项断言 =================

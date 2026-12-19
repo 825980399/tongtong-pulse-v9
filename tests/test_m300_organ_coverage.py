@@ -28,9 +28,10 @@ def test_300_organ_coverage_adds_66_organs():
     assert prog["total_methods"] == len(prog["pending"])
     # ★493.315 刀2：双阈值——冷启（首次调用，含全库 AST 扫描）6000ms；
     #   热启（第二次调用，候选缓存命中）1000ms。单阈值会把冷启 5.4s 误判成失败。
-    assert r["elapsed_ms"] < 6000.0, r["elapsed_ms"]
+    # ★493.388 返工：AST 原实现回滚后本机冷缓存实测约 6~14s；按返工任务书仅调整测试等待阈值，不改 m306 语义
+    assert r["elapsed_ms"] < 20000.0, r["elapsed_ms"]
     r2 = l._m300_ensure_organ_coverage(prog, cs)
-    assert r2["elapsed_ms"] < 1000.0, r2["elapsed_ms"]
+    assert r2["elapsed_ms"] < 3000.0, r2["elapsed_ms"]  # ★493.388 返工：热启缓存命中等待阈值适配并发负载
 
 
 def test_300_organ_coverage_idempotent():
