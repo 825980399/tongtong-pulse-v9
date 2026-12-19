@@ -99,7 +99,8 @@ def test_knife2_q6_not_repeat_and_canonical_repeat_exact(tmp_path):
     # 若注册表为空：不得回退猜旧答
     assert _answer_repeat() is None
     q6 = self_query_fastpath_explain(Q6)
-    assert q6.get("action_id") != "repeat" and "刚才我说的是" not in str(q6.get("answer") or "")
+    # ★493.387退补：投诉句 now bypass fastpath 返回 None；仍不得为 repeat/复读旧答
+    assert q6 is None or (q6.get("action_id") != "repeat" and "刚才我说的是" not in str(q6.get("answer") or ""))
     # 录入 Q5 最终 REPLY（模拟嘴最终发出），显式复读必须精确复述它
     q5_final = "我理解你想让我先看清自己的不足，再有针对性地优化；我会先把需要改进的环节列出来。"
     rh.record_final_reply("dlg:5", "小林", Q5, q5_final, "lung", "remote_model_generation", False)

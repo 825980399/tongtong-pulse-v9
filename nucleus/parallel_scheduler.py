@@ -417,13 +417,53 @@ class ParallelScheduler(SilentLogMixin):
         }
 
     def shutdown(self):
-        """关闭线程池（★FIX: 进程退出清理，避免非 daemon 线程阻止退出）。"""
+        """关闭线程池（★FIX: 进程退出清理；★493.387退补刀4：有界 join≤1.0s + INFO 清点留证）。"""
+        _alive_before = []
+        _joined = 0
+        _still_alive = []
         try:
-            if self._pool is not None:
-                self._pool.shutdown(wait=False, cancel_futures=True)
+            _pool = self._pool
+            if _pool is not None:
+                try:
+                    _alive_before = [t.name for t in list(getattr(_pool, "_threads", ()) or ()) if t.is_alive()]
+                except Exception as _e387ab:
+                    silent_exc(_e387ab, "parallel_scheduler.shutdown.alive_before", level="debug")
+                    _alive_before = []
+                _pool.shutdown(wait=False, cancel_futures=True)
                 self._pool = None
-        except Exception:
-            self._log(LogLevel.DEBUG, f"[主线10批] 静默异常已记录: {exc_location()}")
+                _t0 = time.monotonic()
+                try:
+                    _threads = list(getattr(_pool, "_threads", ()) or ())
+                except Exception as _e387th:
+                    silent_exc(_e387th, "parallel_scheduler.shutdown.threads", level="debug")
+                    _threads = []
+                _joined_names = set()
+                for _t in _threads:
+                    _rem = 1.0 - (time.monotonic() - _t0)
+                    if _rem <= 0:
+                        break
+                    try:
+                        if _t.is_alive():
+                            _t.join(timeout=min(0.25, _rem))
+                            if not _t.is_alive():
+                                _joined_names.add(_t.name)
+                    except Exception as _e387j:
+                        silent_exc(_e387j, "parallel_scheduler.shutdown.join", level="debug")
+                _joined = len(_joined_names)
+                try:
+                    _still_alive = [t.name for t in list(getattr(_pool, "_threads", ()) or ()) if t.is_alive()]
+                except Exception as _e387sa:
+                    silent_exc(_e387sa, "parallel_scheduler.shutdown.still_alive", level="debug")
+                    _still_alive = []
+            self._log(LogLevel.INFO,
+                      f"[493.387退补] cortex_parallel shutdown: alive_before={len(_alive_before)} "
+                      f"joined={_joined} still_alive={_still_alive}")
+        except Exception as _e387sd:
+            silent_exc(_e387sd, "parallel_scheduler.shutdown", level="debug")
+            try:
+                self._log(LogLevel.DEBUG, f"[主线10批] 静默异常已记录: {exc_location()}")
+            except Exception as _e387lg:
+                silent_exc(_e387lg, "parallel_scheduler.shutdown.log_fallback", level="debug")
 
 
 # 模块级单例（双检锁）

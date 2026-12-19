@@ -532,7 +532,8 @@ class PulseMouth(BasePulseOrgan):
                        level="debug")
 
         # ★272b D2：同 cid 60s 内真答案只发一条（进度事件不占位）
-        if self._m272_answer_dup(correlation_id, bool(payload.get("is_progress"))):
+        _m387_transient_hint = bool(payload.get("is_queue_hint"))
+        if self._m272_answer_dup(correlation_id, bool(payload.get("is_progress")) or _m387_transient_hint):
             self._log(LogLevel.INFO,
                       f"[272b] 同 cid 真答案去重: cid={str(correlation_id)[:16]}")
             return {"status": "suppressed", "reason": "m272_answer_dup"}
@@ -607,7 +608,9 @@ class PulseMouth(BasePulseOrgan):
             from nucleus import reply_history as _rh385
             _m385_q = _m383_question or _rh385.get_question(correlation_id)
             _m385_low = _rh385.evaluate_reply_quality(_m385_q, reply_text, _m383_method)
-            if correlation_id and not payload.get("is_progress") and not str(source or "").startswith("initiative_"):
+            if (correlation_id and not payload.get("is_progress")
+                    and not payload.get("is_queue_hint")
+                    and not str(source or "").startswith("initiative_")):
                 _rh385.record_final_reply(correlation_id, user_name, _m385_q, reply_text,
                                           source or "cortex", _m383_method, _m385_low)
         except Exception as _e385rec:
@@ -624,6 +627,7 @@ class PulseMouth(BasePulseOrgan):
             "question": _m383_question,
             "confidence": payload.get("confidence"),
             "is_progress": bool(payload.get("is_progress", False)),
+            "is_queue_hint": bool(payload.get("is_queue_hint", False)),
             "correlation_id": correlation_id,  # ★v27.1修复：传递对话ID用于输出完成回调
         }, priority=8, layer="L1")
         # ★492.5-6：补「嘴节点」出词完成打点（复用 486 对话框 trace 开关，
@@ -638,13 +642,15 @@ class PulseMouth(BasePulseOrgan):
                        level="debug")
 
         # 模型生成和内在沉思的回复都是高质量知识，优先保障高重要性
-        importance = "A" if source in ("lung", "inner_world") else "B"
-        self._emit(DigestEvent.KNOWLEDGE, {
-            "content": reply_text,
-            "source_organ": "嘴巴",
-            "trigger_reason": "对话回复",
-            "importance": importance,
-        }, priority=3, layer="L2")
+        # ★493.387退补刀2(A155)：排队提示/进度临时提示不送胃消化、不落知识
+        if not (payload.get("is_queue_hint") or payload.get("is_progress")):
+            importance = "A" if source in ("lung", "inner_world") else "B"
+            self._emit(DigestEvent.KNOWLEDGE, {
+                "content": reply_text,
+                "source_organ": "嘴巴",
+                "trigger_reason": "对话回复",
+                "importance": importance,
+            }, priority=3, layer="L2")
         # 语音朗读回复内容（后台线程，不阻塞）
         self._speak_tts(reply_text)
         return {

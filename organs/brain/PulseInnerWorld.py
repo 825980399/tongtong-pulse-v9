@@ -4065,12 +4065,44 @@ class PulseInnerWorld(
             return False
         return _conf < 0.6
 
-    def _m383_get_last_turn(self):
-        """取最近一轮用户问题与曈曈回答（投诉纠错上下文）。"""
+    def _m387_entry_excluded(self, entry: dict, question: str = "", correlation_id: str = "") -> bool:
+        """★493.387退补刀1(A154)：回溯排除当前投诉句/当前cid/占位与低质占位条目。"""
+        try:
+            import config as _c387x
+            if not bool(getattr(_c387x, "M387_COMPLAINT_EXCLUDE_CURRENT_TURN", True)):
+                return False
+        except Exception as _e387xf:
+            silent_exc(_e387xf, "PulseInnerWorld.m387.exclude_flag", level="debug")
+        if not isinstance(entry, dict):
+            return True
+        _cid = str(correlation_id or "").strip()
+        if _cid and str(entry.get("correlation_id") or "").strip() == _cid:
+            return True
+        _qcur = str(question or "").strip()
+        _qent = str(entry.get("question") or "").strip()
+        if _qcur and _qent == _qcur:
+            return True
+        if entry.get("is_progress") is True:
+            return True
+        _method = str(entry.get("method") or "").strip()
+        if _method in ("dialog_queue_hint", "dialog_queue", "cortex_watchdog", "meta_dialog"):
+            return True
+        _ans = str(entry.get("answer") or entry.get("answer_preview") or "")
+        _phrases = ("正在处理上一个问题", "这个指代不够明确", "委派超时")
+        if entry.get("low_quality") is True and any(_p in _ans for _p in _phrases):
+            return True
+        if any(_p in _ans for _p in ("正在处理上一个问题", "这个指代不够明确")):
+            return True
+        return False
+
+    def _m383_get_last_turn(self, exclude_correlation_id: str = "", exclude_question: str = ""):
+        """取最近一轮用户问题与曈曈回答（★493.387退补：排除当前投诉/占位/低质占位条目）。"""
         try:
             _mem = getattr(self, "_conversation_memory", None) or []
             for _m in reversed(_mem):
                 if not isinstance(_m, dict):
+                    continue
+                if self._m387_entry_excluded(_m, exclude_question, exclude_correlation_id):
                     continue
                 _q = str(_m.get("question") or "")
                 _a = str(_m.get("answer") or _m.get("answer_preview") or "")
@@ -4078,6 +4110,8 @@ class PulseInnerWorld(
                     return _q, _a
             _lt = getattr(self, "_m383_last_turn", None)
             if isinstance(_lt, dict) and _lt.get("question"):
+                if self._m387_entry_excluded(_lt, exclude_question, exclude_correlation_id):
+                    return "", ""
                 return str(_lt.get("question")), str(_lt.get("answer") or "")
         except Exception as _e383lt:
             self._log(LogLevel.DEBUG, f"[493.383] 读取上一轮失败: {_e383lt}")
@@ -4085,8 +4119,8 @@ class PulseInnerWorld(
 
     _m387_extract_complaint_topic = staticmethod(_m387_extract_complaint_topic)
 
-    def _m387_get_complaint_turn(self, question: str):
-        """★493.387 刀2：有明确投诉主题→只回溯含该主题的上一轮；无主题→最近一轮。"""
+    def _m387_get_complaint_turn(self, question: str, correlation_id: str = ""):
+        """★493.387 刀2 + 退补A154：有主题按主题回溯、无主题最近真实一轮；两条分支均排除当前/占位条目。"""
         _topic = _m387_extract_complaint_topic(question)
         try:
             import config as _c387
@@ -4099,19 +4133,23 @@ class PulseInnerWorld(
             for _m in reversed(_mem):
                 if not isinstance(_m, dict):
                     continue
+                if self._m387_entry_excluded(_m, question, correlation_id):
+                    continue
                 _q = str(_m.get("question") or "")
                 _a = str(_m.get("answer") or _m.get("answer_preview") or "")
                 if _q and _a and _topic in _q:
                     return _q, _a, _topic
             return "", "", _topic
-        _pq, _pa = self._m383_get_last_turn()
+        _pq, _pa = self._m383_get_last_turn(exclude_correlation_id=correlation_id,
+                                           exclude_question=question)
         return _pq, _pa, _topic
 
     def _detect_complaint_correction(self, ctx: "PulseInnerWorld.InferenceContext"):
         """★493.383 刀2 + ★493.387 刀2/3：投诉/纠错按主题回溯 + 分支生成一次短退避重试 + 中性兜底。"""
         if not _m383_is_complaint(ctx.question):
             return None
-        _prev_q, _prev_a, _topic = self._m387_get_complaint_turn(ctx.question)
+        _prev_q, _prev_a, _topic = self._m387_get_complaint_turn(
+            ctx.question, str(getattr(ctx, "correlation_id", "") or ""))
         _prompt = (
             "用户在指出你上一轮回答偏离了问题。不要重复自我介绍、不要用固定身份模板回避。\n"
             f"上一轮用户问题：{_prev_q or '未定位到明确上一轮问题'}\n"

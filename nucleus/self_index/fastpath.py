@@ -1134,6 +1134,18 @@ def _m387_flag(name: str, default: bool = True) -> bool:
         return default
 
 
+def _m387_is_complaint_like(q: str) -> bool:
+    """★493.387 退补刀3(A151)：投诉/纠错句识别（不 import PulseInnerWorld，防循环）。"""
+    _q = str(q or "")
+    if re.search(
+            r"跑题|答非所问|没回答我|没有回答我|不是这个|重新回答|你刚才说错|看看我上面发的|"
+            r"没答到|答偏|说偏|不对题|问的不是这个|不对照|投诉|纠正|答得不对|说错|错答", _q):
+        return True
+    if re.search(r"(?:回答|答案|回复)[^。！？\n]{0,16}问题[^。！？\n]{0,10}(?:不对|不符|不匹配|不对照)", _q):
+        return True
+    return False
+
+
 def _m387_generic_organ_question(q: str) -> bool:
     """★493.387 刀1(A150)：泛问「各/全身/身体…器官状态/情况」——不得截答 unknown.suggest。"""
     _q = str(q or "")
@@ -2567,6 +2579,8 @@ def self_query_fastpath_explain(query, context_organ=None, user_name: str | None
     if not query or not str(query).strip():
         return _explain
     _q = str(query).strip()
+    if _m387_flag("M387_FASTPATH_COMPLAINT_BYPASS", True) and _m387_is_complaint_like(_q):
+        return None
     _t0 = _time.time()
     if _m385_speculative_no_location(_q):
         _explain["elapsed_ms"] = (_time.time() - _t0) * 1000

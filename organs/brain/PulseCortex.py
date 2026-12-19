@@ -786,6 +786,10 @@ class PulseCortex(BasePulseOrgan):
         if event_type == MouthEvent.REPLY:
             _cid = payload.get("correlation_id", "")
             _source = payload.get("source", "")
+            # ★493.387退补刀2(A155)：排队提示/进度类瞬时 REPLY 不销账、不结算、不写记忆、不 pop 在途台账
+            if payload.get("is_queue_hint") or (
+                    payload.get("is_progress") and _source in ("lung", "cortex")):
+                return {"status": "progress_acked", "correlation_id": _cid}
             # 只有对话回复（source为lung/cortex且cid非空）才标记完成，主动交互不标记
             if _cid and _source in ("lung", "cortex"):
                 # ★458 刀1：委派结算（肺正常输出 ⇒ 出账，看门狗不再管它）
@@ -947,6 +951,9 @@ class PulseCortex(BasePulseOrgan):
     def _m345_ledger_dialog(self, payload: dict, kw: dict) -> None:
         _source = str(payload.get("source") or "")
         if _source.startswith("initiative_"):
+            return
+        # ★493.387退补刀2(A155)：排队提示不写对话记忆/不错记终答
+        if payload.get("is_queue_hint") is True:
             return
         _cid = str(payload.get("correlation_id") or kw.get("correlation_id") or "")
         if not _cid:
@@ -1596,14 +1603,24 @@ class PulseCortex(BasePulseOrgan):
                             correlation_id: str = "") -> None:
         """排队时给用户一条明确提示（避免静默等待被误认为无响应）。"""
         try:
-            self._emit(MouthEvent.SPEAK, {
+            _hint_payload = {
                 "content": f"正在处理上一个问题，请稍候（队列中还有 {max(1, ahead)} 个）。",
                 "source": "cortex",
                 "user_name": user_name,
                 "reasoning_path": "dialog_queue_hint",
                 "correlation_id": correlation_id,
                 "confidence": None,
-            }, priority=8, layer="L1")
+            }
+            try:
+                import config as _c387q
+                _q387_transient = bool(getattr(_c387q, "M387_QUEUE_HINT_TRANSIENT", True))
+            except Exception as _e387qf:
+                self._log_ignored_exception(_e387qf, "493.387 queue_hint flag")
+                _q387_transient = True
+            if _q387_transient:
+                _hint_payload["is_progress"] = True
+                _hint_payload["is_queue_hint"] = True
+            self._emit(MouthEvent.SPEAK, _hint_payload, priority=8, layer="L1")
             self._dialog_guard_stats["hint_sent"] += 1
         except Exception as e:
             self._log_ignored_exception(e, "对话排队提示")
