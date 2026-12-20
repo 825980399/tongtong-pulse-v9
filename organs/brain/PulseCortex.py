@@ -790,56 +790,12 @@ class PulseCortex(BasePulseOrgan):
             if payload.get("is_queue_hint") or (
                     payload.get("is_progress") and _source in ("lung", "cortex")):
                 return {"status": "progress_acked", "correlation_id": _cid}
-            # 只有对话回复（source为lung/cortex且cid非空）才标记完成，主动交互不标记
-            if _cid and _source in ("lung", "cortex"):
-                # ★458 刀1：委派结算（肺正常输出 ⇒ 出账，看门狗不再管它）
-                self._m458_settle_delegate(_cid, reason="reply")
-                self._dialog_mark_output_done(_cid)
-                if not payload.get("is_progress"):
-                    try:
-                        _o387 = getattr(self, "_m387_user_turn_open", None)
-                        if isinstance(_o387, dict):
-                            _o387.pop(str(_cid), None)
-                    except Exception as _e387r:
-                        self._log_ignored_exception(_e387r, "493.387 REPLY销账")
-            # ★493.385 退补：终答对话记忆唯一最终落账点（同步一次；真实 method/source 由 Mouth/canonical 透传）
+            # ★493.398 A89：source∈lung/cortex/b2_adopted 均终局销账（b2_adopted 采纳即发不再漏关护栏）
+            if _cid and _source in ("lung", "cortex", "b2_adopted"):
+                self._m49398_finalize_turn(_cid, reason="reply", payload=payload)
+            # ★493.385 退补 + ★493.398：终答对话记忆唯一落账点（同 cid 只记一次，防 REPLY/RESULT 双落账）
             try:
-                if (_cid and not payload.get("is_progress")
-                        and not str(_source).startswith("initiative_")
-                        and getattr(self, "inner_world", None) is not None
-                        and str(payload.get("content") or "").strip()):
-                    with self._m345_lock:
-                        _c385 = dict(self._m345_dialog_ctx.get(_cid) or {})
-                    _txt385 = str(payload.get("content") or "")
-                    _rec385 = None
-                    _rh385c = None
-                    try:
-                        from nucleus import reply_history as _rh385c
-                        _rec385 = _rh385c.get_final_reply(_cid)
-                    except Exception as _e385rh:
-                        self._log_ignored_exception(_e385rh, "493.385 canonical读取")
-                        _rh385c = None
-                    if _rec385 and str(_rec385.get("text") or "") != _txt385:
-                        _rec385 = None
-                    _q385 = (str(payload.get("question") or "")
-                             or str(_c385.get("question") or "")
-                             or str((_rec385 or {}).get("question") or "")
-                             or (str(_rh385c.get_question(_cid) or "") if _rh385c is not None else ""))
-                    if _q385:
-                        _m385 = str(payload.get("method") or (_rec385 or {}).get("method")
-                                     or payload.get("reasoning_path")
-                                     or ("remote_model_generation" if str(_source) == "lung"
-                                         else (_source or "cortex")))
-                        _src385 = str(payload.get("source") or (_rec385 or {}).get("source")
-                                      or _source or "cortex")
-                        _conf385 = payload.get("confidence")
-                        if _conf385 is None:
-                            _conf385 = (_rec385 or {}).get("confidence", 0.8)
-                        self.inner_world._record_conversation(
-                            _q385, _txt385,
-                            str(payload.get("user_name") or _c385.get("user_name") or "用户"),
-                            _m385, float(_conf385 if _conf385 is not None else 0.8),
-                            correlation_id=_cid, source=_src385)
+                self._m49398_record_turn_memory(_cid, payload)
             except Exception as _e385rd:
                 self._log_ignored_exception(_e385rd, "493.385 终答记忆落账")
             return {"status": "output_done_acked", "correlation_id": _cid}
@@ -2029,20 +1985,204 @@ class PulseCortex(BasePulseOrgan):
             self._log_ignored_exception(_e387h, "493.387 has_inflight_user_turn")
             return False
 
-    def _dialog_mark_output_done(self, correlation_id: str) -> None:
-        """标记某会话已输出完毕，并尝试派发队列中的下一条。"""
+    def _m49398_log_ignored(self, exc, where: str = "493.398") -> None:
+        try:
+            _f = getattr(self, "_log_ignored_exception", None)
+            if callable(_f):
+                _f(exc, where)
+        except Exception as _e398lg:
+            from nucleus._silent_except import silent_exc as _se398
+            _se398(_e398lg, "PulseCortex.m49398.log_ignored", level="debug")
+
+    def _m49398_finalize_turn(self, correlation_id, reason: str = "reply",
+                              payload: dict | None = None) -> bool:
+        """★493.398 A89：一轮终局销账（settle/委派+护栏done+用户轮清理+队列派发），同 cid 幂等。"""
+        _cid = str(correlation_id or "")
+        if not _cid:
+            return False
+        _ds = getattr(self, "_dialog_output_done_set", None)
+        if isinstance(_ds, (set, frozenset)) and _cid in _ds:
+            return False
+        try:
+            _settle = getattr(self, "_m458_settle_delegate", None)
+            if callable(_settle):
+                _settle(_cid, reason=reason)
+        except Exception as _e398s:
+            self._m49398_log_ignored(_e398s, "493.398 settle_delegate")
+        _new = True
+        try:
+            _mark = getattr(self, "_dialog_mark_output_done", None)
+            if callable(_mark):
+                _r = _mark(_cid)
+                _new = True if _r is None else bool(_r)
+        except Exception as _e398m:
+            self._m49398_log_ignored(_e398m, "493.398 mark_output_done")
+        try:
+            _open = getattr(self, "_m387_user_turn_open", None)
+            if isinstance(_open, dict):
+                _open.pop(_cid, None)
+        except Exception as _e398o:
+            self._m49398_log_ignored(_e398o, "493.398 user_turn_open")
+        return bool(_new)
+
+    def _m49398_finish_trace_once(self, correlation_id, payload: dict,
+                                  ctx: dict | None = None) -> None:
+        """★493.398：already_spoken RESULT 终局 trace.finish 恰好一次（真实 method/answer/latency/R0/evidence）。"""
+        _cid = str(correlation_id or "")
+        if not _cid:
+            return
+        _done = getattr(self, "_m49398_trace_finished", None)
+        if not isinstance(_done, set):
+            _done = set(); self._m49398_trace_finished = _done
+        if _cid in _done:
+            return
+        _p = payload if isinstance(payload, dict) else {}
+        _c = ctx if isinstance(ctx, dict) else {}
+        try:
+            from nucleus import dialogue_process_trace as _tr398
+            _lat = None
+            if _c.get("timestamp"):
+                try:
+                    _lat = round((time.time() - float(_c["timestamp"])) * 1000, 1)
+                except (TypeError, ValueError) as _e398lat:
+                    self._m49398_log_ignored(_e398lat, "493.398 latency")
+                    _lat = None
+            _answer = _p.get("answer")
+            if not isinstance(_answer, str):
+                _answer = str(_c.get("answer") or "")
+            _ec = None
+            try:
+                import config as _cfg398
+                if bool(getattr(_cfg398, "ENABLE_M491_TRACE_STEP_COUNT", True)):
+                    _ec = _p.get("evidence_count")
+            except Exception as _e398ec:
+                self._m49398_log_ignored(_e398ec, "493.398 evidence_count cfg")
+                _ec = None
+            _method = str(_p.get("method") or _c.get("method") or "unknown")
+            _kw = {
+                "method": _method,
+                "answer_preview": _answer,
+                "latency_ms": _lat,
+                "evidence_count": _ec,
+            }
+            for _rk in ("qica_intent_raw_before_llm", "llm_proposal",
+                        "llm_applied", "llm_reject_reason"):
+                _rv = _p.get(_rk) if _rk in _p and _p.get(_rk) is not None else _c.get(_rk)
+                if _rv is not None:
+                    _kw[_rk] = _rv
+            _tr398.finish(_cid, **_kw)
+            _done.add(_cid)
+            if len(_done) > 512:
+                _done.clear(); _done.add(_cid)
+        except Exception as _e398t:
+            self._m49398_log_ignored(_e398t, "493.398 trace_finish")
+
+    def _m49398_record_turn_memory(self, correlation_id, payload: dict,
+                                   ctx: dict | None = None) -> bool:
+        """★493.398：终答对话记忆按 cid 只落一次（REPLY/RESULT 任意顺序）；沿用 493.385 口径。"""
+        _cid = str(correlation_id or "")
+        _p = payload if isinstance(payload, dict) else {}
+        if not _cid or _p.get("is_progress"):
+            return False
+        _source = str(_p.get("source") or "")
+        if _source.startswith("initiative_"):
+            return False
+        _iw = getattr(self, "inner_world", None)
+        if _iw is None:
+            return False
+        _txt = _p.get("content")
+        if not isinstance(_txt, str) or not _txt.strip():
+            _txt = _p.get("answer")
+        if not isinstance(_txt, str) or not _txt.strip():
+            return False
+        _mem_done = getattr(self, "_m49398_mem_recorded", None)
+        if not isinstance(_mem_done, set):
+            _mem_done = set(); self._m49398_mem_recorded = _mem_done
+        if _cid in _mem_done:
+            return False
+        _c385 = {}
+        try:
+            _ctxs = getattr(self, "_m345_dialog_ctx", None)
+            if isinstance(_ctxs, dict):
+                _lk = getattr(self, "_m345_lock", None)
+                if _lk is not None:
+                    with _lk:
+                        _c385 = dict(_ctxs.get(_cid) or {})
+                else:
+                    _c385 = dict(_ctxs.get(_cid) or {})
+        except Exception as _e398c:
+            self._m49398_log_ignored(_e398c, "493.398 memory ctx")
+        _rec385 = None
+        _rh385c = None
+        try:
+            from nucleus import reply_history as _rh385c
+            _rec385 = _rh385c.get_final_reply(_cid)
+        except Exception as _e398r:
+            self._m49398_log_ignored(_e398r, "493.398 canonical读取")
+            _rh385c = None
+        if _rec385 and str(_rec385.get("text") or "") != _txt:
+            _rec385 = None
+        _ctxd = ctx if isinstance(ctx, dict) else {}
+        _q385 = (str(_p.get("question") or "")
+                 or str(_c385.get("question") or "")
+                 or str((_rec385 or {}).get("question") or "")
+                 or (str(_rh385c.get_question(_cid) or "") if _rh385c is not None else "")
+                 or str(_ctxd.get("content") or "")
+                 or str(_ctxd.get("question") or ""))
+        if not _q385:
+            return False
+        _m385 = str(_p.get("method") or (_rec385 or {}).get("method")
+                    or _p.get("reasoning_path") or _ctxd.get("method")
+                    or ("remote_model_generation" if _source == "lung"
+                        else (_source or "cortex")))
+        _src385 = str(_p.get("source") or (_rec385 or {}).get("source")
+                      or _source or "cortex")
+        _conf385 = _p.get("confidence")
+        if _conf385 is None:
+            _conf385 = (_rec385 or {}).get("confidence", _ctxd.get("confidence", 0.8))
+        _user385 = str(_p.get("user_name") or _c385.get("user_name")
+                       or _ctxd.get("user_name") or "用户")
+        try:
+            _iw._record_conversation(
+                _q385, _txt, _user385, _m385,
+                float(_conf385 if _conf385 is not None else 0.8),
+                correlation_id=_cid, source=_src385)
+            _mem_done.add(_cid)
+            if len(_mem_done) > 512:
+                _mem_done.clear(); _mem_done.add(_cid)
+            return True
+        except Exception as _e398w:
+            self._m49398_log_ignored(_e398w, "493.398 record_conversation")
+
+    def _dialog_mark_output_done(self, correlation_id: str) -> bool:
+        """★493.398：标记会话已输出并派发队首 1 条；同 cid 重复调用幂等（不重复 append/不二次派发）。"""
+        _cid = str(correlation_id or "")
+        _new = False
+        if _cid:
+            _ds = getattr(self, "_dialog_output_done_set", None)
+            if not isinstance(_ds, set):
+                _ds = set(); self._dialog_output_done_set = _ds
+            if _cid in _ds:
+                return False
+            _dq = getattr(self, "_dialog_output_done", None)
+            if _dq is not None:
+                try:
+                    if len(_dq) == _dq.maxlen:
+                        _ds.discard(_dq[0])
+                    _dq.append(_cid)
+                except Exception as _e398dq:
+                    self._m49398_log_ignored(_e398dq, "493.398 done deque")
+            _ds.add(_cid)
+            _new = True
         try:
             _open387 = getattr(self, "_m387_user_turn_open", None)
-            if isinstance(_open387, dict) and correlation_id:
-                _open387.pop(str(correlation_id), None)
+            if isinstance(_open387, dict) and _cid:
+                _open387.pop(_cid, None)
         except Exception as _e387p:
-            self._log_ignored_exception(_e387p, "493.387 销账用户轮")
-        if correlation_id:
-            if len(self._dialog_output_done) == self._dialog_output_done.maxlen:
-                self._dialog_output_done_set.discard(self._dialog_output_done[0])
-            self._dialog_output_done.append(correlation_id)
-            self._dialog_output_done_set.add(correlation_id)
-        self._dispatch_queued_dialog()
+            self._m49398_log_ignored(_e387p, "493.387 销账用户轮")
+        if _new or not _cid:
+            self._dispatch_queued_dialog()
+        return True if not _cid else bool(_new)
 
     def _dispatch_queued_dialog(self) -> bool:
         """派发队列中最靠前且仍在暂存中的会话（暂存已过期则跳过）。"""
@@ -2190,9 +2330,16 @@ class PulseCortex(BasePulseOrgan):
         """收到内在世界的推理结果（L2认知思考层），路由到嘴巴输出"""
         correlation_id = payload.get("correlation_id", "")
         self._m487_dialog_trace("inference_result", "L2", "recv", correlation_id)
-        # ★493.365 刀2(A89)：already_spoken 的 RESULT 只 pop+mark，不再 SPEAK（防双输出）
+        # ★493.365 刀2(A89) + ★493.398：already_spoken RESULT 必须完成终局销账（trace/记忆/护栏/委派/用户轮），
+        #   仍不再 SPEAK（防 b2_adopted 双输出）；与 REPLY 到达顺序任意均幂等、finish 恰好一次。
         if payload.get("already_spoken") is True:
-            self._pending_inner_world.pop(correlation_id, None)
+            _ctx_as = self._pending_inner_world.pop(correlation_id, None)
+            self._m49398_finish_trace_once(correlation_id, payload, _ctx_as)
+            try:
+                self._m49398_record_turn_memory(correlation_id, payload, ctx=_ctx_as)
+            except Exception as _m398m:
+                self._m49398_log_ignored(_m398m, "493.398 already_spoken 记忆落账")
+            self._m49398_finalize_turn(correlation_id, reason="reply", payload=payload)
             self._m487_dialog_trace("inference_result", "L2", "already_spoken_ack", correlation_id)
             return {"status": "already_spoken_acked", "correlation_id": correlation_id}
         # ★493.272b D4 R2：嘴巴仲裁拒绝 → 立即按 arb_rejected 结算委派账本
