@@ -1368,6 +1368,10 @@ class PulseCortex(BasePulseOrgan):
 
         content = ctx["content"]
         user_name = ctx["user_name"]
+        _m49391_meta = self._map_qica_result_to_intent_detail(intent_type, channel)
+        _m49391_intent = _m49391_meta["qica_intent_mapped"]
+        _m49391_fallback = _m49391_meta["mapping_fallback"]
+        _m49391_suggested = payload.get("suggested_method", "knowledge_retrieve")
 
         # ===== 493.9-4：QICA organ_disambiguation → self_index 本地查询分支 =====
         # 唯一命中 + 自我指称/位置/状态词 ⇒ 本地查（不调大模型）；多候选 ⇒ 澄清；
@@ -1381,6 +1385,28 @@ class PulseCortex(BasePulseOrgan):
                 if _m4939_off():
                     _route = self._m4939_organ_route(payload, content, _m4939_cls)
                     if _route:
+                        _m49391_path = ("cortex_4939_local"
+                                        if _route.get("status") == "self_index_local"
+                                        else ("cortex_4939_clarify"
+                                              if _route.get("status") == "self_index_clarify"
+                                              else ""))
+                        try:
+                            from nucleus import dialogue_process_trace as _m49391_tr
+                            _m49391_tr.begin(correlation_id, content, user_name)
+                            _m49391_tr.stamp(
+                                correlation_id,
+                                intent=_m49391_intent,
+                                intent_type=intent_type,
+                                intent_confidence=payload.get("confidence"),
+                                keywords=self._m426_keywords(content),
+                                knowledge_paths=payload.get("knowledge_paths", ["/知识"]),
+                                suggested_method=_m49391_suggested,
+                                **self._m49391_build_trace_fields(
+                                    intent_type, _m49391_intent, _m49391_fallback,
+                                    payload, _m49391_path),
+                            )
+                        except Exception as _m49391_te:
+                            self._log_ignored_exception(_m49391_te, "493.391 493.9-4 trace stamp")
                         self._emit(MouthEvent.SPEAK, {
                             "content": _route["content"],
                             "source": "cortex",
@@ -1396,15 +1422,18 @@ class PulseCortex(BasePulseOrgan):
             self._log_ignored_exception(_e4939r, "493.9-4 organ_disambiguation route")
 
         # ===== ★v22.0重构：接收QICA深度意图分析结果 =====
-        _suggested_method = payload.get("suggested_method", "knowledge_retrieve")
+        _suggested_method = _m49391_suggested
         _knowledge_paths = payload.get("knowledge_paths", ["/知识"])
         self._log(LogLevel.INFO,
                  f"大脑皮层收到QICA建议: 意图={intent_type}, "
                  f"建议方法={_suggested_method}, 知识路径={_knowledge_paths}")
         # ===== 接收结束 =====
 
-        # 将QICA分类结果映射为路由意图
-        intent = self._map_qica_result_to_intent(intent_type, channel)
+        # 将QICA分类结果映射为路由意图（★493.391 26/26 映射；未知兜底知识）
+        intent = _m49391_intent
+        _m49391_self_path = ("piw_default"
+                             if (intent_type == "自我查询"
+                                 or _suggested_method == "self_index") else "")
         # ★426刀5：对话中间过程开记录（QICA 结果一落地就开，路由阶段再补）
         try:
             from nucleus import dialogue_process_trace as _m426_tr
@@ -1417,6 +1446,8 @@ class PulseCortex(BasePulseOrgan):
                 keywords=self._m426_keywords(content),
                 knowledge_paths=_knowledge_paths,
                 suggested_method=_suggested_method,
+                **self._m49391_build_trace_fields(
+                    intent_type, intent, _m49391_fallback, payload, _m49391_self_path),
             )
         except Exception as _m426_e:
             self._log_ignored_exception(_m426_e, "426刀5 对话过程开记录")
@@ -3939,26 +3970,65 @@ class PulseCortex(BasePulseOrgan):
             pipeline["reason"] = "一般问题，标准通道"
 
         return pipeline
-    def _map_qica_result_to_intent(self, intent_type: str, channel: str) -> str:
-        """将QICA分类结果映射为路由意图"""
-        mapping = {
-            "身份确认": "身份",
-            "系统命令": "状态",
-            "情感问候": "身份",
-            "知识查询": "知识",
-            "规则查阅": "知识",
-            "概念解释": "知识",
-            "技术推理": "代码",
-            "创造性思考": "知识",
-            "一般对话": "知识",
-            # ★v23.0 QICA 新增的状态类意图：此前缺失映射，被兜底吞成「知识」，
-            #   导致下游已就绪的「状态」路由（config.INTENT_ROUTES → system.status.response）
-            #   和 _detect_context_signal 的 self_inspection 模式永远无法命中。
-            "状态查询": "状态",
-            "健康检查": "状态",
-            "元认知报告": "状态",
+    SEMANTIC_MAPPING_VERSION = "v1_20261219"
+    _M49391_INTENT_MAP = {
+        # 身份(4)
+        "身份确认": "身份", "情感表达": "身份", "情感问候": "身份", "自我查询": "身份",
+        # 关系(1)
+        "关系查询": "关系",
+        # 知识(8)
+        "知识查询": "知识", "概念解释": "知识", "规则查阅": "知识", "一般对话": "知识",
+        "记忆回想": "知识", "搜索获取": "知识", "追问澄清": "知识", "否定质疑": "知识",
+        # 代码(1)
+        "技术推理": "代码",
+        # 状态(6)
+        "系统命令": "状态", "状态查询": "状态", "健康检查": "状态",
+        "元认知报告": "状态", "学习成长": "状态", "时间日程": "状态",
+        # 创作(1)  ★493.391：旧映射为知识，本批改为创作
+        "创造性思考": "创作",
+        # 规划(3)
+        "任务执行": "规划", "请求帮助": "规划", "子代理任务": "规划",
+        # 分析(2)
+        "深度分析": "分析", "对比分析": "分析",
+    }
+    _M49391_ROUTE_KEYS = frozenset(("身份", "关系", "知识", "代码", "状态", "创作", "规划", "分析"))
+
+    def _map_qica_result_to_intent_detail(self, intent_type: str, channel: str = "fast") -> dict:
+        """★493.391：26/26 最终粗映射（严格落 8 键）；未知意图保持兜底知识并标记 fallback。"""
+        _raw = "" if intent_type is None else str(intent_type)
+        _mapped = self._M49391_INTENT_MAP.get(_raw)
+        _fallback = _mapped is None
+        _intent = _mapped if _mapped in self._M49391_ROUTE_KEYS else "知识"
+        return {
+            "semantic_mapping_version": self.SEMANTIC_MAPPING_VERSION,
+            "qica_intent_raw": _raw,
+            "qica_intent_mapped": _intent,
+            "mapping_fallback": bool(_fallback),
         }
-        return mapping.get(intent_type, "知识")
+
+    def _map_qica_result_to_intent(self, intent_type: str, channel: str = "fast") -> str:
+        """★493.391：保持旧调用返回 str；未知兜底「知识」，细节走 detail helper 记 trace。"""
+        return self._map_qica_result_to_intent_detail(intent_type, channel)["qica_intent_mapped"]
+
+    def _m49391_build_trace_fields(self, intent_type: str, mapped: str, fallback: bool,
+                                   payload: dict, self_index_path: str) -> dict:
+        """★493.391 MVP-1：10 个最小影子决策 trace 字段（不改原有字段语义）。"""
+        _p = payload if isinstance(payload, dict) else {}
+        _reasons = _p.get("reject_reasons")
+        if not isinstance(_reasons, (list, tuple)):
+            _reasons = []
+        return {
+            "semantic_mapping_version": self.SEMANTIC_MAPPING_VERSION,
+            "qica_intent_raw": str(intent_type or ""),
+            "qica_intent_mapped": str(mapped or ""),
+            "mapping_fallback": bool(fallback),
+            "reject_shadow": bool(_p.get("reject_shadow", False)),
+            "reject_reasons": [str(x)[:40] for x in list(_reasons)[:4]],
+            "llm_used": bool(_p.get("llm_used", False)),
+            "llm_gate_reason": str(_p.get("llm_gate_reason") or "not_called")[:40],
+            "llm_shadow_intent": str(_p.get("llm_shadow_intent") or "")[:40],
+            "self_index_path": str(self_index_path or ""),
+        }
 
     def _fallback_intent(self, content: str) -> str:
         """QICA不可用时的兜底意图识别"""

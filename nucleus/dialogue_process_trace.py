@@ -278,6 +278,19 @@ def _sanitize(rec: dict) -> dict:
         "handled_by": _clip(rec.get("handled_by"), 40) or None,
         "latency_ms": rec.get("latency_ms"),
         "error": _clip(rec.get("error"), 120) or None,
+        # ★493.391 MVP-1：语义意图底座 10 个影子决策字段（显式白名单登记，不改旧字段）
+        "semantic_mapping_version": _clip(rec.get("semantic_mapping_version"), 32) or None,
+        "qica_intent_raw": _clip(rec.get("qica_intent_raw"), 40),
+        "qica_intent_mapped": _clip(rec.get("qica_intent_mapped"), 40),
+        "mapping_fallback": (rec.get("mapping_fallback")
+                             if isinstance(rec.get("mapping_fallback"), bool) else None),
+        "reject_shadow": (rec.get("reject_shadow")
+                          if isinstance(rec.get("reject_shadow"), bool) else None),
+        "reject_reasons": _list_of(rec.get("reject_reasons"), limit=4),
+        "llm_used": (rec.get("llm_used") if isinstance(rec.get("llm_used"), bool) else None),
+        "llm_gate_reason": _clip(rec.get("llm_gate_reason") or "not_called", 32) or "not_called",
+        "llm_shadow_intent": _clip(rec.get("llm_shadow_intent"), 40),
+        "self_index_path": _clip(rec.get("self_index_path"), 32),
     }
     return _out
 

@@ -37,6 +37,55 @@ _M348_CONST_RUN = 3
 _M348_CONF_EPS = 0.01
 # ★493.351 刀3(A104)：same_intent 早退前的 LLM 原始输出窗口与连续同判计数
 _M351_SAME_WIN: list[tuple[str, str, float]] = []
+# ★493.391 MVP-1：影子拒识阈值（暂定观测值，未定标；不得改 config.py）
+M4939_REJECT_SHADOW_CONF = 0.40
+M4939_REJECT_SHADOW_MAX_REASONS = 4
+
+
+def evaluate_reject_shadow(local_intent: str, confidence: float, llm_used: bool,
+                           llm_gate_reason: str = "not_called",
+                           llm_shadow_intent: str = "",
+                           threshold: float | None = None,
+                           enum: tuple | list | None = None) -> dict:
+    """★493.391：只读影子拒识判定（不拦截、不改路由）；返回 reject_shadow/reject_reasons。
+
+    规则顺序：低置信 <0.40 → low_conf；final intent 空/不在 ALL_INTENTS → out_of_enum；
+    有 low_conf 且（未调 LLM 或 gate_reason != ok）→ llm_no_valid_support；去重保序上限 4。
+    """
+    _th = float(M4939_REJECT_SHADOW_CONF if threshold is None else threshold)
+    _enum = enum
+    if _enum is None:
+        try:
+            from nucleus.qica.IntentChannels import ALL_INTENTS as _ai
+            _enum = tuple(_ai)
+        except Exception as _e391en:
+            silent_exc(_e391en, "PulseSemanticComprehension.m49391.enum", level="debug")
+            _enum = ()
+    _reasons: list[str] = []
+    try:
+        _conf = float(confidence)
+    except (TypeError, ValueError) as _e391cf:
+        silent_exc(_e391cf, "PulseSemanticComprehension.m49391.conf", level="debug")
+        _conf = 0.0
+    if _conf < _th:
+        _reasons.append("low_conf")
+    _li = "" if local_intent is None else str(local_intent).strip()
+    if (not _li) or (_li not in _enum):
+        _reasons.append("out_of_enum")
+    _gate = str(llm_gate_reason or "not_called")
+    if "low_conf" in _reasons and ((not bool(llm_used)) or _gate != "ok"):
+        _reasons.append("llm_no_valid_support")
+    # 去重保序上限 4
+    _out = []
+    for _r in _reasons:
+        if _r not in _out:
+            _out.append(_r)
+        if len(_out) >= M4939_REJECT_SHADOW_MAX_REASONS:
+            break
+    return {"reject_shadow": bool(_out), "reject_reasons": _out,
+            "llm_gate_reason": _gate,
+            "llm_shadow_intent": str(llm_shadow_intent or ""),
+            "threshold": _th}
 
 
 class PulseSemanticComprehension(BasePulseOrgan):
@@ -54,6 +103,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
         5. 发射 QICAEvent.CLASSIFY_RESULT 给大脑皮层
         6. 将学习经验写入学习库
     """
+
+    M4939_REJECT_SHADOW_CONF = M4939_REJECT_SHADOW_CONF
 
     def refresh_runtime_params(self):
         """★P1: 刷新运行时参数（热加载后调用）。"""
@@ -311,9 +362,12 @@ class PulseSemanticComprehension(BasePulseOrgan):
 
             # 4. 如果需要大模型，调用并比对
             llm_result = None
+            _m49391_gate_reason = "not_called"   # ★493.391 影子观测：真实分支原因，不伪造
+            _m49391_shadow_intent = ""
             # ★493.355 刀3(A79)：自评类输入本地拦截（不送 LLM 语义判定）
             if need_llm and self._m355_is_self_eval(content):
                 need_llm = False
+                _m49391_gate_reason = "self_eval_blocked"
                 self._log(LogLevel.DEBUG,
                           f"[493.355][A79] 自评类输入本地拦截 content={content[:40]} "
                           f"local_intent={local_intent}")
@@ -326,24 +380,37 @@ class PulseSemanticComprehension(BasePulseOrgan):
                     # 根据大模型结果增强（如果大模型结果有效）
                     # ★493.337 刀2：覆盖三闸（枚举合法 / 置信差 / 留痕）
                     _llm_intent = llm_result.get("intent")
+                    _m49391_shadow_intent = "" if _llm_intent is None else str(_llm_intent)
                     _llm_conf = float(llm_result.get("confidence") or 0.0)
                     _enum337 = self._get_intent_enum()
                     if _llm_intent and _llm_intent not in _enum337:
+                        _m49391_gate_reason = "enum_invalid"
                         self._log(LogLevel.WARNING,
                                   f"[493.337] LLM 意图 {_llm_intent!r} 不在本轮枚举内 ⇒ 丢弃，"
                                   f"保留本地 {local_intent!r} conf={confidence:.3f}")
-                    elif self._m337_override_allowed(
-                            local_intent, confidence, _llm_intent, _llm_conf, _enum337)[0]:
-                        _old_intent = local_intent
-                        local_intent = _llm_intent
-                        local_method = llm_result.get("method", local_method)
-                        local_paths = llm_result.get("paths", local_paths)
-                        # ★不伪造置信：采用 LLM 自评，不写 max(conf,0.75)
-                        confidence = _llm_conf
-                        self._record_semantic_override(
-                            content, _old_intent, _llm_intent, confidence, _llm_conf)
-                    elif _llm_intent == local_intent and _llm_conf > confidence:
-                        confidence = _llm_conf
+                    else:
+                        _m49391_gate_ok, _m49391_gate_why = self._m337_override_allowed(
+                            local_intent, confidence, _llm_intent, _llm_conf, _enum337)
+                        _m49391_gate_reason = str(_m49391_gate_why or "enum_invalid")
+                        if _m49391_gate_ok:
+                            _old_intent = local_intent
+                            local_intent = _llm_intent
+                            local_method = llm_result.get("method", local_method)
+                            local_paths = llm_result.get("paths", local_paths)
+                            # ★不伪造置信：采用 LLM 自评，不写 max(conf,0.75)
+                            confidence = _llm_conf
+                            self._record_semantic_override(
+                                content, _old_intent, _llm_intent, confidence, _llm_conf)
+                        elif _llm_intent == local_intent and _llm_conf > confidence:
+                            confidence = _llm_conf
+                else:
+                    _m49391_gate_reason = "no_llm_result"
+            # ★493.391：LLM override 完成之后、发射 CLASSIFY_RESULT 之前的只读影子拒识
+            _m49391_shadow = evaluate_reject_shadow(
+                local_intent, confidence, bool(need_llm), _m49391_gate_reason,
+                _m49391_shadow_intent,
+                threshold=float(getattr(self, "M4939_REJECT_SHADOW_CONF",
+                                        M4939_REJECT_SHADOW_CONF)))
 
             # ★178批 刀4：外部依赖度埋点——语义理解判定（need_llm 即是否外部 LLM）计数
             from nucleus.field.external_dependency_observe import observe_semantic_decision
@@ -365,6 +432,11 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 "source": "semantic_comprehension",
                 "llm_used": need_llm,
                 "llm_reason": reason if need_llm else "",
+                # ★493.391 影子拒识字段（只追加观测，不改原有路由/答复）
+                "reject_shadow": bool(_m49391_shadow["reject_shadow"]),
+                "reject_reasons": list(_m49391_shadow["reject_reasons"]),
+                "llm_gate_reason": _m49391_shadow["llm_gate_reason"],
+                "llm_shadow_intent": _m49391_shadow["llm_shadow_intent"],
             }, priority=7, layer="L2")
 
             self._log(LogLevel.INFO,
