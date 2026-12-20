@@ -68,7 +68,7 @@ def test_t1_mask_and_normalize():
     # normalize: NFKC / 去开头曈曈+标点 / 去标点空白 / casefold
     n1 = R.normalize_question("曈曈， 光合 作用！Hello")
     assert n1 == "光合作用hello", n1
-    assert R.normalize_question("光合作用") != n1 or True
+    assert R.normalize_question("光合作用") == "光合作用"
     assert R.normalize_question("曈曈： 你好　世界。") == "你好世界"
     # q_hash 对空白/标点同值且不同原文
     h1 = hashlib.sha256(R.normalize_question("曈曈，光合 作用！").encode()).hexdigest()
@@ -237,11 +237,9 @@ def test_t5_path_guards(tmp_path):
         link = tmp_path / "link_data"
         os.symlink(str(ROOT / "data"), str(link), target_is_directory=True)
     except (OSError, NotImplementedError) as _e_sym:
-        _LOG.debug("symlink skip: %s", type(_e_sym).__name__)
-        link = None
-    if link is not None:
-        with pytest.raises(ValueError):
-            R.assert_safe_input_path(link / "x.jsonl")
+        pytest.skip(f"symlink unavailable: {type(_e_sym).__name__}")
+    with pytest.raises(ValueError):
+        R.assert_safe_input_path(link / "x.jsonl")
     # 护栏违规不应创建输出目录
     out = tmp_path / "should_not_exist"
     with pytest.raises(ValueError):
@@ -440,3 +438,111 @@ def test_t10_cli_ok_violation_help(tmp_path):
                         capture_output=True, text=True, timeout=60)
     assert rh.returncode == 0 and "--input" in rh.stdout
     assert "--api-key" not in rh.stdout and "--enable" not in rh.stdout and "--model" not in rh.stdout
+
+
+def test_t11_url_query_username_conflict_and_idempotence():
+    # P2-1 URL query/fragment/www/多 URL/中文标点/括号不吞
+    q = "登录 https://api.x.com/v1?token=abc123secret&user=小林#frag 以及 www.b.com/p?q=2，谢谢"
+    m = R.mask_question(q, "小林")
+    assert "token" not in m and "abc123secret" not in m and "小林" not in m, m
+    assert "q=2" not in m and "#frag" not in m, m
+    assert m == "登录 <url> 以及 <url>，谢谢", m
+    assert R.mask_question(m, "小林") == m
+    assert R.mask_question("https://a.com/p?token=abc12345，谢谢", "小林") == "<url>，谢谢"
+    assert R.mask_question("看(https://a.com/p?x=1)好", "小林") == "看(<url>)好"
+    assert R.mask_question("https://a.com/x?k=1。", "小林") == "<url>。"
+    # P2-2 用户名与占位符冲突：占位符外替换、不动占位符、幂等
+    cases = [
+        ("我的名字是name", "name", "我的名字是<user_name>"),
+        ("user 提问", "user", "<user_name> 提问"),
+        ("访问 /var/log/x", "path", "访问 <path>"),
+        ("https://a.com/x", "url", "<url>"),
+        ("访问 /var/log/x 的 path", "path", "访问 <path> 的 <user_name>"),
+    ]
+    for q0, u0, expect in cases:
+        m1 = R.mask_question(q0, u0)
+        assert m1 == expect, (q0, u0, m1, expect)
+        assert R.mask_question(m1, u0) == m1, (q0, u0, m1)
+        assert "<<user_name>>" not in m1 and "<user_<user_name>>" not in m1
+    # 属性式循环：任意组合二次 mask 不变
+    samples = ["小林 问 /var/log/x 和 https://a.com/p?u=小林&t=sk-1234567",
+               "名字 name path url 和 /etc/hosts 以及 13800138000",
+               "外链 www.a.com/p?x=1#y 后面", "Bearer tok 和 sk-1234567"]
+    for u0 in ("name", "user", "path", "url", "小林", "https"):
+        for q0 in samples:
+            m1 = R.mask_question(q0, u0)
+            assert R.mask_question(m1, u0) == m1, (u0, q0, m1)
+    # 短密钥 P3-F9
+    assert R.mask_question("密钥sk-1234567", "小林") == "密钥<secret>"
+    assert R.mask_question("Bearer tok", "小林") == "<secret>"
+
+
+def test_t12_adapter_contract_malformed_empty_optional_and_strict_enum(tmp_path):
+    # F5 严格枚举：非 str/空串/bytes/单 str 拒绝
+    assert R.LLMShadowAdapter._valid_enum([123, "知识查询"]) is None
+    assert R.LLMShadowAdapter._valid_enum([""]) is None
+    assert R.LLMShadowAdapter._valid_enum([True]) is None
+    assert R.LLMShadowAdapter._valid_enum("知识查询") is None
+    assert R.LLMShadowAdapter._valid_enum(b"abc") is None
+    assert R.LLMShadowAdapter._valid_enum([]) is None
+    ad_strict = R.LLMShadowAdapter(lambda t, e: {"intent": e[0], "confidence": 0.8}, enabled=True)
+    r_bad_enum = ad_strict.call_semantic_shadow("x", [123, "知识查询"])
+    assert r_bad_enum["call_failed"] is True and r_bad_enum["failure_reason"] == "invalid_request"
+    # F3 runner 严格契约：无 call_failed / intent None / 枚举外 / confidence 越界 → invalid_response
+    class BadAdapter:
+        enabled = True
+        def __init__(self, res): self.res = res
+        def call_semantic_shadow(self, text, enum): return self.res
+    rec_n = _rec(user_question="契约测试问题", correlation_id="cid-good",
+                 llm_used=False, llm_gate_reason="not_called",
+                 llm_shadow_intent="", reject_shadow=True, reject_reasons=["low_conf"])
+    inp = tmp_path / "in.jsonl"
+    inp.write_text(json.dumps(rec_n, ensure_ascii=False) + "\n", encoding="utf-8")
+    for i, bad_res in enumerate([
+            {"intent": None, "confidence": 0.9},
+            {"call_failed": "no", "intent": "概念解释", "confidence": 0.9},
+            {"call_failed": False, "intent": "枚举外", "confidence": 0.9},
+            {"call_failed": False, "intent": "概念解释", "confidence": 1.2},
+            {"call_failed": False, "intent": "概念解释", "confidence": True},
+            {}]):
+        od = tmp_path / f"bad_{i}"
+        man = R.run_offline_replay(inp, od, adapter=BadAdapter(bad_res), now=1797744000.0)
+        row = json.loads((od / man["output_file"]).read_text(encoding="utf-8"))
+        assert man["adapter_ok"] == 0 and man["adapter_failed"] == 1, (bad_res, man)
+        assert row["llm_shadow_status"] == "call_failed" and row["llm_shadow_intent"] == ""
+        assert row["llm_shadow_failure"] == "invalid_response", (bad_res, row)
+    # F4 成功但 provider/model 空串/缺失 → 省略；非空才写
+    empty_ad = R.LLMShadowAdapter(lambda t, e: {"intent": e[0], "confidence": 0.8}, enabled=True)
+    od2 = tmp_path / "empty_optional"
+    man2 = R.run_offline_replay(inp, od2, adapter=empty_ad, now=1797744000.0)
+    row2 = json.loads((od2 / man2["output_file"]).read_text(encoding="utf-8"))
+    assert row2["llm_shadow_status"] == "ok"
+    assert "llm_shadow_provider" not in row2 and "llm_shadow_model" not in row2
+    assert "llm_tokens" not in row2  # tokens=None 不填
+    class FullAdapter:
+        enabled = True
+        def call_semantic_shadow(self, text, enum):
+            return {"call_failed": False, "intent": enum[0], "confidence": 0.7,
+                    "provider": "p", "model": "m", "tokens": 7,
+                    "elapsed_ms": 1.5, "call_ts": 2.0, "cache_hit": False}
+    od3 = tmp_path / "full_optional"
+    man3 = R.run_offline_replay(inp, od3, adapter=FullAdapter(), now=1797744000.0)
+    row3 = json.loads((od3 / man3["output_file"]).read_text(encoding="utf-8"))
+    assert row3["llm_shadow_provider"] == "p" and row3["llm_shadow_model"] == "m"
+    assert row3["llm_tokens"] == 7 and row3["llm_latency_ms"] == 1.5
+
+
+def test_t13_normalize_record_id_short_secret_and_t1_real_assert():
+    # F7 前导空白/全角空白
+    assert R.normalize_question("  曈曈，你好") == "你好"
+    assert R.normalize_question("\u3000曈曈：你好") == "你好"
+    assert R.normalize_question("曈曈，你好") == "你好"
+    assert R.normalize_question("光合作用") == "光合作用"
+    # F8 ts=100 vs 100.0 同 record_id
+    r_int = R.build_shadow_record(_rec(ts=100))
+    r_float = R.build_shadow_record(_rec(ts=100.0))
+    assert r_int["record_id"] == r_float["record_id"] and r_int["ts"] == r_float["ts"] == 100.0
+    # F9 短密钥
+    m = R.mask_question("密钥sk-1234567 和 Bearer tok 以及普通单词 task-name", "小林")
+    assert "sk-1234567" not in m and "Bearer tok" not in m, m
+    assert m.count("<secret>") == 2 and "task-name" in m

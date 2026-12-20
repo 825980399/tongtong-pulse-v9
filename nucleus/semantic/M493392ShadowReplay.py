@@ -35,10 +35,15 @@ CANDIDATE_CONF_LT = 0.50
 _VALID_SOURCES = frozenset(("memory", "dialogue", "console", "web"))
 
 # ---------------- 脱敏与归一化 ----------------
-_RE_SECRET_BEARER = _re.compile(r"(?i)(?<![A-Za-z0-9_])Bearer\s+[A-Za-z0-9._~+/=-]{4,}")
-_RE_SECRET_SK = _re.compile(r"(?<![A-Za-z0-9_])sk-[A-Za-z0-9_-]{8,}")
+_RE_SECRET_BEARER = _re.compile(r"(?i)(?<![A-Za-z0-9_])Bearer\s+[A-Za-z0-9._~+/=-]+")
+_RE_SECRET_SK = _re.compile(r"(?<![A-Za-z0-9_])sk-[A-Za-z0-9_-]{3,}")
 _RE_SECRET_AKIA = _re.compile(r"(?<![A-Za-z0-9_])AKIA[0-9A-Z]{16}")
-_RE_URL = _re.compile(r"(?i)(?:https?://|www\.)[^\s，。；、,!?？]+")
+# ★493.394 P2-1：URL 含 ?query / #fragment / & = % @ + 等合法字符整体脱敏；
+#   不吞中文标点/空白/引号/括号，尾部 ASCII 标点由 _mask_urls 回调保留。
+_RE_URL = _re.compile(r"(?i)(?:https?://|www\.)[^\s<>\"'()\[\]{}，。；、？！（）【】《》「」『』“”‘’]+")
+_RE_PLACEHOLDER = _re.compile(r"(<(?:user_name|url|email|ip|path|phone|secret)>)")
+_RE_URL_TRAIL = ".,;:!?)]}"
+_RE_URL_PUNCT = set(".,;:!?)]}")
 _RE_EMAIL = _re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _RE_IPV4 = _re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 _RE_WIN_PATH = _re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:\\[^\s，。；,;]+")
@@ -48,22 +53,44 @@ _RE_PHONE = _re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
 _RE_WS = _re.compile(r"\s+")
 
 
+def _m389_url_repl(match) -> str:
+    """URL 整体替换为 <url>；保留尾部 ASCII 标点（.,;:!?)]}）不被吞掉。"""
+    _u = match.group(0)
+    _trimmed = _u.rstrip(_RE_URL_TRAIL)
+    _suffix = _u[len(_trimmed):]
+    if not _trimmed:
+        return _u
+    return "<url>" + _suffix
+
+
+def _mask_username_outside_placeholders(s: str, user_name: str) -> str:
+    """★493.394 P2-2：只替换非占位符片段中的用户名，保护已生成占位符不被二次改写。"""
+    if len(user_name) < 2:
+        return s
+    _parts = _RE_PLACEHOLDER.split(s)
+    for _i in range(0, len(_parts), 2):
+        if _parts[_i]:
+            _parts[_i] = _parts[_i].replace(user_name, "<user_name>")
+    return "".join(_parts)
+
+
 def mask_question(text: str, user_name: str = "") -> str:
-    """确定性脱敏：用户名/URL/邮箱/IP/路径/手机号/密钥 → 占位符；折叠空白、strip。"""
+    """确定性脱敏：URL(含 query/fragment)→密钥→邮箱/IP/路径/手机号 → 用户名(占位符外)；折叠空白、strip。"""
     _s = "" if text is None else str(text)
-    # 密钥先处理（可能出现在 URL/路径参数里）
+    # ★493.394 P2-1：先整体脱敏 URL（含 ?query/#fragment/&=%@+ 等），避免 query 密钥漏出；
+    #   密钥随后兜底（含 URL 外/分离 token），短 sk-/Bearer 也覆盖。
+    _s = _RE_URL.sub(_m389_url_repl, _s)
     _s = _RE_SECRET_BEARER.sub("<secret>", _s)
     _s = _RE_SECRET_SK.sub("<secret>", _s)
     _s = _RE_SECRET_AKIA.sub("<secret>", _s)
-    _s = _RE_URL.sub("<url>", _s)
     _s = _RE_EMAIL.sub("<email>", _s)
     _s = _RE_IPV4.sub("<ip>", _s)
     _s = _RE_WIN_PATH.sub("<path>", _s)
     _s = _RE_POSIX_PATH.sub("<path>", _s)
     _s = _RE_PHONE.sub("<phone>", _s)
     _uname = "" if user_name is None else str(user_name)
-    if len(_uname) >= 2:
-        _s = _s.replace(_uname, "<user_name>")
+    # ★493.394 P2-2：用户名在占位符外替换，保护 <user_name>/<path>/<url> 等不被二次污染
+    _s = _mask_username_outside_placeholders(_s, _uname)
     _s = _RE_WS.sub(" ", _s).strip()
     return _s
 
@@ -71,6 +98,8 @@ def mask_question(text: str, user_name: str = "") -> str:
 def normalize_question(text: str) -> str:
     """NFKC → 去开头“曈曈”及标点空白 → casefold；去 Unicode 标点/空白（不可逆）。"""
     _s = _ud.normalize("NFKC", "" if text is None else str(text))
+    # ★493.394 F7：先去前导空白/全角空白，再从开头去“曈曈”及紧随标点/空白
+    _s = _s.lstrip()
     if _s.startswith("曈曈"):
         _s = _s[2:]
         _s = _s.lstrip(" \t\r\n，。！？、,.!?;；:：~～…")
@@ -166,7 +195,9 @@ def build_shadow_record(rec: dict, *, source: str = "dialogue",
     _q_masked = mask_question(_uq, _uname if isinstance(_uname, str) else "")
     _q_hash = _sha256_hex(normalize_question(_q_masked).encode("utf-8"))
     _cid_hash = _sha256_hex(str(_cid).encode("utf-8"))
-    _record_id = "r_" + _sha256_hex(f"{_cid_hash}|{_ts}|{_q_hash}".encode("utf-8"))[:16]
+    # ★493.394 F8：ts 在 id 公式统一 float 规范表示（100 与 100.0 同 id）
+    _ts_canon = float(_ts)
+    _record_id = "r_" + _sha256_hex(f"{_cid_hash}|{_ts_canon}|{_q_hash}".encode("utf-8"))[:16]
     _out: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "shadow_mode": SHADOW_MODE,
@@ -287,14 +318,15 @@ class LLMShadowAdapter:
 
     @staticmethod
     def _valid_enum(intent_enum: Any) -> tuple[str, ...] | None:
+        """★493.394 F5：只接受非空 str 序列；拒绝 str/bytes/非 str/空串元素，不做 str() 强转。"""
         if isinstance(intent_enum, (str, bytes)):
             return None
         try:
-            _lst = tuple(str(x) for x in intent_enum)
+            _lst = tuple(intent_enum)
         except Exception as _e_enum:
             _LOG.debug("shadow adapter invalid enum: %s", type(_e_enum).__name__)
             return None
-        if not _lst or any(not isinstance(x, str) or not x for x in _lst):
+        if not _lst or any(not isinstance(x, str) or not x.strip() for x in _lst):
             return None
         return _lst
 
@@ -500,7 +532,26 @@ def run_offline_replay(input_path, out_dir, *, adapter: LLMShadowAdapter | None 
             except Exception as _ae:
                 _LOG.debug("shadow replay adapter exception: %s: %s", type(_ae).__name__, _ae)
                 _res = {"call_failed": True, "failure_reason": "backend_error"}
-            if not isinstance(_res, dict):
+            # ★493.394 F3：严格校验 adapter 返回契约（dict + bool call_failed；成功时 intent 非空且在 26 枚举、confidence 0..1 有限）；畸形按 invalid_response 失败，不计 ok
+            _cf_ok = False
+            if isinstance(_res, dict) and isinstance(_res.get("call_failed"), bool):
+                if _res.get("call_failed") is True:
+                    _res = {"call_failed": True,
+                            "failure_reason": str(_res.get("failure_reason") or "invalid_response")}
+                    _cf_ok = True
+                else:
+                    _intent_val = _res.get("intent")
+                    _conf_val = _res.get("confidence")
+                    if (isinstance(_intent_val, str) and _intent_val.strip()
+                            and _intent_val in _enum
+                            and _finite_number(_conf_val)
+                            and 0.0 <= float(_conf_val) <= 1.0):
+                        _cf_ok = True
+                    else:
+                        _res = {"call_failed": True,
+                                "failure_reason": "invalid_response"}
+                        _cf_ok = True
+            if not _cf_ok:
                 _res = {"call_failed": True, "failure_reason": "invalid_response"}
             if _res.get("call_failed"):
                 _adapter_failed += 1
@@ -516,22 +567,19 @@ def run_offline_replay(input_path, out_dir, *, adapter: LLMShadowAdapter | None 
                 else:
                     _row["llm_shadow_status"] = "ok"
                 _row["llm_shadow_failure"] = ""
-                # 成功可选字段：真实来源才写，缺则省略，不填假值
+                # ★493.394 F4：成功可选字段仅真实非空值写回，缺/空串省略不填假值
                 if _res.get("confidence") is not None:
                     _row["llm_shadow_confidence"] = _res.get("confidence")
-                if _res.get("provider") not in (None, ""):
-                    _row["llm_shadow_provider"] = str(_res.get("provider"))
-                elif "provider" in _res and _res.get("provider") == "":
-                    _row["llm_shadow_provider"] = ""
-                if _res.get("model") not in (None, ""):
-                    _row["llm_shadow_model"] = str(_res.get("model"))
-                elif "model" in _res and _res.get("model") == "":
-                    _row["llm_shadow_model"] = ""
-                if _res.get("tokens") is not None:
-                    _row["llm_tokens"] = _res.get("tokens")
-                if _res.get("elapsed_ms") is not None:
+                if isinstance(_res.get("provider"), str) and _res.get("provider").strip():
+                    _row["llm_shadow_provider"] = _res.get("provider")
+                if isinstance(_res.get("model"), str) and _res.get("model").strip():
+                    _row["llm_shadow_model"] = _res.get("model")
+                _tok_val = _res.get("tokens")
+                if isinstance(_tok_val, int) and not isinstance(_tok_val, bool) and _tok_val >= 0:
+                    _row["llm_tokens"] = _tok_val
+                if _finite_number(_res.get("elapsed_ms")):
                     _row["llm_latency_ms"] = _res.get("elapsed_ms")
-                if _res.get("call_ts") is not None:
+                if _finite_number(_res.get("call_ts")):
                     _row["llm_shadow_call_ts"] = _res.get("call_ts")
         _out_rows.append(_row)
     # 输出目录创建只能在护栏通过后
