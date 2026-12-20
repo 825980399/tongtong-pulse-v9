@@ -1,0 +1,101 @@
+﻿patch_id,verdict_issue_type,verdict_file,passed,classification,detail,in_pool_type_set
+patch_llm_1793968480_715f,non_atomic_write,D:\xinrenlei\tongtong-pulse-v9\organs\core\PulseMetricsCollector.py,True,exact,,yes
+patch_llm_1794027875_aed5,periodic_task_no_reentry,D:\xinrenlei\tongtong-pulse-v9\organs\brain\PulseSubconscious.py,,exact,,yes
+patch_llm_1794030764_3274,periodic_task_no_reentry,D:\xinrenlei\tongtong-pulse-v9\organs\senses\PulseTouch.py,,exact,,yes
+patch_llm_1794146533_5eb7,periodic_task_no_reentry,D:\xinrenlei\tongtong-pulse-v9\organs\core\PulseSystemManager.py,True,exact,,yes
+patch_multi_1794279834_5099,general_review,D:\xinrenlei\tongtong-pulse-v9\organs\senses\PulseTouch.py,,semantic_diff,no_pool_concept,no
+m372b3_land,periodic_task_no_reentry,D:\xinrenlei\tongtong-pulse-v9\tmp\m372b3_target_6izwfehe.py,,exact,,yes
+patch_multi_1794549900_34ab,code_optimization,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseHeart.py,,semantic_diff,no_pool_concept,no
+patch_multi_1794559508_9a5a,general_review,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseHeart.py,,semantic_diff,no_pool_concept,no
+patch_multi_1794574005_2993,general_review,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseHeart.py,,semantic_diff,no_pool_concept,no
+patch_multi_1794584948_17aa,general_review,D:\xinrenlei\tongtong-pulse-v9\organs\core\PulseProprioception.py,,semantic_diff,no_pool_concept,no
+patch_multi_1794627573_9130,general_review,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseHeart.py,,semantic_diff,no_pool_concept,no
+patch_multi_1794669882_7b8c,general_review,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseHeart.py,,semantic_diff,no_pool_concept,no
+patch_multi_1794675318_fc05,general_review,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseHeart.py,,semantic_diff,no_pool_concept,no
+patch_multi_1794682089_1bfe,general_review,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseHeart.py,,semantic_diff,no_pool_concept,no
+patch_multi_1794693309_83fc,general_review,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseHeart.py,,semantic_diff,no_pool_concept,no
+patch_multi_1794775760_be61,general_review,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseHeart.py,,semantic_diff,no_pool_concept,no
+patch_multi_1794929577_57d3,general_review,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseHeart.py,,semantic_diff,no_pool_concept,no
+patch_multi_1794971595_c541,code_optimization,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseLiver.py,,semantic_diff,no_pool_concept,no
+patch_multi_1794976816_33ab,general_review,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseHeart.py,,semantic_diff,no_pool_concept,no
+patch_llm_1795024816_6d5d,periodic_task_no_reentry,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseHeart.py,True,exact,,yes
+patch_llm_1795083059_26e4,periodic_task_no_reentry,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseHeart.py,True,exact,,yes
+patch_llm_1795108763_5473,periodic_task_no_reentry,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseHeart.py,True,exact,,yes
+patch_llm_1795157267_03ba,periodic_task_no_reentry,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseHeart.py,True,exact,,yes
+patch_1788744800_b982,silent_exception,organs/body/PulseHeart.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788744813_1deb,silent_exception,organs/body/PulseHeart.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788590332_d156,silent_exception,organs/body/PulseLiver.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788765051_7ff3,silent_exception,organs/body/PulseLiver.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788590358_74b2,silent_exception,organs/brain/PulseCortex.py,False,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788744789_6121,silent_exception,organs/body/PulseBloodVessel.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788745747_92c7,silent_exception,organs/body/PulseKidney.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788797016_0d3b,silent_exception,organs/brain/PulseSemanticComprehension.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788797029_1b83,silent_exception,organs/brain/PulseSemanticComprehension.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788784192_a62e,print_instead_of_log,organs/core/PulseProprioception.py,False,naming_diff,equiv=print_debug not_in_pool_data,no
+patch_1788773456_c171,silent_exception,organs/brain/PulseInitiative.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788773469_2a44,silent_exception,organs/brain/PulseInitiative.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788773346_d4c4,silent_exception,organs/brain/PulseCodeLearner.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788773355_97e5,silent_exception,organs/brain/PulseCodeLearner.py,False,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788784182_8ab9,print_instead_of_log,organs/core/PulseMetricsCollector.py,,naming_diff,equiv=print_debug not_in_pool_data,no
+patch_1788789270_e893,silent_exception,organs/brain/PulseRiskPerception.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788789283_a765,silent_exception,organs/brain/PulseRiskPerception.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788768573_ea50,silent_exception,organs/body/PulseLung.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788797054_aa5a,silent_exception,organs/brain/PulseSpiritualCore.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788797063_6b28,silent_exception,organs/brain/PulseSpiritualCore.py,False,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788773384_87cf,silent_exception,organs/brain/PulseCortex.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788773411_025b,silent_exception,organs/brain/PulseCortex.py,False,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788775295_e2d6,silent_exception,organs/brain/PulseInnerWorld.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788777165_2484,silent_exception,organs/brain/PulseInnerWorld.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788779014_bdb5,silent_exception,organs/brain/PulseInterestModel.py,False,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788789260_ec1d,silent_exception,organs/brain/PulseReflection.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788798899_a677,silent_exception,organs/brain/PulseSubconscious.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788768583_c211,silent_exception,organs/body/PulseStomach.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788852917_9600,silent_exception,organs/brain/PulseSubconscious.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788852938_c999,silent_exception,organs/brain/PulseSubconscious.py,False,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788853063_df26,silent_exception,organs/core/PulseMotivationCycle.py,False,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788836527_be72,silent_exception,organs/body/PulseHeart.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788836573_be72,silent_exception,organs/body/PulseLung.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788845998_76a3,silent_exception,organs/brain/PulseCortex.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788855633_967f,silent_exception,organs/brain/PulseInnerWorld.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788853043_75d2,silent_exception,organs/core/PulseDeviceManager.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788887251_0c6f,silent_exception,organs/brain/PulseCortex.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788891492_32fe,silent_exception,organs/motor/PulseController.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788891582_6ecc,silent_exception,organs/motor/PulseController.py,False,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788889400_a379,silent_exception,organs/core/PulseProprioception.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788891413_3203,silent_exception,organs/immune/PulseWhiteCell.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788891326_1145,silent_exception,organs/identity/PulseNarrativeSelf.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788891456_0407,silent_exception,organs/motor/PulseCodeSandbox.py,False,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788960369_4622,silent_exception,organs/brain/PulseInnerWorld.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788970962_da83,silent_exception,organs/motor/PulseController.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788971030_971c,silent_exception,organs/motor/PulseController.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1789063454_2719,silent_exception,organs/motor/PulseController.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1789060251_3835,print_instead_of_log,organs/senses/PulseEyes.py,,naming_diff,equiv=print_debug not_in_pool_data,no
+patch_1789060273_4880,print_instead_of_log,organs/senses/PulseVisualCortex.py,,naming_diff,equiv=print_debug not_in_pool_data,no
+patch_1788971065_7859,silent_exception,organs/motor/PulseLegs.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1788971104_cde3,silent_exception,organs/motor/PulseLegs.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1789060220_5de7,print_instead_of_log,organs/motor/PulseLegs.py,,naming_diff,equiv=print_debug not_in_pool_data,no
+patch_1788971048_9f44,silent_exception,organs/motor/PulseFileDigester.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1789060200_8ce1,print_instead_of_log,organs/immune/PulseSkin.py,,naming_diff,equiv=print_debug not_in_pool_data,no
+patch_1789060232_46bf,print_instead_of_log,organs/senses/PulseEars.py,,naming_diff,equiv=print_debug not_in_pool_data,no
+patch_1789060170_24bf,print_instead_of_log,organs/brain/PulseSemanticComprehension.py,,naming_diff,equiv=print_debug not_in_pool_data,no
+patch_1789373895_72ab,silent_exception,organs/body/PulseLung.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1789373934_46f1,silent_exception,organs/body/PulseLung.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1789459247_d3c9,silent_exception,organs/body/PulseLung.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_llm_1789462016_8789,bare_return_none_in_except,organs/body/PulseLung.py,,naming_diff,equiv=bare_except not_in_pool_data,no
+patch_llm_1789867925_1c57,Traceback,tests/test_lazy_snapshot_m9.py,,semantic_diff,no_pool_concept,no
+patch_llm_1789886168_789a,bare_return_none_in_except,organs/brain/PulseInnerWorld.py,,naming_diff,equiv=bare_except not_in_pool_data,no
+patch_llm_1789890006_e8ba,bare_return_none_in_except,organs/body/PulseLung.py,,naming_diff,equiv=bare_except not_in_pool_data,no
+patch_1789648870_66aa,silent_exception,organs/body/PulseKidney.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1789652098_ac15,silent_exception,organs/body/PulseKidney.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_1789653455_a2bc,silent_exception,organs/body/PulseKidney.py,,naming_diff,equiv=silent_except not_in_pool_data,no
+patch_llm_1789886195_fb44,sql_injection,organs/brain/PulseInterestModel.py,,naming_diff,equiv=sql_injection not_in_pool_data,no
+patch_llm_1789907327_f801,cross_module_singleton_call,organs/body/PulseKidney.py,,exact,,yes
+patch_llm_1790002139_e37a,cross_module_singleton_call,organs/body/PulseKidney.py,,exact,,yes
+patch_llm_1790159966_c11f,Traceback,nucleus/data/DataAccessLayer.py,,semantic_diff,no_pool_concept,no
+patch_llm_1790406573_34af,Traceback,nucleus/data/DataAccessLayer.py,,semantic_diff,no_pool_concept,no
+patch_llm_1789842716_c862,cross_module_singleton_call,organs/body/PulseLiver.py,,exact,,yes
+patch_llm_1790750134_3174,Traceback,tests/test_lazy_snapshot_m9.py,,semantic_diff,no_pool_concept,no
+patch_llm_1790868685_941e,Traceback,tests/test_lazy_snapshot_m9.py,,semantic_diff,no_pool_concept,no
+patch_llm_1790939169_d138,Traceback,tests/test_lazy_snapshot_m9.py,,semantic_diff,no_pool_concept,no
+patch_llm_1791967240_fcef,Traceback,nucleus/logger.py,,semantic_diff,no_pool_concept,no
+patch_llm_1796880934_7f67,code_optimization,D:\xinrenlei\tongtong-pulse-v9\organs\body\PulseLiver.py,,semantic_diff,no_pool_concept,no
