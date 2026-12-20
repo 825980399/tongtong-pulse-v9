@@ -8,6 +8,8 @@ import json
 import os
 import sys
 import threading
+import time
+from collections import OrderedDict, deque
 
 import pytest
 
@@ -277,8 +279,14 @@ def test_layered_L0_for_location():
 
 
 def test_layered_L1_for_identity():
+    # ★493.393：口径核清——「你的名字」由 L0 fastpath self.identity（真实 Self-Index 规则，
+    #   confidence=0.85≥0.7）命中，属预期 L0【本地索引·实时】答，不是回落；保留 L1 身份模板覆盖。
     _r = _ol.offline_layered_answer("你的名字")
-    assert _r["layer"] == "L1" and _ol.TAG_LOCAL in str(_r["answer"])
+    assert _r["layer"] == "L0", _r
+    assert _r["tag"] == _ol.TAG_INDEX and _r["answer"] and "我是曈曈" in str(_r["answer"])
+    assert str(_r["answer"]).startswith(_ol.TAG_INDEX)
+    _a1, _conf1 = _ol.local_basic_template("你的名字")
+    assert _conf1 == "high" and _a1 and _ol.TAG_LOCAL in str(_a1)
 
 
 def test_layered_causal_yields_to_L3():
@@ -310,41 +318,50 @@ def _mk_qica():
     _q = QICA.__new__(QICA)
     _q._context_lock = threading.Lock()
     _q._context_history = []
+    # ★493.393：补齐生产 QICA.__init__ 同路径字段（不吞缺属性、不改生产）
+    _q._max_context_history = 5
+    _q._session_histories = OrderedDict()
+    _q._m49311_max_sessions = 256
+    _q._m49311_ttl = 1800
+    return _q
+
+
+def _set_ctx(_q, rows):
+    """同时写入 legacy 与 __global__ 会话桶（当前生产默认 ENABLE_M49311_SESSION_ISOLATION=True）。"""
+    _q._context_history = list(rows)
+    _q._session_histories = OrderedDict({
+        "__global__": (deque(list(rows), maxlen=5), time.time())})
     return _q
 
 
 def test_anaphora_binds_prev_organ():
-    _q = _mk_qica()
-    _q._context_history = [
+    _q = _set_ctx(_mk_qica(), [
         {"organ_disambiguation": {"organ": "胃", "score": 1.0},
-         "raw_text": "胃在哪", "task_type": "自我查询"}]
+         "raw_text": "胃在哪", "task_type": "自我查询"}])
     _a = _q._context_assist("它现在忙不忙", {"raw_input": "它现在忙不忙"})
     assert _a.get("anaphora_resolved") == {"organ": "胃", "from": "prev_turn"}
 
 
 def test_anaphora_multi_candidate_clarify():
-    _q = _mk_qica()
-    _q._context_history = [
+    _q = _set_ctx(_mk_qica(), [
         {"organ_disambiguation": {"candidates": [{"organ": "叙事自我"},
                                                   {"organ": "自我认知"}]},
-         "raw_text": "管记忆的", "task_type": "自我查询"}]
+         "raw_text": "管记忆的", "task_type": "自我查询"}])
     _a = _q._context_assist("那个是什么", {"raw_input": "那个是什么"})
     assert _a.get("anaphora_resolved", {}).get("need_clarify") is True
 
 
 def test_anaphora_no_guess():
-    _q = _mk_qica()
-    _q._context_history = [{"raw_text": "你好", "task_type": "情感问候"}]
+    _q = _set_ctx(_mk_qica(), [{"raw_text": "你好", "task_type": "情感问候"}])
     _a = _q._context_assist("它呢", {"raw_input": "它呢"})
     assert "anaphora_resolved" not in _a
 
 
 def test_anaphora_off_reverts(monkeypatch):
     monkeypatch.setattr(_cfg, "ENABLE_M4939_ANAPHORA_RESOLVE", False, raising=False)
-    _q = _mk_qica()
-    _q._context_history = [
+    _q = _set_ctx(_mk_qica(), [
         {"organ_disambiguation": {"organ": "胃"}, "raw_text": "胃在哪",
-         "task_type": "自我查询"}]
+         "task_type": "自我查询"}])
     assert "anaphora_resolved" not in _q._context_assist(
         "它忙不忙", {"raw_input": "它忙不忙"})
 
