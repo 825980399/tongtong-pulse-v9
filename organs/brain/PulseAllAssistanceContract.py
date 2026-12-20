@@ -154,13 +154,25 @@ def build_semantic_proposal(
     _lm = llm_result.get("method")
     if isinstance(_lm, str) and _lm.strip():
         _proposal["method_suggestion"] = {"method": _lm[:MAX_PROPOSAL_TEXT]}
-    _lp = llm_result.get("paths")
-    if isinstance(_lp, list) and len(_lp) > 0:
-        _ps = {"paths": [_clip(x, 120) for x in list(_lp)[:MAX_PATHS]]}
-        if len(_lp) > MAX_PATHS:
-            # 记录超限事实供仲裁 paths_not_whitelisted（paths 本身仍限长≤MAX_PATHS）
-            _ps["overflow"] = True
-        _proposal["path_suggestion"] = _ps
+    # ★493.397补正：paths 显式存在时不得静默省略非法类型/截断前超长；机器标记留痕（不存原文）
+    if "paths" in llm_result:
+        _lp = llm_result.get("paths")
+        if isinstance(_lp, list):
+            if len(_lp) > 0:
+                _ps = {"paths": [_clip(x, 120) for x in list(_lp)[:MAX_PATHS]]}
+                if len(_lp) > MAX_PATHS:
+                    # 原有 >3 路径拒绝行为保持
+                    _ps["overflow"] = True
+                if any((not isinstance(x, str)) for x in _lp):
+                    _ps["invalid_element"] = True
+                if any(isinstance(x, str) and len(x) > 120 for x in _lp):
+                    # 截断前原始长度 >120：留机器可读标记，仲裁拒收；不保存超长原文
+                    _ps["oversize"] = True
+                _proposal["path_suggestion"] = _ps
+        else:
+            # 显式 paths 非 list（str/dict/int/None 等）→ 留标记供仲裁 paths_not_whitelisted
+            _proposal["path_suggestion"] = {
+                "paths": [], "invalid_type": True}
     _conf = llm_result.get("confidence")
     _conf_out = float(_conf) if _finite_num(_conf) else None
     _obj = ALLAssistanceProposal(
@@ -281,7 +293,9 @@ def arbitrate_semantic_proposal(
         _ps = _ops.get("path_suggestion")
         _pvals = _ps.get("paths") if isinstance(_ps, dict) else None
         if (not isinstance(_pvals, list) or len(_pvals) > MAX_PATHS
-                or (isinstance(_ps, dict) and _ps.get("overflow") is True)
+                or not isinstance(_ps, dict)
+                or _ps.get("overflow") is True or _ps.get("oversize") is True
+                or _ps.get("invalid_type") is True or _ps.get("invalid_element") is True
                 or any(not _valid_path(x) for x in _pvals)):
             return False, "paths_not_whitelisted"
     # 4) confidence

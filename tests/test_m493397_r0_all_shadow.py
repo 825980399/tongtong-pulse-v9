@@ -315,3 +315,81 @@ def test_t7_trace_fields_persisted_sanitized_and_no_proposal_leak(tmp_path, monk
     assert san["llm_proposal"] is None and san["llm_applied"] is None
     assert len(san["qica_intent_raw_before_llm"]) == 40 and len(san["llm_reject_reason"]) == 64
     tr._pending.clear()
+
+
+def test_t8_paths_explicit_nonlist_oversize_and_trace_markers():
+    """★493.397补正：显式 paths 非 list / 截断前 >120 必须留痕并 paths_not_whitelisted。"""
+    ie = list(ALL_INTENTS); me = _method_enum()
+    local = {"intent": "知识查询", "method": "knowledge_retrieve",
+             "paths": ["/知识"], "confidence": 0.2}
+    base_llm = {"intent": "概念解释", "confidence": 0.8, "method": "knowledge_retrieve"}
+    bad_samples = [
+        ("str", {**base_llm, "paths": "/知识/技术"}),
+        ("dict", {**base_llm, "paths": {"a": 1}}),
+        ("oversize_knowledge", {**base_llm, "paths": ["/知识/" + "x" * 130]}),
+        ("oversize_self", {**base_llm, "paths": ["/自我/" + "y" * 130]}),
+        ("four_paths", {**base_llm, "paths": ["/知识/a", "/知识/b", "/知识/c", "/知识/d"]}),
+    ]
+    for name, llm in bad_samples:
+        p = C.build_semantic_proposal(correlation_id=f"cid-{name}", local_value_before=local,
+                                      llm_result=llm, now=1.0)
+        got = C.arbitrate_semantic_proposal(p, intent_enum=ie, method_enum=me)
+        assert got == (False, "paths_not_whitelisted"), (name, got)
+        r0 = PSM._r0_build_shadow(f"cid-{name}", local, llm,
+                                  intent_enum=ie, method_enum=me, now=1.0)
+        assert r0["llm_applied"] is False
+        assert r0["llm_reject_reason"] == "paths_not_whitelisted", (name, r0["llm_reject_reason"])
+        assert r0["llm_proposal"]["reject_reason"] == "paths_not_whitelisted"
+        ps = r0["llm_proposal"]["proposal"].get("path_suggestion") or {}
+        if name in ("str", "dict"):
+            assert ps.get("invalid_type") is True and ps.get("paths") == []
+        if name.startswith("oversize"):
+            assert ps.get("oversize") is True
+            assert len(ps["paths"][0]) <= 120
+        if name == "four_paths":
+            assert ps.get("overflow") is True
+        # 不得保存超长原文/非法原文
+        dumped = json.dumps(r0["llm_proposal"], ensure_ascii=False)
+        assert "x" * 121 not in dumped and "y" * 121 not in dumped
+        assert "/知识/技术" not in dumped and '"a": 1' not in dumped
+    # 恰好 120 字符合法边界 + 合法 2 路径 → (True, "")
+    p120 = C.build_semantic_proposal(
+        correlation_id="cid-120", local_value_before=local,
+        llm_result={**base_llm, "paths": ["/知识/" + "x" * 116]}, now=1.0)
+    assert len("/知识/" + "x" * 116) == 120
+    assert C.arbitrate_semantic_proposal(p120, intent_enum=ie, method_enum=me) == (True, "")
+    r0_120 = PSM._r0_build_shadow(
+        "cid-120", local, {**base_llm, "paths": ["/知识/" + "x" * 116]},
+        intent_enum=ie, method_enum=me, now=1.0)
+    assert r0_120["llm_applied"] is False and r0_120["llm_reject_reason"] == "R0_shadow_only"
+    p_two = _proposal_for(paths=["/自我/架构", "/知识/技术"])
+    assert C.arbitrate_semantic_proposal(p_two, intent_enum=ie, method_enum=me) == (True, "")
+    # 缺省 paths 键仍不拒绝
+    no_paths = {k: v for k, v in base_llm.items() if k != "paths"}
+    p_np = C.build_semantic_proposal(correlation_id="cid-np", local_value_before=local,
+                                     llm_result=no_paths, now=1.0)
+    assert "path_suggestion" not in p_np["proposal"]
+    assert C.arbitrate_semantic_proposal(p_np, intent_enum=ie, method_enum=me) == (True, "")
+    r0_np = PSM._r0_build_shadow("cid-np", local, no_paths,
+                                 intent_enum=ie, method_enum=me, now=1.0)
+    assert r0_np["llm_applied"] is False and r0_np["llm_reject_reason"] == "R0_shadow_only"
+    # trace._sanitize 保留 16 字段/标记/拒绝原因；不泄露 >120 原串
+    from nucleus import dialogue_process_trace as tr
+    for llm, marker in [
+            ({**base_llm, "paths": "/知识/技术"}, "invalid_type"),
+            ({**base_llm, "paths": ["/知识/" + "x" * 130]}, "oversize")]:
+        rr = PSM._r0_build_shadow("cid-tr", local, llm,
+                                  intent_enum=ie, method_enum=me, now=1.0)
+        san = tr._sanitize({"llm_proposal": rr["llm_proposal"],
+                            "llm_reject_reason": rr["llm_reject_reason"],
+                            "llm_applied": False})
+        lp = san["llm_proposal"]
+        assert isinstance(lp, dict) and set(lp) == set(C._FIXED_FIELDS)
+        assert lp["external_unverified"] is True and lp["applied"] is False
+        assert lp["reject_reason"] == "paths_not_whitelisted"
+        assert lp["proposal"]["path_suggestion"].get(marker) is True
+        assert san["llm_reject_reason"] == "paths_not_whitelisted"
+        assert san["llm_applied"] is False
+        _txt = json.dumps(san, ensure_ascii=False)
+        assert "x" * 121 not in _txt
+        assert "RAW_USER_QUESTION_SHOULD_NOT_APPEAR" not in _txt
