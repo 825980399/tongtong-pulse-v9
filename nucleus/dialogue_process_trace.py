@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import math
 import os
 import threading
 import time
@@ -233,6 +234,84 @@ def stamp(correlation_id: str, **fields) -> None:
         silent_exc(_e, where="dialogue_process_trace::stamp", level="debug")
 
 
+_M49397_PROPOSAL_FIELDS = (
+    "schema_version", "stage", "target", "correlation_id", "ts",
+    "local_value_before", "proposal", "evidence_refs", "confidence",
+    "external_unverified", "provider", "model", "prompt_hash",
+    "applied", "reject_reason", "lesson_id",
+)
+
+
+def _m49397_clean(value, _depth: int = 0):
+    """★493.397 R0 trace 白名单内收敛：字符串裁剪200、容器≤10、数值有限、不抛异常。"""
+    try:
+        if _depth > 3:
+            return _clip(value, 200)
+        if isinstance(value, dict):
+            _out = {}
+            for _k, _v in list(value.items())[:10]:
+                _out[_clip(_k, 40)] = _m49397_clean(_v, _depth + 1)
+            return _out
+        if isinstance(value, (list, tuple)):
+            return [_m49397_clean(x, _depth + 1) for x in list(value)[:10]]
+        if value is None or isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            try:
+                return value if math.isfinite(float(value)) else None
+            except Exception as _e_num:
+                silent_exc(_e_num, where="dialogue_process_trace::_m49397_clean.num", level="debug")
+                return None
+        return _clip(value, 200)
+    except Exception as _e:
+        silent_exc(_e, where="dialogue_process_trace::_m49397_clean", level="debug")
+        return None
+
+
+def _m49397_sanitize_proposal(value):
+    """★493.397 R0：仅保留契约 16 字段；非 dict/非法返回 None，不抛异常。"""
+    if not isinstance(value, dict):
+        return None
+    try:
+        _out = {}
+        _str_limits = {
+            "schema_version": 32, "stage": 32, "target": 40,
+            "correlation_id": 80, "provider": 80, "model": 80,
+            "prompt_hash": 64, "reject_reason": 64, "lesson_id": 64,
+        }
+        for _k in _M49397_PROPOSAL_FIELDS:
+            if _k == "ts":
+                _v = value.get(_k)
+                _out[_k] = (_v if isinstance(_v, (int, float))
+                            and not isinstance(_v, bool)
+                            and math.isfinite(float(_v)) else None)
+            elif _k == "confidence":
+                _v = value.get("confidence")
+                _out[_k] = (_v if isinstance(_v, (int, float))
+                            and not isinstance(_v, bool)
+                            and math.isfinite(float(_v)) else None)
+            elif _k in ("external_unverified", "applied"):
+                _v = value.get(_k)
+                _out[_k] = _v if isinstance(_v, bool) else None
+            elif _k in _str_limits:
+                _out[_k] = _clip(value.get(_k), _str_limits[_k])
+            elif _k == "local_value_before":
+                _v = value.get(_k)
+                _out[_k] = _m49397_clean(_v) if isinstance(_v, dict) else None
+            elif _k == "proposal":
+                _v = value.get(_k)
+                _out[_k] = _m49397_clean(_v) if isinstance(_v, dict) else None
+            elif _k == "evidence_refs":
+                _v = value.get(_k)
+                _out[_k] = _m49397_clean(_v) if isinstance(_v, list) else []
+            else:
+                _out[_k] = _m49397_clean(value.get(_k))
+        return _out
+    except Exception as _e_p:
+        silent_exc(_e_p, where="dialogue_process_trace::_m49397_sanitize_proposal", level="debug")
+        return None
+
+
 def _sanitize(rec: dict) -> dict:
     """按白名单收敛类型与长度，保证一行一条、可 JSON 序列化。"""
     _out = {
@@ -291,6 +370,12 @@ def _sanitize(rec: dict) -> dict:
         "llm_gate_reason": _clip(rec.get("llm_gate_reason") or "not_called", 32) or "not_called",
         "llm_shadow_intent": _clip(rec.get("llm_shadow_intent"), 40),
         "self_index_path": _clip(rec.get("self_index_path"), 32),
+        # ★493.397 R0：语义 ALL 影子提案 4 字段（显式白名单，防静默丢弃）
+        "qica_intent_raw_before_llm": _clip(rec.get("qica_intent_raw_before_llm"), 40),
+        "llm_proposal": _m49397_sanitize_proposal(rec.get("llm_proposal")),
+        "llm_applied": (rec.get("llm_applied")
+                        if isinstance(rec.get("llm_applied"), bool) else None),
+        "llm_reject_reason": _clip(rec.get("llm_reject_reason"), 64),
     }
     return _out
 

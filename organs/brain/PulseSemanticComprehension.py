@@ -88,6 +88,50 @@ def evaluate_reject_shadow(local_intent: str, confidence: float, llm_used: bool,
             "threshold": _th}
 
 
+_R0_CONSUME_WARNED = False
+
+
+def _r0_method_enum() -> tuple[str, ...]:
+    """★493.397 R0：方法白名单取自既有 INTENT_TO_METHOD 值去重（不写死第二份表）。"""
+    try:
+        from nucleus.qica.IntentChannels import INTENT_TO_METHOD as _itm
+        _vals = _itm.values() if isinstance(_itm, dict) else ()
+        return tuple(dict.fromkeys(v for v in _vals if isinstance(v, str) and v))
+    except Exception as _e_r0m:
+        silent_exc(_e_r0m, "PulseSemanticComprehension.r0.method_enum", level="debug")
+        return ()
+
+
+def _r0_build_shadow(correlation_id: str, local_value_before: dict, llm_result: dict,
+                     *, intent_enum=None, method_enum=None,
+                     provider: str = "lung.analyze_semantics", model: str = "",
+                     prompt_hash: str = "", now: float | None = None) -> dict:
+    """★493.397 R0：只读影子提案+模拟仲裁；返回 {llm_proposal,llm_applied,llm_reject_reason}。"""
+    from organs.brain.PulseAllAssistanceContract import (
+        arbitrate_semantic_proposal as _arb_r0,
+        build_semantic_proposal as _build_r0,
+    )
+    if intent_enum is None:
+        from nucleus.qica.IntentChannels import ALL_INTENTS as _ai_r0
+        intent_enum = list(_ai_r0)
+    if method_enum is None:
+        method_enum = _r0_method_enum()
+    _pred = _build_r0(
+        correlation_id=correlation_id,
+        local_value_before=local_value_before,
+        llm_result=llm_result,
+        provider=provider, model=model, prompt_hash=prompt_hash, now=now)
+    if not isinstance(_pred, dict):
+        return {"llm_proposal": None, "llm_applied": None, "llm_reject_reason": ""}
+    _would, _why = _arb_r0(_pred, intent_enum=intent_enum, method_enum=method_enum)
+    _reason = "R0_shadow_only" if _would else str(_why)
+    _proposal = dict(_pred)
+    _proposal["applied"] = False
+    _proposal["reject_reason"] = _reason
+    return {"llm_proposal": _proposal, "llm_applied": False,
+            "llm_reject_reason": _reason}
+
+
 class PulseSemanticComprehension(BasePulseOrgan):
     """
     语义理解器（v24.0新增）
@@ -105,6 +149,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
     """
 
     M4939_REJECT_SHADOW_CONF = M4939_REJECT_SHADOW_CONF
+    # ★493.397 R0：类内静态别名，便于测试直接调用 _r0_build_shadow
+    _r0_build_shadow = staticmethod(_r0_build_shadow)
 
     def refresh_runtime_params(self):
         """★P1: 刷新运行时参数（热加载后调用）。"""
@@ -360,6 +406,13 @@ class PulseSemanticComprehension(BasePulseOrgan):
                     # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
                     self._sample_count += 1
 
+            # ★493.397 R0：LLM 调用/覆写前本地快照（只读影子用，不参与决策）
+            _r0_before = {"intent": local_intent, "method": local_method,
+                          "paths": list(local_paths), "confidence": confidence}
+            _r0_raw_before = str(local_intent or "")[:40]
+            _r0_proposal = None
+            _r0_applied = None
+            _r0_reject_reason = ""
             # 4. 如果需要大模型，调用并比对
             llm_result = None
             _m49391_gate_reason = "not_called"   # ★493.391 影子观测：真实分支原因，不伪造
@@ -405,6 +458,42 @@ class PulseSemanticComprehension(BasePulseOrgan):
                             confidence = _llm_conf
                 else:
                     _m49391_gate_reason = "no_llm_result"
+            # ★493.397 R0：LLM override 完成之后只读影子提案+模拟仲裁（永不消费、不改主链）
+            try:
+                import config as _r0_cfg
+                _r0_on = bool(getattr(_r0_cfg, "ENABLE_R0_PROPOSAL_SHADOW", True))
+                _r0_consume = bool(getattr(_r0_cfg, "ENABLE_LLM_OVERRIDE_PROPOSAL_CONSUME", False))
+            except Exception as _e_r0c:
+                silent_exc(_e_r0c, "PulseSemanticComprehension.r0.flags", level="debug")
+                _r0_on, _r0_consume = True, False
+            if _r0_consume:
+                try:
+                    global _R0_CONSUME_WARNED
+                    if not _R0_CONSUME_WARNED:
+                        _R0_CONSUME_WARNED = True
+                        self._log(LogLevel.WARNING,
+                                  "[493.397][R0] ENABLE_LLM_OVERRIDE_PROPOSAL_CONSUME=True 被忽略："
+                                  "R0 仅影子、永不消费（行为零变化）")
+                except Exception as _e_r0w:
+                    silent_exc(_e_r0w, "PulseSemanticComprehension.r0.consume_warn", level="debug")
+            if _r0_on and need_llm and isinstance(llm_result, dict):
+                try:
+                    _r0_lung = getattr(self, "lung", None)
+                    _r0_model = str(getattr(_r0_lung, "model_name", "") or "")[:80] if _r0_lung else ""
+                    _r0_out = _r0_build_shadow(
+                        correlation_id, _r0_before, llm_result,
+                        intent_enum=self._get_intent_enum(),
+                        method_enum=_r0_method_enum(),
+                        provider="lung.analyze_semantics",
+                        model=_r0_model, prompt_hash="", now=time.time())
+                    _r0_proposal = _r0_out.get("llm_proposal")
+                    _r0_applied = _r0_out.get("llm_applied")
+                    _r0_reject_reason = str(_r0_out.get("llm_reject_reason") or "")
+                except Exception as _e_r0s:
+                    self._log(LogLevel.DEBUG,
+                              f"[493.397][R0] 影子提案异常（忽略，不改主链）: "
+                              f"{type(_e_r0s).__name__}: {_e_r0s}")
+                    _r0_proposal, _r0_applied, _r0_reject_reason = None, None, ""
             # ★493.391：LLM override 完成之后、发射 CLASSIFY_RESULT 之前的只读影子拒识
             _m49391_shadow = evaluate_reject_shadow(
                 local_intent, confidence, bool(need_llm), _m49391_gate_reason,
@@ -437,6 +526,11 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 "reject_reasons": list(_m49391_shadow["reject_reasons"]),
                 "llm_gate_reason": _m49391_shadow["llm_gate_reason"],
                 "llm_shadow_intent": _m49391_shadow["llm_shadow_intent"],
+                # ★493.397 R0 影子提案 trace 字段（只追加，原有键值不变）
+                "qica_intent_raw_before_llm": _r0_raw_before,
+                "llm_proposal": _r0_proposal,
+                "llm_applied": _r0_applied,
+                "llm_reject_reason": _r0_reject_reason,
             }, priority=7, layer="L2")
 
             self._log(LogLevel.INFO,

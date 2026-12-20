@@ -4028,6 +4028,12 @@ class PulseCortex(BasePulseOrgan):
             "llm_gate_reason": str(_p.get("llm_gate_reason") or "not_called")[:40],
             "llm_shadow_intent": str(_p.get("llm_shadow_intent") or "")[:40],
             "self_index_path": str(self_index_path or ""),
+            # ★493.397 R0 影子提案 4 字段（只传原始，不在 Cortex 做业务解析；不改旧字段）
+            "qica_intent_raw_before_llm": str(_p.get("qica_intent_raw_before_llm") or "")[:40],
+            "llm_proposal": _p.get("llm_proposal"),
+            "llm_applied": (_p.get("llm_applied")
+                            if isinstance(_p.get("llm_applied"), bool) else None),
+            "llm_reject_reason": str(_p.get("llm_reject_reason") or "")[:64],
         }
 
     def _fallback_intent(self, content: str) -> str:
