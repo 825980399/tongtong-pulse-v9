@@ -1328,6 +1328,31 @@ class PulseCortex(BasePulseOrgan):
         _m49391_intent = _m49391_meta["qica_intent_mapped"]
         _m49391_fallback = _m49391_meta["mapping_fallback"]
         _m49391_suggested = payload.get("suggested_method", "knowledge_retrieve")
+        # ★493.403 WP-A：DialogueStateView 只读聚合影子（默认关；不改任何既有字段/行为）
+        _m49401_ds_fields = {}
+        try:
+            import config as _c403c
+            if bool(getattr(_c403c, "ENABLE_M49401_DIALOGUE_STATE_VIEW", False)):
+                from nucleus.dialogue_state_view import (
+                    build_dialogue_state_view as _bdv403,
+                    dialogue_state_digest as _dsd403,
+                )
+                from nucleus.request_arbitrator import remember_shadow as _rem403c
+                _dv403 = _bdv403(
+                    cid=str(correlation_id or ""), cortex=self,
+                    snapshot=(payload.get("dialogue_state_snapshot")
+                              or ctx.get("dialogue_state_snapshot")
+                              or payload.get("dialogue_state_view")),
+                    trace_row=payload.get("trace_row"),
+                    inference_trace=payload.get("inference_trace"),
+                    elapsed_ms=payload.get("dialogue_state_elapsed_ms"),
+                    now=time.time())
+                _dsd = _dsd403(_dv403)
+                if isinstance(_dsd, dict):
+                    _m49401_ds_fields["dialogue_state_digest"] = _dsd
+                _rem403c(str(correlation_id or ""), view=_dv403)
+        except Exception as _e403dv:
+            self._log_ignored_exception(_e403dv, "493.403 WP-A dialogue_state_view shadow")
 
         # ===== 493.9-4：QICA organ_disambiguation → self_index 本地查询分支 =====
         # 唯一命中 + 自我指称/位置/状态词 ⇒ 本地查（不调大模型）；多候选 ⇒ 澄清；
@@ -1360,6 +1385,7 @@ class PulseCortex(BasePulseOrgan):
                                 **self._m49391_build_trace_fields(
                                     intent_type, _m49391_intent, _m49391_fallback,
                                     payload, _m49391_path),
+                                **_m49401_ds_fields,
                             )
                         except Exception as _m49391_te:
                             self._log_ignored_exception(_m49391_te, "493.391 493.9-4 trace stamp")
@@ -1404,6 +1430,7 @@ class PulseCortex(BasePulseOrgan):
                 suggested_method=_suggested_method,
                 **self._m49391_build_trace_fields(
                     intent_type, intent, _m49391_fallback, payload, _m49391_self_path),
+                **_m49401_ds_fields,
             )
         except Exception as _m426_e:
             self._log_ignored_exception(_m426_e, "426刀5 对话过程开记录")
@@ -4181,6 +4208,11 @@ class PulseCortex(BasePulseOrgan):
             "llm_applied": (_p.get("llm_applied")
                             if isinstance(_p.get("llm_applied"), bool) else None),
             "llm_reject_reason": str(_p.get("llm_reject_reason") or "")[:64],
+            # ★493.403 WP-A 四影子摘要（仅 payload 有值时写；全关时 trace 无这些 key）
+            **({"semantic_frame_digest": str(_p.get("semantic_frame_digest"))[:200]}
+               if _p.get("semantic_frame_digest") else {}),
+            **({"capability_plan_digest": str(_p.get("capability_plan_digest"))[:200]}
+               if _p.get("capability_plan_digest") else {}),
         }
 
     def _fallback_intent(self, content: str) -> str:

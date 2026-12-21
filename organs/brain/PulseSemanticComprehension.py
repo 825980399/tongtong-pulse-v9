@@ -505,6 +505,48 @@ class PulseSemanticComprehension(BasePulseOrgan):
             from nucleus.field.external_dependency_observe import observe_semantic_decision
             observe_semantic_decision(need_llm)
 
+            # ★493.403 WP-A：语义 v2 影子帧/能力计划（只读旁路、默认关、异常零外抛；不改主链变量）
+            _m49401_extra = {}
+            try:
+                import config as _c403
+                if (bool(getattr(_c403, "ENABLE_M49401_SEMANTIC_FRAME", False))
+                        and isinstance(content, str) and content.strip()):
+                    from nucleus.semantic_frame_v2 import (
+                        build_semantic_frame as _b_sf403,
+                        semantic_frame_digest as _sf_dig403,
+                    )
+                    from nucleus.request_arbitrator import remember_shadow as _rem403
+                    _sf403 = _b_sf403(
+                        raw_text=content, cid=str(correlation_id or ""),
+                        classification={
+                            "intent_type": local_intent,
+                            "suggested_method": local_method,
+                            "knowledge_paths": local_paths,
+                            "confidence": confidence,
+                            "semantic_mapping_version": "v1_20261219",
+                        },
+                        now=time.time())
+                    if isinstance(_sf403, dict):
+                        _sf_dig = _sf_dig403(_sf403)
+                        _cp_dig = None
+                        if bool(getattr(_c403, "ENABLE_M49401_CAPABILITY_PLAN", False)):
+                            from nucleus.capability_plan import (
+                                build_shadow_plan as _b_cp403,
+                                capability_plan_digest as _cp_dig403,
+                            )
+                            _cp403 = _b_cp403(_sf403)
+                            if _cp403 is not None:
+                                _cp_dig = _cp_dig403(_cp403)
+                        if _sf_dig:
+                            _m49401_extra["semantic_frame_digest"] = _sf_dig
+                        if _cp_dig:
+                            _m49401_extra["capability_plan_digest"] = _cp_dig
+                        _rem403(str(correlation_id or ""), frame=_sf403, plan_digest=_cp_dig)
+            except Exception as _e403sf:
+                self._log(LogLevel.DEBUG,
+                          f"[493.403][WP-A] semantic_frame shadow 异常（忽略）: "
+                          f"{type(_e403sf).__name__}: {_e403sf}")
+
             # 5. 发射结果给大脑皮层
             self._emit(QICAEvent.CLASSIFY_RESULT, {
                 "raw_input": content,
@@ -531,6 +573,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 "llm_proposal": _r0_proposal,
                 "llm_applied": _r0_applied,
                 "llm_reject_reason": _r0_reject_reason,
+                # ★493.403 WP-A 四影子摘要（仅开关开且有值时写入；全关时零新增键）
+                **_m49401_extra,
             }, priority=7, layer="L2")
 
             self._log(LogLevel.INFO,

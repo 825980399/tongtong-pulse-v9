@@ -312,6 +312,89 @@ def _m49397_sanitize_proposal(value):
         return None
 
 
+def _m49401_reason_item(item):
+    """仲裁 reason 单项 ≤100；rejected 单项 ≤100。"""
+    if isinstance(item, dict):
+        _txt = json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+        return _txt[:100]
+    return _clip(item, 100)
+
+
+def _m49401_sanitize_arbitration(value):
+    """★493.403 WP-A：arbitration 完整输出白名单收敛；非法返回 None，不抛。"""
+    if not isinstance(value, dict):
+        return None
+    try:
+        _reasons = value.get("reasons")
+        _rej = value.get("rejected_candidates")
+        if not isinstance(_reasons, list) or not isinstance(_rej, list):
+            return None
+        return {
+            "schema_version": _clip(value.get("schema_version"), 40),
+            "would_handler": _clip(value.get("would_handler"), 64),
+            "handled_by": _clip(value.get("handled_by"), 64),
+            "shadow": bool(value.get("shadow")) if isinstance(value.get("shadow"), bool) else None,
+            "reasons": [_m49401_reason_item(x) for x in _reasons[:8]],
+            "rejected_candidates": [_clip(x, 100) for x in _rej[:8]],
+        }
+    except Exception as _e:
+        silent_exc(_e, where="dialogue_process_trace::_m49401_sanitize_arbitration", level="debug")
+        return None
+
+
+def _m49401_sanitize_dialog_digest(value):
+    """★493.403 WP-A：dialogue_state_digest 摘要收敛（answer_preview≤80，无全文）。"""
+    if not isinstance(value, dict):
+        return None
+    try:
+        _lt = value.get("last_turn")
+        _lt_out = None
+        if isinstance(_lt, dict):
+            _lt_out = {
+                "question": _clip(_lt.get("question"), 120),
+                "answer_preview": _clip(_lt.get("answer_preview"), 80),
+                "finished": bool(_lt.get("finished")) if isinstance(_lt.get("finished"), bool) else None,
+                "method": _clip(_lt.get("method"), 64),
+                "answer_source": (_lt.get("answer_source")
+                                  if _lt.get("answer_source") in ("local", "external_correction", "external_generation")
+                                  else None),
+            }
+            if isinstance(_lt.get("completed_at"), (int, float)) and not isinstance(_lt.get("completed_at"), bool):
+                _lt_out["completed_at"] = float(_lt["completed_at"])
+            if _lt.get("cid"):
+                _lt_out["cid"] = _clip(_lt.get("cid"), 80)
+        _if = value.get("in_flight")
+        _if_out = None
+        if isinstance(_if, dict):
+            _if_out = {"cid": _clip(_if.get("cid"), 80),
+                       "since": (float(_if["since"])
+                                 if isinstance(_if.get("since"), (int, float))
+                                 and not isinstance(_if.get("since"), bool) else 0.0)}
+        _fresh = value.get("state_freshness_ms")
+        return {
+            "schema_version": _clip(value.get("schema_version"), 40),
+            "cid": _clip(value.get("cid"), 80),
+            "state_freshness_ms": (float(_fresh) if isinstance(_fresh, (int, float))
+                                   and not isinstance(_fresh, bool) and math.isfinite(float(_fresh)) else None),
+            "stale": bool(value.get("stale")),
+            "answer_preview": _clip(value.get("answer_preview"), 80),
+            "last_turn": _lt_out,
+            "in_flight": _if_out,
+            "queued_count": (int(value.get("queued_count"))
+                             if isinstance(value.get("queued_count"), int)
+                             and not isinstance(value.get("queued_count"), bool)
+                             and 0 <= int(value.get("queued_count")) <= 5 else 0),
+            "pending_refs": [_clip(x, 80) for x in (value.get("pending_refs") or [])[:3]]
+                            if isinstance(value.get("pending_refs"), list) else [],
+            "last_evidence_ids": [_clip(x, 80) for x in (value.get("last_evidence_ids") or [])[:5]]
+                                 if isinstance(value.get("last_evidence_ids"), list) else [],
+            "last_error": _clip(value.get("last_error"), 200) if value.get("last_error") else None,
+        }
+    except Exception as _e:
+        silent_exc(_e, where="dialogue_process_trace::_m49401_sanitize_dialog_digest", level="debug")
+        return None
+
+
 def _sanitize(rec: dict) -> dict:
     """按白名单收敛类型与长度，保证一行一条、可 JSON 序列化。"""
     _out = {
@@ -377,6 +460,29 @@ def _sanitize(rec: dict) -> dict:
                         if isinstance(rec.get("llm_applied"), bool) else None),
         "llm_reject_reason": _clip(rec.get("llm_reject_reason"), 64),
     }
+    # ★493.403 WP-A：四影子字段仅在有值时登记（全关/无值 trace 与现状一致，不出现 key）
+    _m49401_errs = []
+    for _k in ("semantic_frame_digest", "capability_plan_digest"):
+        if _k in rec and rec.get(_k) is not None:
+            _v = rec.get(_k)
+            if isinstance(_v, str) and _v.strip():
+                _out[_k] = _v[:200]
+            else:
+                _m49401_errs.append(f"{_k}:invalid_type")
+    if "dialogue_state_digest" in rec and rec.get("dialogue_state_digest") is not None:
+        _dv = _m49401_sanitize_dialog_digest(rec.get("dialogue_state_digest"))
+        if _dv is None:
+            _m49401_errs.append("dialogue_state_digest:invalid_type")
+        else:
+            _out["dialogue_state_digest"] = _dv
+    if "arbitration" in rec and rec.get("arbitration") is not None:
+        _av = _m49401_sanitize_arbitration(rec.get("arbitration"))
+        if _av is None:
+            _m49401_errs.append("arbitration:invalid_type")
+        else:
+            _out["arbitration"] = _av
+    if _m49401_errs:
+        _out["shadow_error"] = _clip(";".join(_m49401_errs), 200)
     return _out
 
 

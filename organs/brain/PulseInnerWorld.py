@@ -887,7 +887,61 @@ class PulseInnerWorld(
         return None
 
 
+    def _m49401_arbitration_shadow(self, _ctx, payload: dict | None = None) -> None:
+        """★493.403 WP-A：RequestArbitrator 纯影子旁路（默认关；不改 detector 数组/返回值/路由）。"""
+        try:
+            import config as _c403i
+            if not bool(getattr(_c403i, "ENABLE_M49401_REQUEST_ARBITRATOR", False)):
+                return
+            _p = payload if isinstance(payload, dict) else {}
+            _cid = str(getattr(_ctx, "correlation_id", "") or _p.get("correlation_id", "") or "")
+            if not _cid:
+                return
+            _seen = getattr(self, "_m49401_arb_done", None)
+            if not isinstance(_seen, set):
+                _seen = set(); self._m49401_arb_done = _seen
+            if _cid in _seen:
+                return
+            from nucleus.request_arbitrator import (
+                arbitrate_request as _arb403, get_shadow as _gsh403,
+            )
+            _sh = _gsh403(_cid)
+            _frame = (_p.get("semantic_frame") or _p.get("_m49401_frame")
+                      or _sh.get("frame"))
+            _view = (_p.get("dialogue_state_view") or _p.get("_m49401_view")
+                     or _sh.get("view"))
+            _question = str(getattr(_ctx, "question", "") or _p.get("question", "") or "")
+            if not isinstance(_frame, dict) and _question.strip():
+                from nucleus.semantic_frame_v2 import build_semantic_frame as _bsf403
+                _cls = {
+                    "intent_type": _p.get("qica_intent_type") or _p.get("intent_type") or "一般对话",
+                    "suggested_method": _p.get("suggested_method") or "knowledge_retrieve",
+                    "knowledge_paths": _p.get("knowledge_paths") or ["/知识"],
+                    "confidence": _p.get("confidence", 0.0),
+                }
+                _frame = _bsf403(raw_text=_question, cid=_cid,
+                                 classification=_cls, now=time.time())
+            _arb = _arb403(
+                _frame if isinstance(_frame, dict) else None,
+                _view if isinstance(_view, dict) else None,
+                detector_candidates=_p.get("_m49401_detector_candidates"))
+            from nucleus import dialogue_process_trace as _tr403i
+            _tr403i.stamp(_cid, arbitration=_arb)
+            _seen.add(_cid)
+            if len(_seen) > 512:
+                _seen.clear(); _seen.add(_cid)
+        except Exception as _e403i:
+            try:
+                self._log(LogLevel.DEBUG,
+                          f"[493.403][WP-A] arbitration shadow 异常（忽略）: "
+                          f"{type(_e403i).__name__}: {_e403i}")
+            except Exception as _e403lg:
+                from nucleus._silent_except import silent_exc as _se403
+                _se403(_e403lg, "PulseInnerWorld.m49401.arb_log", level="debug")
+
     def _ir_run_detectors(self, ctx: "PulseInnerWorld.InferenceContext") -> dict:
+        # ★493.403 WP-A：遍历前只读影子仲裁（不调用额外 detector、不改数组与 winner）
+        self._m49401_arbitration_shadow(ctx, getattr(ctx, "payload", None))
         # 检测器调度循环：按优先级依次调用，第一个匹配的立即返回
         # ★D4配置中心化：检测器优先级从「注释魔法数字」收敛为结构化 (优先级, 检测器) 元组，
         #   消除散落注释中的硬编码数字，便于后续统一配置化与审计。执行顺序与优先级数值不变。
@@ -2790,6 +2844,8 @@ class PulseInnerWorld(
         #   `_ir_dispatch_qica_method` 里时，被 `_detect_experience_route`
         #   → `_fallback_to_lung_model` 短路掉，上线至今 0 条记录。
         self._m456_intent_shadow(_ctx)
+        # ★493.403 WP-A：影子仲裁旁路（早退分支前记录 trace.arbitration；不改任何分支）
+        self._m49401_arbitration_shadow(_ctx, payload)
         # ★493.311 刀3：StrategySelector **前移**到选路之前。
         #   注意：PulseCortex:1953 已在"事后"调用它（只记录不改变行为），本处是新增的
         #   "事前"调用，两处共存、用途不同。开关关闭时本段连 import 都不执行。
