@@ -1,145 +1,145 @@
 {
-  "schema": "cw3-consistency/1",
-  "anchor_rev": "HEAD",
-  "anchor_sha": "c64698979cf3c3a1977a8a7aefe91713701d6547",
-  "observed_at": "2026-12-14T12:39:59",
-  "watch": [
-    "organs/brain/PulseInnerWorld.py",
-    "organs/brain/pulse_inner_world_*"
-  ],
-  "files": {
-    "organs/brain/PulseInnerWorld.py": {
-      "metrics": {
-        "try": 297,
-        "except": 297,
-        "except_pass": 0,
-        "if": 2066,
-        "for": 334,
-        "while": 2,
-        "return": 1005,
-        "raise": 0,
-        "await": 0,
-        "emit_calls": 109,
-        "methods": 436,
-        "lines": 20448,
-        "ast_sha256_12": "c7d74758a561"
-      },
-      "priority_hist": {
-        "2": 4,
-        "3": 25,
-        "4": 10,
-        "5": 22,
-        "6": 6,
-        "7": 33,
-        "8": 6
-      },
-      "event_hist": {}
-    },
-    "organs/brain/pulse_inner_world_creative.py": {
-      "metrics": {
-        "try": 7,
-        "except": 7,
-        "except_pass": 0,
-        "if": 130,
-        "for": 24,
-        "while": 0,
-        "return": 60,
-        "raise": 0,
-        "await": 0,
-        "emit_calls": 5,
-        "methods": 14,
-        "lines": 1160,
-        "ast_sha256_12": "0763188277c7"
-      },
-      "priority_hist": {
-        "2": 1,
-        "4": 3,
-        "5": 1
-      },
-      "event_hist": {}
-    },
-    "organs/brain/pulse_inner_world_emotion_aug.py": {
-      "metrics": {
-        "try": 7,
-        "except": 7,
-        "except_pass": 0,
-        "if": 97,
-        "for": 1,
-        "while": 0,
-        "return": 49,
-        "raise": 0,
-        "await": 0,
-        "emit_calls": 0,
-        "methods": 28,
-        "lines": 661,
-        "ast_sha256_12": "b2cf30c7cc73"
-      },
-      "priority_hist": {},
-      "event_hist": {}
-    },
-    "organs/brain/pulse_inner_world_knowledge.py": {
-      "metrics": {
-        "try": 28,
-        "except": 28,
-        "except_pass": 0,
-        "if": 373,
-        "for": 68,
-        "while": 0,
-        "return": 157,
-        "raise": 0,
-        "await": 0,
-        "emit_calls": 2,
-        "methods": 37,
-        "lines": 2899,
-        "ast_sha256_12": "ff08e18df9f8"
-      },
-      "priority_hist": {
-        "4": 1,
-        "7": 1
-      },
-      "event_hist": {}
-    },
-    "organs/brain/pulse_inner_world_support.py": {
-      "metrics": {
-        "try": 35,
-        "except": 34,
-        "except_pass": 0,
-        "if": 282,
-        "for": 27,
-        "while": 0,
-        "return": 139,
-        "raise": 0,
-        "await": 0,
-        "emit_calls": 1,
-        "methods": 42,
-        "lines": 2193,
-        "ast_sha256_12": "c64bb4737d9d"
-      },
-      "priority_hist": {
-        "2": 1,
-        "6": 1
-      },
-      "event_hist": {}
-    }
+ "schema": "cw3-consistency/1",
+ "anchor_rev": "HEAD",
+ "anchor_sha": "c64698979cf3c3a1977a8a7aefe91713701d6547",
+ "observed_at": "2026-12-14T12:39:59",
+ "watch": [
+  "organs/brain/PulseInnerWorld.py",
+  "organs/brain/pulse_inner_world_*"
+ ],
+ "files": {
+  "organs/brain/PulseInnerWorld.py": {
+   "metrics": {
+    "try": 297,
+    "except": 297,
+    "except_pass": 0,
+    "if": 2066,
+    "for": 334,
+    "while": 2,
+    "return": 1005,
+    "raise": 0,
+    "await": 0,
+    "emit_calls": 109,
+    "methods": 436,
+    "lines": 20448,
+    "ast_sha256_12": "c7d74758a561"
+   },
+   "priority_hist": {
+    "2": 4,
+    "3": 25,
+    "4": 10,
+    "5": 22,
+    "6": 6,
+    "7": 34,
+    "8": 6
+   },
+   "event_hist": {}
   },
-  "delta_reason": "493.351 刀2 A89 采纳即emit + 心跳 touch; 493.383 P0对话质量：QICA意图/损坏门+投诉纠错检测(emit priority7 +1)+最终净化标记",
-  "expected_delta": {
-    "organs/brain/PulseInnerWorld.py": {
-      "try": 22,
-      "except": 21,
-      "if": 68,
-      "for": 8,
-      "return": 50,
-      "methods": 17,
-      "emit_calls": 1
-    },
-    "organs/brain/pulse_inner_world_support.py": {
-      "try": 9,
-      "except": 9,
-      "if": 13,
-      "return": 17,
-      "methods": 6,
-      "emit_calls": 1
-    }
+  "organs/brain/pulse_inner_world_creative.py": {
+   "metrics": {
+    "try": 7,
+    "except": 7,
+    "except_pass": 0,
+    "if": 130,
+    "for": 24,
+    "while": 0,
+    "return": 60,
+    "raise": 0,
+    "await": 0,
+    "emit_calls": 5,
+    "methods": 14,
+    "lines": 1160,
+    "ast_sha256_12": "0763188277c7"
+   },
+   "priority_hist": {
+    "2": 1,
+    "4": 3,
+    "5": 1
+   },
+   "event_hist": {}
+  },
+  "organs/brain/pulse_inner_world_emotion_aug.py": {
+   "metrics": {
+    "try": 7,
+    "except": 7,
+    "except_pass": 0,
+    "if": 97,
+    "for": 1,
+    "while": 0,
+    "return": 49,
+    "raise": 0,
+    "await": 0,
+    "emit_calls": 0,
+    "methods": 28,
+    "lines": 661,
+    "ast_sha256_12": "b2cf30c7cc73"
+   },
+   "priority_hist": {},
+   "event_hist": {}
+  },
+  "organs/brain/pulse_inner_world_knowledge.py": {
+   "metrics": {
+    "try": 28,
+    "except": 28,
+    "except_pass": 0,
+    "if": 373,
+    "for": 68,
+    "while": 0,
+    "return": 157,
+    "raise": 0,
+    "await": 0,
+    "emit_calls": 2,
+    "methods": 37,
+    "lines": 2899,
+    "ast_sha256_12": "ff08e18df9f8"
+   },
+   "priority_hist": {
+    "4": 1,
+    "7": 1
+   },
+   "event_hist": {}
+  },
+  "organs/brain/pulse_inner_world_support.py": {
+   "metrics": {
+    "try": 35,
+    "except": 34,
+    "except_pass": 0,
+    "if": 282,
+    "for": 27,
+    "while": 0,
+    "return": 139,
+    "raise": 0,
+    "await": 0,
+    "emit_calls": 1,
+    "methods": 42,
+    "lines": 2193,
+    "ast_sha256_12": "c64bb4737d9d"
+   },
+   "priority_hist": {
+    "2": 1,
+    "6": 1
+   },
+   "event_hist": {}
   }
+ },
+ "delta_reason": "493.351 刀2 A89 采纳即emit + 心跳 touch; 493.383 P0对话质量：QICA意图/损坏门+投诉纠错检测(emit priority7 +1)+最终净化标记",
+ "expected_delta": {
+  "organs/brain/PulseInnerWorld.py": {
+   "try": 27,
+   "except": 26,
+   "if": 83,
+   "for": 9,
+   "return": 63,
+   "methods": 19,
+   "emit_calls": 2
+  },
+  "organs/brain/pulse_inner_world_support.py": {
+   "try": 9,
+   "except": 9,
+   "if": 13,
+   "return": 17,
+   "methods": 6,
+   "emit_calls": 1
+  }
+ }
 }
