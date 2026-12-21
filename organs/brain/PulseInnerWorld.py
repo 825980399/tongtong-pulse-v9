@@ -887,6 +887,16 @@ class PulseInnerWorld(
         return None
 
 
+    @staticmethod
+    def _m49407_priority_adjust_on() -> bool:
+        """★493.407 WP-C1：R3-2/对话态前置唯一开关（默认 False；关时零读取零改变）。"""
+        try:
+            import config as _c407
+            return bool(getattr(_c407, "ENABLE_M49401_DETECTOR_PRIORITY_ADJUST", False))
+        except Exception as _e407f:
+            silent_exc(_e407f, "PulseInnerWorld.m49407.flag", level="debug")
+            return False
+
     def _m49401_arbitration_shadow(self, _ctx, payload: dict | None = None,
                                    detector_candidates: list | None = None,
                                    winner: str | None = None) -> None:
@@ -926,10 +936,14 @@ class PulseInnerWorld(
             _cands403 = detector_candidates if detector_candidates is not None else _p.get("_m49401_detector_candidates")
             if not isinstance(_cands403, list) and winner:
                 _cands403 = [{"name": str(winner), "matched": True}]
+            _chain407 = None
+            if self._m49407_priority_adjust_on():
+                from nucleus.request_arbitrator import R3_2_DETECTOR_CHAIN as _chain407
             _arb = _arb403(
                 _frame if isinstance(_frame, dict) else None,
                 _view if isinstance(_view, dict) else None,
-                detector_candidates=_cands403)
+                detector_candidates=_cands403,
+                current_chain=_chain407)
             from nucleus import dialogue_process_trace as _tr403i
             _stamp403 = {"arbitration": _arb}
             if _arb.get("would_handler") != _arb.get("handled_by"):
@@ -948,6 +962,114 @@ class PulseInnerWorld(
             except Exception as _e403lg:
                 from nucleus._silent_except import silent_exc as _se403
                 _se403(_e403lg, "PulseInnerWorld.m49401.arb_log", level="debug")
+
+    def _detect_dialogue_state_query(self, ctx: "PulseInnerWorld.InferenceContext") -> dict | None:
+        """★493.407 WP-C1：对话态元问题独立前置（不占 priority、不进 _detectors；仅开关开生效）。
+
+        真实对话要有 View，须同时开 ENABLE_M49401_DIALOGUE_STATE_VIEW=True 与
+        ENABLE_M49401_DETECTOR_PRIORITY_ADJUST=True（二者默认 False）。
+        复用 SemanticFrame + DialogueStateView + arbitrate_request，无问句正则/固定词；
+        只读 view.last_turn 组装本地证据回答，不调模型、不对无上一轮假命中。
+        """
+        if not self._m49407_priority_adjust_on():
+            return None
+        try:
+            _p = getattr(ctx, "payload", None)
+            _p = _p if isinstance(_p, dict) else {}
+            _cid = str(getattr(ctx, "correlation_id", "") or _p.get("correlation_id", "") or "")
+            from nucleus.request_arbitrator import (
+                arbitrate_request as _arb407, get_shadow as _gsh407,
+            )
+            _sh = _gsh407(_cid) if _cid else {}
+            _frame = _p.get("semantic_frame") or _p.get("_m49401_frame") or _sh.get("frame")
+            _view = (_p.get("dialogue_state_view") or _p.get("dialogue_state_snapshot")
+                     or _sh.get("view"))
+            if not isinstance(_frame, dict) or not isinstance(_view, dict):
+                return None
+            # 禁用条件先拒（不禁 followup_without_antecedent；View 有 last_turn 时仲裁器派生 refs）
+            if str(_frame.get("speech_act") or "") == "command":
+                return None
+            _goals = _frame.get("goals")
+            if not isinstance(_goals, list) or len(_goals) != 1:
+                return None
+            for _g in _goals:
+                if isinstance(_g, dict) and _g.get("goal_type") in ("execute_tool", "external_search"):
+                    return None
+            _risks = _frame.get("risk_flags")
+            if isinstance(_risks, list) and any(
+                    x in ("multi_goal_may_trouble_dispatch", "negation_may_false_positive")
+                    for x in _risks):
+                return None
+            _arb = _arb407(_frame, _view)
+            if not isinstance(_arb, dict) or _arb.get("would_handler") != "dialogue_state_query":
+                return None
+            _lt = _view.get("last_turn")
+            if not isinstance(_lt, dict):
+                return None
+            _q = str(_lt.get("question") or "").strip()[:120] or "未留存"
+            _fin_raw = _lt.get("finished")
+            _fin = "已完成" if _fin_raw is True else ("尚未完成" if _fin_raw is False else "未确认")
+            _as_map = {"local": "本地", "external_generation": "外部生成",
+                       "external_correction": "外部校正"}
+            _src_txt = _as_map.get(_lt.get("answer_source"), "未标注")
+            _meth = str(_lt.get("method") or "").strip()[:80] or "未标注"
+            _prev = str(_lt.get("answer_preview") or "").strip()[:120] or "未留存回答摘要"
+            _answer = (f"上一轮问题：{_q}；完成状态：{_fin}；回答来源：{_src_txt}；"
+                       f"方法：{_meth}；回答摘要：{_prev}")
+            _answer = self._sanitize_answer(_answer) if callable(getattr(self, "_sanitize_answer", None)) else _answer
+            self._inference_count = int(getattr(self, "_inference_count", 0) or 0) + 1
+            if callable(getattr(self, "_cache_inference", None)):
+                self._cache_inference(ctx.question, _answer, ctx.user_name)
+            _conf = 0.95
+            if callable(getattr(self, "_evidence_conf", None)):
+                try:
+                    _conf = self._evidence_conf(0.95, "dialogue_state", [_answer])
+                except Exception as _e407cf:
+                    self._log(LogLevel.DEBUG,
+                              f"[493.407] 对话态证据置信兜底: {type(_e407cf).__name__}")
+                    _conf = 0.95
+            if callable(getattr(self, "_trace_inference", None)):
+                try:
+                    self._trace_inference(
+                        ctx.question, _answer, "dialogue_state_query", _conf, ctx.user_name,
+                        duration=max(0.0, time.time() - float(getattr(ctx, "_reasoning_start_time", time.time()))),
+                        complexity=getattr(ctx, "_question_complexity", 0.3),
+                        tuning_hint="对话态元问题前置（本地只读证据）",
+                        correlation_id=ctx.correlation_id)
+                except Exception as _e407t:
+                    silent_exc(_e407t, "PulseInnerWorld.dialogue_state_query.trace", level="debug")
+            _result = {
+                "status": "dialogue_state_query",
+                "answer": _answer,
+                "method": "dialogue_state_query",
+                "confidence": _conf,
+                "user_name": ctx.user_name,
+                "correlation_id": ctx.correlation_id,
+            }
+            try:
+                from nucleus import dialogue_process_trace as _tr407
+                _tr407.stamp(ctx.correlation_id,
+                             method="dialogue_state_query",
+                             would_handler="dialogue_state_query",
+                             handled_by="dialogue_state_query",
+                             arbitration=_arb)
+            except Exception as _e407s:
+                silent_exc(_e407s, "PulseInnerWorld.dialogue_state_query.stamp", level="debug")
+            self._emit(InferenceEvent.RESULT, {
+                "question": ctx.question, "answer": _answer,
+                "method": "dialogue_state_query", "confidence": _conf,
+                "user_name": ctx.user_name,
+                "correlation_id": ctx.correlation_id,
+                "source": "inner_world",
+                "strategy_applied": _p.get("strategy_context", {}),
+            }, priority=7, layer="L2")
+            self._log(LogLevel.INFO,
+                      f"[493.407][WP-C1] 对话态元问题前置命中 method=dialogue_state_query "
+                      f"cid={str(ctx.correlation_id)[:16]}")
+            return _result
+        except Exception as _e407d:
+            silent_exc(_e407d, "PulseInnerWorld.detect_dialogue_state_query", level="debug")
+            return None
 
     def _ir_run_detectors(self, ctx: "PulseInnerWorld.InferenceContext") -> dict:
         # 检测器调度循环：按优先级依次调用，第一个匹配的立即返回
@@ -975,6 +1097,10 @@ class PulseInnerWorld(
             (42, self._detect_symbolic_reason),          # ★新增：内部符号推理
             (44, self._detect_cognitive_operator),       # ★新增
         ]
+        if self._m49407_priority_adjust_on():
+            # ★493.407 WP-C1 R3-2：仅开关开时按终版表重排；默认旧数组/顺序零改变
+            from nucleus.request_arbitrator import R3_2_DETECTOR_CHAIN as _r32407
+            _detectors = [(pr, getattr(self, "_detect_" + nm)) for pr, nm in _r32407]
         _REASONING_TIMEOUT = 45.0
         _m49401_exec403 = []
         _m49401_winner403 = ""
@@ -2958,6 +3084,11 @@ class PulseInnerWorld(
         _explicit = self._ir_try_explicit_search(_ctx)
         if _explicit is not None:
             return _explicit
+        # ★493.407 WP-C1：对话态元问题独立前置（显式搜索后、detector 链前；仅开关开时读取）
+        if self._m49407_priority_adjust_on():
+            _ds407 = self._detect_dialogue_state_query(_ctx)
+            if _ds407 is not None:
+                return _ds407
         _detector_result = self._ir_run_detectors(_ctx)
         if _detector_result is not None:
             return _detector_result

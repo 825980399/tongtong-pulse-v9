@@ -17,7 +17,7 @@ _LOCAL_SOURCES = frozenset((
     "crisis_referral", "visual_cortex", "cortex_fallback"))
 _LOCAL_INNER_METHODS = frozenset((
     "direct_answer", "meta_dialog", "experience_replay", "contemplation_match",
-    "safe_fallback"))
+    "safe_fallback", "dialogue_state_query"))
 # ★493.406 B2：实证会走外部模型的内世界 method（ALL 分支/自省/深度思考等）→ external_generation
 _EXTERNAL_INNER_METHODS = frozenset((
     "ALL", "all", "remote_model_generation", "model_generation",

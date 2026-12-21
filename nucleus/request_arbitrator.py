@@ -36,6 +36,30 @@ CURRENT_DETECTOR_CHAIN = (
     (44, "cognitive_operator"),
 )
 CURRENT_ORDER_NAMES = tuple(name for _, name in CURRENT_DETECTOR_CHAIN)
+#: ★493.407 WP-C1 R3-2 终版优先级（仅 ENABLE_M49401_DETECTOR_PRIORITY_ADJUST=True 生效；
+#: 唯一数字，数组先后即 tie-break；旧 CURRENT_DETECTOR_CHAIN 保持不变供 WP-A 旧测）。
+R3_2_DETECTOR_CHAIN = (
+    (101, "simple_query_local"),
+    (100.5, "complaint_correction"),
+    (100, "pure_emotion"),
+    (93, "multi_step_task"),
+    (92, "multi_branch_think"),
+    (91, "branch_expand_request"),
+    (90, "health_check"),
+    (85, "deep_review_report"),
+    (85, "meta_cognitive_report"),
+    (75, "force_deep_think"),
+    (75, "long_term_evolution"),
+    (70, "rule_reason"),
+    (65, "experience_route"),
+    (60, "conflict_exclusive"),
+    (55, "file_analysis"),
+    (50, "code_call_chain"),
+    (48, "simple_logic"),
+    (44, "composite_logic"),
+    (42, "symbolic_reason"),
+    (44, "cognitive_operator"),
+)
 _DIALOG_RESOLVED_TARGETS = ("last_turn.answer_preview", "last_turn.finished")
 _SHADOW_LOCK = threading.Lock()
 _SHADOW_STORE: dict[str, dict] = {}
@@ -186,8 +210,11 @@ def _candidate_entries(candidates: Any) -> list[dict]:
     return _out
 
 
-def _winner_and_rejected(candidates: Any) -> tuple[str, list]:
-    """按现行数组数组先后（含 44→42→44 原序）选 matched winner；rejected=未命中前序，≤8。"""
+def _winner_and_rejected(candidates: Any, current_chain: Any = None) -> tuple[str, list]:
+    """按指定/现行数组先后（含 44→42→44 原序）选 matched winner；rejected=未命中前序，≤8。"""
+    _chain = current_chain if isinstance(current_chain, (list, tuple)) and current_chain \
+        else CURRENT_DETECTOR_CHAIN
+    _chain_names = {str(nm) for _, nm in _chain if isinstance(nm, str)}
     _entries = _candidate_entries(candidates)
     if not _entries:
         return "", []
@@ -195,14 +222,14 @@ def _winner_and_rejected(candidates: Any) -> tuple[str, list]:
     for _e in _entries:
         _by_name.setdefault(_e["name"], []).append(_e["matched"])
     _winner = ""
-    for _pri, _name in CURRENT_DETECTOR_CHAIN:
-        if any(_by_name.get(_name, [])):
-            _winner = _name
+    for _pri, _name in _chain:
+        if any(_by_name.get(str(_name), [])):
+            _winner = str(_name)
             break
     if not _winner:
-        # 非现行名称的 matched 候选（测试扩展）：按输入顺序兜底
+        # 非指定链名称的 matched 候选（测试扩展）：按输入顺序兜底
         for _e in _entries:
-            if _e["matched"] and _e["name"] not in CURRENT_ORDER_NAMES:
+            if _e["matched"] and _e["name"] not in _chain_names:
                 _winner = _e["name"]
                 break
     _rejected = []
@@ -275,7 +302,7 @@ def arbitrate_request(frame: dict | None, dialogue_view: dict | None = None, *,
         }
     # 非对话态：只按实际执行候选/纯预测对照；无命中写 "none"，不回退 compat.suggested_method
     _cands = detector_candidates if detector_candidates is not None else candidates
-    _winner, _rejected_list = _winner_and_rejected(_cands)
+    _winner, _rejected_list = _winner_and_rejected(_cands, current_chain=current_chain)
     if _winner:
         _reasons.append(_clip_reason({
             "rule": "detector_winner", "winner": _winner,

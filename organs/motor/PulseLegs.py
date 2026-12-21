@@ -1769,6 +1769,67 @@ class PulseLegs(BasePulseOrgan):
         except Exception as e:
             self._log(LogLevel.DEBUG, f"数据处理异常已忽略: {type(e).__name__}: {e}")
 
+    @staticmethod
+    def query_recent_learn_log(days: int = 30, limit: int = 50,
+                               path: str | None = None) -> list[dict]:
+        """★493.407 WP-C1：双腿学习日志只读查询（不写盘/不改写入格式/不改裁剪50行为）。
+
+        默认路径与 `_write_learn_log` 同一 repo 根 `data/stream/legs_learn_log.json`；
+        `path` 仅供单测注入 tmp。days clamp 1..365（非法/None→30）、limit clamp 1..50
+        （非法/None→50）；读失败/缺失/非 list/坏项安全返回 [] 或跳过。
+        仅输出副本 {timestamp,direction,source,content_preview}（preview≤100）。
+        """
+        def _clamp(v, lo: int, hi: int, default: int) -> int:
+            if v is None or isinstance(v, bool):
+                return default
+            try:
+                _n = int(v)
+            except (TypeError, ValueError, OverflowError) as _e407cl:
+                silent_exc(_e407cl, where="PulseLegs.query_recent_learn_log.clamp", level="debug")
+                return default
+            return max(lo, min(hi, _n))
+        _days = _clamp(days, 1, 365, 30)
+        _limit = _clamp(limit, 1, 50, 50)
+        _path = path or os.path.join(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+            "data", "stream", "legs_learn_log.json")
+        try:
+            import json as _json
+            if not os.path.isfile(_path):
+                return []
+            with open(_path, "r", encoding="utf-8") as _f:
+                _data = _json.load(_f)
+        except Exception as _e407r:
+            silent_exc(_e407r, "PulseLegs.query_recent_learn_log.read", level="debug")
+            return []
+        if not isinstance(_data, list):
+            return []
+        _cutoff = time.time() - _days * 86400.0
+        _rows = []
+        for _it in _data:
+            if not isinstance(_it, dict):
+                continue
+            _ts = _it.get("timestamp")
+            if isinstance(_ts, bool) or not isinstance(_ts, (int, float)):
+                continue
+            try:
+                _tsf = float(_ts)
+            except (TypeError, ValueError) as _e407ts:
+                silent_exc(_e407ts, where="PulseLegs.query_recent_learn_log.ts", level="debug")
+                continue
+            if not (_tsf == _tsf and abs(_tsf) != float("inf")):
+                continue
+            if _tsf < _cutoff:
+                continue
+            _dir = str(_it.get("direction") or "")[:80]
+            _src = str(_it.get("source") or "")[:80]
+            _prev = str(_it.get("content_preview") or "")[:100]
+            _rows.append({"timestamp": _it.get("timestamp"),
+                          "direction": _dir, "source": _src,
+                          "content_preview": _prev})
+        _rows.sort(key=lambda r: float(r.get("timestamp") or 0.0), reverse=True)
+        return _rows[:_limit]
+
     def _is_safe_content(self, content: str) -> bool:
         """检查内容是否安全（第一道过滤）"""
         content_lower = content.lower()
