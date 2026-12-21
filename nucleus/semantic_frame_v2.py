@@ -20,8 +20,7 @@ ROUTE_KEYS_8 = ("身份", "关系", "知识", "代码", "状态", "创作", "规
 METHODS_9 = ("rule_reason", "knowledge_retrieve", "cognitive_compute", "deep_think",
              "meta_cognitive_report", "multi_step_execute", "multi_branch_deep_think",
              "health_check", "self_index")
-ALLOWED_PATH_PREFIXES = ("/自我/架构", "/自我理解/代码", "/综合", "/对话管理", "/自我认知",
-                         "/知识", "/自我")
+ALLOWED_PATH_PREFIXES = ("/自我/架构", "/自我理解/代码", "/综合", "/对话管理", "/自我认知")
 EVIDENCE_TYPES = ("local_knowledge", "code_index", "self_review", "dialogue_state",
                   "trace", "external_search", "tool_execute", "experience_pool")
 RISK_FLAGS = ("followup_without_antecedent", "negation_may_false_positive",
@@ -212,7 +211,7 @@ def validate_semantic_frame(frame: Any) -> tuple[bool, str]:
     if not isinstance(_compat, dict):
         return False, "compat"
     _c_allowed = {"qica_intent", "route_key_8", "suggested_method", "confidence",
-                  "semantic_mapping_version", "paths"}
+                  "semantic_mapping_version"}
     if any(k not in _c_allowed for k in _compat):
         return False, "compat_additionalProperties"
     for k in ("qica_intent", "route_key_8", "suggested_method", "confidence",
@@ -229,10 +228,6 @@ def validate_semantic_frame(frame: Any) -> tuple[bool, str]:
         return False, "compat_confidence"
     if not isinstance(_compat.get("semantic_mapping_version"), str):
         return False, "compat_mapping_version"
-    if "paths" in _compat:
-        _ps = _compat["paths"]
-        if not isinstance(_ps, list) or len(_ps) > 3 or any(not _valid_path(x) for x in _ps):
-            return False, "compat_paths"
     if "would_reject_reason" in frame and (not isinstance(frame["would_reject_reason"], str)
                                            or len(frame["would_reject_reason"]) > 120):
         return False, "would_reject_reason"
@@ -341,8 +336,6 @@ def build_semantic_frame(*args, **kwargs) -> dict | None:
         "confidence": _conf,
         "semantic_mapping_version": mapping_ver[:40],
     }
-    if paths_in is not None:
-        compat["paths"] = _paths_out
     # risk flags
     risks = []
     if speech_act == "followup" and not context_refs:

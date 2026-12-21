@@ -92,11 +92,12 @@ def _clip(v: Any, limit: int) -> str:
 
 
 def _dialogue_state_meta_hit(frame: dict, view: dict | None) -> tuple[bool, str]:
+    """严格命中：SpeechAct.followup + context_refs.resolved_to ∈ View 已验证字段。"""
     if not isinstance(frame, dict) or frame.get("speech_act") != "followup":
         return False, ""
     _refs = frame.get("context_refs")
     if not isinstance(_refs, list):
-        return False, ""
+        _refs = []
     for _r in _refs:
         if not isinstance(_r, dict):
             continue
@@ -104,6 +105,33 @@ def _dialogue_state_meta_hit(frame: dict, view: dict | None) -> tuple[bool, str]
         if _to in _DIALOG_RESOLVED_TARGETS:
             return True, _to
     return False, ""
+
+
+def _diag_with_view_refs(frame: dict, view: dict | None) -> tuple[dict, str]:
+    """★493.403补正 B2：从同 cid 已验证 View 为影子帧派生 context_refs（只改影子副本）。"""
+    if not isinstance(frame, dict) or frame.get("speech_act") != "followup":
+        return frame, ""
+    if _dialogue_state_meta_hit(frame, view)[0]:
+        return frame, ""
+    if not isinstance(view, dict) or not isinstance(view.get("last_turn"), dict) or not view["last_turn"]:
+        return frame, ""
+    _lt = view["last_turn"]
+    _refs = []
+    if isinstance(frame.get("context_refs"), list):
+        _refs = [dict(x) for x in frame["context_refs"] if isinstance(x, dict)]
+    _have = {str(r.get("resolved_to") or "") for r in _refs}
+    _derived = ""
+    if _lt.get("answer_preview") and "last_turn.answer_preview" not in _have:
+        _refs.append({"ref_type": "previous_answer",
+                      "resolved_to": "last_turn.answer_preview", "confidence": 0.8})
+        _derived = "last_turn.answer_preview"
+    if "last_turn.finished" not in _have and isinstance(_lt.get("finished"), bool):
+        _refs.append({"ref_type": "current_task",
+                      "resolved_to": "last_turn.finished", "confidence": 0.8})
+        _derived = _derived or "last_turn.finished"
+    _copy = dict(frame)
+    _copy["context_refs"] = _refs[:3]
+    return _copy, _derived
 
 
 def _clip_reason(item: Any) -> str:
@@ -115,9 +143,60 @@ def _clip_reason(item: Any) -> str:
     return _clip(item, 100)
 
 
+def _candidate_entries(candidates: Any) -> list[dict]:
+    _out = []
+    if not isinstance(candidates, list):
+        return _out
+    for _c in candidates:
+        if isinstance(_c, dict):
+            _nm = str(_c.get("name") or _c.get("detector") or _c.get("handler") or "")
+            _m = bool(_c.get("matched", False))
+        elif isinstance(_c, (list, tuple)) and len(_c) >= 2:
+            _nm = str(_c[-1]); _m = bool(_c[0]) if _c[0] is not False else False
+        else:
+            _nm = str(_c); _m = False
+        if _nm:
+            _out.append({"name": _nm, "matched": _m})
+    return _out
+
+
+def _winner_and_rejected(candidates: Any) -> tuple[str, list]:
+    """按现行数组数组先后（含 44→42→44 原序）选 matched winner；rejected=未命中前序，≤8。"""
+    _entries = _candidate_entries(candidates)
+    if not _entries:
+        return "", []
+    _by_name: dict[str, list] = {}
+    for _e in _entries:
+        _by_name.setdefault(_e["name"], []).append(_e["matched"])
+    _winner = ""
+    for _pri, _name in CURRENT_DETECTOR_CHAIN:
+        if any(_by_name.get(_name, [])):
+            _winner = _name
+            break
+    if not _winner:
+        # 非现行名称的 matched 候选（测试扩展）：按输入顺序兜底
+        for _e in _entries:
+            if _e["matched"] and _e["name"] not in CURRENT_ORDER_NAMES:
+                _winner = _e["name"]
+                break
+    _rejected = []
+    for _e in _entries:
+        if _e["name"] == _winner:
+            break
+        if not _e["matched"] and _e["name"] not in _rejected:
+            _rejected.append(_e["name"])
+        if len(_rejected) >= 8:
+            break
+    return _winner, _rejected
+
+
 def validate_request_arbitration(arb: Any) -> tuple[bool, str]:
     if not isinstance(arb, dict):
         return False, "not_dict"
+    _allowed = {"schema_version", "would_handler", "handled_by", "shadow",
+                "reasons", "rejected_candidates"}
+    if any(k not in _allowed for k in arb):
+        return False, "additionalProperties"
     for k in ("schema_version", "would_handler", "handled_by", "shadow",
               "reasons", "rejected_candidates"):
         if k not in arb:
@@ -134,53 +213,31 @@ def validate_request_arbitration(arb: Any) -> tuple[bool, str]:
         return False, "reasons_len"
     if any(len(_clip_reason(x)) > 100 for x in arb.get("reasons") or []):
         return False, "reason_len"
-    if any(len(_clip(x, 100)) > 100 or not isinstance(x, str) for x in arb.get("rejected_candidates") or []):
+    if any((not isinstance(x, str)) or len(x) > 100 for x in arb.get("rejected_candidates") or []):
         return False, "rejected_type"
     return True, ""
-
-
-def _winner_from_candidates(frame: dict, candidates: Any) -> tuple[str, list]:
-    """按现行数组顺序（非数值强制排序，按数组先后 tie-break）选 matched winner。"""
-    _by_name: dict[str, list] = {}
-    _raw = candidates if isinstance(candidates, list) else []
-    for _i, _c in enumerate(_raw):
-        if isinstance(_c, dict):
-            _nm = str(_c.get("name") or _c.get("detector") or _c.get("handler") or "")
-            _matched = bool(_c.get("matched", True))
-        elif isinstance(_c, (list, tuple)) and len(_c) >= 1:
-            _nm = str(_c[-1])
-            _matched = bool(_c[0].get("matched", True)) if isinstance(_c[0], dict) else _c[0] is not False
-        else:
-            _nm = str(_c)
-            _matched = True
-        if _nm:
-            _by_name.setdefault(_nm, []).append(_matched)
-    for _pri, _name in CURRENT_DETECTOR_CHAIN:
-        for _m in _by_name.get(_name, []):
-            if _m:
-                return _name, []
-    return "", []
 
 
 def arbitrate_request(frame: dict | None, dialogue_view: dict | None = None, *,
                       detector_candidates: Any = None,
                       candidates: Any = None,
                       current_chain: Any = None) -> dict:
-    """纯函数影子仲裁：输出 would_handler/handled_by/shadow/reasons/rejected_candidates。
-
-    WP-A：dialogue_state_query 仅影子标签（SpeechAct.followup +
-    context_refs.resolved_to ∈ {last_turn.answer_preview, last_turn.finished}）；
-    不插前置、不拦截、不改 detector 数组或真实返回值。
-    """
+    """纯函数影子仲裁：真实候选结果对照；无候选命中→none（绝不回退分类方法名）。"""
     _frame = frame if isinstance(frame, dict) else {}
     _view = dialogue_view if isinstance(dialogue_view, dict) else None
-    _hit, _resolved = _dialogue_state_meta_hit(_frame, _view)
+    _eff_frame, _derived_ref = _diag_with_view_refs(_frame, _view)
+    _hit, _resolved = _dialogue_state_meta_hit(_eff_frame, _view)
     _reasons = []
     _rejected = []
     if _hit:
-        _reasons.append(_clip_reason({
-            "priority": 0, "rule": "dialogue_state_meta",
-            "matched": f"resolved_to={_resolved}"}))
+        if _derived_ref:
+            _reasons.append(_clip_reason({
+                "priority": 0, "rule": "dialogue_state_meta",
+                "matched": f"view_derived:{_derived_ref}"}))
+        else:
+            _reasons.append(_clip_reason({
+                "priority": 0, "rule": "dialogue_state_meta",
+                "matched": f"resolved_to={_resolved}"}))
         _rejected = ["simple_query_local", "force_deep_think", "simple_logic"]
         return {
             "schema_version": SCHEMA_VERSION,
@@ -190,27 +247,31 @@ def arbitrate_request(frame: dict | None, dialogue_view: dict | None = None, *,
             "reasons": _reasons,
             "rejected_candidates": _rejected,
         }
-    # 非对话态：按现行数组顺序做候选影子预测（不调用 detector、不改变任何分支）
+    # 非对话态：只按实际执行候选/纯预测对照；无命中写 "none"，不回退 compat.suggested_method
     _cands = detector_candidates if detector_candidates is not None else candidates
-    _winner, _ = _winner_from_candidates(_frame, _cands)
-    _handler = _winner or str((_frame.get("compat") or {}).get("suggested_method") or "")
-    if _frame.get("speech_act") == "followup":
+    _winner, _rejected_list = _winner_and_rejected(_cands)
+    if _winner:
         _reasons.append(_clip_reason({
-            "rule": "dialogue_state_meta_not_matched",
-            "detail": "followup without last_turn refs"}))
-    if isinstance(_cands, list) and _winner:
-        for _c in _cands:
-            _nm = (str(_c.get("name") or _c.get("detector") or "") if isinstance(_c, dict)
-                   else (_c[-1] if isinstance(_c, (list, tuple)) else str(_c)))
-            if _nm and _nm != _winner and len(_rejected) < 8:
-                _rejected.append(_clip(_nm, 100))
+            "rule": "detector_winner", "winner": _winner,
+            "matched_in": str(_winner)}))
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "would_handler": _winner,
+            "handled_by": _winner,
+            "shadow": True,
+            "reasons": _reasons,
+            "rejected_candidates": _rejected_list[:8],
+        }
+    # 没有任何 detector 命中（或未提供候选）：明确未命中标记，继续后续链
+    _reasons.append(_clip_reason({
+        "rule": "no_detector_matched", "detail": "continue_current_chain"}))
     return {
         "schema_version": SCHEMA_VERSION,
-        "would_handler": _handler,
-        "handled_by": _handler,
+        "would_handler": "none",
+        "handled_by": "none",
         "shadow": True,
         "reasons": _reasons,
-        "rejected_candidates": _rejected,
+        "rejected_candidates": _rejected_list[:8],
     }
 
 

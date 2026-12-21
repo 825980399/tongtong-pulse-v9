@@ -162,12 +162,11 @@ def build_dialogue_state_view(cid="", *, correlation_id="", cortex=None, snapsho
         try:
             _open = getattr(_c, "_m387_user_turn_open", None)
             if isinstance(_open, dict):
-                for _k in [k for k, v in list(_open.items())
-                           if _now - float(v or 0) > _TTL_SEC]:
-                    _open.pop(_k, None)
                 _ds = getattr(_c, "_dialog_output_done_set", None)
-                _live = [(k, float(v or 0)) for k, v in _open.items()
-                         if not (isinstance(_ds, (set, frozenset)) and k in _ds)]
+                # ★补正：只读过滤 TTL/销账（不 pop/不改传入容器；TTL 清理由原主链负责）
+                _live = [(k, float(v or 0)) for k, v in list(_open.items())
+                         if _now - float(v or 0) <= _TTL_SEC
+                         and not (isinstance(_ds, (set, frozenset)) and k in _ds)]
                 if _live:
                     _live.sort(key=lambda kv: kv[1])
                     _inflight = {"cid": str(_live[0][0])[:80], "since": _live[0][1]}

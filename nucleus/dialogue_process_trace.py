@@ -481,6 +481,10 @@ def _sanitize(rec: dict) -> dict:
             _m49401_errs.append("arbitration:invalid_type")
         else:
             _out["arbitration"] = _av
+    if rec.get("shadow_error") not in (None, "") and not isinstance(rec.get("shadow_error"), str):
+        _m49401_errs.append("shadow_error:invalid_type")
+    elif isinstance(rec.get("shadow_error"), str) and rec.get("shadow_error").strip():
+        _m49401_errs.append(rec.get("shadow_error")[:200])
     if _m49401_errs:
         _out["shadow_error"] = _clip(";".join(_m49401_errs), 200)
     return _out

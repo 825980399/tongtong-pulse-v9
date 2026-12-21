@@ -44,6 +44,7 @@ def test_t1_schema_positive_and_negative():
         dict(f, compat=dict(f["compat"], suggested_method="bad_method")),
         dict(f, compat=dict(f["compat"], route_key_8="未知路由")),
         dict(f, compat=dict(f["compat"], paths=["/不在白名单/foo"])),
+        dict(f, compat=dict(f["compat"], extra_paths=[]) ),
         dict(f, compat=dict(f["compat"], extra=1)),
         dict(f, speech_act="not_act"),
         dict(f, goals=[{"goal_id": "xx1", "goal_type": "chat", "statement": "q"}]),
@@ -57,11 +58,23 @@ def test_t1_schema_positive_and_negative():
     assert fb["would_reject_reason"] == "method_not_in_enum"
     assert fb["compat"]["suggested_method"] == "garbage_method_xyz"
     assert "would_reject_reason" in fb
-    fp = SF.build_semantic_frame(raw_text="分析你的推理逻辑缺陷", cid="c",
-                                 classification=_cls(suggested_method="knowledge_retrieve",
-                                                     knowledge_paths=["/bad/path"]), now=1.0)
-    assert fp["would_reject_reason"] == "paths_not_whitelisted"
-    assert fp["compat"]["paths"] == ["/bad/path"]
+    for badp in ("/bad/path", "/知识", "/自我", "/知识/x", "/自我/x"):
+        fp = SF.build_semantic_frame(raw_text="分析你的推理逻辑缺陷", cid="c",
+                                     classification=_cls(suggested_method="knowledge_retrieve",
+                                                         knowledge_paths=[badp]), now=1.0)
+        assert fp["would_reject_reason"] == "paths_not_whitelisted", badp
+        assert "paths" not in fp["compat"] and "paths" not in fp["compat"]
+        assert SF.validate_semantic_frame(fp)[0] is True
+    # 严格 5 前缀中合法路径不产生拒因，compat 仅 5 契约键
+    for okp in ("/自我/架构", "/自我理解/代码", "/综合", "/对话管理", "/自我认知"):
+        fp_ok = SF.build_semantic_frame(raw_text="分析你的推理逻辑缺陷", cid="c",
+                                        classification=_cls(knowledge_paths=[okp]), now=1.0)
+        assert "would_reject_reason" not in fp_ok, okp
+        assert set(fp_ok["compat"]) == {"qica_intent", "route_key_8", "suggested_method",
+                                        "confidence", "semantic_mapping_version"}
+    # 默认 /知识 普通帧如实带 reject reason 且 schema 仍可校验（不扩白名单）
+    fn = SF.build_semantic_frame(raw_text="分析你的推理逻辑缺陷", cid="c", classification=_cls(), now=1.0)
+    assert fn["would_reject_reason"] == "paths_not_whitelisted" and "paths" not in fn["compat"]
     # DialogueStateView 正反例
     v = DV.build_dialogue_state_view(cid="dlg:1", snapshot={
         "last_turn": {"question": "技术架构了解多少？", "answer_preview": "分层协作",
@@ -150,6 +163,13 @@ def test_t3_dialogue_state_meta_shadow_and_normal_not_hijacked():
                                                         "answer_preview": "a"})
     assert v3["last_turn"]["answer_source"] is None
     assert DV.validate_dialogue_state_view(v3)[0] is True
+    # ★补正：View 只读过滤 TTL，不 pop 修改传入容器
+    _container = {"stale": time.time() - 999.0, "live": time.time()}
+    _c = SimpleNamespace(_m387_user_turn_open=_container, _dialog_output_done_set=set(),
+                         _pending_inner_world={}, _dialog_queue=deque(), _pending_messages={})
+    v_ro = DV.build_dialogue_state_view(cid="c-ro", cortex=_c, now=time.time())
+    assert "stale" in _container and "live" in _container  # 不得被 pop
+    assert v_ro["in_flight"] is not None and v_ro["in_flight"]["cid"] == "live"
 
 
 def test_t4_current_priority_order_and_detectors_unchanged():
@@ -415,12 +435,6 @@ def test_t9_real_entry_wiring_trace_gets_digests_and_behavior_unchanged(tmp_path
     r_cls = c._on_classify_result(pl)
     assert r_cls["status"] == "routed" and len(c.routes) == 1
     # 3) InnerWorld 真实 _ir_run_detectors 旁路：trace 收到 arbitration；detector 链返回不改
-    for n in ("simple_query_local", "complaint_correction", "pure_emotion", "force_deep_think",
-              "multi_step_task", "multi_branch_think", "branch_expand_request", "health_check",
-              "deep_review_report", "meta_cognitive_report", "long_term_evolution", "rule_reason",
-              "experience_route", "conflict_exclusive", "file_analysis", "code_call_chain",
-              "simple_logic", "composite_logic", "symbolic_reason", "cognitive_operator"):
-        setattr(InnerWorld := PulseInnerWorld, f"_detect_{n}", lambda self, ctx: None, creating=True) if False else None
     iw = PulseInnerWorld.__new__(PulseInnerWorld)
     iw._log = lambda *a, **k: None
     for n in ("simple_query_local", "complaint_correction", "pure_emotion", "force_deep_think",
@@ -432,7 +446,7 @@ def test_t9_real_entry_wiring_trace_gets_digests_and_behavior_unchanged(tmp_path
     ctx = SimpleNamespace(correlation_id=cid, question="刚才那轮回答完了吗？",
                           payload=dict(p_sem, question="刚才那轮回答完了吗？"),
                           _reasoning_start_time=time.time())
-    iw._m49401_arbitration_shadow(ctx, ctx.payload)
+    # 不直接调 _m49401_arbitration_shadow、不注入候选：由真实 _ir_run_detectors 观测
     res = iw._ir_run_detectors(ctx)
     assert res is None
     TR.finish(cid)
@@ -442,7 +456,124 @@ def test_t9_real_entry_wiring_trace_gets_digests_and_behavior_unchanged(tmp_path
     assert row["capability_plan_digest"] == p_sem["capability_plan_digest"]
     assert isinstance(row.get("dialogue_state_digest"), dict)
     assert isinstance(row.get("arbitration"), dict)
-    assert row["arbitration"]["shadow"] is True
+    arb = row["arbitration"]
+    assert arb["shadow"] is True
+    assert arb["would_handler"] == "dialogue_state_query" == arb["handled_by"]
+    rej = " ".join(arb["rejected_candidates"])
+    assert all(x in rej for x in ("simple_query_local", "force_deep_think", "simple_logic"))
     # 上游有值+旧字段完好
     assert row["intent_type"] == "知识查询" and row["intent"] == "知识"
+    # 同链路正常相对时间输入不得标成 dialogue_state_query
     TR._pending.clear()
+    for nq, ncid in (("刚才学了什么", "dlg:403-normal1"), ("昨天新增了什么", "dlg:403-normal2")):
+        c._pending_messages[ncid] = {"content": nq, "user_name": "小林", "file_paths": [],
+                                     "code_blocks": [], "m492_origin": "user"}
+        c._m345_dialog_ctx[ncid] = {"question": nq, "user_name": "小林", "method": "knowledge",
+                                    "ts": time.time()}
+        s.emits.clear()
+        s._on_semantic_classify({"content": nq, "user_name": "小林", "correlation_id": ncid})
+        pn = [x[1] for x in s.emits if x[0] == QICAEvent.CLASSIFY_RESULT][-1]
+        c._on_classify_result(dict(pn, correlation_id=ncid, intent_type="知识查询",
+                                   suggested_method="knowledge_retrieve",
+                                   knowledge_paths=["/知识"], confidence=0.2, channel="fast"))
+        cn = SimpleNamespace(correlation_id=ncid, question=nq,
+                             payload=dict(pn, question=nq),
+                             _reasoning_start_time=time.time())
+        iw._ir_run_detectors(cn)
+        TR.finish(ncid)
+        nrows = [json.loads(x) for x in open(TR.out_path(), encoding="utf-8") if x.strip()]
+        nrow = [x for x in nrows if x.get("correlation_id") == ncid][-1]
+        assert nrow["arbitration"]["would_handler"] != "dialogue_state_query", (nq, nrow["arbitration"])
+        assert nrow["arbitration"]["handled_by"] != "dialogue_state_query", (nq, nrow["arbitration"])
+    TR._pending.clear()
+
+
+def _iw_with_detectors(winner=None, call_counter=None):
+    from organs.brain.PulseInnerWorld import PulseInnerWorld
+    iw = PulseInnerWorld.__new__(PulseInnerWorld)
+    iw._log = lambda *a, **k: None
+    names = ["simple_query_local", "complaint_correction", "pure_emotion", "force_deep_think",
+             "multi_step_task", "multi_branch_think", "branch_expand_request", "health_check",
+             "deep_review_report", "meta_cognitive_report", "long_term_evolution", "rule_reason",
+             "experience_route", "conflict_exclusive", "file_analysis", "code_call_chain",
+             "simple_logic", "composite_logic", "symbolic_reason", "cognitive_operator"]
+    def _mk(nm):
+        def _det(ctx):
+            if call_counter is not None:
+                call_counter[nm] = call_counter.get(nm, 0) + 1
+            if winner == nm:
+                return {"status": nm, "answer": "stub"}
+            return None
+        _det.__name__ = "_detect_" + nm
+        return _det
+    for nm in names:
+        setattr(iw, "_detect_" + nm, _mk(nm))
+    return iw
+
+
+def test_t10_b1_real_detector_candidates_winner_all_none_and_call_counts(tmp_path, monkeypatch):
+    import config
+    from nucleus import dialogue_process_trace as TR
+    from nucleus.request_arbitrator import remember_shadow, clear_shadow
+    for flag in ("ENABLE_M49401_REQUEST_ARBITRATOR", "ENABLE_M49401_SEMANTIC_FRAME"):
+        monkeypatch.setattr(config, flag, True, raising=False)
+    monkeypatch.setenv("M426_TRACE_ROOT", str(tmp_path))
+    monkeypatch.setattr(config, "ENABLE_M426_DIALOGUE_TRACE", True, raising=False)
+    clear_shadow()
+    # 1) 前序未命中 → 后序 force_deep_think 真命中（X 调用 1 次，之后不再调）
+    calls = {}
+    iw = _iw_with_detectors(winner="force_deep_think", call_counter=calls)
+    cid = "dlg:b1-x"
+    frame = SF.build_semantic_frame(raw_text="请深入分析推理逻辑缺陷", cid=cid,
+                                    classification=_cls(), now=1.0)
+    remember_shadow(cid, frame=frame, view={"last_turn": None})
+    TR._pending.clear(); TR.begin(cid, "请深入分析推理逻辑缺陷", "小林")
+    ctx = SimpleNamespace(correlation_id=cid, question="请深入分析推理逻辑缺陷",
+                          payload={"semantic_frame": frame, "question": "请深入分析推理逻辑缺陷"},
+                          _reasoning_start_time=time.time())
+    r = iw._ir_run_detectors(ctx)
+    assert r and r["status"] == "force_deep_think"
+    assert calls.get("force_deep_think") == 1
+    assert calls.get("simple_query_local") == 1 and calls.get("pure_emotion") == 1
+    assert calls.get("multi_step_task", 0) == 0 and calls.get("simple_logic", 0) == 0
+    TR.finish(cid)
+    row = [json.loads(x) for x in open(TR.out_path(), encoding="utf-8") if x.strip()
+           and json.loads(x).get("correlation_id") == cid][-1]
+    arb = row["arbitration"]
+    assert arb["would_handler"] == "force_deep_think" == arb["handled_by"]
+    assert "simple_query_local" in arb["rejected_candidates"]
+    assert "force_deep_think" not in arb["rejected_candidates"]
+    # 2) 全不命中：明确 none，不是 knowledge_retrieve/分类方法名
+    calls2 = {}
+    iw2 = _iw_with_detectors(winner=None, call_counter=calls2)
+    cid2 = "dlg:b1-none"
+    TR._pending.clear(); TR.begin(cid2, "普通中性问题", "小林")
+    f2 = SF.build_semantic_frame(raw_text="普通中性问题", cid=cid2, classification=_cls(), now=1.0)
+    remember_shadow(cid2, frame=f2, view=None)
+    ctx2 = SimpleNamespace(correlation_id=cid2, question="普通中性问题",
+                           payload={"semantic_frame": f2}, _reasoning_start_time=time.time())
+    assert iw2._ir_run_detectors(ctx2) is None
+    TR.finish(cid2)
+    row2 = [json.loads(x) for x in open(TR.out_path(), encoding="utf-8") if x.strip()
+            and json.loads(x).get("correlation_id") == cid2][-1]
+    arb2 = row2["arbitration"]
+    assert arb2["would_handler"] == "none" and arb2["handled_by"] == "none"
+    assert "knowledge_retrieve" not in (arb2["would_handler"], arb2["handled_by"])
+    assert len(calls2) == 20  # 每个 detector 仅真实执行一次，无影子二次调用
+    assert len(arb2["rejected_candidates"]) <= 8
+    # 3) 关闭开关：同真实链不写 arbitration / 不改变返回值/调用次数
+    monkeypatch.setattr(config, "ENABLE_M49401_REQUEST_ARBITRATOR", False, raising=False)
+    calls3 = {}
+    iw3 = _iw_with_detectors(winner="force_deep_think", call_counter=calls3)
+    TR._pending.clear(); cid3 = "dlg:b1-off"; TR.begin(cid3, "请深入分析推理逻辑缺陷", "小林")
+    ctx3 = SimpleNamespace(correlation_id=cid3, question="请深入分析推理逻辑缺陷",
+                           payload={"semantic_frame": f2}, _reasoning_start_time=time.time())
+    r3 = iw3._ir_run_detectors(ctx3)
+    TR.finish(cid3)
+    assert r3 and r3["status"] == "force_deep_think"
+    assert calls3.get("force_deep_think") == 1 and calls3.get("simple_query_local") == 1
+    assert calls3.get("multi_step_task", 0) == 0
+    row3 = [json.loads(x) for x in open(TR.out_path(), encoding="utf-8") if x.strip()
+            and json.loads(x).get("correlation_id") == cid3][-1]
+    assert "arbitration" not in row3
+    clear_shadow()

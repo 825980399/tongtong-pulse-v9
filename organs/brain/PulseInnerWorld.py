@@ -887,7 +887,9 @@ class PulseInnerWorld(
         return None
 
 
-    def _m49401_arbitration_shadow(self, _ctx, payload: dict | None = None) -> None:
+    def _m49401_arbitration_shadow(self, _ctx, payload: dict | None = None,
+                                   detector_candidates: list | None = None,
+                                   winner: str | None = None) -> None:
         """★493.403 WP-A：RequestArbitrator 纯影子旁路（默认关；不改 detector 数组/返回值/路由）。"""
         try:
             import config as _c403i
@@ -921,12 +923,20 @@ class PulseInnerWorld(
                 }
                 _frame = _bsf403(raw_text=_question, cid=_cid,
                                  classification=_cls, now=time.time())
+            _cands403 = detector_candidates if detector_candidates is not None else _p.get("_m49401_detector_candidates")
+            if not isinstance(_cands403, list) and winner:
+                _cands403 = [{"name": str(winner), "matched": True}]
             _arb = _arb403(
                 _frame if isinstance(_frame, dict) else None,
                 _view if isinstance(_view, dict) else None,
-                detector_candidates=_p.get("_m49401_detector_candidates"))
+                detector_candidates=_cands403)
             from nucleus import dialogue_process_trace as _tr403i
-            _tr403i.stamp(_cid, arbitration=_arb)
+            _stamp403 = {"arbitration": _arb}
+            if _arb.get("would_handler") != _arb.get("handled_by"):
+                _stamp403["shadow_error"] = (
+                    f"arbitration_mismatch would={_arb.get('would_handler')} "
+                    f"handled={_arb.get('handled_by')}")[:200]
+            _tr403i.stamp(_cid, **_stamp403)
             _seen.add(_cid)
             if len(_seen) > 512:
                 _seen.clear(); _seen.add(_cid)
@@ -940,8 +950,6 @@ class PulseInnerWorld(
                 _se403(_e403lg, "PulseInnerWorld.m49401.arb_log", level="debug")
 
     def _ir_run_detectors(self, ctx: "PulseInnerWorld.InferenceContext") -> dict:
-        # ★493.403 WP-A：遍历前只读影子仲裁（不调用额外 detector、不改数组与 winner）
-        self._m49401_arbitration_shadow(ctx, getattr(ctx, "payload", None))
         # 检测器调度循环：按优先级依次调用，第一个匹配的立即返回
         # ★D4配置中心化：检测器优先级从「注释魔法数字」收敛为结构化 (优先级, 检测器) 元组，
         #   消除散落注释中的硬编码数字，便于后续统一配置化与审计。执行顺序与优先级数值不变。
@@ -968,6 +976,9 @@ class PulseInnerWorld(
             (44, self._detect_cognitive_operator),       # ★新增
         ]
         _REASONING_TIMEOUT = 45.0
+        _m49401_exec403 = []
+        _m49401_winner403 = ""
+        _m49401_result403 = None
         for _priority, _detector in _detectors:
             # ★v26.0新增：检测器调度超时检查
             if time.time() - ctx._reasoning_start_time > _REASONING_TIMEOUT:
@@ -975,11 +986,24 @@ class PulseInnerWorld(
                          f"推理超时({_REASONING_TIMEOUT}s)，检测器调度中断，问题='{ctx.question[:30]}'")
                 break
             _result = _detector(ctx)
+            _nm403 = getattr(_detector, "__name__", "") or str(_detector)
+            if _nm403.startswith("_detect_"):
+                _nm403 = _nm403[len("_detect_"):]
+            _m49401_exec403.append({
+                "priority": _priority, "name": _nm403,
+                "matched": _result is not None,
+            })
             if _result is not None:
+                _m49401_winner403 = _nm403
+                _m49401_result403 = _result
                 self._log(LogLevel.DEBUG, f"检测器命中: {_detector.__name__} → {_result.get('status', '?')}")
-                return _result
-
-        return None
+                break
+        # ★493.403补正 B1：仅在实际遍历后记录真实候选/winner（不再重复调用 detector）
+        self._m49401_arbitration_shadow(
+            ctx, getattr(ctx, "payload", None),
+            detector_candidates=_m49401_exec403,
+            winner=_m49401_winner403 or None)
+        return _m49401_result403
 
     def _ir_try_deep_search_pre(self, ctx: "PulseInnerWorld.InferenceContext"):
         # 策略3: 深度搜索（原有逻辑）
@@ -2844,8 +2868,6 @@ class PulseInnerWorld(
         #   `_ir_dispatch_qica_method` 里时，被 `_detect_experience_route`
         #   → `_fallback_to_lung_model` 短路掉，上线至今 0 条记录。
         self._m456_intent_shadow(_ctx)
-        # ★493.403 WP-A：影子仲裁旁路（早退分支前记录 trace.arbitration；不改任何分支）
-        self._m49401_arbitration_shadow(_ctx, payload)
         # ★493.311 刀3：StrategySelector **前移**到选路之前。
         #   注意：PulseCortex:1953 已在"事后"调用它（只记录不改变行为），本处是新增的
         #   "事前"调用，两处共存、用途不同。开关关闭时本段连 import 都不执行。
