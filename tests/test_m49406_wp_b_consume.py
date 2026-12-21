@@ -155,7 +155,6 @@ def test_tw4_consume_reject_whole_rollback(monkeypatch):
                       local_paths=["/知识"], local_conf=0.20)
         PSM._M348_WIN.clear(); PSM._M351_SAME_WIN.clear()
         r, p = _run_sem(s, PSM)
-        assert p["intent_type"] == why or True
         assert p["intent_type"] == "知识查询", (why, p["intent_type"])
         assert p["suggested_method"] == "knowledge_retrieve", (why, p["suggested_method"])
         assert p["knowledge_paths"] == ["/知识"], (why, p["knowledge_paths"])
@@ -414,3 +413,58 @@ def test_tw8_last_turn_real_emit_and_dlg6_shadow(tmp_path, monkeypatch):
     rows3 = [json.loads(x) for x in open(TR.out_path(), encoding="utf-8") if x.strip()]
     row3 = [x for x in rows3 if x.get("correlation_id") == "nohist"][-1]
     assert row3["arbitration"]["would_handler"] != "dialogue_state_query"
+
+
+def _lung_do_chat_fixture(reply, passed=True):
+    from organs.body.PulseLung import PulseLung
+    o = PulseLung.__new__(PulseLung)
+    o.organ_name = "肺"; o.emits = []
+    o._build_chat_prompt = lambda *a, **k: "chat prompt"
+    o._call_ollama = lambda *a, **k: reply
+    o._assess_remote_reply_quality = lambda r, q: {
+        "passed": passed, "level": "high" if passed else "low",
+        "score": 3 if passed else 1, "issues": []}
+    o._feedback_quality_result = lambda **k: None
+    o._emit = lambda et, payload=None, **kw: o.emits.append((et, dict(payload or {})))
+    o._log = lambda *a, **k: None
+    return o
+
+
+def test_tw9_local_fallback_preserves_remediation_flag(monkeypatch):
+    from nucleus.const import MouthEvent
+    from organs.body.PulseLung import PulseLung
+    # 1) 真调 _do_chat 三处 SPEAK 分支 × is_remediation True/False/省略
+    scenarios = [
+        ("passed", "这是一个真实长度超过二十字的中文本地模型回答内容，用于质量通过分支。", True),
+        ("failed", "这是一个真实长度超过二十字的中文本地模型回答内容，用于质量不通过分支。", False),
+        ("empty", "", True),
+    ]
+    for name, reply, passed in scenarios:
+        for rem in (True, False, None):
+            o = _lung_do_chat_fixture(reply, passed=passed)
+            kw = {} if rem is None else {"is_remediation": rem}
+            out = PulseLung._do_chat(o, "local-model", "测试问题", "小林", **kw)
+            speaks = [p for et, p in o.emits if et == MouthEvent.SPEAK]
+            assert len(speaks) == 1, (name, rem, speaks)
+            assert speaks[0]["source"] == "lung"
+            assert speaks[0]["is_remediation"] is bool(rem), (name, rem, speaks[0])
+    # 2) 真调 _fallback_to_local：payload 标志透传 _do_chat kwargs
+    for payload, expect in (
+            ({"is_remediation": True, "correlation_id": "dlg:rem-406"}, True),
+            ({"remediation_flag": True, "correlation_id": "dlg:rem-406"}, True),
+            ({"correlation_id": "dlg:rem-406"}, False),
+            ({"is_remediation": False, "remediation_flag": False}, False)):
+        rw = PulseLung.__new__(PulseLung)
+        rw._pick_local_model = lambda models, task: "local-model"
+        rw._log = lambda *a, **k: None
+        rw._call_success_count = 0; rw._call_fail_count = 0
+        captured = {}
+        def _fake_do_chat(*a, **k):
+            captured["args"] = a; captured["kwargs"] = k
+            return "真实本地回退答复内容足够长"
+        rw._do_chat = _fake_do_chat
+        res = PulseLung._fallback_to_local(
+            rw, ["local-model"], "问题文本", "小林", payload, is_background=False)
+        assert res and res.get("status") == "replied", res
+        assert captured["kwargs"].get("is_remediation") is expect, (payload, captured)
+        assert captured["kwargs"].get("correlation_id") == payload.get("correlation_id", "")

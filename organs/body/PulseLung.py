@@ -1231,10 +1231,13 @@ class PulseLung(BasePulseOrgan):
         memory_context = payload.get("memory_context", None)
         # ★第26批 P0 抢修：把 correlation_id 显式传给 _do_chat（原实现在该方法内
         #   直接引用 payload，导致 NameError）
+        _is_remed406 = bool(payload.get("is_remediation", False)
+                            or payload.get("remediation_flag", False))
         reply = self._do_chat(model_name, prompt, user_name, memory_context,
                              is_background=is_background,
                              correlation_id=payload.get("correlation_id", ""),
-                             image_b64=payload.get("image_b64"))
+                             image_b64=payload.get("image_b64"),
+                             is_remediation=_is_remed406)
 
         if reply:  # type: ignore[possibly-unbound]
             self._call_success_count += 1
@@ -3903,7 +3906,8 @@ class PulseLung(BasePulseOrgan):
                  memory_context: dict | None = None, use_remote: bool = False,
                  is_background: bool = False,
                  correlation_id: str = "",
-                 image_b64: str | None = None) -> str | None:
+                 image_b64: str | None = None,
+                 is_remediation: bool = False) -> str | None:
         """本地/远程模型统一对话入口。
 
         ★第26批 P0 抢修：v8.3 热修复在本方法 3 处 ``MouthEvent.SPEAK`` 中引用了
@@ -3940,7 +3944,7 @@ class PulseLung(BasePulseOrgan):
                         "correlation_id": correlation_id,
                         "content": reply,  # type: ignore[possibly-unbound]
                         "source": "lung",
-                        "is_remediation": False, "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True,
+                        "is_remediation": bool(is_remediation), "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True,
                         "user_name": user_name,
                         "reasoning_path": "model_generation",
                     }, priority=8, layer="L1")
@@ -3962,7 +3966,7 @@ class PulseLung(BasePulseOrgan):
                         "correlation_id": correlation_id,
                         "content": reply,  # type: ignore[possibly-unbound]
                         "source": "lung",
-                        "is_remediation": False, "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True,
+                        "is_remediation": bool(is_remediation), "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True,
                         "user_name": user_name,
                         "reasoning_path": "model_generation",
                     }, priority=8, layer="L1")
@@ -3976,7 +3980,7 @@ class PulseLung(BasePulseOrgan):
                 "correlation_id": correlation_id,
                 "content": reply,  # type: ignore[possibly-unbound]
                 "source": "lung",
-                "is_remediation": False, "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True,
+                "is_remediation": bool(is_remediation), "method": "remote_model_generation", "is_inference_output": True, "already_enhanced": True,
                 "user_name": user_name,
                 "reasoning_path": "model_generation",
             }, priority=8, layer="L1")
