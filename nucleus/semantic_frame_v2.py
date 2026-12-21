@@ -20,7 +20,11 @@ ROUTE_KEYS_8 = ("身份", "关系", "知识", "代码", "状态", "创作", "规
 METHODS_9 = ("rule_reason", "knowledge_retrieve", "cognitive_compute", "deep_think",
              "meta_cognitive_report", "multi_step_execute", "multi_branch_deep_think",
              "health_check", "self_index")
-ALLOWED_PATH_PREFIXES = ("/自我/架构", "/自我理解/代码", "/综合", "/对话管理", "/自我认知")
+from nucleus.knowledge_paths import (
+    MAX_PATH_LEN,
+    MAX_PATHS,
+    valid_path as _valid_path,
+)
 EVIDENCE_TYPES = ("local_knowledge", "code_index", "self_review", "dialogue_state",
                   "trace", "external_search", "tool_execute", "experience_pool")
 RISK_FLAGS = ("followup_without_antecedent", "negation_may_false_positive",
@@ -75,12 +79,6 @@ def _clip(v: Any, limit: int) -> str:
 
 def _frame_id(cid: str, raw_text: str, now: float) -> str:
     return "sf_" + hashlib.sha256(f"{cid}|{raw_text[:500]}|{now}".encode("utf-8")).hexdigest()[:12]
-
-
-def _valid_path(p: Any) -> bool:
-    if not isinstance(p, str) or not p or len(p) > 120 or ".." in p:
-        return False
-    return any(p == pre or p.startswith(pre + "/") for pre in ALLOWED_PATH_PREFIXES)
 
 
 def _split_goals(raw_text: str) -> list[str]:
@@ -325,9 +323,12 @@ def build_semantic_frame(*args, **kwargs) -> dict | None:
     _reject = ""
     if method_in not in METHODS_9:
         _reject = "method_not_in_enum"
-    _paths_out = [str(x)[:120] for x in paths_in] if isinstance(paths_in, (list, tuple)) else [str(paths_in)[:120]]
-    if not _reject and (not isinstance(paths_in, (list, tuple)) or len(_paths_out) > 3
-                        or any(not _valid_path(x) for x in _paths_out)):
+    # ★493.405：用原始 paths_in 判类型/条数/长度（截断前！），共享单一真源 valid_path；超长先拒
+    if not _reject and (
+            not isinstance(paths_in, (list, tuple))
+            or len(paths_in) > MAX_PATHS
+            or any((not isinstance(x, str)) or len(x) > MAX_PATH_LEN or not _valid_path(x)
+                   for x in paths_in)):
         _reject = "paths_not_whitelisted"
     compat = {
         "qica_intent": intent_type[:80],

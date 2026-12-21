@@ -41,8 +41,12 @@ REJECT_REASONS = (
     "constant_output_intercepted",
     "R0_shadow_only",
 )
-ALLOWED_PATH_PREFIXES = ("/自我", "/知识")
-MAX_PATHS = 3
+from nucleus.knowledge_paths import (
+    MAX_PATH_LEN,
+    MAX_PATHS,
+    valid_path as _valid_path,
+)
+
 MAX_PROPOSAL_TEXT = 200
 
 _FIXED_FIELDS = (
@@ -62,15 +66,6 @@ def _clip(value: Any, limit: int) -> str:
 def _finite_num(v: Any) -> bool:
     return (isinstance(v, (int, float)) and not isinstance(v, bool)
             and _math.isfinite(float(v)))
-
-
-def _valid_path(p: Any) -> bool:
-    if not isinstance(p, str) or not p or len(p) > 120:
-        return False
-    if ".." in p:
-        return False
-    return (p == "/自我" or p.startswith("/自我/")
-            or p == "/知识" or p.startswith("/知识/"))
 
 
 @dataclass
@@ -159,13 +154,13 @@ def build_semantic_proposal(
         _lp = llm_result.get("paths")
         if isinstance(_lp, list):
             if len(_lp) > 0:
-                _ps = {"paths": [_clip(x, 120) for x in list(_lp)[:MAX_PATHS]]}
+                _ps = {"paths": [_clip(x, MAX_PATH_LEN) for x in list(_lp)[:MAX_PATHS]]}
                 if len(_lp) > MAX_PATHS:
                     # 原有 >3 路径拒绝行为保持
                     _ps["overflow"] = True
                 if any((not isinstance(x, str)) for x in _lp):
                     _ps["invalid_element"] = True
-                if any(isinstance(x, str) and len(x) > 120 for x in _lp):
+                if any(isinstance(x, str) and len(x) > MAX_PATH_LEN for x in _lp):
                     # 截断前原始长度 >120：留机器可读标记，仲裁拒收；不保存超长原文
                     _ps["oversize"] = True
                 _proposal["path_suggestion"] = _ps

@@ -58,23 +58,29 @@ def test_t1_schema_positive_and_negative():
     assert fb["would_reject_reason"] == "method_not_in_enum"
     assert fb["compat"]["suggested_method"] == "garbage_method_xyz"
     assert "would_reject_reason" in fb
-    for badp in ("/bad/path", "/知识", "/自我", "/知识/x", "/自我/x"):
+    # ★493.405 11 规范根 + 段边界：非法路径（含 reserved/..///超长）全拒
+    for badp in ("/bad/path", "/不存在", "/对话管理", "/自我认知", "/知识x",
+                 "/知识/../自我", "/知识//创新", "", "/知识/" + "x" * 130):
         fp = SF.build_semantic_frame(raw_text="分析你的推理逻辑缺陷", cid="c",
                                      classification=_cls(suggested_method="knowledge_retrieve",
                                                          knowledge_paths=[badp]), now=1.0)
         assert fp["would_reject_reason"] == "paths_not_whitelisted", badp
-        assert "paths" not in fp["compat"] and "paths" not in fp["compat"]
+        assert "paths" not in fp["compat"]
+        assert set(fp["compat"]) == {"qica_intent", "route_key_8", "suggested_method",
+                                     "confidence", "semantic_mapping_version"}
         assert SF.validate_semantic_frame(fp)[0] is True
-    # 严格 5 前缀中合法路径不产生拒因，compat 仅 5 契约键
-    for okp in ("/自我/架构", "/自我理解/代码", "/综合", "/对话管理", "/自我认知"):
+    # 合法 11 规范根与代表叶（尾斜杠经 normalize）不产生拒因，compat 仍 5 键
+    for okp in ("/身份/自我", "/知识", "/知识/创新", "/技术", "/技术/架构", "/自我",
+                "/自我/架构", "/自我/状态", "/本能", "/社会", "/自我理解/代码", "/综合",
+                "/时间", "/反思/认知反思/", "/推导/自主推导/"):
         fp_ok = SF.build_semantic_frame(raw_text="分析你的推理逻辑缺陷", cid="c",
                                         classification=_cls(knowledge_paths=[okp]), now=1.0)
         assert "would_reject_reason" not in fp_ok, okp
         assert set(fp_ok["compat"]) == {"qica_intent", "route_key_8", "suggested_method",
                                         "confidence", "semantic_mapping_version"}
-    # 默认 /知识 普通帧如实带 reject reason 且 schema 仍可校验（不扩白名单）
+    # 默认 /知识 普通帧不再带 reject reason，compat 无 paths
     fn = SF.build_semantic_frame(raw_text="分析你的推理逻辑缺陷", cid="c", classification=_cls(), now=1.0)
-    assert fn["would_reject_reason"] == "paths_not_whitelisted" and "paths" not in fn["compat"]
+    assert "would_reject_reason" not in fn and "paths" not in fn["compat"]
     # DialogueStateView 正反例
     v = DV.build_dialogue_state_view(cid="dlg:1", snapshot={
         "last_turn": {"question": "技术架构了解多少？", "answer_preview": "分层协作",
