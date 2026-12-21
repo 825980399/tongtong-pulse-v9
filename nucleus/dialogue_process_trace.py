@@ -460,6 +460,8 @@ def _sanitize(rec: dict) -> dict:
                         if isinstance(rec.get("llm_applied"), bool) else None),
         "llm_reject_reason": _clip(rec.get("llm_reject_reason"), 64),
     }
+    if rec.get("proposal_consume_gate") is not None:
+        _out["proposal_consume_gate"] = _clip(rec.get("proposal_consume_gate"), 64)
     # ★493.403 WP-A：四影子字段仅在有值时登记（全关/无值 trace 与现状一致，不出现 key）
     _m49401_errs = []
     for _k in ("semantic_frame_digest", "capability_plan_digest"):

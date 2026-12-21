@@ -424,20 +424,50 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 self._log(LogLevel.DEBUG,
                           f"[493.355][A79] 自评类输入本地拦截 content={content[:40]} "
                           f"local_intent={local_intent}")
+            # ★493.406 WP-B：保守消费灰度判定（默认全关/PCT0；同源 helper consume_bucket_hit）
+            try:
+                import config as _c406
+                _consume_flag = bool(getattr(_c406, "ENABLE_M49401_PROPOSAL_CONSUME", False))
+                _arb_on406 = bool(getattr(_c406, "ENABLE_M49401_REQUEST_ARBITRATOR", False))
+                _pct406 = getattr(_c406, "M49401_PROPOSAL_CONSUME_PCT", 0)
+                _salt406 = getattr(_c406, "M49401_PROPOSAL_CONSUME_SALT", "m49401_consume")
+            except Exception as _e403cfg:
+                silent_exc(_e403cfg, "PulseSemanticComprehension.wp-b.flags", level="debug")
+                _consume_flag, _arb_on406, _pct406, _salt406 = False, False, 0, "m49401_consume"
+            _consume_bucket = False
+            _consume_gate406 = None
+            _consume_active_handled = False
+            if _consume_flag:
+                if not _arb_on406:
+                    _consume_gate406 = "arbiter_off"
+                elif not need_llm:
+                    _consume_gate406 = "no_llm"
+                else:
+                    try:
+                        from nucleus.request_arbitrator import consume_bucket_hit as _cbh406
+                        _consume_bucket = bool(_cbh406(correlation_id, _pct406, _salt406))
+                    except Exception as _e406b:
+                        silent_exc(_e406b, "PulseSemanticComprehension.wp-b.bucket", level="debug")
+                        _consume_bucket = False
+                    if not _consume_bucket:
+                        _consume_gate406 = "pct_miss"
+            _m49391_gate_ok = False
+            _m49391_gate_why = ""
             if need_llm:
                 llm_result = self._call_llm_for_semantics(content, user_name)
                 if llm_result:
                     # 记录比对差异
                     self._record_lesson(content, local_intent, local_method, local_paths,
                                         llm_result, confidence, reason)
-                    # 根据大模型结果增强（如果大模型结果有效）
-                    # ★493.337 刀2：覆盖三闸（枚举合法 / 置信差 / 留痕）
                     _llm_intent = llm_result.get("intent")
                     _m49391_shadow_intent = "" if _llm_intent is None else str(_llm_intent)
                     _llm_conf = float(llm_result.get("confidence") or 0.0)
                     _enum337 = self._get_intent_enum()
+                    _consume_active = bool(_consume_flag and _arb_on406 and _consume_bucket
+                                           and isinstance(llm_result, dict))
                     if _llm_intent and _llm_intent not in _enum337:
                         _m49391_gate_reason = "enum_invalid"
+                        _m49391_gate_ok, _m49391_gate_why = False, "enum_invalid"
                         self._log(LogLevel.WARNING,
                                   f"[493.337] LLM 意图 {_llm_intent!r} 不在本轮枚举内 ⇒ 丢弃，"
                                   f"保留本地 {local_intent!r} conf={confidence:.3f}")
@@ -445,12 +475,89 @@ class PulseSemanticComprehension(BasePulseOrgan):
                         _m49391_gate_ok, _m49391_gate_why = self._m337_override_allowed(
                             local_intent, confidence, _llm_intent, _llm_conf, _enum337)
                         _m49391_gate_reason = str(_m49391_gate_why or "enum_invalid")
+                    if _consume_active:
+                        # ★493.406：消费路径只构造/仲裁一次；仅 gate_ok 且仲裁通过才逐字段采纳
+                        _consume_active_handled = True
+                        _pb406 = None
+                        _arb_ok406, _arb_why406 = False, "op_not_allowed_for_stage"
+                        try:
+                            from organs.brain.PulseAllAssistanceContract import (
+                                build_semantic_proposal as _bsp406,
+                                arbitrate_semantic_proposal as _asp406,
+                            )
+                            _lung406 = getattr(self, "lung", None)
+                            _model406 = str(getattr(_lung406, "model_name", "") or "")[:80] if _lung406 else ""
+                            _pb406 = _bsp406(
+                                correlation_id=correlation_id,
+                                local_value_before=_r0_before,
+                                llm_result=llm_result,
+                                provider="lung.analyze_semantics",
+                                model=_model406, prompt_hash="", now=time.time())
+                            _arb_ok406, _arb_why406 = _asp406(
+                                _pb406, intent_enum=self._get_intent_enum(),
+                                method_enum=_r0_method_enum())
+                        except Exception as _e406p:
+                            silent_exc(_e406p, "PulseSemanticComprehension.wp-b.proposal", level="debug")
+                            _arb_ok406, _arb_why406 = False, "op_not_allowed_for_stage"
+                        _apply406 = bool(_m49391_gate_ok and _arb_ok406 and isinstance(_pb406, dict))
+                        _rej406 = ""
+                        if not _arb_ok406:
+                            _rej406 = str(_arb_why406 or "op_not_allowed_for_stage")
+                            _consume_gate406 = f"rejected:{_rej406}"[:64]
+                        elif not _m49391_gate_ok:
+                            _rej406 = str(_m49391_gate_why or _m49391_gate_reason or "gate")
+                            _consume_gate406 = f"gate:{_rej406}"[:64]
+                        else:
+                            _rej406 = ""
+                            _consume_gate406 = "applied"
+                        if _apply406:
+                            _ops406 = (_pb406.get("proposal") or {}) if isinstance(_pb406, dict) else {}
+                            _new_intent406 = local_intent
+                            _ic406 = _ops406.get("intent_candidates_add")
+                            if isinstance(_ic406, list) and _ic406 and isinstance(_ic406[0], dict):
+                                _ni = _ic406[0].get("intent")
+                                if isinstance(_ni, str) and _ni:
+                                    _new_intent406 = _ni
+                            _new_method406 = local_method
+                            _ms406 = _ops406.get("method_suggestion")
+                            if isinstance(_ms406, dict) and isinstance(_ms406.get("method"), str):
+                                _new_method406 = _ms406["method"]
+                            _new_paths406 = local_paths
+                            _ps406 = _ops406.get("path_suggestion")
+                            if isinstance(_ps406, dict) and isinstance(_ps406.get("paths"), list):
+                                _new_paths406 = list(_ps406["paths"])
+                            _new_conf406 = confidence
+                            _pc406 = _pb406.get("confidence")
+                            if isinstance(_pc406, (int, float)) and not isinstance(_pc406, bool)                                     and 0.0 <= float(_pc406) <= 1.0:
+                                _new_conf406 = float(_pc406)
+                            _old_intent406 = local_intent
+                            local_intent = _new_intent406
+                            local_method = _new_method406
+                            local_paths = _new_paths406
+                            confidence = _new_conf406
+                            try:
+                                self._record_semantic_override(
+                                    content, _old_intent406, local_intent, confidence, _llm_conf)
+                            except Exception as _e406rec:
+                                silent_exc(_e406rec, "PulseSemanticComprehension.wp-b.record", level="debug")
+                            if isinstance(_pb406, dict):
+                                _pb406 = dict(_pb406)
+                                _pb406["applied"] = True
+                                _pb406["reject_reason"] = ""
+                            _r0_proposal, _r0_applied, _r0_reject_reason = _pb406, True, ""
+                        else:
+                            if isinstance(_pb406, dict):
+                                _pb406 = dict(_pb406)
+                                _pb406["applied"] = False
+                                _pb406["reject_reason"] = _rej406
+                            _r0_proposal, _r0_applied, _r0_reject_reason = _pb406, False, _rej406
+                    else:
+                        # legacy 路径（默认/开关关/PCT 未命中/仲裁器关）：全程与 493.405 一致
                         if _m49391_gate_ok:
                             _old_intent = local_intent
                             local_intent = _llm_intent
                             local_method = llm_result.get("method", local_method)
                             local_paths = llm_result.get("paths", local_paths)
-                            # ★不伪造置信：采用 LLM 自评，不写 max(conf,0.75)
                             confidence = _llm_conf
                             self._record_semantic_override(
                                 content, _old_intent, _llm_intent, confidence, _llm_conf)
@@ -458,6 +565,10 @@ class PulseSemanticComprehension(BasePulseOrgan):
                             confidence = _llm_conf
                 else:
                     _m49391_gate_reason = "no_llm_result"
+                    if _consume_flag and _consume_gate406 is None:
+                        _consume_gate406 = "no_llm"
+            if _consume_flag and _consume_gate406 is None:
+                _consume_gate406 = "no_llm" if not isinstance(llm_result, dict) else None
             # ★493.397 R0：LLM override 完成之后只读影子提案+模拟仲裁（永不消费、不改主链）
             try:
                 import config as _r0_cfg
@@ -476,7 +587,7 @@ class PulseSemanticComprehension(BasePulseOrgan):
                                   "R0 仅影子、永不消费（行为零变化）")
                 except Exception as _e_r0w:
                     silent_exc(_e_r0w, "PulseSemanticComprehension.r0.consume_warn", level="debug")
-            if _r0_on and need_llm and isinstance(llm_result, dict):
+            if _r0_on and need_llm and isinstance(llm_result, dict) and not _consume_active_handled:
                 try:
                     _r0_lung = getattr(self, "lung", None)
                     _r0_model = str(getattr(_r0_lung, "model_name", "") or "")[:80] if _r0_lung else ""
@@ -547,6 +658,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
                           f"[493.403][WP-A] semantic_frame shadow 异常（忽略）: "
                           f"{type(_e403sf).__name__}: {_e403sf}")
 
+            if _consume_flag and isinstance(_consume_gate406, str) and _consume_gate406:
+                _m49401_extra["proposal_consume_gate"] = _consume_gate406[:64]
             # 5. 发射结果给大脑皮层
             self._emit(QICAEvent.CLASSIFY_RESULT, {
                 "raw_input": content,

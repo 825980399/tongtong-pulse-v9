@@ -2,6 +2,7 @@
 """493.403 WP-A：RequestArbitrator 影子仲裁纯函数/只读登记（不插真实前置、不拦截）。"""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -39,6 +40,31 @@ _DIALOG_RESOLVED_TARGETS = ("last_turn.answer_preview", "last_turn.finished")
 _SHADOW_LOCK = threading.Lock()
 _SHADOW_STORE: dict[str, dict] = {}
 _SHADOW_MAX = 256
+
+
+def consume_bucket_hit(cid: str, pct: Any, salt: Any = "m49401_consume") -> bool:
+    """★493.406 WP-B 唯一灰度分桶纯函数（Semantic 与 InnerWorld 同源调用）。
+
+    规则：int(md5(f"{salt}|{cid}").encode("utf-8").hexdigest()[:8],16) % 100 < clamp(pct)；
+    空 cid/非法 pct≤0→False；pct≥100→True；同 cid/salt 稳定。
+    """
+    _cid = str(cid or "")
+    if not _cid:
+        return False
+    if isinstance(pct, bool):
+        return False
+    try:
+        _pct = int(pct)
+    except (TypeError, ValueError) as _eb406:
+        _LOG.debug("consume_bucket_hit invalid pct: %s", type(_eb406).__name__)
+        _pct = 0
+    if _pct <= 0:
+        return False
+    if _pct >= 100:
+        return True
+    _salt_s = "" if salt is None else str(salt)
+    _h = hashlib.md5(f"{_salt_s}|{_cid}".encode("utf-8")).hexdigest()[:8]
+    return (int(_h, 16) % 100) < _pct
 
 
 def current_detector_order() -> list[tuple]:

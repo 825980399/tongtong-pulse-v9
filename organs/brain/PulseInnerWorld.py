@@ -1229,7 +1229,29 @@ class PulseInnerWorld(
             knowledge_answer = _identity_hit  # type: ignore[possibly-unbound]
         elif _qica_paths:  # type: ignore[possibly-unbound]
             _path_knowledge = None  # type: ignore[possibly-unbound]
-            for _path in _qica_paths[:3]:  # type: ignore[possibly-unbound]
+            for _raw_path in _qica_paths[:3]:  # type: ignore[possibly-unbound]
+                _path = _raw_path
+                # ★493.406 WP-B：消费桶命中时仅局部 normalize_path + valid_path 校验；不回写 strategy_context/payload
+                try:
+                    import config as _c406p
+                    if (bool(getattr(_c406p, "ENABLE_M49401_PROPOSAL_CONSUME", False))
+                            and bool(getattr(_c406p, "ENABLE_M49401_REQUEST_ARBITRATOR", False))):
+                        _cid406 = str(getattr(ctx, "correlation_id", "") or
+                                      (ctx.payload.get("correlation_id", "") if isinstance(ctx.payload, dict) else "") or "")
+                        if _cid406:
+                            from nucleus.request_arbitrator import consume_bucket_hit as _cbh406p
+                            if _cbh406p(_cid406, getattr(_c406p, "M49401_PROPOSAL_CONSUME_PCT", 0),
+                                        getattr(_c406p, "M49401_PROPOSAL_CONSUME_SALT", "m49401_consume")):
+                                from nucleus.knowledge_paths import (
+                                    normalize_path as _np406p, valid_path as _vp406p)
+                                _norm406 = _np406p(_raw_path)
+                                if not _norm406 or not _vp406p(_norm406):
+                                    continue
+                                _path = _norm406
+                except Exception as _e406path:
+                    self._log(LogLevel.DEBUG,
+                              f"[493.406][WP-B] path normalize shadow 异常（保持原路径）: "
+                              f"{type(_e406path).__name__}: {_e406path}")
                 _nodes = self.node_pool.query(
                     evol_level="L3", space_path_prefix=_path, limit=10  # type: ignore[possibly-unbound]
                 ) if self.node_pool else []

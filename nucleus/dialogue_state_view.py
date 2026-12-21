@@ -17,8 +17,16 @@ _LOCAL_SOURCES = frozenset((
     "crisis_referral", "visual_cortex", "cortex_fallback"))
 _LOCAL_INNER_METHODS = frozenset((
     "direct_answer", "meta_dialog", "experience_replay", "contemplation_match",
-    "safe_fallback", "local", "simple_query_local", "rule_reason", "offline_local"))
-
+    "safe_fallback"))
+# ★493.406 B2：实证会走外部模型的内世界 method（ALL 分支/自省/深度思考等）→ external_generation
+_EXTERNAL_INNER_METHODS = frozenset((
+    "ALL", "all", "remote_model_generation", "model_generation",
+    "inference_fallback_to_lung", "search_with_lung_fallback",
+    "self_report", "self_awareness", "deep_self_review", "self_review",
+    "deep_think", "deep_think_fallback", "deep_think_forced",
+    "deep_contemplation", "contemplation", "contemplation_semantic",
+    "creative_solution", "multi_branch_deep_think", "multi_step_execute",
+))
 
 def _num(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
@@ -39,8 +47,11 @@ def answer_source_of(source: Any, method: Any = "", is_remediation: bool = False
                 "cortex_risk_terminate", "crisis_referral", "visual_cortex", "cortex_fallback"):
         return "local"
     if _src == "inner_world":
-        if str(method or "") in _LOCAL_INNER_METHODS:
+        _m = str(method or "")
+        if _m in _LOCAL_INNER_METHODS:
             return "local"
+        if _m in _EXTERNAL_INNER_METHODS:
+            return "external_generation"
         return None
     if _src in _VALID_ANSWER_SOURCES:
         return _src
@@ -88,70 +99,77 @@ def build_dialogue_state_view(cid="", *, correlation_id="", cortex=None, snapsho
             _LOG.debug("dialogue_state_view session fallback: %s", type(_edsv).__name__)
             _session = ""
 
-    # ---- last_turn：snapshot/trace_row/cortex 内存 ----
-    _lt_in = _snap.get("last_turn") if isinstance(_snap.get("last_turn"), dict) else None
-    _ctx_m = {}
-    if _c is not None:
-        try:
-            _d = getattr(_c, "_m345_dialog_ctx", None)
-            if isinstance(_d, dict) and _cid:
-                _ctx_m = dict(_d.get(_cid) or {})
-        except Exception as _edcv:
-            _LOG.debug("dialogue_state_view ctx fallback: %s", type(_edcv).__name__)
-            _ctx_m = {}
-    _q = (_lt_in or {}).get("question") or _snap.get("question") or _tr.get("user_question") or _ctx_m.get("question") or ""
-    _ans = (_lt_in or {}).get("answer_preview") or _snap.get("answer_preview") or _tr.get("answer_preview") or _snap.get("answer") or ""
-    _method = str(((_lt_in or {}).get("method") or _snap.get("method")
-                   or _tr.get("method") or _ctx_m.get("method") or ""))
-    _src = ((_lt_in or {}).get("source") or _snap.get("source") or _tr.get("source")
-            or _ctx_m.get("source") or "")
-    _is_rem = bool((_lt_in or {}).get("is_remediation") or _snap.get("is_remediation") or False)
-    _ans_src = None
-    if _lt_in and "answer_source" in _lt_in:
-        _cand = _lt_in.get("answer_source")
-        _ans_src = _cand if _cand in _VALID_ANSWER_SOURCES else None
-    elif "answer_source" in _snap:
-        _cand = _snap.get("answer_source")
-        _ans_src = _cand if _cand in _VALID_ANSWER_SOURCES else None
+    # ---- last_turn：显式 snapshot/trace 优先；否则取 cortex 最近完成轮（不得拿当前轮 ctx 冒充）----
+    _snap_lt = _snap.get("last_turn") if isinstance(_snap.get("last_turn"), dict) else None
+    _snap_has = any(k in _snap for k in ("question", "answer_preview", "method", "source",
+                                        "finished", "answer_source", "completed_at", "is_remediation"))
+    _trace_has = any(k in _tr for k in ("user_question", "question", "answer_preview", "method",
+                                       "source", "stage", "finished", "ts"))
+    _cortex_lt = getattr(_c, "_m49401_last_turn", None) if _c is not None else None
+    _lt_from = ""
+    if isinstance(_snap_lt, dict) and _snap_lt:
+        _lt_src = dict(_snap_lt); _lt_from = "snapshot"
+    elif _snap_has:
+        _lt_src = dict(_snap); _lt_from = "snapshot"
+    elif _trace_has:
+        _lt_src = {
+            "question": _tr.get("user_question", _tr.get("question", "")),
+            "answer_preview": _tr.get("answer_preview", _tr.get("answer", "")),
+            "method": _tr.get("method", ""),
+            "source": _tr.get("source", ""),
+            "finished": (str(_tr.get("stage") or "") == "finished"
+                         or _tr.get("finished") is True),
+            "completed_at": _tr.get("completed_at", _tr.get("ts")),
+        }
+        _lt_from = "trace"
+    elif isinstance(_cortex_lt, dict) and _cortex_lt:
+        _lt_src = dict(_cortex_lt); _lt_from = "cortex_last_turn"
     else:
+        _lt_src = None
+        _lt_from = ""
+    _q = (_lt_src or {}).get("question") or ""
+    _ans = (_lt_src or {}).get("answer_preview") or ""
+    _method = str((_lt_src or {}).get("method") or "")
+    _src = (_lt_src or {}).get("source") or ""
+    _is_rem = bool((_lt_src or {}).get("is_remediation")
+                   or (_lt_src or {}).get("remediation_flag") or False)
+    _ans_src = None
+    if _lt_src is not None and "answer_source" in (_lt_src or {}):
+        _cand = (_lt_src or {}).get("answer_source")
+        _ans_src = _cand if _cand in _VALID_ANSWER_SOURCES else None
+    elif _lt_src is not None:
         _ans_src = answer_source_of(_src, _method, _is_rem)
-    # finished 由 stage/_finish_one 或 Cortex 护栏 done 集合派生
     _finished = False
-    if _lt_in and isinstance(_lt_in.get("finished"), bool):
-        _finished = _lt_in["finished"]
-    elif isinstance(_snap.get("finished"), bool):
-        _finished = _snap["finished"]
-    elif isinstance(_tr.get("finished"), bool):
-        _finished = _tr["finished"]
-    elif str(_tr.get("stage") or "") == "finished":
+    if _lt_src is not None and isinstance((_lt_src or {}).get("finished"), bool):
+        _finished = bool(_lt_src["finished"])
+    elif _lt_from == "cortex_last_turn":
         _finished = True
-    if not _finished and _c is not None and _cid:
+    elif _lt_src is not None and _c is not None and _cid:
         try:
             _ds = getattr(_c, "_dialog_output_done_set", None)
             if isinstance(_ds, (set, frozenset)) and _cid in _ds:
                 _finished = True
         except Exception as _edfv:
             _LOG.debug("dialogue_state_view finished fallback: %s", type(_edfv).__name__)
-    _completed = (_lt_in or {}).get("completed_at", _snap.get("completed_at", _tr.get("completed_at")))
+    _completed = (_lt_src or {}).get("completed_at")
     if not _num(_completed):
-        _completed = float(_tr.get("ts")) if _finished and _num(_tr.get("ts")) else None
-    _has_lt = any([str(_q).strip(), str(_ans).strip(), _method, _tr, bool(_lt_in), bool(_ctx_m)])
+        _completed = None
+    _has_lt = _lt_src is not None and bool(
+        str(_q).strip() or str(_ans).strip() or _method or _src or _finished or _lt_src)
     _last_turn = None
     if _has_lt:
+        _lt_cid = str((_lt_src or {}).get("cid") or _cid)
         _last_turn = {
             "question": _clip(_q, 120),
             "answer_preview": _clip(_ans, 120),
             "finished": bool(_finished),
             "method": _clip(_method, 80),
+            "answer_source": _ans_src if _ans_src in _VALID_ANSWER_SOURCES else None,
         }
-        if _ans_src is not None:
-            _last_turn["answer_source"] = _ans_src
-        else:
-            _last_turn["answer_source"] = None
         if _num(_completed):
             _last_turn["completed_at"] = float(_completed)
-        if _cid:
-            _last_turn["cid"] = _cid
+        if _lt_cid:
+            _last_turn["cid"] = _lt_cid[:120]
 
     # ---- in_flight / queued_count / pending_refs：沿用 Cortex TTL 120s / 销账集合 ----
     _inflight = None
@@ -211,7 +229,7 @@ def build_dialogue_state_view(cid="", *, correlation_id="", cortex=None, snapsho
         _snap.get("last_evidence_ids"), _snap.get("evidence_ids"),
         _tr.get("evidence_ids"), _tr.get("evidence"),
         inference_trace.get("last_evidence_ids") if isinstance(inference_trace, dict) else inference_trace,
-        _lt_in.get("evidence_ids") if isinstance(_lt_in, dict) else None,
+        _lt_src.get("evidence_ids") if isinstance(_lt_src, dict) else None,
         kwargs.get("evidence_ids"))
     if _c is not None and not _ev:
         try:

@@ -423,9 +423,17 @@ def test_t9_real_entry_wiring_trace_gets_digests_and_behavior_unchanged(tmp_path
     c = PulseCortex.__new__(PulseCortex)
     c._pending_messages = {cid: {"content": "刚才那轮回答完了吗？", "user_name": "小林",
                                  "file_paths": [], "code_blocks": [], "m492_origin": "user"}}
-    c._m345_dialog_ctx = {cid: {"question": "刚才那轮回答完了吗？", "user_name": "小林",
-                                "method": "knowledge", "ts": time.time()}}
+    c._m345_dialog_ctx = {
+        "dlg:403-prev": {"question": "上一轮真实问题", "user_name": "小林",
+                         "method": "meta_cognitive_report", "ts": time.time()},
+        cid: {"question": "刚才那轮回答完了吗？", "user_name": "小林",
+              "method": "knowledge", "ts": time.time()}}
     c._dialog_output_done_set = {cid}
+    # ★493.406 B2：旧断言依赖“当前问句当 last_turn”已按诚实缺口移除；先喂上一完成轮内存快照
+    c._m49401_remember_last_turn({
+        "correlation_id": "dlg:403-prev", "source": "cortex",
+        "method": "meta_cognitive_report",
+        "content": "上一轮真实完成答案（内存快照，供本轮对话态影子）"}, {})
     c._dialog_queue = deque(maxlen=10); c._pending_inner_world = {}
     c._m387_user_turn_open = {}; c._m345_lock = threading.Lock()
     c.logs = []; c.emits = []; c.routes = []
@@ -461,6 +469,7 @@ def test_t9_real_entry_wiring_trace_gets_digests_and_behavior_unchanged(tmp_path
     assert row["semantic_frame_digest"] == p_sem["semantic_frame_digest"]
     assert row["capability_plan_digest"] == p_sem["capability_plan_digest"]
     assert isinstance(row.get("dialogue_state_digest"), dict)
+    assert row["dialogue_state_digest"]["last_turn"]["question"] == "上一轮真实问题"
     assert isinstance(row.get("arbitration"), dict)
     arb = row["arbitration"]
     assert arb["shadow"] is True

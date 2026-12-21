@@ -902,7 +902,50 @@ class PulseCortex(BasePulseOrgan):
                 self._m345_ledger_dialog(payload, kw)
             except Exception as _e345e:
                 self._log_ignored_exception(_e345e, "345 出口记账")
+            try:
+                self._m49401_remember_last_turn(payload, kw)
+            except Exception as _e406lt:
+                self._log_ignored_exception(_e406lt, "493.406 last_turn 记录")
         return super()._emit(event_type, payload, **kw)
+
+    def _m49401_remember_last_turn(self, payload: dict, kw: dict | None = None) -> None:
+        """★493.406 WP-B2：只在内存记录最近完成轮终态（不写盘/不改台账/不改事件）。"""
+        if not isinstance(payload, dict):
+            return
+        if payload.get("is_queue_hint") is True:
+            return
+        _cid = str(payload.get("correlation_id") or (kw or {}).get("correlation_id") or "")
+        _content = str(payload.get("content") or "")
+        if not _cid or not _content.strip():
+            return
+        _q = ""
+        try:
+            _ctxs = getattr(self, "_m345_dialog_ctx", None)
+            if isinstance(_ctxs, dict):
+                _ctx = _ctxs.get(_cid) or {}
+                if isinstance(_ctx, dict):
+                    _q = str(_ctx.get("question") or "")
+        except Exception as _e406q:
+            self._log_ignored_exception(_e406q, "493.406 last_turn question")
+        _rec = {
+            "question": _q[:500],
+            "answer_preview": _content[:120],
+            "finished": True,
+            "method": str(payload.get("method") or payload.get("reasoning_path") or "")[:80],
+            "source": str(payload.get("source") or "")[:40],
+            "is_remediation": bool(payload.get("is_remediation", False)
+                                    or payload.get("remediation_flag", False)),
+            "completed_at": time.time(),
+            "cid": _cid[:80],
+        }
+        self._m49401_last_turn = dict(_rec)
+        _ring = getattr(self, "_m49401_last_turns", None)
+        if not isinstance(_ring, list):
+            _ring = []
+        _ring.append(dict(_rec))
+        if len(_ring) > 200:
+            del _ring[:-200]
+        self._m49401_last_turns = _ring
 
     def _m345_ledger_dialog(self, payload: dict, kw: dict) -> None:
         _source = str(payload.get("source") or "")
@@ -4213,6 +4256,8 @@ class PulseCortex(BasePulseOrgan):
                if _p.get("semantic_frame_digest") else {}),
             **({"capability_plan_digest": str(_p.get("capability_plan_digest"))[:200]}
                if _p.get("capability_plan_digest") else {}),
+            **({"proposal_consume_gate": str(_p.get("proposal_consume_gate"))[:64]}
+               if _p.get("proposal_consume_gate") else {}),
         }
 
     def _fallback_intent(self, content: str) -> str:
