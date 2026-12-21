@@ -966,8 +966,9 @@ class PulseInnerWorld(
     def _detect_dialogue_state_query(self, ctx: "PulseInnerWorld.InferenceContext") -> dict | None:
         """★493.407 WP-C1：对话态元问题独立前置（不占 priority、不进 _detectors；仅开关开生效）。
 
-        真实对话要有 View，须同时开 ENABLE_M49401_DIALOGUE_STATE_VIEW=True 与
-        ENABLE_M49401_DETECTOR_PRIORITY_ADJUST=True（二者默认 False）。
+        真实对话要有 View，须同时开 ENABLE_M49401_SEMANTIC_FRAME=True +
+        ENABLE_M49401_DIALOGUE_STATE_VIEW=True + ENABLE_M49401_DETECTOR_PRIORITY_ADJUST=True
+        （三开关默认均为 False；帧构建在 SemanticComprehension 仅当 SEMANTIC_FRAME 开）。
         复用 SemanticFrame + DialogueStateView + arbitrate_request，无问句正则/固定词；
         只读 view.last_turn 组装本地证据回答，不调模型、不对无上一轮假命中。
         """
@@ -2181,6 +2182,135 @@ class PulseInnerWorld(
             silent_exc(_e, where="PulseInnerWorld::_m458_live_note", level="debug")
             return False
 
+    def _m49408_handler_live_try(self, ctx: "PulseInnerWorld.InferenceContext") -> dict | None:
+        """★493.408 WP-C2：M458 handler 实弹（self_report / code_reasoning）。
+
+        运行前提（默认全关，本批不翻）：ENABLE_M458_HANDLER_LIVE=True +
+        M458_HANDLER_LIVE_SCOPE 命中（默认 "self_report"；code_reasoning 需改为其或 "all"）+
+        M458_HANDLER_LIVE_PCT>0 且 cid 分桶命中 + 未熔断。
+        闸不满足时立即返回 None：不触发任何 provider/文件/节点/检查器读取。
+        """
+        try:
+            _pl = getattr(ctx, "payload", None)
+            _pl = _pl if isinstance(_pl, dict) else {}
+            _sc = _pl.get("strategy_context", {})
+            _sc = _sc if isinstance(_sc, dict) else {}
+            _intent = str(_sc.get("qica_intent_type") or "")
+            _q = str(getattr(ctx, "question", "") or "")
+            _mem = str(getattr(ctx, "_memory_context", "") or "")
+            _cn = int(self._m456_code_evidence_count(_q, _mem))
+            _wr = self._m456_would_handler(_intent, _q, _cn)
+            _would = str(_wr[0] or "") if isinstance(_wr, tuple) and len(_wr) >= 2 else ""
+            _cid = str(getattr(ctx, "correlation_id", "") or "")
+        except Exception as _e_pre408:
+            silent_exc(_e_pre408, "PulseInnerWorld.m49408.pre_gate", level="debug")
+            return None
+        if not _would:
+            return None
+        try:
+            if not self._m458_live_allowed(_cid, _would):
+                return None
+        except Exception as _e_gate408:
+            silent_exc(_e_gate408, "PulseInnerWorld.m49408.gate", level="debug")
+            return None
+        if _would not in ("self_report", "code_reasoning"):
+            return None
+        try:
+            _t_call = time.time()
+            if _would == "self_report":
+                from nucleus.capability_plan import (
+                    build_shadow_plan as _bsp408,
+                    execute_readonly_plan as _erp408,
+                )
+                from organs.brain import PulseSelfReport as _psr408
+                _plan = _bsp408({
+                    "frame_id": "sf_m49408_self_report",
+                    "goals": [
+                        {"goal_id": "g1", "goal_type": "learn_about", "statement": _q},
+                        {"goal_id": "g2", "goal_type": "analyze_defect", "statement": _q},
+                    ],
+                })
+                if not isinstance(_plan, dict):
+                    raise ValueError("self_report_plan_empty")
+                _providers = {
+                    "legs_learn_log": lambda: _psr408.legs_learn_provider(days=30, limit=20),
+                    "code_learning_stats": lambda: _psr408.code_learning_provider(
+                        getattr(self, "node_pool", None), limit=20),
+                    "self_awareness": lambda: _psr408.self_awareness_provider(
+                        self._get_self_inspector(),
+                        target_organs=("PulseInnerWorld", "PulseCortex",
+                                       "PulseSemanticComprehension")),
+                }
+                _exec = _erp408(_plan, providers=_providers, context={})
+                _ans = str(_psr408.build_self_report_answer(_q, _exec, days=30) or "").strip()
+                if not _ans:
+                    raise ValueError("self_report_answer_empty")
+                _evidence_ids = (list(_exec.get("evidence_ids") or [])
+                                 if isinstance(_exec, dict) else [])
+                _plan_id = str(_exec.get("plan_id") or "") if isinstance(_exec, dict) else ""
+            else:
+                from organs.brain import PulseSelfReport as _psr408b
+                _code_ev = _psr408b.extract_code_evidence(_q, _mem, limit=3)
+                _ans = str(_psr408b.build_code_reasoning_answer(
+                    _q, _code_ev, code_evidence_count=_cn) or "").strip()
+                if not _ans:
+                    raise ValueError("code_reasoning_answer_empty")
+            _method = _would
+            _user = getattr(ctx, "user_name", "")
+            self._inference_count = int(getattr(self, "_inference_count", 0) or 0) + 1
+            self._cache_inference(_q, _ans, _user)
+            _start = getattr(ctx, "_reasoning_start_time", None)
+            try:
+                _dur = (max(0.0, time.time() - float(_start))
+                        if _start is not None else 0.0)
+            except (TypeError, ValueError) as _e_dur408:
+                silent_exc(_e_dur408, "PulseInnerWorld.m49408.duration", level="debug")
+                _dur = 0.0
+            self._trace_inference(
+                _q, _ans, _method, 0.82, _user,
+                duration=_dur,
+                complexity=getattr(ctx, "_question_complexity", 0.3),
+                tuning_hint="M458 handler实弹",
+                correlation_id=getattr(ctx, "correlation_id", ""))
+            try:
+                from nucleus import dialogue_process_trace as _tr408
+                _tr408.stamp(
+                    getattr(ctx, "correlation_id", ""),
+                    would_handler=_method, handled_by=_method, method=_method)
+            except Exception as _e_st408:
+                self._log(LogLevel.WARNING,
+                          f"[493.408][WP-C2] trace stamp 失败: "
+                          f"{type(_e_st408).__name__}: {_e_st408}")
+            _emit408 = {
+                "question": _q, "answer": _ans, "method": _method,
+                "confidence": 0.82, "user_name": _user,
+                "correlation_id": getattr(ctx, "correlation_id", ""),
+                "source": "inner_world",
+                "strategy_applied": _sc,
+            }
+            _result408: dict[str, Any] = {
+                "status": _method, "answer": _ans, "method": _method,
+            }
+            if _would == "self_report":
+                _emit408["evidence_ids"] = _evidence_ids
+                _emit408["capability_plan_id"] = _plan_id
+                _result408["evidence_ids"] = _evidence_ids
+            self._emit(InferenceEvent.RESULT, _emit408, priority=7, layer="L2")
+            self._m458_live_note(True)
+            self._log(LogLevel.INFO,
+                      f"[493.408][WP-C2] M458 handler 实弹命中 method={_method} "
+                      f"cid={str(getattr(ctx, 'correlation_id', ''))[:24]}")
+            return _result408
+        except Exception as _e408:
+            self._m458_live_note(False)
+            try:
+                self._log(LogLevel.WARNING,
+                          f"[493.408][WP-C2] M458 handler 实弹失败（回落原链）: "
+                          f"{type(_e408).__name__}: {_e408}")
+            except Exception as _e_lg408:
+                silent_exc(_e_lg408, "PulseInnerWorld.m49408.fail_log", level="debug")
+            return None
+
     def _m456_intent_shadow(self, ctx: "PulseInnerWorld.InferenceContext") -> dict:
         """刀3/刀4：在 QICA 方法派发**之前**预演一次意图分流，只写 trace。
 
@@ -3016,6 +3146,10 @@ class PulseInnerWorld(
         #   `_ir_dispatch_qica_method` 里时，被 `_detect_experience_route`
         #   → `_fallback_to_lung_model` 短路掉，上线至今 0 条记录。
         self._m456_intent_shadow(_ctx)
+        # ★493.408 WP-C2：M458 handler 实弹（默认闸关直接 None 零读取；命中先于经验/detector）
+        _m49408_live = self._m49408_handler_live_try(_ctx)
+        if _m49408_live is not None:
+            return _m49408_live
         # ★493.311 刀3：StrategySelector **前移**到选路之前。
         #   注意：PulseCortex:1953 已在"事后"调用它（只记录不改变行为），本处是新增的
         #   "事前"调用，两处共存、用途不同。开关关闭时本段连 import 都不执行。

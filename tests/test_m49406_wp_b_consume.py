@@ -276,10 +276,11 @@ def test_tw7_answer_source_full_mapping_and_view():
               "cortex_risk_terminate", "crisis_referral", "visual_cortex", "cortex_fallback"):
         assert asof(s, "", False) == "local", s
     for m in ("direct_answer", "meta_dialog", "experience_replay",
-              "contemplation_match", "safe_fallback"):
+              "contemplation_match", "safe_fallback",
+              "self_report", "code_reasoning"):
         assert asof("inner_world", m, False) == "local", m
     for m in ("deep_think", "deep_contemplation", "contemplation",
-              "contemplation_semantic", "self_report", "self_awareness",
+              "contemplation_semantic", "self_awareness",
               "deep_self_review", "creative_solution", "ALL",
               "multi_branch_deep_think", "multi_step_execute"):
         assert asof("inner_world", m, False) == "external_generation", m

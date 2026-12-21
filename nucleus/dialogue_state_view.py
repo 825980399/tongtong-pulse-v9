@@ -17,12 +17,13 @@ _LOCAL_SOURCES = frozenset((
     "crisis_referral", "visual_cortex", "cortex_fallback"))
 _LOCAL_INNER_METHODS = frozenset((
     "direct_answer", "meta_dialog", "experience_replay", "contemplation_match",
-    "safe_fallback", "dialogue_state_query"))
+    "safe_fallback", "dialogue_state_query", "self_report", "code_reasoning"))
 # ★493.406 B2：实证会走外部模型的内世界 method（ALL 分支/自省/深度思考等）→ external_generation
+# ★493.408 WP-C2：self_report 已由本地只读 handler 实弹输出 ⇒ 从外部集合移除并归 local。
 _EXTERNAL_INNER_METHODS = frozenset((
     "ALL", "all", "remote_model_generation", "model_generation",
     "inference_fallback_to_lung", "search_with_lung_fallback",
-    "self_report", "self_awareness", "deep_self_review", "self_review",
+    "self_awareness", "deep_self_review", "self_review",
     "deep_think", "deep_think_fallback", "deep_think_forced",
     "deep_contemplation", "contemplation", "contemplation_semantic",
     "creative_solution", "multi_branch_deep_think", "multi_step_execute",

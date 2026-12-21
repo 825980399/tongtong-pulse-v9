@@ -66,6 +66,7 @@ def test_shadow_runs_before_any_early_return(iw, monkeypatch):
     _seen = []
     monkeypatch.setattr(IW, "_m456_intent_shadow",
                         lambda self, ctx: _seen.append(ctx) or {})
+    monkeypatch.setattr(iw, "_m269_lookup_experience", lambda q: None)
     monkeypatch.setattr(IW, "_ir_try_explicit_search", lambda self, ctx: {"status": "x"})
     _out = iw._m456_request_core(_Ctx(), {})
     assert _out == {"status": "x"}
