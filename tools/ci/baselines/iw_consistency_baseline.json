@@ -127,9 +127,9 @@
     "organs/brain/PulseInnerWorld.py": {
       "try": 21,
       "except": 20,
-      "if": 61,
+      "if": 64,
       "for": 8,
-      "return": 51,
+      "return": 50,
       "methods": 17,
       "emit_calls": 1
     },
