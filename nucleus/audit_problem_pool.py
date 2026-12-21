@@ -191,6 +191,17 @@ def _m356_serialized(fn):
         with _M356_POOL_LOCK:
             return fn(*args, **kwargs)
     return _wrap
+
+
+def _m493399_pool_write_core(core_fn, *args, **kwargs):
+    """★493.399 方案B：唯一池写临界区入口（同一 `_M356_POOL_LOCK` 串行化）。
+
+    `persist_pool` 的只读预处理/逐条构造/gate 快照在锁外完成，仅把
+    `load_pool→merge/prune/cap→atomic_write→fingerprint/loss` 核心放锁内；
+    `set_status`/`note_verify_feedback` 仍经 `@_m356_serialized` 同一把锁。
+    """
+    with _M356_POOL_LOCK:
+        return core_fn(*args, **kwargs)
 LEDGER_HISTORY_MAX = 120
 
 
@@ -708,8 +719,10 @@ def enrich_issue_location(issue: dict, root: str | None = None,
 
 def entry_from_issue(issue: dict, now: float | None = None,
                      stamps: dict | None = None, proc_gen: str | None = None,
-                     root: str | None = None) -> dict | None:
-    """把一条 issue 转成池条目（16 字段口径 + ★493.389 location_quality/patchable）。非 dict 返回 None（不猜）。"""
+                     root: str | None = None,
+                     gate: str | None = None) -> dict | None:
+    """把一条 issue 转成池条目（16 字段口径 + ★493.389 location_quality/patchable + ★493.399 批量 gate 透传）。"""
+    _gate_val = _m349_gate_field() if gate is None else str(gate)
     if not isinstance(issue, dict):
         return None
     _issue389 = enrich_issue_location(issue, root=root)
@@ -756,7 +769,7 @@ def entry_from_issue(issue: dict, now: float | None = None,
         #   **零新采集**：只读已落盘的判定结果，绝不在这里再跑一次判定
         #   （`o3_open_gate_report` 是重活，池构造是每日热路径）。
         #   读不到就是 `ABSENT`/`UNAVAILABLE`，**不猜**、更不写成 OPEN。
-        "gate": _m349_gate_field(),
+        "gate": _gate_val,
     }
     if _file != _file_raw_in:
         _entry["file_raw"] = _file_raw_in
@@ -1090,21 +1103,9 @@ def _status_counts(entries: list) -> dict:
     return _out
 
 
-@_m356_serialized
-def persist_pool(report: dict, root: str | None = None, audit_dir_path: str | None = None,
-                 now: float | None = None, retain_days: int = POOL_RETAIN_DAYS) -> dict:
-    """主入口：审查报告 → 合并进池 → prune → 原子落盘 → 留痕。
-
-    Returns: `{state, path, total, added, updated, pruned, severity_rejected, ...}`
-    `state="skipped"` 表示无可落盘内容（非 dict / 无 issues），**不写空快照**。
-    """
-    _now = float(now if now is not None else time.time())
-    if not isinstance(report, dict):
-        return {"state": "skipped", "reason": "report_not_dict", "total": 0}
-    _issues = report.get("issues")
-    if not isinstance(_issues, list):
-        return {"state": "skipped", "reason": "no_issues_field", "total": 0}
-
+def _m493399_persist_apply(_new, _rejected, _now, root, audit_dir_path,
+                           retain_days, _stamps, _pg):
+    """★493.399 方案B：persist_pool 锁内唯一写入核心（调用方必须经 _m493399_pool_write_core 持锁）。"""
     _prev = load_pool(root, audit_dir_path, _now)
     if _prev["state"] == "unavailable":
         # 读不到旧池时**不静默重建**：会让全部 first_seen_ts 重置。
@@ -1112,18 +1113,6 @@ def persist_pool(report: dict, root: str | None = None, audit_dir_path: str | No
         _module_logger.warning("[345池] 旧池不可读，本拍按断链重建（first_seen_ts 会重置）: %s",
                                _prev.get("reason", ""))
     _old = _prev["entries"] if _prev["state"] == "ok" else []
-
-    _stamps = _version_stamps()
-    _pg = _proc_gen()
-    _new: list = []
-    _rejected: list = []
-    for _it in _issues:
-        _e = entry_from_issue(_it, _now, stamps=_stamps, proc_gen=_pg)
-        if _e is None:
-            continue
-        if _e.get("severity_invalid"):
-            _rejected.append({"id": _e["id"], "severity_raw": _e.get("severity_raw", "")})
-        _new.append(_e)
 
     _merged, _added, _updated = _merge(_old, _new, _now)
     # ★351刀4：历史兜底条目追溯（每拍都可安全调用：已有 attribution 的跳过）。
@@ -1224,6 +1213,39 @@ def persist_pool(report: dict, root: str | None = None, audit_dir_path: str | No
                           "alarms": _m348_loss.get("alarms"),
                           "unregistered": _m348_loss.get("unregistered"),
                           "missing": _m348_loss.get("missing")}}
+
+
+
+
+def persist_pool(report: dict, root: str | None = None, audit_dir_path: str | None = None,
+                 now: float | None = None, retain_days: int = POOL_RETAIN_DAYS) -> dict:
+    """主入口：审查报告 → 锁外只读预处理（batch gate 一次 + 逐条构造）→ 锁内合并落盘。
+
+    ★493.399 方案B：批量读 gate（一次快照一致）且把逐条 `entry_from_issue`
+    放到锁外；锁内重新 `load_pool` 合并最新池，防并写 lost update。
+    """
+    _now = float(now if now is not None else time.time())
+    if not isinstance(report, dict):
+        return {"state": "skipped", "reason": "report_not_dict", "total": 0}
+    _issues = report.get("issues")
+    if not isinstance(_issues, list):
+        return {"state": "skipped", "reason": "no_issues_field", "total": 0}
+    # ---- 锁外只读预处理：gate 批量快照一次；stamps/proc_gen 只读；逐条构造（含 AST 读）不持锁 ----
+    _gate_batch = _m349_gate_field()
+    _stamps = _version_stamps()
+    _pg = _proc_gen()
+    _new: list = []
+    _rejected: list = []
+    for _it in _issues:
+        _e = entry_from_issue(_it, _now, stamps=_stamps, proc_gen=_pg, gate=_gate_batch)
+        if _e is None:
+            continue
+        if _e.get("severity_invalid"):
+            _rejected.append({"id": _e["id"], "severity_raw": _e.get("severity_raw", "")})
+        _new.append(_e)
+    return _m493399_pool_write_core(
+        _m493399_persist_apply, _new, _rejected, _now, root, audit_dir_path,
+        retain_days, _stamps, _pg)
 
 
 # ★370刀3 死方法监测标记：定义1 / **生产调用0** / **测试调用2** / 属性读0。

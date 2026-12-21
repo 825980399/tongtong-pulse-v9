@@ -113,15 +113,32 @@ def test_356_d2_audit_uses_norm_file_field():
 # 刀3 · 台账 status_counts + 池写串行化
 # ==========================================================================
 def test_356_d3_pool_write_serialized():
-    """三个池写入口都必须串行化（persist/set_status/note_verify_feedback）。"""
+    """★493.399 方案B 等价/更强：三个池写入口最终都经同一 `_M356_POOL_LOCK` 串行化。
+
+    persist_pool 的只读预处理（batch gate/entry 构造）在锁外，真正写入核心
+    `_m493399_persist_apply`（load_pool→合并→落盘→指纹/丢池）必须经
+    `_m493399_pool_write_core` 持 `_M356_POOL_LOCK`；set_status/note_verify_feedback
+    仍使用 `@_m356_serialized`（同一把锁）。不允许删锁/假锁/绕过写核心。
+    """
     _t = _src("nucleus/audit_problem_pool.py")
     assert "_M356_POOL_LOCK" in _t and "_m356_serialized" in _t
-    for _fn in ("persist_pool", "set_status", "note_verify_feedback"):
+    _core = _method("nucleus/audit_problem_pool.py", "_m493399_pool_write_core")
+    assert "with _M356_POOL_LOCK:" in _core and "core_fn(" in _core
+    _wrap = _method("nucleus/audit_problem_pool.py", "_wrap")
+    assert "with _M356_POOL_LOCK:" in _wrap
+    for _fn in ("set_status", "note_verify_feedback"):
         _lines = _t.split("\n")
         _idx = [i for i, l in enumerate(_lines) if l.startswith("def %s(" % _fn)]
         assert _idx, _fn
         assert _lines[_idx[0] - 1].startswith("@_m356_serialized"), \
             "%s 未加串行化装饰器" % _fn
+    _persist = _method("nucleus/audit_problem_pool.py", "persist_pool")
+    assert "_m493399_pool_write_core(" in _persist, "persist_pool 未经唯一写核心串行化"
+    assert "_m349_gate_field()" in _persist, "batch gate 快照必须在 persist 层只读一次"
+    _apply = _method("nucleus/audit_problem_pool.py", "_m493399_persist_apply")
+    assert "load_pool(" in _apply, "写核心内必须重新 load_pool 合并最新池"
+    assert "_atomic_write_json(" in _apply and "note_pool_fingerprint(" in _apply
+    assert "detect_pool_loss(" in _apply
 
 
 def test_356_d3_ledger_has_status_counts():
