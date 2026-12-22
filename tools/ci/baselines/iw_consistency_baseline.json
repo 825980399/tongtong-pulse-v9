@@ -28,7 +28,7 @@
     "2": 4,
     "3": 25,
     "4": 10,
-    "5": 22,
+    "5": 23,
     "6": 6,
     "7": 35,
     "8": 6
@@ -125,14 +125,18 @@
  "delta_reason": "493.351 刀2 A89 采纳即emit + 心跳 touch; 493.383 P0对话质量：QICA意图/损坏门+投诉纠错检测(emit priority7 +1)+最终净化标记",
  "expected_delta": {
   "organs/brain/PulseInnerWorld.py": {
-   "try": 39,
-   "except": 38,
-   "if": 109,
-   "for": 15,
-   "return": 75,
+   "try": 46,
+   "except": 45,
+   "if": 141,
+   "for": 22,
+   "return": 87,
    "raise": 3,
-   "methods": 22,
-   "emit_calls": 3
+   "methods": 29,
+   "emit_calls": 4
+  },
+  "organs/brain/pulse_inner_world_emotion_aug.py": {
+   "try": 1,
+   "except": 1
   },
   "organs/brain/pulse_inner_world_support.py": {
    "try": 9,
