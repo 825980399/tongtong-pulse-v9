@@ -129,25 +129,38 @@ def _llm_ok(intent="概念解释", conf=0.9, method="knowledge_retrieve",
 
 class TestS1ThreadSafety:
     def test_t12_lessons_concurrent_record_and_history_similarity(self):
-        s = _bare_sem()
+        """★493.416补正 B2：真实 `_record_lesson`+`_get_history_similarity` 并发（只 mock 落盘/反馈）。"""
+        s = PSM.PulseSemanticComprehension.__new__(PSM.PulseSemanticComprehension)
+        s._lessons = {}
+        s._lessons_lock = threading.Lock()
+        s._lesson_count = 0
+        s._lesson_feedback_counter = 0
+        s._lesson_feedback_interval = 5
+        s._vl_hub = None
+        s.qica = None
+        s._save_lessons = lambda: None
+        s._record_growth_comparison = lambda *a, **k: None
+        s._feedback_lessons_to_qica = lambda: None
+        s._log = lambda *a, **k: None
         errors = []
         vals = []
+        n = 220
 
         def writer():
             try:
-                for i in range(200):
+                for i in range(n):
                     s._record_lesson(
-                        f"内容样本{i}", "知识查询", "knowledge_retrieve", ["/知识"],
+                        f"并发内容样本{i}", "知识查询", "knowledge_retrieve", ["/知识"],
                         {"intent": "知识查询", "method": "knowledge_retrieve",
                          "paths": ["/知识"], "confidence": 0.8},
-                        0.5, "test")
+                        0.5, "test", feedback=False)
             except Exception as e:  # pragma: no cover
                 errors.append(repr(e))
 
         def reader():
             try:
-                for i in range(200):
-                    vals.append(s._get_history_similarity(f"内容样本{i}"))
+                for i in range(n):
+                    vals.append(s._get_history_similarity(f"并发内容样本{i}"))
             except Exception as e:  # pragma: no cover
                 errors.append(repr(e))
 
@@ -155,35 +168,56 @@ class TestS1ThreadSafety:
         t2 = threading.Thread(target=reader)
         t1.start(); t2.start(); t1.join(); t2.join()
         assert not errors, errors
+        assert len(vals) == n
         assert all(isinstance(v, float) and 0.0 <= v <= 1.0 for v in vals)
+        assert 0 < len(s._lessons) <= 200, len(s._lessons)
+        assert s._lesson_count >= n, s._lesson_count
 
-    def test_t13_m337_and_same_win_clear_concurrent(self):
+    def test_t13_m337_and_same_win_clear_concurrent(self, monkeypatch):
+        """★493.416补正 B2：真并发三闸（多线程混合同判/异判/session）+ 锁内 clear。"""
+        PSM._M416_W1_HITS = 0
+        PSM._M416_W1_EMPTY_EXEMPT_WARNED = False
+        _set_new_flags(monkeypatch, async_on=False)
         _reset_gate_windows()
         errors = []
         try:
             s = PSM.PulseSemanticComprehension
             enum = list(ALL_INTENTS)
 
-            def caller():
+            def caller(tid: int):
                 try:
-                    for i in range(300):
+                    for i in range(150):
+                        llm_i = enum[(i + tid) % len(enum)]
+                        local_i = llm_i if (i % 5 == 0) else enum[(i + tid + 3) % len(enum)]
+                        local_c = 0.30 + (i % 3) * 0.02
+                        llm_c = 0.55 + (i % 7) * 0.03
                         s._m337_override_allowed(
-                            "知识查询", 0.30, "知识查询", 0.80 + (i % 3) * 0.001, enum)
+                            local_i, local_c, llm_i, llm_c, enum,
+                            session_key=f"sess-{tid % 2}")
                 except Exception as e:  # pragma: no cover
                     errors.append(repr(e))
 
             def clearer():
                 try:
-                    for _ in range(300):
-                        PSM._M351_SAME_WIN.clear()
+                    for _ in range(120):
+                        with PSM._M348_LOCK:
+                            PSM._M351_SAME_WIN.clear()
+                        time.sleep(0.0005)
                 except Exception as e:  # pragma: no cover
                     errors.append(repr(e))
 
-            t1 = threading.Thread(target=caller)
-            t2 = threading.Thread(target=clearer)
-            t1.start(); t2.start(); t1.join(); t2.join()
+            threads = [threading.Thread(target=caller, args=(i,)) for i in range(3)]
+            threads.append(threading.Thread(target=clearer))
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
             assert not errors, errors
-            assert len(PSM._M351_SAME_WIN) <= 20
+            assert len(PSM._M351_SAME_WIN) <= 20, len(PSM._M351_SAME_WIN)
+            assert len(PSM._M348_WIN) <= PSM._M348_WIN_CAP, len(PSM._M348_WIN)
+            assert len(PSM._M416_TPL_WIN) <= 64, len(PSM._M416_TPL_WIN)
+            for _bucket, _win in PSM._M416_TPL_WIN.items():
+                assert len(_win) <= 8, (_bucket, len(_win))
         finally:
             _reset_gate_windows()
 
@@ -264,6 +298,31 @@ class TestShadowAsync:
                 for x in _side_rows()), 3.0)
             rows = [x for x in _side_rows() if x.get("correlation_id") == "cid_t03"]
             assert len(rows) == 1 and rows[0].get("state") == "done", rows
+            # ★493.416补正 B4：状态与旁路一致；上限 256；done 不被后到 pending/dedup 覆盖
+            assert s._m416_shadow_state("cid_t03").get("state") == "done"
+            for _i in range(300):
+                s._m416_state_set(f"cap-{_i}", "done")
+            assert len(s._m416_states) <= 256, len(s._m416_states)
+            assert s._m416_shadow_state("cap-0") == {}
+            s._m416_state_set("cid_guard_done", "done")
+            s._m416_state_set_open("cid_guard_done", "pending")
+            s._m416_state_set_open("cid_guard_done", "dedup")
+            assert s._m416_shadow_state("cid_guard_done").get("state") == "done"
+            _orig_get = s._m416_get_executor
+
+            class _FakeEx:
+                def submit(self_inner, key, fn, *a, **k):
+                    return {"status": "accepted", "dedup": True, "key": key}
+
+            s._m416_get_executor = lambda: _FakeEx()
+            try:
+                s._m416_submit_shadow({
+                    "correlation_id": "cid_guard_done", "content": "x",
+                    "local_intent": "知识查询", "local_conf": 0.2,
+                    "session_key": "s", "enum": list(ALL_INTENTS)})
+            finally:
+                s._m416_get_executor = _orig_get
+            assert s._m416_shadow_state("cid_guard_done").get("state") == "done"
         finally:
             s._m416_shutdown()
 
@@ -298,6 +357,7 @@ class TestShadowAsync:
             assert len(rows) == 1
             assert rows[0].get("reject_reason") == "queue_full", rows
             assert rows[0].get("gate_ok") is None
+            assert s._m416_shadow_state("cid_t04").get("state") == "rejected"
         finally:
             release.set()
             try:
@@ -595,8 +655,41 @@ class TestShadowAsync:
 
     def test_t17_async_trace_keyset_equals_sync_side_independent(self, tmp_path, monkeypatch):
         monkeypatch.setenv("M426_TRACE_ROOT", str(tmp_path))
+        # ★493.416补正 B1：分段计时落盘到临时目录（不写生产 data/monitor）
+        monkeypatch.setenv("PULSE_DIALOG_LATENCY_DIR", str(tmp_path))
+        monkeypatch.setattr(config, "ENABLE_M486_DIALOG_TRACE", True, raising=False)
         _reset_gate_windows()
         from nucleus import dialogue_process_trace as tr
+        from nucleus import dialog_latency_trace as dlt
+
+        def _stage_rows(cid):
+            _p = dlt.out_path()
+            if not os.path.isfile(_p):
+                return []
+            _out = []
+            with open(_p, encoding="utf-8") as _f:
+                for _ln in _f:
+                    _s = _ln.strip()
+                    if not _s:
+                        continue
+                    _o = json.loads(_s)
+                    if (_o.get("cid") == cid
+                            and _o.get("event") == "semantic_classify_stage"):
+                        _out.append(_o)
+            return _out
+
+        def _assert_three_stage(cid):
+            rows = _stage_rows(cid)
+            assert len(rows) == 3, rows
+            assert [r.get("phase") for r in rows] == [
+                "local_done_ms", "llm_done_ms", "emit_done_ms"], rows
+            for r in rows:
+                assert r.get("layer") == "L2"
+                assert r.get("node") == "PulseSemanticComprehension"
+                assert float(r.get("elapsed_ms", -1)) >= 0.0
+            _els = [float(r["elapsed_ms"]) for r in rows]
+            assert _els[0] <= _els[1] <= _els[2], _els
+            return rows
 
         def _rec(p):
             return {
@@ -621,15 +714,25 @@ class TestShadowAsync:
         try:
             _r, p_sync, _dt = _run_handler(s_sync, cid="cid_t17_sync")
             assert _side_rows() == []
+            _assert_three_stage("cid_t17_sync")
         finally:
             s_sync._m416_shutdown()
         _reset_gate_windows()
         _set_new_flags(monkeypatch, async_on=True)
         s_async = _bare_sem(local_intent="知识查询", local_conf=0.20, llm=_llm_ok())
+
+        def _slow_worker_llm(content, user_name):
+            time.sleep(0.3)
+            return _llm_ok()
+
+        s_async._call_llm_for_semantics = _slow_worker_llm
         try:
-            _r, p_async, _dt = _run_handler(s_async, cid="cid_t17_async")
+            _r, p_async, _dt_async = _run_handler(s_async, cid="cid_t17_async")
+            assert _dt_async < 0.25, f"异步 handler 不应等 worker: {_dt_async:.3f}s"
             assert _wait_until(lambda: any(
                 x.get("correlation_id") == "cid_t17_async" for x in _side_rows()), 2.0)
+            _stage_async = _assert_three_stage("cid_t17_async")
+            assert float(_stage_async[1]["elapsed_ms"]) < 150.0, _stage_async
         finally:
             s_async._m416_shutdown()
         assert set(p_sync.keys()) == set(p_async.keys()), "主链 emit 键集合不得增删"
@@ -640,6 +743,16 @@ class TestShadowAsync:
         side_rows = _side_rows()
         assert [x for x in side_rows if x.get("correlation_id") == "cid_t17_sync"] == []
         assert any(x.get("correlation_id") == "cid_t17_async" for x in side_rows)
+        # 开关 False：不得落 semantic_classify_stage 行
+        monkeypatch.setattr(config, "ENABLE_M486_DIALOG_TRACE", False, raising=False)
+        _reset_gate_windows()
+        _set_new_flags(monkeypatch, async_on=False)
+        s_off = _bare_sem(local_intent="知识查询", local_conf=0.20, llm=_llm_ok())
+        try:
+            _r_off, _p_off, _dt_off = _run_handler(s_off, cid="cid_t17_off")
+            assert _stage_rows("cid_t17_off") == []
+        finally:
+            s_off._m416_shutdown()
 
     def test_t18_side_schema_whitelist_truncate_read_and_sweep(self, tmp_path, monkeypatch):
         monkeypatch.setenv("M426_TRACE_ROOT", str(tmp_path))
