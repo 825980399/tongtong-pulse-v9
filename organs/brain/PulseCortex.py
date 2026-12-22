@@ -2811,7 +2811,12 @@ class PulseCortex(BasePulseOrgan):
                               _verify.get("reason", ""))
             except Exception as _e344oq:
                 silent_exc(_e344oq, "PulseCortex.record_output_quality344", level="debug")
-            if _verify["needs_verification"]:
+            _relevance_gate = self._gate_relevance_remediation(_verify)
+            if _verify.get("needs_verification") and not _relevance_gate:
+                self._log(LogLevel.INFO,
+                          f"输出验证: 相关性低({_verify.get('relevance_score')})，"
+                          f"原因={_verify.get('reason')}，仅记录相关性辅助信号，不触发补救")
+            if _relevance_gate:
                 try:
                     from nucleus.LLMDependencyMetrics import (
                         record_remediation_blocked as _rec_blk300,
@@ -4960,6 +4965,18 @@ class PulseCortex(BasePulseOrgan):
         # ===== v20.0新增结束 =====
 
         return guidance
+    def _gate_relevance_remediation(self, verify: dict) -> bool:
+        """★493.409 WP-C3A C2：低相关补救门（默认 False；仅 needs_verification 且开关 True 才补救）。"""
+        try:
+            import config as _cfg_rel
+            _flag = bool(getattr(_cfg_rel, "ENABLE_RELEVANCE_GATE_REMEDIATION", False))
+        except Exception as _e_relgate:
+            silent_exc(_e_relgate, "PulseCortex.gate_relevance_remediation.cfg", level="debug")
+            _flag = False
+        if not isinstance(verify, dict):
+            return False
+        return bool(verify.get("needs_verification")) and _flag
+
     def _verify_output_relevance(self, question: str, answer: str,
                                  method: str = "") -> dict[str, Any]:
         """
@@ -4983,8 +5000,20 @@ class PulseCortex(BasePulseOrgan):
             }
         """
         if not question or not answer:
+            _gate_open_empty = False
+            try:
+                import config as _cfg_rel_e
+                _gate_open_empty = bool(getattr(
+                    _cfg_rel_e, "ENABLE_RELEVANCE_GATE_REMEDIATION", False))
+            except Exception as _e_rel_e:
+                silent_exc(_e_rel_e, "PulseCortex.verify_relevance.empty_gate", level="debug")
+                _gate_open_empty = False
             return {"relevance_score": 1.0, "needs_verification": False,
-                    "reason": "空输入跳过验证"}
+                    "reason": "空输入跳过验证",
+                    "keyword_overlap": 0, "question_words_count": 0,
+                    "relevance_low": False, "factual_question": False,
+                    "local_selfcheck_failed": bool(not str(answer or "").strip()),
+                    "remediation_gate_open": _gate_open_empty}
 
         # ★P0修复：本地确定性推理方法分级豁免——
         # symbolic_reason（真正的符号推理，答案=题面实体如"小明""8"）：豁免关键词+长度检查
@@ -5107,7 +5136,33 @@ class PulseCortex(BasePulseOrgan):
         relevance_score = round(_keyword_score * 0.6 + _length_score * 0.4, 2)
         # ★v25.1 P1智能化: 使用自适应阈值（根据历史验证成功率动态调整）
         _threshold = getattr(self, '_adaptive_relevance_threshold', 0.5)
-        needs_verification = relevance_score < _threshold
+        # ★493.409 WP-C3A C1：needs_verification 按 remediation_gate_open 双语义
+        relevance_low = bool(relevance_score < _threshold)
+        _gate_open = False
+        try:
+            import config as _cfg_rel
+            _gate_open = bool(getattr(_cfg_rel, "ENABLE_RELEVANCE_GATE_REMEDIATION", False))
+        except Exception as _e_relcfg:
+            silent_exc(_e_relcfg, "PulseCortex.verify_relevance.gate_cfg", level="debug")
+            _gate_open = False
+        _honest_gap_words = (
+            "不确定", "不知道", "没找到", "没有找到", "找不到", "无法确定",
+            "无法判断", "无法回答", "无法给出", "没有相关资料", "无记录",
+            "没有记录", "没有学到", "还没学到", "还没有学到", "未学到",
+            "未启用", "没有启用", "未开启", "没有开启", "暂不支持", "尚不支持",
+            "没有足够信息", "缺乏足够", "能力有限", "暂时没有", "暂时无法",
+            "没有可用", "未提供", "未包含", "暂无", "没学过",
+        )
+        _has_honest_gap_wording = any(p in str(answer or "") for p in _honest_gap_words)
+        _is_honest_gap = bool(_is_avoidance or _has_honest_gap_wording)
+        _local_selfcheck_failed = bool(
+            (not str(answer or "").strip())
+            or ((not _is_honest_gap) and _overlap_count == 0))
+        if _gate_open:
+            needs_verification = bool(relevance_low)
+        else:
+            needs_verification = bool(
+                relevance_low and (not _factual_question) and _local_selfcheck_failed)
 
         return {
             "relevance_score": relevance_score,
@@ -5115,6 +5170,10 @@ class PulseCortex(BasePulseOrgan):
             "reason": reason,
             "keyword_overlap": _overlap_count,
             "question_words_count": len(_q_words),
+            "relevance_low": relevance_low,
+            "factual_question": _factual_question,
+            "local_selfcheck_failed": _local_selfcheck_failed,
+            "remediation_gate_open": _gate_open,
         }
 
     def _record_verification_outcome(self, triggered: bool, improved: bool) -> None:

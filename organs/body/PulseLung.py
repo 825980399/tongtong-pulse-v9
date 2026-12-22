@@ -594,7 +594,15 @@ class PulseLung(BasePulseOrgan):
             _final_reply = reply
             _integration_note = ""
             _is_remed = payload.get("is_remediation", False) or payload.get("remediation_flag", False)
-            if _is_remed:
+            _legacy_integrate382 = False
+            try:
+                import config as _cfg_int382
+                _legacy_integrate382 = bool(getattr(
+                    _cfg_int382, "ENABLE_LEGACY_INTEGRATE_ANSWERS", False))
+            except Exception as _e_int382:
+                silent_exc(_e_int382, "PulseLung.m382.legacy_integrate_cfg", level="debug")
+                _legacy_integrate382 = False
+            if _is_remed and _legacy_integrate382:
                 _original = payload.get("original_answer", "")
                 if _original and len(_original) > 10:
                     _integrated = self._integrate_answers(_original, reply, prompt)
@@ -1037,7 +1045,15 @@ class PulseLung(BasePulseOrgan):
                     _dd.complete(_dd_key, _final_reply)
                 _integration_note = ""
                 _is_remed = payload.get("is_remediation", False) or payload.get("remediation_flag", False)
-                if _is_remed:
+                _legacy_integrate_sm = False
+                try:
+                    import config as _cfg_intsm
+                    _legacy_integrate_sm = bool(getattr(
+                        _cfg_intsm, "ENABLE_LEGACY_INTEGRATE_ANSWERS", False))
+                except Exception as _e_intsm:
+                    silent_exc(_e_intsm, "PulseLung.select_model.legacy_integrate_cfg", level="debug")
+                    _legacy_integrate_sm = False
+                if _is_remed and _legacy_integrate_sm:
                     _original = payload.get("original_answer", "")
                     self._log(LogLevel.DEBUG,
                              f"输出整合排查: is_remediation={payload.get('is_remediation')}, "
@@ -3614,14 +3630,26 @@ class PulseLung(BasePulseOrgan):
         return True
 
     def _integrate_answers(self, original: str, llm_reply: str, prompt: str) -> str:
-        """★2026-09-03 P1输出质量闭环：智能整合原始答案与大模型答案。
+        """★493.409 WP-C3A C3：已弃用（默认不再以外部答案为主体拼接）。
 
-        策略：
-        1. 原始答案已被验证为不相关，大模型答案通常更优
-        2. 但原始答案可能包含正确的上下文或结构
-        3. 取大模型答案为主体，补充原始答案中独有的有效信息
-        4. 如果大模型答案明显更完整，直接使用大模型答案
+        ENABLE_LEGACY_INTEGRATE_ANSWERS=False（默认）：仅返回 original，不返回/拼接 llm_reply；
+        True：完整恢复旧“智能整合原始答案与大模型答案”逻辑（kill switch 回滚）。
         """
+        _legacy_integrate = False
+        try:
+            import config as _cfg_int
+            _legacy_integrate = bool(getattr(
+                _cfg_int, "ENABLE_LEGACY_INTEGRATE_ANSWERS", False))
+        except Exception as _e_intcfg:
+            silent_exc(_e_intcfg, "PulseLung._integrate_answers.cfg", level="debug")
+            _legacy_integrate = False
+        if not _legacy_integrate:
+            try:
+                self._log(LogLevel.DEBUG,
+                          "★493.409 _integrate_answers 已弃用：默认不拼接外部模型答案，返回原始答案")
+            except Exception as _e_intlog:
+                silent_exc(_e_intlog, "PulseLung._integrate_answers.log", level="debug")
+            return original if original else ""
         if not original or not llm_reply:  # type: ignore[possibly-unbound]
             return llm_reply or original  # type: ignore[possibly-unbound]
 

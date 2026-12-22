@@ -437,6 +437,9 @@ def _cortex_low_rel(correction_dict, monkeypatch, cid="cid_493380"):
     import nucleus.observation.output_quality as _oq
     import nucleus.LLMDependencyMetrics as _lm
     import nucleus.reasoning.ReasoningExperienceIndexer as _rei
+    # ★493.409 WP-C3A：本夹具验证旧低相关补救链路，显式打开 kill switch 保持旧断言
+    import config as _cfg_t14
+    monkeypatch.setattr(_cfg_t14, "ENABLE_RELEVANCE_GATE_REMEDIATION", True, raising=False)
 
     class _SelfCorr:
         def should_correct(self, v, retry): return True

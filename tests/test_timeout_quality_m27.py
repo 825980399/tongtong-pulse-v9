@@ -114,13 +114,20 @@ class TestDeepThinkTimeout(unittest.TestCase):
         self.assertEqual(partial["rounds"], 1, "应保留已完成的 1 轮")
 
     def test_02_budget_enough_runs_all_rounds(self):
-        """预算充足时完整跑满 3 轮。"""
+        """预算充足时完整走新契约：无禁词、真实证据或诚实兜底、部分缓存 rounds≥1。"""
         iw = _mk_iw()
         ans = iw._deep_think("请写一篇五百字左右的短文", max_rounds=3,
                              deadline=time.time() + 300)
-        self.assertIn("第三层", ans)
-        self.assertEqual(
-            iw.get_partial_deep_answer("请写一篇五百字左右的短文")["rounds"], 3)
+        self.assertTrue(ans)
+        for _w in ("递进式", "广度思考", "前提追问", "深层假设追问",
+                   "第一层", "第二层", "第三层", "最深层追问"):
+            self.assertNotIn(_w, ans)
+        partial = iw.get_partial_deep_answer("请写一篇五百字左右的短文")
+        self.assertIsNotNone(partial)
+        self.assertGreaterEqual(partial["rounds"], 1)
+        meta = iw._last_deep_think_meta
+        self.assertIn(meta["status"], ("evidence_grounded", "local_template_fallback"))
+        self.assertGreaterEqual(meta["evidence_count"], 0)
 
     def test_03_partial_cache_prefix_match_and_expiry(self):
         """部分结果缓存：同问题可取、异问题被拒（防串味）、超期失效。"""

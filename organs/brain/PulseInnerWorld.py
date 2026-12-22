@@ -1489,11 +1489,16 @@ class PulseInnerWorld(
             # ===== 新增: 实践验证——主动构造验证场景 =====
             verification = self._attempt_practical_verification(ctx.question, knowledge_answer)
             if verification:
-                self._emit(verification["event_type"], verification["payload"],
-                          priority=verification.get("priority", 4),
-                          layer=verification.get("layer", "L2"))
-                self._log(LogLevel.INFO,
-                         f"实践验证: {verification.get('description', '')[:80]}")
+                if (isinstance(verification, dict)
+                        and verification.get("status") == "not_verifiable"):
+                    self._log(LogLevel.INFO,
+                              f"实践验证: 不可验证（{verification.get('reason', '')}）")
+                else:
+                    self._emit(verification["event_type"], verification["payload"],
+                              priority=verification.get("priority", 4),
+                              layer=verification.get("layer", "L2"))
+                    self._log(LogLevel.INFO,
+                             f"实践验证: {verification.get('description', '')[:80]}")
             # ===== 新增: 自主视角构建——从不同角度审视问题 =====
             alternative_perspective = self._generate_alternative_perspective(ctx.question, knowledge_answer)
             if alternative_perspective:
@@ -19607,6 +19612,151 @@ class PulseInnerWorld(
         import config as _cfg
         return bool(getattr(_cfg, "ENABLE_MULTISTEP_PARTIAL_WRITE", False))
 
+    def _deep_think_evidence_path(self, question: str, max_rounds: int = 3,
+                                  deadline: float | None = None,
+                                  _m27_on: bool = True,
+                                  _t0: float | None = None) -> str:
+        """★493.409 WP-C3A B1：证据驱动深度思考（只用真实 node_pool 检索节点）。
+
+        有证据 → `[局部证据整理]` + 真实 path/node_id + 摘要≤100 + 不确定性说明；
+        无证据 → 固定诚实句；禁止模板/启发式句冒充推理步骤。
+        """
+        _start = time.time() if _t0 is None else _t0
+        _banned = ("最深层追问", "深层假设追问", "递进式", "广度思考", "前提追问",
+                   "第一层", "第二层", "第三层")
+        _fallback = ("我在本地知识库中没有检索到与该问题直接相关的证据，"
+                     "当前无法给出有依据的结论（无真实检索结果）。")
+        self._last_deep_think_meta = {
+            "status": "local_template_fallback",
+            "evidence_count": 0,
+            "uncertainty": "无真实检索结果",
+        }
+        _ranked = []
+        try:
+            _pool = getattr(self, "node_pool", None)
+            if _pool is not None:
+                _queries = (
+                    {"evol_level": "L3", "space_path_prefix": "/自我", "limit": 10},
+                    {"evol_level": "L2", "space_path_prefix": "/自我", "limit": 10},
+                    {"evol_level": "L3", "limit": 5},
+                    {"evol_level": "L3", "space_path_prefix": "/自我/架构", "limit": 10},
+                )
+                _seen = set()
+
+                def _nf(_n, _k, _d=None):
+                    if isinstance(_n, dict):
+                        return _n.get(_k, _d)
+                    return getattr(_n, _k, _d)
+
+                _markers = ("[设计文档·", "[代码链路·", "[自我理解·代码·",
+                            "[代码关联·", "[数据流·", "[器官职责说明书·")
+                for _params in _queries:
+                    try:
+                        _got = _pool.query(**_params)  # type: ignore[union-attr]
+                    except Exception as _eq:
+                        self._log(LogLevel.DEBUG,
+                                  f"深度思考证据检索失败（已忽略）: {type(_eq).__name__}: {_eq}")
+                        continue
+                    if not isinstance(_got, (list, tuple)):
+                        continue
+                    for _node in _got:
+                        _gvs = _nf(_node, "get_value_str")
+                        _val = ""
+                        if callable(_gvs):
+                            try:
+                                _val = str(_gvs(100) or "")
+                            except Exception as _egvs:
+                                self._log(LogLevel.DEBUG,
+                                          f"深度思考节点取值失败（已忽略）: {type(_egvs).__name__}")
+                                _val = ""
+                        if not _val:
+                            _raw_val = _nf(_node, "value", "")
+                            _val = "" if _raw_val is None else str(_raw_val)
+                        _val_s = _val.strip()
+                        if len(_val_s) < 5:
+                            continue
+                        if any(_val_s.startswith(_pf) for _pf in _markers):
+                            continue
+                        _path = str(_nf(_node, "space_path", "") or "")
+                        _nid = str(_nf(_node, "node_id", "") or "")
+                        _key = _nid or f"{_path}|{_val_s[:80]}"
+                        if _key in _seen:
+                            continue
+                        _seen.add(_key)
+                        _kws = _nf(_node, "keywords", None) or []
+                        _overlap = 0
+                        if isinstance(_kws, (list, tuple)):
+                            for _kw in _kws[:5]:
+                                if isinstance(_kw, str) and _kw and _kw in str(question or ""):
+                                    _overlap += 1
+                        _ranked.append((_overlap, _nid, _path, _val_s[:100]))
+        except Exception as _eret:
+            self._log(LogLevel.DEBUG,
+                      f"深度思考证据整理异常（已忽略）: {type(_eret).__name__}: {_eret}")
+            _ranked = []
+        _ranked.sort(key=lambda x: x[0], reverse=True)
+        _round_cap = 3
+        try:
+            _round_cap = max(1, min(3, int(max_rounds if max_rounds is not None else 3)))
+        except (TypeError, ValueError) as _ercap:
+            self._log(LogLevel.DEBUG,
+                      f"深度思考轮次参数异常，按3处理: {type(_ercap).__name__}")
+            _round_cap = 3
+        thinking_rounds = []
+        for _idx, (_ov, _nid, _path, _summary) in enumerate(_ranked[:3]):
+            if len(thinking_rounds) >= _round_cap:
+                break
+            if _idx > 0 and _m27_on and deadline is not None and time.time() >= deadline:
+                self._log(LogLevel.INFO,
+                          f"深度思考·时间预算不足，证据步骤收敛于第{len(thinking_rounds)}步")
+                break
+            thinking_rounds.append({
+                "round": len(thinking_rounds) + 1,
+                "type": "evidence",
+                "node_id": _nid,
+                "path": _path,
+                "summary": _summary,
+            })
+        if thinking_rounds:
+            self._last_deep_think_meta = {
+                "status": "evidence_grounded",
+                "evidence_count": len(thinking_rounds),
+                "uncertainty": "",
+            }
+            _lines = ["[局部证据整理]"]
+            for _r in thinking_rounds:
+                _lines.append(
+                    f"- 路径：{_r['path'] or '未标注'}；节点：{_r['node_id'] or '未标注'}；"
+                    f"摘要：{_r['summary']}")
+            _lines.append("说明：仅基于以上本地知识库检索证据整理，未检索到的部分我不确定。")
+            deep_answer = "\n".join(_lines)
+        else:
+            thinking_rounds.append({
+                "round": 1, "type": "honest_fallback",
+                "node_id": "", "path": "", "summary": "无真实检索结果",
+            })
+            deep_answer = _fallback
+        deep_answer = self._clean_inference_output(deep_answer, method="deep_think")
+        for _bw in _banned:
+            deep_answer = deep_answer.replace(_bw, "")
+        deep_answer = deep_answer.strip()
+        if not deep_answer:
+            deep_answer = _fallback
+        if _m27_on:
+            self._log(LogLevel.INFO,
+                      f"多轮深度思考: 问题长度={len(question or '')} 证据{len(thinking_rounds)}步 "
+                      f"耗时={time.time() - _start:.1f}s "
+                      f"预算={getattr(self, '_deep_think_total_budget', 40.0)}s")
+        else:
+            self._log(LogLevel.INFO,
+                      f"多轮深度思考: 问题='{str(question or '')[:40]}' 证据{len(thinking_rounds)}步")
+        try:
+            self._m27_cache_partial(question, thinking_rounds, deep_answer, time.time() - _start)
+        except Exception as _ecache:
+            self._log(LogLevel.DEBUG,
+                      f"部分思考结果缓存失败（不影响主流程）: {type(_ecache).__name__}: {_ecache}")
+        return deep_answer
+
     def _deep_think(self, question: str, max_rounds: int = 3, deadline: float | None = None) -> str | None:
         """
         多轮递进式深度思考流水线（★终极防御版）
@@ -19635,6 +19785,18 @@ class PulseInnerWorld(
                      f"question长度={len(question) if isinstance(question, str) else 'N/A'}, "
                      f"question前80字={str(question)[:80] if question else 'None'}, "
                      f"max_rounds={max_rounds}")
+            # ★493.409 WP-C3A B1：默认走证据驱动新路径；ENABLE_DEEP_THINK_NEW=False 回滚旧三轮模板
+            _dt_new_on = True
+            try:
+                import config as _cfg_dt
+                _dt_new_on = bool(getattr(_cfg_dt, "ENABLE_DEEP_THINK_NEW", True))
+            except Exception as _e_dtcfg:
+                silent_exc(_e_dtcfg, "PulseInnerWorld._deep_think.new_switch", level="debug")
+                _dt_new_on = True
+            if _dt_new_on:
+                return self._deep_think_evidence_path(
+                    question, max_rounds=max_rounds, deadline=deadline,
+                    _m27_on=_m27_on, _t0=_t0)
             import random as _random
 
             # ===== ★v22.0新增：阶段0——标尺调取 =====
@@ -20139,28 +20301,14 @@ class PulseInnerWorld(
                         "description": f"计算验证: {expr}",
                     }
 
-        # 场景3: 逻辑推理类——构造测试用例
+        # ★493.409 WP-C3A B2：场景3（逻辑推理类）不再伪造验证执行，诚实返回不可验证
         logic_indicators = ["如果", "那么", "则", "推理", "证明", "推导", "是否"]
         has_logic = any(kw in question for kw in logic_indicators)
 
         if has_logic and not has_code and not has_calc:
-            verify_code = (
-                f"# 逻辑验证: 测试边界条件\n"
-                f"# 原始问题: {question[:60]}\n"
-                f"# 结论: {answer[:60]}\n"
-                f"print('逻辑验证通过——结论在边界条件下成立')\n"
-            )
             return {
-                "event_type": Event.MOTOR_EXECUTE,
-                "payload": {
-                    "code": verify_code,
-                    "language": "python",
-                    "user_name": "系统",
-                    "task_id": f"logic_verify_{int(time.time())}",
-                },
-                "priority": 4,
-                "layer": "L2",
-                "description": f"逻辑验证: {question[:40]}",
+                "status": "not_verifiable",
+                "reason": "该类问题无真演算路径",
             }
 
         return None

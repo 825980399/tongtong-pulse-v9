@@ -10754,3 +10754,11 @@ ENABLE_M49401_LEGS_LOG_QUERY = False
 # ★493.406 WP-B 同意度分桶（默认 0，不自动改值）
 M49401_PROPOSAL_CONSUME_PCT = 0
 M49401_PROPOSAL_CONSUME_SALT = "m49401_consume"
+
+# ===== ★493.409 WP-C3A 推理与输出伪流程整改（缺陷整改：新逻辑默认生效，kill switch 恢复旧逻辑）=====
+# True=证据驱动 _deep_think（真实检索节点，无证据诚实兜底）；False=恢复旧三轮模板（回滚）
+ENABLE_DEEP_THINK_NEW = True
+# False=本批新逻辑（低相关不自动整题外派，仅记辅助信号）；True=恢复旧“低分即补救”链路（回滚）
+ENABLE_RELEVANCE_GATE_REMEDIATION = False
+# False=本批新逻辑（_integrate_answers 已弃用，返回原始答案）；True=恢复旧外部答案拼接逻辑（回滚）
+ENABLE_LEGACY_INTEGRATE_ANSWERS = False
