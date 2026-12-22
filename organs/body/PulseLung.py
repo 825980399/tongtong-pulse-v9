@@ -181,6 +181,18 @@ def m49398_classify_error(text: str) -> str:
     return "other"
 
 
+# ★493.416 S4/T5：影子 LLM 调用线程局部标记（仅影子 worker 期间 True；_record_model_result 跳过健康更新）
+_M416_SHADOW_TLS = threading.local()
+
+
+def _m416_shadow_get() -> bool:
+    return bool(getattr(_M416_SHADOW_TLS, "semantic_shadow", False))
+
+
+def _m416_shadow_set(flag: bool) -> None:
+    _M416_SHADOW_TLS.semantic_shadow = bool(flag)
+
+
 class PulseLung(BasePulseOrgan):
     """
     脉冲驱动肺（v9.5 分层脉冲版 · P0重构后）
@@ -211,6 +223,7 @@ class PulseLung(BasePulseOrgan):
         self._call_fail_count = 0
         # ★v29/14.46：按模型记录调用质量（成功率驱动动态降级/回升）
         self._model_quality: dict[str, dict[str, int | float]] = {}
+        self._model_quality_lock = threading.Lock()
         self._model_quality_window = 10   # 最近N次滑动窗口
         # ★P1: 从RUNTIME_PARAMS读取模型降级/恢复阈值（支持热加载）
         try:
@@ -258,6 +271,7 @@ class PulseLung(BasePulseOrgan):
         self._current_task_is_background = False
         self._current_call_is_background = False
         self._m49_tls = threading.local()
+        self._m44_tls = threading.local()
         # ★493.382 刀1：select_model 异步状态/锁/独立池（默认关，惰性构造池）
         self._A127_SELECT_STATE: dict[str, Any] = {}
         self._A127_LOCK = threading.Lock()
@@ -358,6 +372,33 @@ class PulseLung(BasePulseOrgan):
                 exc_info=True,
             )
             return None
+
+    # ========== ★493.416 S4/T3：prompt_version 线程局部优先（实例属性兜底） ==========
+
+    def _m44_tls_get(self):
+        """惰性补齐线程局部容器（`__new__` 轻量实例也能用）。"""
+        _tls = getattr(self, "_m44_tls", None)
+        if _tls is None:
+            import threading as _th
+            _tls = _th.local()
+            try:
+                self._m44_tls = _tls
+            except Exception as e:
+                self._log(LogLevel.ERROR, f'异常: {e}')
+        return _tls
+
+    def _m44_set_prompt_version(self, version: str) -> None:
+        """写入本线程下一次 LLM 调用的 prompt_version（一次性消费，线程隔离）。"""
+        try:
+            self._m44_tls_get().prompt_version = str(version or "")
+        except Exception as _e:
+            silent_exc(_e, where="organs.body.PulseLung::_m44_set_prompt_version",
+                       level="debug")
+            try:
+                self._m44_prompt_version = str(version or "")
+            except Exception as _e2:
+                silent_exc(_e2, where="organs.body.PulseLung::_m44_set_prompt_version.fb",
+                           level="debug")
 
     # ========== 热加载刷新 ==========
 
@@ -585,7 +626,7 @@ class PulseLung(BasePulseOrgan):
             _enable_thinking = (not payload.get("is_background_learning", False)
                                 and payload.get("is_dialogue", False)
                                 and _task_type in ("deep_think", "complex_reasoning"))
-            self._m44_prompt_version = self._M44_PROMPT_VERSION_ENTRY
+            self._m44_set_prompt_version(self._M44_PROMPT_VERSION_ENTRY)
             reply = self._call_remote_api(_enhanced_prompt, model_name,
                                           enable_thinking=_enable_thinking)
             if not reply:
@@ -615,7 +656,7 @@ class PulseLung(BasePulseOrgan):
                 if not _remote_verified:
                     _retry_prompt = (f"请严格围绕以下问题回答，不要偏离主题：\n\n问题：{prompt}\n\n"
                                      f"要求：回答必须直接针对问题中的核心概念。")
-                    self._m44_prompt_version = self._M44_PROMPT_VERSION_RETRY
+                    self._m44_set_prompt_version(self._M44_PROMPT_VERSION_RETRY)
                     _retry_reply = self._call_remote_api(_retry_prompt, model_name, enable_thinking=False)
                     if _retry_reply and len(_retry_reply) > 10:
                         if self._verify_remote_reply_relevance(prompt, _retry_reply):
@@ -1027,7 +1068,7 @@ class PulseLung(BasePulseOrgan):
             _enable_thinking = (not payload.get("is_background_learning", False)
                                 and payload.get("is_dialogue", False)
                                 and _task_type in ("deep_think", "complex_reasoning"))
-            self._m44_prompt_version = self._M44_PROMPT_VERSION_ENTRY
+            self._m44_set_prompt_version(self._M44_PROMPT_VERSION_ENTRY)
             reply = self._call_remote_api(_enhanced_prompt, _remote_model_name,
                                           enable_thinking=_enable_thinking)
             if reply:  # type: ignore[possibly-unbound]
@@ -1088,7 +1129,7 @@ class PulseLung(BasePulseOrgan):
                                  f"(问题={_prompt_preview}..., 答案长度={len(_final_reply)})")  # type: ignore[possibly-unbound]
                         # 二次调用：更明确地强调问题
                         _retry_prompt = f"请严格围绕以下问题回答，不要偏离主题：\n\n问题：{prompt}\n\n要求：回答必须直接针对问题中的核心概念。"
-                        self._m44_prompt_version = self._M44_PROMPT_VERSION_RETRY
+                        self._m44_set_prompt_version(self._M44_PROMPT_VERSION_RETRY)
                         _retry_reply = self._call_remote_api(
                             _retry_prompt, _remote_model_name,
                             enable_thinking=False)  # type: ignore[possibly-unbound]
@@ -1269,34 +1310,61 @@ class PulseLung(BasePulseOrgan):
                 "model": model_name,
             }
 
+    def _m416_quality_lock(self):
+        """★493.416 T5：`_model_quality` 内存字典锁（惰性补齐轻量实例）。"""
+        _lk = getattr(self, "_model_quality_lock", None)
+        if _lk is None:
+            _lk = threading.Lock()
+            try:
+                self._model_quality_lock = _lk
+            except Exception as _e_lk:
+                silent_exc(_e_lk, where="organs.body.PulseLung::_m416_quality_lock",
+                           level="debug")
+        return _lk
+
     def _record_model_result(self, model: str, success: bool) -> None:
-        """★v29/14.46：记录模型调用结果（滑动窗口）。"""
+        """★v29/14.46：记录模型调用结果（滑动窗口）。★493.416 T5：影子调用跳过 + 锁内仅内存。"""
         try:
+            if _m416_shadow_get():
+                return
             import time as _time
-            q = self._model_quality.setdefault(model, {"success": 0, "fail": 0, "last_time": 0.0})
-            if success:
-                q["success"] += 1
-            else:
-                q["fail"] += 1
-            q["last_time"] = _time.time()
-            # 滑动窗口：超过窗口的旧记录衰减（每次失败时削减成功计数，防止历史成功掩盖近期失败）
-            _total = q["success"] + q["fail"]
-            if _total > self._model_quality_window * 2:
-                q["success"] = int(q["success"] * 0.5)
-                q["fail"] = int(q["fail"] * 0.5)
+            with self._m416_quality_lock():
+                _mq = getattr(self, "_model_quality", None)
+                if not isinstance(_mq, dict):
+                    _mq = {}
+                    try:
+                        self._model_quality = _mq
+                    except Exception as _e_mq:
+                        silent_exc(_e_mq,
+                                   where="organs.body.PulseLung::_record_model_result mq_init",
+                                   level="debug")
+                q = _mq.setdefault(model, {"success": 0, "fail": 0, "last_time": 0.0})
+                if success:
+                    q["success"] += 1
+                else:
+                    q["fail"] += 1
+                q["last_time"] = _time.time()
+                # 滑动窗口：超过窗口的旧记录衰减（每次失败时削减成功计数，防止历史成功掩盖近期失败）
+                _total = q["success"] + q["fail"]
+                _win = int(getattr(self, "_model_quality_window", 10) or 10)
+                if _total > _win * 2:
+                    q["success"] = int(q["success"] * 0.5)
+                    q["fail"] = int(q["fail"] * 0.5)
         except Exception as e:
             self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
 
     def _get_model_health(self, model: str) -> float:
         """★v29/14.46：获取模型健康度（成功率 0-1，无历史返回 1.0=健康）。"""
         try:
-            q = self._model_quality.get(model)
-            if not q:
-                return 1.0
-            total = q["success"] + q["fail"]
-            if total == 0:
-                return 1.0
-            return q["success"] / total
+            with self._m416_quality_lock():
+                _mq = getattr(self, "_model_quality", None)
+                q = _mq.get(model) if isinstance(_mq, dict) else None
+                if not q:
+                    return 1.0
+                total = q["success"] + q["fail"]
+                if total == 0:
+                    return 1.0
+                return q["success"] / total
         except Exception as e:
             silent_exc(e, where="organs.body.PulseLung::_get_model_health L694", level="debug")
             return 1.0
@@ -2856,7 +2924,9 @@ class PulseLung(BasePulseOrgan):
                            enable_thinking: bool = False,
                            caller: str = "unknown",
                            origin: str | None = None,
-                           prompt_version: str = "") -> str | None:
+                           prompt_version: str = "",
+                           *,
+                           is_background: bool | None = None) -> str | None:
         """渠道路由主逻辑：选渠道 → 调用 → 失败轮询 → 更新健康度。
 
         路由规则：
@@ -2897,7 +2967,8 @@ class PulseLung(BasePulseOrgan):
         observe_external_channel_call()
 
         _candidates: list = []
-        _is_bg_call = bool(getattr(self, "_current_call_is_background", False))
+        _is_bg_call = (bool(is_background) if is_background is not None
+                       else bool(getattr(self, "_current_call_is_background", False)))
         # ★第24批 T4：caller 缺省时按「是否后台学习」推断（兼容既有调用方）
         if not caller or caller == "unknown":
             caller = "background_learning" if _is_bg_call else "user_dialog"
@@ -3294,7 +3365,8 @@ class PulseLung(BasePulseOrgan):
                     elif getattr(self, "_m360_patch_precheck_failed", False):
                         self._m363_note_quality_signal("precheck_failed", _name)
                 if _reply and not _m360_trunc:
-                    self._update_channel_health(_name, True, _latency)
+                    if not _m416_shadow_get():
+                        self._update_channel_health(_name, True, _latency)
                     self._record_model_result(_ch.get("model", _name), True)
                     self._adjust_channel_concurrency(_name, True, latency=_latency)
                     self._log(LogLevel.INFO,
@@ -3311,7 +3383,8 @@ class PulseLung(BasePulseOrgan):
                     if _m360_adv and _m360_free_done > 2:
                         self._m363_note_quality_signal(
                             "retry_exceeded", "free_done=%d" % _m360_free_done)
-                self._update_channel_health(_name, False, _latency)
+                if not _m416_shadow_get():
+                    self._update_channel_health(_name, False, _latency)
                 self._record_model_result(_ch.get("model", _name), False)
                 self._adjust_channel_concurrency(_name, False, latency=_latency)
                 self._log(LogLevel.WARNING,
@@ -3331,7 +3404,8 @@ class PulseLung(BasePulseOrgan):
                             _m453_r2 = self._call_via_channels(
                                 _ei453.detach(_m453_orig_prompt), model, enable_thinking,
                                 caller=caller, origin=origin,
-                                prompt_version=prompt_version)
+                                prompt_version=prompt_version,
+                                is_background=_is_bg_call)
                             if _m453_r2:
                                 return _m453_r2
                         except Exception as _m453_r2e:
@@ -3395,10 +3469,21 @@ class PulseLung(BasePulseOrgan):
             self._current_call_is_background = _m49_bg
             # ★第44批 T1（P1-285）：版本号由调用点经一次性属性转交 ——
             #   本方法**保持签名不变**（既有测试以精确签名假件打桩，加形参会 TypeError）。
-            _m44_pv = getattr(self, "_m44_prompt_version", "") or ""
-            self._m44_prompt_version = ""      # 一次性消费，避免跨调用串味
+            _m44_pv_tls = None
+            try:
+                _m44_tls = getattr(self, "_m44_tls", None)
+                if _m44_tls is not None:
+                    _m44_pv_tls = getattr(_m44_tls, "prompt_version", None)
+                    if _m44_pv_tls is not None:
+                        _m44_tls.prompt_version = None      # one-shot consume
+            except Exception as _e44_tls:
+                silent_exc(_e44_tls, where="PulseLung::_call_remote_api m44_tls", level="debug")
+            _m44_pv = (_m44_pv_tls if _m44_pv_tls is not None
+                       else (getattr(self, "_m44_prompt_version", "") or ""))
+            self._m44_prompt_version = ""      # 一次性消费，避免跨调用串味（实例属性兼容）
             _ch_reply = self._call_via_channels(
-                prompt, model, enable_thinking, prompt_version=_m44_pv)
+                prompt, model, enable_thinking, prompt_version=_m44_pv,
+                is_background=_m49_bg)
             if _ch_reply is not None:
                 return _ch_reply
             # 所有渠道失败：返回 None，交给上层既有逻辑回退本地 Ollama
@@ -3557,7 +3642,7 @@ class PulseLung(BasePulseOrgan):
         import json as _json
         import re as _re_parse
 
-        self._m44_prompt_version = self._M44_PROMPT_VERSION_SEMANTIC
+        self._m44_set_prompt_version(self._M44_PROMPT_VERSION_SEMANTIC)
         # ★主线第49批 T1（P1-327）B：语义解析是**系统内部调用**，从不进入用户可见输出。
         #   显式声明为后台，避免读取残留值把内部解析标成 user_dialog（会误占付费渠道）。
         self._m49_mark_call_source(True)
@@ -3946,7 +4031,7 @@ class PulseLung(BasePulseOrgan):
         """
         prompt = self._build_chat_prompt(user_message, user_name, memory_context)
         if use_remote:
-            self._m44_prompt_version = self._M44_PROMPT_VERSION_CHAT
+            self._m44_set_prompt_version(self._M44_PROMPT_VERSION_CHAT)
             # ★主线第49批 T1（P1-327）B：本方法**自身带 `is_background` 形参**，
             #   但历史实现从未把它传给来源判定 → 无论对话还是后台都读到残留值。
             #   现显式声明，语义与形参一致。

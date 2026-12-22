@@ -93,6 +93,166 @@ def out_path(now: float | None = None) -> str:
     return os.path.join(_out_dir(), "dialogue_process_{}.jsonl".format(time.strftime("%Y%m%d", _t)))
 
 
+# ------------------------------------------------------------------ ★493.416 S2：影子异步旁路 JSONL
+_SHADOW_LOCK = threading.Lock()
+_SHADOW_ASYNC_PREFIX = "dialogue_process_shadow_async_"
+_SHADOW_ASYNC_SCHEMA_VERSION = 1
+_SHADOW_ASYNC_STATES = ("done", "timeout", "rejected", "dedup", "error")
+_SHADOW_ASYNC_ALLOWED_FIELDS = (
+    "ts", "ts_text", "correlation_id", "state", "elapsed_ms", "deadline_s",
+    "local_intent", "local_conf", "llm_intent", "llm_conf", "llm_method",
+    "llm_paths", "gate_ok", "gate_why", "applied", "reject_reason",
+    "proposal_digest", "provider", "model", "prompt_version",
+    "content_sha1_12", "content_len", "schema_version",
+)
+
+
+def _m416_float(value: Any, default: float = 0.0) -> float:
+    try:
+        _v = float(value)
+        return _v if math.isfinite(_v) else default
+    except (TypeError, ValueError) as _e:
+        silent_exc(_e, where="dialogue_process_trace::_m416_float", level="debug")
+        return default
+
+
+def _m416_int(value: Any, default: int = 0) -> int:
+    try:
+        if isinstance(value, bool):
+            return default
+        return int(value)
+    except (TypeError, ValueError) as _e:
+        silent_exc(_e, where="dialogue_process_trace::_m416_int", level="debug")
+        return default
+
+
+def _shadow_async_path(now: float | None = None) -> str:
+    _t = time.localtime(float(now if now is not None else time.time()))
+    return os.path.join(
+        _out_dir(),
+        "dialogue_process_shadow_async_{}.jsonl".format(time.strftime("%Y%m%d", _t)))
+
+
+def shadow_async_path(now: float | None = None) -> str:
+    """★493.416 S2：影子异步旁路当天文件路径（只读公开封装）。"""
+    return _shadow_async_path(now)
+
+
+def _shadow_async_row(entry: dict) -> dict:
+    """★493.416 S2：旁路行显式白名单收敛（不落原文/整对象/密钥/URL，超长裁剪）。"""
+    _e = entry if isinstance(entry, dict) else {}
+    _ts = _m416_float(_e.get("ts"), 0.0)
+    if _ts <= 0:
+        _ts = time.time()
+    _state = str(_e.get("state") or "").strip().lower()
+    if _state not in _SHADOW_ASYNC_STATES:
+        _state = "error"
+    _paths: list[str] = []
+    _raw_paths = _e.get("llm_paths")
+    if isinstance(_raw_paths, (list, tuple)):
+        for _p in list(_raw_paths)[:3]:
+            if isinstance(_p, str) and _p.strip():
+                _paths.append(_p[:160])
+    elif isinstance(_raw_paths, str) and _raw_paths.strip():
+        _paths = [_raw_paths[:160]]
+    _gate_ok = _e.get("gate_ok")
+    if not isinstance(_gate_ok, bool):
+        _gate_ok = None
+    return {
+        "ts": _ts,
+        "ts_text": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(_ts))[:19],
+        "correlation_id": _clip(_e.get("correlation_id"), 60),
+        "state": _state,
+        "elapsed_ms": _m416_float(_e.get("elapsed_ms"), 0.0),
+        "deadline_s": _m416_float(_e.get("deadline_s"), 0.0),
+        "local_intent": _clip(_e.get("local_intent"), 40),
+        "local_conf": _m416_float(_e.get("local_conf"), 0.0),
+        "llm_intent": _clip(_e.get("llm_intent"), 40),
+        "llm_conf": _m416_float(_e.get("llm_conf"), 0.0),
+        "llm_method": _clip(_e.get("llm_method"), 40),
+        "llm_paths": _paths,
+        "gate_ok": _gate_ok,
+        "gate_why": _clip(_e.get("gate_why"), 32),
+        "applied": False,
+        "reject_reason": _clip(_e.get("reject_reason"), 64),
+        "proposal_digest": _clip(_e.get("proposal_digest"), 64),
+        "provider": _clip(_e.get("provider"), 64),
+        "model": _clip(_e.get("model"), 64),
+        "prompt_version": _clip(_e.get("prompt_version"), 64),
+        "content_sha1_12": _clip(_e.get("content_sha1_12"), 12),
+        "content_len": max(0, _m416_int(_e.get("content_len"), 0)),
+        "schema_version": _SHADOW_ASYNC_SCHEMA_VERSION,
+    }
+
+
+def shadow_async_append(record: dict | None = None, **fields) -> bool:
+    """★493.416 S2：追加一行影子异步旁路 JSONL（线程安全、失败只 DEBUG 不抛）。"""
+    try:
+        _src: dict = {}
+        if isinstance(record, dict):
+            _src.update(record)
+        if fields:
+            _src.update(fields)
+        _row = _shadow_async_row(_src)
+        _path = _shadow_async_path(_row.get("ts"))
+        with _SHADOW_LOCK:
+            try:
+                from nucleus.data.write_guard import guard_write as _gw
+                if not _gw(_path, explicit=bool(os.environ.get("M426_TRACE_ROOT")),
+                           component="DialogueProcessTraceShadowAsync"):
+                    return False
+            except Exception as _e_g:
+                silent_exc(_e_g, where="dialogue_process_trace::shadow_async_append:guard",
+                           level="debug")
+            try:
+                os.makedirs(os.path.dirname(_path), exist_ok=True)
+                with open(_path, "a", encoding="utf-8", newline="\n") as _f:
+                    _f.write(json.dumps(_row, ensure_ascii=False) + "\n")
+            except Exception as _e_w:
+                silent_exc(_e_w, where="dialogue_process_trace::shadow_async_append:write",
+                           level="debug")
+                return False
+        return True
+    except Exception as _e:
+        silent_exc(_e, where="dialogue_process_trace::shadow_async_append", level="debug")
+        return False
+
+
+def shadow_async_read_day(day=None) -> list[dict]:
+    """★493.416 S2：只读旁路 JSONL（逐行 json.loads，坏行跳过）。"""
+    _out: list[dict] = []
+    try:
+        if day is None:
+            _d = time.strftime("%Y%m%d", time.localtime())
+        elif isinstance(day, datetime.datetime):
+            _d = day.strftime("%Y%m%d")
+        elif isinstance(day, datetime.date):
+            _d = day.strftime("%Y%m%d")
+        else:
+            _d = str(day).strip().replace("-", "")[:8]
+        if len(_d) != 8 or not _d.isdigit():
+            return []
+        _path = os.path.join(_out_dir(), "dialogue_process_shadow_async_{}.jsonl".format(_d))
+        if not os.path.isfile(_path):
+            return []
+        with open(_path, encoding="utf-8", errors="replace") as _f:
+            for _ln in _f:
+                _s = _ln.strip()
+                if not _s:
+                    continue
+                try:
+                    _obj = json.loads(_s)
+                except Exception as _e_j:
+                    silent_exc(_e_j, where="dialogue_process_trace::shadow_async_read_day parse",
+                               level="debug")
+                    continue
+                if isinstance(_obj, dict):
+                    _out.append(_obj)
+    except Exception as _e:
+        silent_exc(_e, where="dialogue_process_trace::shadow_async_read_day", level="debug")
+    return _out
+
+
 #: correlation_id -> 记录（有界，见 _MAX_PENDING）
 _pending: dict[str, dict] = {}
 
@@ -725,10 +885,24 @@ def _retention_days() -> int:
         return 0
 
 
+_DAY_NAME_PREFIXES = (
+    "dialogue_process_shadow_async_",
+    "dialogue_process_",
+)
+
+
 def _day_of_name(fn: str):
-    """从 `dialogue_process_YYYYMMDD.jsonl` 里取日期；取不到返回 None。"""
-    _p = "dialogue_process_"
-    if not fn.startswith(_p) or not fn.endswith(".jsonl"):
+    """从 `dialogue_process[_shadow_async]_YYYYMMDD.jsonl` 取日期；取不到返回 None。
+
+    ★493.416 S2：前缀元组（长前缀优先），让 sweep_old 也能清理影子异步旁路
+    （保留期与主 trace 同口径）；不改变主 trace 文件命名/清理结果。
+    """
+    _p = None
+    for _pref in _DAY_NAME_PREFIXES:
+        if fn.startswith(_pref):
+            _p = _pref
+            break
+    if _p is None or not fn.endswith(".jsonl"):
         return None
     _s = fn[len(_p):-len(".jsonl")]
     if len(_s) != 8 or not _s.isdigit():

@@ -37,6 +37,16 @@ _M348_CONST_RUN = 3
 _M348_CONF_EPS = 0.01
 # ★493.351 刀3(A104)：same_intent 早退前的 LLM 原始输出窗口与连续同判计数
 _M351_SAME_WIN: list[tuple[str, str, float]] = []
+# ★493.416 S5：W1 模板复现窗口（独立于 _M348_WIN；与 _M348_WIN 共用 _M348_LOCK）
+_M416_TPL_WIN: dict[str, list[tuple]] = {}
+_M416_W1_CAP = 6
+_M416_W1_K = 3
+_M416_W1_MAX_BUCKETS = 64
+_M416_W1_HITS = 0
+_M416_W1_EMPTY_EXEMPT_WARNED = False
+# ★493.416 S3：异步总闸被消费/旧覆写模式强制同步时的 WARNING 去重（分原因）
+_M416_ASYNC_WARNED_REASONS: set = set()
+_M416_EXEC_LOCK = threading.Lock()
 # ★493.391 MVP-1：影子拒识阈值（暂定观测值，未定标；不得改 config.py）
 M4939_REJECT_SHADOW_CONF = 0.40
 M4939_REJECT_SHADOW_MAX_REASONS = 4
@@ -73,7 +83,8 @@ def evaluate_reject_shadow(local_intent: str, confidence: float, llm_used: bool,
     if (not _li) or (_li not in _enum):
         _reasons.append("out_of_enum")
     _gate = str(llm_gate_reason or "not_called")
-    if "low_conf" in _reasons and ((not bool(llm_used)) or _gate != "ok"):
+    if ("low_conf" in _reasons and _gate != "shadow_async_pending"
+            and ((not bool(llm_used)) or _gate != "ok")):
         _reasons.append("llm_no_valid_support")
     # 去重保序上限 4
     _out = []
@@ -130,6 +141,90 @@ def _r0_build_shadow(correlation_id: str, local_value_before: dict, llm_result: 
     _proposal["reject_reason"] = _reason
     return {"llm_proposal": _proposal, "llm_applied": False,
             "llm_reject_reason": _reason}
+
+
+# ------------------------------------------------------------------ ★493.416 S5：W1 模板复现窗口
+def _m416_bucket_key(session_key) -> str:
+    """W1 分桶键（无开关、始终开启；缺省落 `"用户"` 桶，与 session_id 回退链一致）。"""
+    _k = str(session_key or "用户")[:48]
+    return _k or "用户"
+
+
+def _m416_tpl_key(llm_intent, llm_conf) -> tuple[str, int]:
+    """模板键 `(str(llm_intent), round(llm_conf/0.01))`（置信容差与 493.348 同口径）。"""
+    return (str(llm_intent), int(round(float(llm_conf) / 0.01)))
+
+
+def _m416_w1_log_warning(msg: str, *args) -> None:
+    try:
+        from nucleus.logger import get_module_logger as _gml416
+        _gml416("semantic.gate").warning(msg, *args)
+    except Exception as _e_l:
+        silent_exc(_e_l, where="PulseSemanticComprehension.m416.warn", level="debug")
+
+
+def _m416_w1_flags():
+    try:
+        import config as _c416
+        _obs = bool(getattr(_c416, "ENABLE_M49416_GATE_WINDOW_OBSERVE", False))
+        _enf = bool(getattr(_c416, "ENABLE_M49416_GATE_WINDOW_ENFORCE", False))
+        _raw = getattr(_c416, "M49416_W1_EXEMPT_INTENTS",
+                       ("时间日程", "状态查询", "健康检查", "身份确认"))
+        try:
+            _ex = tuple(str(_x) for _x in (_raw or ()))
+        except Exception as _e_ex:
+            silent_exc(_e_ex, where="PulseSemanticComprehension.m416.exempt_parse",
+                       level="debug")
+            _ex = ()
+        return _obs, _enf, _ex
+    except Exception as _e_c:
+        silent_exc(_e_c, where="PulseSemanticComprehension.m416.flags", level="debug")
+        return False, False, ()
+
+
+def _m416_w1_after_allow(bucket: str, key: tuple, llm_intent,
+                         llm_conf) -> tuple[bool, str] | None:
+    """★493.416 S5/C1：仅在现有三闸算出 allow=True 后评估 W1；只 allow→block。"""
+    global _M416_W1_HITS, _M416_W1_EMPTY_EXEMPT_WARNED
+    _obs, _enf, _ex = _m416_w1_flags()
+    if not _obs and not _enf:
+        return None
+    _empty_exempt = (len(_ex) == 0)
+    if _enf and _empty_exempt and not _M416_W1_EMPTY_EXEMPT_WARNED:
+        _M416_W1_EMPTY_EXEMPT_WARNED = True
+        _m416_w1_log_warning(
+            "[493.416][W1] M49416_W1_EXEMPT_INTENTS 为空（无豁免意图）")
+    _eff_observe = bool(_obs)
+    _eff_enforce = bool(_enf)
+    if not _eff_observe and not _eff_enforce:
+        return None
+    with _M348_LOCK:
+        _win_all = list(_M416_TPL_WIN.get(bucket) or [])
+    _win = _win_all[-_M416_W1_CAP:]
+    _cnt = sum(1 for _k in _win if _k == key)
+    if len(_win) < _M416_W1_K or _cnt < _M416_W1_K:
+        return None
+    _is_exempt = str(llm_intent) in _ex
+    with _M348_LOCK:
+        _M416_W1_HITS += 1
+    if _is_exempt:
+        _m416_w1_log_warning(
+            "[493.416][W1] 模板复现 hit（豁免仅观测不改判） intent=%s conf=%.2f "
+            "bucket=%s count=%d/%d",
+            llm_intent, float(llm_conf), bucket, _cnt, len(_win))
+    elif _eff_enforce:
+        _m416_w1_log_warning(
+            "[493.416][W1] 模板复现 hit（ENFORCE 拦截 llm_template_repeat） intent=%s "
+            "conf=%.2f bucket=%s count=%d/%d",
+            llm_intent, float(llm_conf), bucket, _cnt, len(_win))
+    else:
+        _m416_w1_log_warning(
+            "[493.416][W1] 模板复现 hit（OBSERVE 仅观测不改判） intent=%s conf=%.2f "
+            "bucket=%s count=%d/%d",
+            llm_intent, float(llm_conf), bucket, _cnt, len(_win))
+    if _eff_enforce and not _is_exempt:
+        return False, "llm_template_repeat"
+    return None
 
 
 class PulseSemanticComprehension(BasePulseOrgan):
@@ -452,9 +547,59 @@ class PulseSemanticComprehension(BasePulseOrgan):
                         _consume_bucket = False
                     if not _consume_bucket:
                         _consume_gate406 = "pct_miss"
+            # ★493.416 S3：模式矩阵（仅模式 #4 异步影子；消费/旧覆写强制同步）
+            _m416_async_flag = False
+            _m416_override_proposal = True
+            _m416_override_consume = False
+            try:
+                import config as _c416m
+                _m416_async_flag = bool(getattr(
+                    _c416m, "ENABLE_M49416_SEMANTIC_SHADOW_ASYNC", False))
+                _m416_override_proposal = bool(getattr(
+                    _c416m, "ENABLE_LLM_OVERRIDE_PROPOSAL", True))
+                _m416_override_consume = bool(getattr(
+                    _c416m, "ENABLE_LLM_OVERRIDE_PROPOSAL_CONSUME", False))
+            except Exception as _e416m:
+                silent_exc(_e416m, "PulseSemanticComprehension.m416.mode_cfg", level="debug")
+            _m416_shadow_async = False
+            if need_llm and _m416_async_flag:
+                if _consume_flag or _m416_override_consume:
+                    if "consume" not in _M416_ASYNC_WARNED_REASONS:
+                        _M416_ASYNC_WARNED_REASONS.add("consume")
+                        self._log(LogLevel.WARNING,
+                                  "[493.416] 异步总闸已开但存在 CONSUME 开关 ⇒ 忽略异步，强制同步")
+                elif not _m416_override_proposal:
+                    if "override_off" not in _M416_ASYNC_WARNED_REASONS:
+                        _M416_ASYNC_WARNED_REASONS.add("override_off")
+                        self._log(LogLevel.WARNING,
+                                  "[493.416] 异步总闸已开但 ENABLE_LLM_OVERRIDE_PROPOSAL=False "
+                                  "⇒ 忽略异步，强制同步")
+                else:
+                    _m416_shadow_async = True
             _m49391_gate_ok = False
             _m49391_gate_why = ""
-            if need_llm:
+            if need_llm and _m416_shadow_async:
+                # ★493.416 S3：本地结果立即定稿；影子 LLM 只交专用有界池写旁路
+                self._m416_submit_shadow({
+                    "correlation_id": correlation_id,
+                    "content": content,
+                    "user_name": user_name,
+                    "local_intent": local_intent,
+                    "local_method": local_method,
+                    "local_paths": list(local_paths) if isinstance(local_paths, (list, tuple))
+                                   else [str(local_paths)],
+                    "local_conf": confidence,
+                    "session_key": session_id,
+                    "before": dict(_r0_before),
+                    "reason": reason,
+                    "enum": list(self._get_intent_enum()),
+                })
+                _m49391_gate_reason = "shadow_async_pending"
+                _m49391_shadow_intent = ""
+                _r0_proposal = None
+                _r0_applied = False
+                _r0_reject_reason = ""
+            if need_llm and not _m416_shadow_async:
                 llm_result = self._call_llm_for_semantics(content, user_name)
                 if llm_result:
                     # 记录比对差异
@@ -474,7 +619,10 @@ class PulseSemanticComprehension(BasePulseOrgan):
                                   f"保留本地 {local_intent!r} conf={confidence:.3f}")
                     else:
                         _m49391_gate_ok, _m49391_gate_why = self._m337_override_allowed(
-                            local_intent, confidence, _llm_intent, _llm_conf, _enum337)
+                            local_intent, confidence, _llm_intent, _llm_conf, _enum337,
+                            session_key=session_id,
+                            llm_method=llm_result.get("method"),
+                            llm_paths=llm_result.get("paths"))
                         _m49391_gate_reason = str(_m49391_gate_why or "enum_invalid")
                     if _consume_active:
                         # ★493.406：消费路径只构造/仲裁一次；仅 gate_ok 且仲裁通过才逐字段采纳
@@ -1222,13 +1370,33 @@ class PulseSemanticComprehension(BasePulseOrgan):
     @staticmethod
     def _m337_override_allowed(local_intent: str, local_conf: float,
                                llm_intent, llm_conf: float,
-                               enum: list[str]) -> tuple[bool, str]:
-        """★493.337 刀2 三闸 + ★493.351 A104 早退前也记观测。"""
+                               enum: list[str],
+                               *,
+                               session_key: str = "",
+                               llm_method=None,
+                               llm_paths=None) -> tuple[bool, str]:
+        """★493.337 刀2 三闸 + ★493.351 A104 + ★493.416 C1 W1 入口登记。"""
         # ★493.351 A104：enum_invalid / same_intent 也先记 LLM 原始输出
+        # ★493.416 S5/C1：W1 模板窗口在入口登记（与 _M348_WIN 同步/同锁），
+        #   包含随后被 same_intent/493.348/conf_gap 早退或拒绝的轮次；
+        #   不得只在 allow=True 分支登记，也不得在 allow 分支重复登记。
+        _m416_bucket = _m416_bucket_key(session_key)
+        _m416_key = _m416_tpl_key(llm_intent, llm_conf)
         with _M348_LOCK:
             _M348_WIN.append((str(llm_intent), float(llm_conf)))
             if len(_M348_WIN) > _M348_WIN_CAP:
                 del _M348_WIN[:-_M348_WIN_CAP]
+            _m416_win = _M416_TPL_WIN.get(_m416_bucket)
+            if _m416_win is None:
+                if len(_M416_TPL_WIN) >= _M416_W1_MAX_BUCKETS:
+                    _oldest_bucket = next(iter(_M416_TPL_WIN), None)
+                    if _oldest_bucket is not None:
+                        _M416_TPL_WIN.pop(_oldest_bucket, None)
+                _m416_win = []
+                _M416_TPL_WIN[_m416_bucket] = _m416_win
+            _m416_win.append(_m416_key)
+            if len(_m416_win) > _M348_WIN_CAP:
+                del _m416_win[:-_M348_WIN_CAP]
         if not llm_intent or llm_intent not in enum:
             return False, "enum_invalid"
         # ★493.411 C3：交替 intent 常量输出门（近 3 条均合法、置信跨度≤0.01、distinct>=2）
@@ -1297,6 +1465,11 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 silent_exc(_e348log, "PulseSemanticComprehension.const_gate_log", level="debug")
             return False, "llm_constant"
         if float(llm_conf) >= float(local_conf) + 0.15 or float(local_conf) < 0.40:
+            # ★493.416 S5/C1：豁免检查/W1 命中判定/OBSERVE-ENFORCE 改判只在 allow=True 后执行
+            _m416_w1_result = _m416_w1_after_allow(
+                _m416_bucket, _m416_key, llm_intent, llm_conf)
+            if _m416_w1_result is not None:
+                return _m416_w1_result
             return True, "ok"
         return False, "conf_gap"
 
@@ -1319,9 +1492,11 @@ class PulseSemanticComprehension(BasePulseOrgan):
 
     def _record_lesson(self, content: str, local_intent: str, local_method: str,
                        local_paths: list, llm_result: dict, local_confidence: float,
-                       reason: str):
+                       reason: str, feedback: bool = True):
         """
         记录一次本地与大模型的比对结果到学习库。
+        ★493.416 T6：`feedback` 默认 True 逐字现状；异步影子 worker 传 False，
+        QICA feedback/成长对比只由主线程推进。
         """
         lesson = {
             "content": content[:200],
@@ -1353,6 +1528,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
 
         # ★v25.0修复：反馈逻辑移到锁外，避免死锁
         # _feedback_lessons_to_qica 内部调用 get_lessons() 也需要获取 _lessons_lock
+        if not feedback:
+            return
         self._lesson_feedback_counter += 1
         if self._lesson_feedback_counter >= self._lesson_feedback_interval:
             self._lesson_feedback_counter = 0
@@ -1442,6 +1619,305 @@ class PulseSemanticComprehension(BasePulseOrgan):
                          f"应用{distill_result.get('rules_applied', 0)}条")
         except Exception as e:
             self._log(LogLevel.DEBUG, f"成长对比记录异常: {e}")
+
+    # ========== ★493.416 S3：影子 LLM 异步专用有界池 ==========
+    def _m416_get_executor(self):
+        """专用有界池（max_workers=2, max_queue=8；不复用全局池）。"""
+        _ex = getattr(self, "_m416_executor", None)
+        if _ex is None:
+            with _M416_EXEC_LOCK:
+                _ex = getattr(self, "_m416_executor", None)
+                if _ex is None:
+                    from nucleus.async_ops import BoundedAsyncExecutor as _BAE416
+                    _ex = _BAE416(max_workers=2, max_queue=8)
+                    self._m416_executor = _ex
+        return _ex
+
+    def _m416_shutdown(self):
+        _ex = getattr(self, "_m416_executor", None)
+        if _ex is not None:
+            try:
+                _ex.shutdown()
+            except Exception as _e:
+                silent_exc(_e, where="PulseSemanticComprehension._m416_shutdown",
+                           level="debug")
+            self._m416_executor = None
+
+    def _m416_state_set(self, correlation_id, state: str, **extra) -> None:
+        try:
+            _lk = getattr(self, "_m416_state_lock", None)
+            if _lk is None:
+                _lk = threading.Lock()
+                try:
+                    self._m416_state_lock = _lk
+                except Exception as _e_lk:
+                    silent_exc(_e_lk, where="PulseSemanticComprehension.m416.state_lock",
+                               level="debug")
+            with _lk:
+                _st = getattr(self, "_m416_states", None)
+                if not isinstance(_st, dict):
+                    _st = {}
+                    try:
+                        self._m416_states = _st
+                    except Exception as _e_st:
+                        silent_exc(_e_st, where="PulseSemanticComprehension.m416.states",
+                                   level="debug")
+                _rec = {"state": str(state or "")}
+                _rec.update(extra or {})
+                _st[str(correlation_id or "")] = _rec
+        except Exception as _e:
+            silent_exc(_e, where="PulseSemanticComprehension.m416.state_set", level="debug")
+
+    def _m416_shadow_state(self, correlation_id: str = "") -> dict:
+        try:
+            _st = getattr(self, "_m416_states", None)
+            if not isinstance(_st, dict):
+                return {}
+            if correlation_id:
+                _v = _st.get(str(correlation_id))
+                return dict(_v) if isinstance(_v, dict) else {}
+            return {str(k): dict(v) for k, v in _st.items() if isinstance(v, dict)}
+        except Exception as _e:
+            silent_exc(_e, where="PulseSemanticComprehension.m416.state_get", level="debug")
+            return {}
+
+    def _m416_shadow_row(self, ctx: dict, *, elapsed_ms: float, state: str,
+                         reject_reason: str = "", gate_ok=None,
+                         gate_why: str = "", llm_intent: str = "",
+                         llm_conf: float = 0.0, llm_method: str = "",
+                         llm_paths=None, proposal_digest: str = "") -> dict:
+        _content = str((ctx or {}).get("content") or "")
+        try:
+            import hashlib as _hl416
+            _sha1 = _hl416.sha1(_content.encode("utf-8", errors="replace")).hexdigest()[:12]
+        except Exception as _e_sha:
+            silent_exc(_e_sha, where="PulseSemanticComprehension.m416.sha1", level="debug")
+            _sha1 = ""
+        _pv = ""
+        try:
+            _lung = getattr(self, "lung", None)
+            _pv = str(getattr(_lung, "_M44_PROMPT_VERSION_SEMANTIC", "") or "")
+            if not _pv:
+                from organs.body.PulseLung import PulseLung as _PL416
+                _pv = str(getattr(_PL416, "_M44_PROMPT_VERSION_SEMANTIC", "") or "")
+        except Exception as _e_pv:
+            silent_exc(_e_pv, where="PulseSemanticComprehension.m416.prompt_version",
+                       level="debug")
+        _model = ""
+        try:
+            _model = str(getattr(getattr(self, "lung", None), "model_name", "") or "")
+        except Exception as _e_md:
+            silent_exc(_e_md, where="PulseSemanticComprehension.m416.model", level="debug")
+        _paths = []
+        if isinstance(llm_paths, (list, tuple)):
+            _paths = [str(_p) for _p in list(llm_paths)[:3] if isinstance(_p, str)]
+        return {
+            "ts": time.time(),
+            "correlation_id": str((ctx or {}).get("correlation_id") or ""),
+            "state": state,
+            "elapsed_ms": round(float(elapsed_ms), 2),
+            "deadline_s": float((ctx or {}).get("deadline_s") or 8.0),
+            "local_intent": str((ctx or {}).get("local_intent") or ""),
+            "local_conf": float((ctx or {}).get("local_conf") or 0.0),
+            "llm_intent": str(llm_intent or ""),
+            "llm_conf": float(llm_conf or 0.0),
+            "llm_method": str(llm_method or ""),
+            "llm_paths": _paths,
+            "gate_ok": gate_ok if isinstance(gate_ok, bool) else None,
+            "gate_why": str(gate_why or ""),
+            "reject_reason": str(reject_reason or ""),
+            "proposal_digest": str(proposal_digest or ""),
+            "provider": "lung.analyze_semantics",
+            "model": _model[:64],
+            "prompt_version": _pv[:64],
+            "content_sha1_12": _sha1,
+            "content_len": len(_content),
+        }
+
+    def _m416_shadow_write(self, row: dict) -> None:
+        try:
+            from nucleus.dialogue_process_trace import shadow_async_append as _saa416
+            _saa416(row)
+        except Exception as _e:
+            silent_exc(_e, where="PulseSemanticComprehension.m416.write", level="debug")
+        try:
+            self._m416_state_set(
+                (row or {}).get("correlation_id"),
+                str((row or {}).get("state") or ""),
+                elapsed_ms=(row or {}).get("elapsed_ms"),
+                reject_reason=str((row or {}).get("reject_reason") or ""))
+        except Exception as _e_st:
+            silent_exc(_e_st, where="PulseSemanticComprehension.m416.write.state",
+                       level="debug")
+
+    def _m416_shadow_on_done(self, ctx: dict, res) -> None:
+        try:
+            if isinstance(res, dict) and res.get("state"):
+                _row = dict(res)
+            elif isinstance(res, dict) and res.get("status") == "error":
+                _el = (time.monotonic() - float(ctx.get("_m416_t0") or time.monotonic())) * 1000.0
+                _row = self._m416_shadow_row(
+                    ctx, elapsed_ms=_el, state="error",
+                    reject_reason=f"error:{str(res.get('error') or 'worker')[:48]}")
+            else:
+                _el = (time.monotonic() - float(ctx.get("_m416_t0") or time.monotonic())) * 1000.0
+                _row = self._m416_shadow_row(
+                    ctx, elapsed_ms=_el, state="error", reject_reason="error:invalid_result")
+            self._m416_shadow_write(_row)
+        except Exception as _e:
+            silent_exc(_e, where="PulseSemanticComprehension.m416.on_done", level="debug")
+
+    def _m416_shadow_on_timeout(self, ctx: dict) -> None:
+        try:
+            _el = (time.monotonic() - float(ctx.get("_m416_t0") or time.monotonic())) * 1000.0
+            _row = self._m416_shadow_row(
+                ctx, elapsed_ms=_el, state="timeout", reject_reason="shadow_timeout",
+                gate_ok=None)
+            self._m416_shadow_write(_row)
+        except Exception as _e:
+            silent_exc(_e, where="PulseSemanticComprehension.m416.on_timeout", level="debug")
+
+    def _m416_submit_shadow(self, ctx: dict) -> dict:
+        _ctx = dict(ctx or {})
+        _ctx["_m416_t0"] = time.monotonic()
+        try:
+            _deadline = 8.0
+            try:
+                import config as _c416s
+                _deadline = float(getattr(_c416s, "M49416_SHADOW_DEADLINE_S", 8.0) or 8.0)
+                if _deadline < 0:
+                    _deadline = 8.0
+            except Exception as _e_dl:
+                silent_exc(_e_dl, where="PulseSemanticComprehension.m416.deadline",
+                           level="debug")
+            _ctx["deadline_s"] = _deadline
+            _cid = str(_ctx.get("correlation_id") or "")
+            _ex = self._m416_get_executor()
+            _res = _ex.submit(
+                _cid or None, self._m416_shadow_work, _ctx, deadline_s=_deadline,
+                on_done=lambda _res_: self._m416_shadow_on_done(_ctx, _res_),
+                on_timeout=lambda: self._m416_shadow_on_timeout(_ctx))
+            if isinstance(_res, dict):
+                if _res.get("status") == "rejected":
+                    _why = str(_res.get("reason") or "queue_full")
+                    _row = self._m416_shadow_row(
+                        _ctx, elapsed_ms=0.0, state="rejected", reject_reason=_why,
+                        gate_ok=None)
+                    self._m416_shadow_write(_row)
+                elif _res.get("dedup"):
+                    self._m416_state_set(_cid, "dedup")
+                else:
+                    self._m416_state_set(_cid, "pending")
+            return _res if isinstance(_res, dict) else {"status": "error"}
+        except Exception as _e:
+            silent_exc(_e, where="PulseSemanticComprehension.m416.submit", level="debug")
+            try:
+                _row = self._m416_shadow_row(
+                    _ctx, elapsed_ms=0.0, state="error",
+                    reject_reason=f"error:{type(_e).__name__}", gate_ok=None)
+                self._m416_shadow_write(_row)
+            except Exception as _e2:
+                silent_exc(_e2, where="PulseSemanticComprehension.m416.submit.err_row",
+                           level="debug")
+            return {"status": "error"}
+
+    def _m416_shadow_work(self, ctx: dict) -> dict:
+        _t0 = time.monotonic()
+        try:
+            _content = str((ctx or {}).get("content") or "")
+            _user_name = str((ctx or {}).get("user_name") or "用户")
+            _local_intent = str((ctx or {}).get("local_intent") or "")
+            try:
+                _local_conf = float((ctx or {}).get("local_conf") or 0.0)
+            except (TypeError, ValueError) as _e_lc:
+                silent_exc(_e_lc, where="PulseSemanticComprehension.m416.local_conf",
+                           level="debug")
+                _local_conf = 0.0
+            _local_method = str((ctx or {}).get("local_method") or "")
+            _local_paths = list((ctx or {}).get("local_paths") or [])
+            _reason = str((ctx or {}).get("reason") or "")
+            # ★493.416 S4/T5：影子调用期间置 thread-local 标记（跳过渠道健康更新）
+            _m416_sg = None
+            _m416_ss = None
+            try:
+                from organs.body.PulseLung import (
+                    _m416_shadow_get as _m416_sg_,
+                    _m416_shadow_set as _m416_ss_,
+                )
+                _m416_sg, _m416_ss = _m416_sg_, _m416_ss_
+            except Exception as _e_sh:
+                silent_exc(_e_sh, where="PulseSemanticComprehension.m416.shadow_tls",
+                           level="debug")
+            _prev_shadow = _m416_sg() if _m416_sg is not None else False
+            if _m416_ss is not None:
+                _m416_ss(True)
+            try:
+                llm_result = self._call_llm_for_semantics(_content, _user_name)
+            finally:
+                if _m416_ss is not None:
+                    _m416_ss(_prev_shadow)
+            _elapsed_ms = (time.monotonic() - _t0) * 1000.0
+            if not isinstance(llm_result, dict):
+                return self._m416_shadow_row(
+                    ctx, elapsed_ms=_elapsed_ms, state="rejected",
+                    reject_reason="no_llm_result", gate_ok=None)
+            try:
+                self._record_lesson(
+                    _content, _local_intent, _local_method, _local_paths,
+                    llm_result, _local_conf, _reason, feedback=False)
+            except Exception as _e_rec:
+                silent_exc(_e_rec, where="PulseSemanticComprehension.m416.record_lesson",
+                           level="debug")
+            _llm_intent = llm_result.get("intent")
+            try:
+                _llm_conf = float(llm_result.get("confidence") or 0.0)
+            except (TypeError, ValueError) as _e_lconf:
+                silent_exc(_e_lconf, where="PulseSemanticComprehension.m416.llm_conf",
+                           level="debug")
+                _llm_conf = 0.0
+            _llm_method = llm_result.get("method")
+            _llm_paths = llm_result.get("paths")
+            _enum = (ctx or {}).get("enum")
+            if not isinstance(_enum, (list, tuple)) or not _enum:
+                _enum = self._get_intent_enum()
+            if not _llm_intent or _llm_intent not in _enum:
+                _gate_ok, _gate_why = False, "enum_invalid"
+            else:
+                _gate_ok, _gate_why = self._m337_override_allowed(
+                    _local_intent, _local_conf, _llm_intent, _llm_conf, list(_enum),
+                    session_key=str((ctx or {}).get("session_key") or ""),
+                    llm_method=_llm_method, llm_paths=_llm_paths)
+            try:
+                import hashlib as _hl416
+                _dig = _hl416.sha256(
+                    json.dumps(llm_result, ensure_ascii=False, sort_keys=True,
+                               default=str).encode("utf-8")).hexdigest()[:16]
+            except Exception as _e_dig:
+                silent_exc(_e_dig, where="PulseSemanticComprehension.m416.proposal_digest",
+                           level="debug")
+                _dig = ""
+            if _gate_ok:
+                _state, _rej = "done", ""
+            else:
+                _state, _rej = "rejected", str(_gate_why or "gate_rejected")
+            return self._m416_shadow_row(
+                ctx, elapsed_ms=_elapsed_ms, state=_state, reject_reason=_rej,
+                gate_ok=bool(_gate_ok), gate_why=str(_gate_why or ""),
+                llm_intent=str(_llm_intent or ""), llm_conf=_llm_conf,
+                llm_method=str(_llm_method or ""), llm_paths=_llm_paths,
+                proposal_digest=_dig)
+        except Exception as _e:
+            silent_exc(_e, where="PulseSemanticComprehension.m416.worker", level="debug")
+            try:
+                _el = (time.monotonic() - _t0) * 1000.0
+                return self._m416_shadow_row(
+                    ctx, elapsed_ms=_el, state="error",
+                    reject_reason=f"error:{type(_e).__name__}", gate_ok=None)
+            except Exception as _e2:
+                silent_exc(_e2, where="PulseSemanticComprehension.m416.worker.err_row",
+                           level="debug")
+                return {"state": "error", "reject_reason": "error:internal",
+                        "correlation_id": str((ctx or {}).get("correlation_id") or "")}
 
     def _load_lessons(self):
         """从文件加载学习库"""
