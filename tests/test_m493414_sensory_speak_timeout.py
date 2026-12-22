@@ -17,6 +17,7 @@ import importlib
 import importlib.util
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -355,6 +356,163 @@ class TestDaemonTimeoutNoDoubleSpawn:
         assert 0.2 <= seen.get("timeout", 0) <= 0.3, seen
         assert elapsed < 1.0, f"spawn 超时耗时应短: {elapsed:.2f}s"
         assert 0.2 <= r.get("timeout", 0) <= 0.3, r
+
+    def test_23_fail_limit_speak_timeout_still_no_second_spawn(self, monkeypatch):
+        """★493.414补正 B1：_fails=2 恰达阈值时 speak 请求超时不得先熔断再探测导致二次 spawn。"""
+        entered = threading.Event()
+        release = threading.Event()
+        closed = {"done": False}
+
+        class _HangB1(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def do_POST(self):
+                entered.set()
+                release.wait(timeout=3.0)
+                try:
+                    body = b'{"ok": true, "cmd": "speak"}'
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                except Exception as _e_log:
+                    silent_exc(_e_log, where="test_m493414::b1_hang.do_POST", level="debug")
+                    return
+
+        srv = _Srv(("127.0.0.1", 0), _HangB1)
+        threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05},
+                         daemon=True).start()
+
+        def _close_server():
+            if closed["done"]:
+                return
+            closed["done"] = True
+            try:
+                srv.shutdown()
+            except Exception as _e_sd:
+                silent_exc(_e_sd, where="test_m493414::b1.shutdown", level="debug")
+            try:
+                srv.server_close()
+            except Exception as _e_sc:
+                silent_exc(_e_sc, where="test_m493414::b1.server_close", level="debug")
+
+        class _DelayedProc:
+            def __init__(self):
+                self.terminate_calls = 0
+                self.wait_calls = []
+                self.kill_calls = 0
+
+            def terminate(self):
+                self.terminate_calls += 1
+                _close_server()
+
+            def wait(self, timeout=None):
+                self.wait_calls.append(timeout)
+                time.sleep(1.5)
+                return 0
+
+            def kill(self):
+                self.kill_calls += 1
+
+        proc = _DelayedProc()
+        d = SB._SensoryDaemon()
+        d._proc = proc
+        d._port = int(srv.server_address[1])
+        d._fails = 2
+        monkeypatch.setattr(SB, "_DAEMON", d)
+        monkeypatch.setattr(SB, "enabled", lambda: True)
+        monkeypatch.setattr(SB, "bridge_python", lambda: sys.executable)
+        monkeypatch.setattr(SB, "_script_path", lambda: os.path.abspath(__file__))
+        monkeypatch.setenv("SENSORY_BRIDGE_SPEAK_TIMEOUT", "0.5")
+        spawn_calls = []
+
+        def _no_spawn(*args, **kwargs):
+            spawn_calls.append(args)
+            raise AssertionError("熔断边界不得二次 spawn speak")
+
+        monkeypatch.setattr(SB.subprocess, "run", _no_spawn)
+        try:
+            t0 = time.time()
+            r = SB.speak("长" * 200)
+            elapsed = time.time() - t0
+        finally:
+            release.set()
+            _close_server()
+        assert r is not None, "熔断边界不得返回 None"
+        assert r.get("ok") is False, r
+        assert r.get("error") == "timeout", r
+        assert r.get("cmd") == "speak", r
+        assert r.get("transport") == "daemon", r
+        assert spawn_calls == [], f"熔断边界不得二次 spawn: {spawn_calls}"
+        assert d._fails >= 3, d._fails
+        assert proc.terminate_calls >= 1, "达到阈值应发生熔断清理 terminate"
+        assert d._port == 0 and d._proc is None, "熔断清理应复位端口/进程"
+        assert elapsed <= 0.5 + 0.5, f"熔断 wait 不得拖长墙钟: {elapsed:.2f}s"
+        assert _wait_until(lambda: bool(proc.wait_calls), timeout=0.5), \
+            "异步收尾应调用 wait（不阻塞本次返回）"
+
+    def test_24_fail_limit_dead_port_still_falls_back_once(self, monkeypatch):
+        """★493.414补正 B1 反证：_fails=2 且 daemon 端口真不可达，仍允许按需 spawn 一次且有界。"""
+        _s = socket.socket()
+        _s.bind(("127.0.0.1", 0))
+        _dead_port = int(_s.getsockname()[1])
+        _s.close()
+
+        class _DelayedProc:
+            def __init__(self):
+                self.terminate_calls = 0
+                self.wait_calls = []
+                self.kill_calls = 0
+
+            def terminate(self):
+                self.terminate_calls += 1
+
+            def wait(self, timeout=None):
+                self.wait_calls.append(timeout)
+                time.sleep(1.5)
+                return 0
+
+            def kill(self):
+                self.kill_calls += 1
+
+        proc = _DelayedProc()
+        d = SB._SensoryDaemon()
+        d._proc = proc
+        d._port = _dead_port
+        d._fails = 2
+        monkeypatch.setattr(SB, "_DAEMON", d)
+        monkeypatch.setattr(SB, "enabled", lambda: True)
+        monkeypatch.setattr(SB, "bridge_python", lambda: sys.executable)
+        monkeypatch.setattr(SB, "_script_path", lambda: os.path.abspath(__file__))
+        monkeypatch.setenv("SENSORY_BRIDGE_SPEAK_TIMEOUT", "0.5")
+        seen = {}
+
+        class _CP:
+            stdout = json.dumps({"ok": True, "cmd": "speak", "chars": 4,
+                                 "original_chars": 4, "truncated": False, "ts": 1.0})
+            stderr = ""
+            returncode = 0
+
+        def _fake_run(argv, **kwargs):
+            seen["timeout"] = kwargs.get("timeout")
+            seen["n"] = seen.get("n", 0) + 1
+            return _CP()
+
+        monkeypatch.setattr(SB.subprocess, "run", _fake_run)
+        t0 = time.time()
+        r = SB.speak("你好世界")
+        elapsed = time.time() - t0
+        assert r.get("ok") is True, r
+        assert seen.get("n") == 1, "真不可达仍只允许按需 spawn 一次"
+        assert 0.1 <= seen.get("timeout", 0) <= 0.5, seen
+        assert elapsed <= 0.5 + 0.8, f"不可达回退墙钟应有界: {elapsed:.2f}s"
+        assert d._fails >= 3, d._fails
+        assert proc.terminate_calls >= 1, "达到阈值应发生熔断清理"
+        assert d._port == 0 and d._proc is None
+        assert _wait_until(lambda: bool(proc.wait_calls), timeout=0.5), \
+            "异步收尾应调用 wait（不阻塞本次返回）"
 
 
 class TestConcurrency:

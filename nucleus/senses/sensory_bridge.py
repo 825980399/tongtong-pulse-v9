@@ -275,12 +275,50 @@ class _SensoryDaemon:
             self._kill()
             return False
 
-    def _kill(self) -> None:
+    def _kill(self, wait_timeout: float = 3.0, async_reap: bool = False) -> None:
+        if async_reap:
+            # ★493.414补正 B1：熔断清理不阻塞本次 speak 返回；terminate 同步，wait/kill 后台收尾
+            _proc = self._proc
+            _fh = self._err_fh
+            self._proc = None
+            self._port = 0
+            self._err_fh = None
+            try:
+                if _proc is not None:
+                    _proc.terminate()
+            except Exception as _e:
+                silent_exc(_e, where="sensory_bridge::daemon.kill_async", level="debug")
+
+            def _reap():
+                try:
+                    if _proc is not None:
+                        try:
+                            _proc.wait(timeout=max(0.05, float(wait_timeout)))
+                        except Exception as _e_w:
+                            silent_exc(_e_w, where="sensory_bridge::daemon.wait_async",
+                                       level="debug")
+                            try:
+                                _proc.kill()
+                            except Exception as _e_k:
+                                silent_exc(_e_k, where="sensory_bridge::daemon.kill_async2",
+                                           level="debug")
+                except Exception as _e_r:
+                    silent_exc(_e_r, where="sensory_bridge::daemon.reap_async", level="debug")
+                finally:
+                    try:
+                        if _fh is not None:
+                            _fh.close()
+                    except Exception as _e2:
+                        silent_exc(_e2, where="sensory_bridge::daemon.close_log_async",
+                                   level="debug")
+
+            threading.Thread(target=_reap, name="m493414-daemon-reap", daemon=True).start()
+            return
         try:
             if self._proc is not None:
                 self._proc.terminate()
                 try:
-                    self._proc.wait(timeout=3)
+                    self._proc.wait(timeout=max(0.05, float(wait_timeout)))
                 except Exception as _e_w:
                     silent_exc(_e_w, where="sensory_bridge::daemon.wait", level="debug")
                     self._proc.kill()
@@ -355,18 +393,31 @@ class _SensoryDaemon:
             #   KeyboardInterrupt（BaseException）—— 原来的 except Exception 漏掉它，
             #   异常会传播到调用方。这里必须**绝不向上抛**（失败统一 return None 回退）。
             _is_timeout = _m493414_is_timeout(_e)
+            # ★493.414补正 B1：先判定「speak 请求超时且当时端口可达」，再累加 _fails/熔断清理；
+            #   否则 _fails 达阈值时 _kill() 先关端口会把可达性探测变成 False，误回退二次 spawn。
+            _speak_req_timeout = (
+                cmd == "speak" and _is_timeout
+                and _m493414_port_reachable(_port, _eff_to)
+            )
+            _tripped = False
             with self._lock:
                 self._fails += 1
                 if self._fails >= _DAEMON_FAIL_LIMIT:
-                    self._kill()
+                    _tripped = True
+                    if cmd == "speak" and _is_timeout:
+                        # 结论已确定后的清理不得拉长本次 speak 墙钟
+                        self._kill(wait_timeout=min(0.2, max(0.05, _eff_to * 0.25)),
+                                   async_reap=True)
+                    else:
+                        self._kill()
+            if _speak_req_timeout:
+                _logger.warning(
+                    "[493.414] 感官桥 speak 请求超时 %.1fs（daemon 可连接，快速失败，不再二次 spawn%s）",
+                    _eff_to, "；已触发熔断清理" if _tripped else "")
+                return {"ok": False, "error": "timeout", "cmd": "speak",
+                        "transport": "daemon", "seconds": round(_eff_to, 2),
+                        "ts": time.time()}
             if cmd == "speak" and _is_timeout:
-                if _m493414_port_reachable(_port, _eff_to):
-                    _logger.warning(
-                        "[493.414] 感官桥 speak 请求超时 %.1fs（daemon 可连接，快速失败，不再二次 spawn）",
-                        _eff_to)
-                    return {"ok": False, "error": "timeout", "cmd": "speak",
-                            "transport": "daemon", "seconds": round(_eff_to, 2),
-                            "ts": time.time()}
                 _logger.warning(
                     "[493.414] 感官桥 speak 不可达 %.1fs（daemon 端口未监听，允许按需 spawn 一次）",
                     _eff_to)
