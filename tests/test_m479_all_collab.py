@@ -210,9 +210,11 @@ class TestAllCollabGate:
             "candidates": [{"channel": "c1", "model": "m1", "ok": True,
                             "score": 100, "elapsed": 1.0, "error": None,
                             "code": FULL,
-                            "score_detail": {"score": 100, "full_method": True}}],
+                            "score_detail": {"score": 100, "full_method": True,
+                                             "behavior_verified": True}}],
             "best": {"channel": "c1", "model": "m1", "score": 100, "code": FULL,
-                     "score_detail": {"score": 100, "full_method": True}},
+                     "score_detail": {"score": 100, "full_method": True,
+                                      "behavior_verified": True}},
         }
         monkeypatch.setattr(AC, "generate_candidates", lambda *a, **k: _fake)
         monkeypatch.setattr(AC, "note_round", lambda rec, **k: {"ok": True})
@@ -296,7 +298,7 @@ class TestLedger:
         assert _r["ok"] is True
         with open(_p, encoding="utf-8") as _f:
             _rows = [json.loads(x) for x in _f if x.strip()]
-        assert _rows == [{"a": 1}]
+        assert _rows == [{"a": 1, "external_unverified": True}]
 
     def test_31_pytest_guard_blocks_prod_path(self):
         """★反证：pytest 下不得写默认生产台账（防测试污染活体）。"""

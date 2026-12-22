@@ -10772,3 +10772,8 @@ ENABLE_BRANCH_PROMPT_V2 = True
 ENABLE_LLM_OVERRIDE_PROPOSAL = True
 # True=_parse_llm_response 校验 method/paths/confidence；False=旧解析行为（回滚）
 ENABLE_LLM_METHOD_VALIDATION = True
+
+# ===== ★493.411 WP-C3C 479影子护栏/trace终答字段/入库external_unverified闸（默认 True；False 独立回滚）=====
+ENABLE_M479_SHADOW_GUARD = True
+ENABLE_M49411_TRACE_FINAL_FIELDS = True
+ENABLE_M49411_EXTERNAL_UNVERIFIED_GATE = True

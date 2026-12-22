@@ -11,10 +11,13 @@ _QWORDS = ("什么", "怎么", "为什么", "能不能", "多少", "哪里", "�
 _EXPLICIT = ("记住", "记一下", "记下", "请记住")
 
 
-def should_ingest(text: str, source: str = "") -> tuple[bool, str]:
+def should_ingest(text: str, source: str = "",
+                  external_unverified: bool = False) -> tuple[bool, str]:
     _s = str(text or "").strip()
     if not _s:
         return False, "EMPTY"
+    if external_unverified is True:
+        return False, "EXTERNAL_UNVERIFIED"
     if str(source or "").lower() in ("assistant", "self", "cortex", "inner_world"):
         return False, "SRC"
     _q = _s

@@ -1220,6 +1220,29 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 del _M348_WIN[:-_M348_WIN_CAP]
         if not llm_intent or llm_intent not in enum:
             return False, "enum_invalid"
+        # ★493.411 C3：交替 intent 常量输出门（近 3 条均合法、置信跨度≤0.01、distinct>=2）
+        try:
+            with _M348_LOCK:
+                _recent411 = list(_M348_WIN[-_M348_CONST_RUN:])
+            if len(_recent411) >= _M348_CONST_RUN:
+                _intents411 = [str(_i) for _i, _c in _recent411]
+                _confs411 = [float(_c) for _i, _c in _recent411]
+                _distinct411 = sorted(set(_intents411))
+                if (all(_i in enum for _i in _intents411)
+                        and (max(_confs411) - min(_confs411)) <= 0.01
+                        and len(_distinct411) >= 2):
+                    try:
+                        from nucleus.logger import get_module_logger as _gml411
+                        _gml411("semantic.gate").warning(
+                            "[493.411][三闸] LLM 交替常量输出拦截 intents=%s conf=%s",
+                            _distinct411, _confs411)
+                    except Exception as _e411log:
+                        silent_exc(_e411log, "PulseSemanticComprehension.alternating_const_log",
+                                   level="debug")
+                    return False, "llm_constant"
+        except (TypeError, ValueError) as _e411win:
+            silent_exc(_e411win, "PulseSemanticComprehension.alternating_const_window",
+                       level="debug")
         if llm_intent == local_intent:
             _M351_SAME_WIN.append((str(llm_intent), str(local_intent), float(llm_conf)))
             if len(_M351_SAME_WIN) > 20:

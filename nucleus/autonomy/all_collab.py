@@ -84,6 +84,32 @@ SIM_TOO_DIFF = 0.50      # < 此值视为「重写」，风险高
 
 # ────────────────────────── flex 解析（片段也能解析） ──────────────────────────
 
+def shadow_target_gate(issue, code_snippet) -> tuple[bool, str]:
+    """★493.411：479 影子护栏目标门（纯函数，绝不抛异常）。"""
+    try:
+        if not isinstance(issue, dict):
+            return False, "invalid_issue"
+        _m = issue.get("method")
+        if not isinstance(_m, str) or not _m.strip():
+            return False, "missing_method"
+        if not str(code_snippet or "").strip():
+            return False, "empty_code_snippet"
+        _f = issue.get("file")
+        if _f is not None and str(_f).strip():
+            _norm = str(_f).strip().replace("\\", "/")
+            if not _norm.lower().endswith(".py"):
+                return False, "non_python_target"
+            _parts = [p for p in _norm.split("/") if p]
+            _base = (_parts[-1] if _parts else _norm).lower()
+            if (any(p.lower() == "tests" for p in _parts)
+                    or _base.startswith("test_") or _base.endswith("_test.py")):
+                return False, "test_target"
+        return True, ""
+    except Exception as _e:
+        silent_exc(_e, where="autonomy.all_collab::shadow_target_gate", level="debug")
+        return False, "invalid_issue"
+
+
 def _parse_flex(code: str) -> tuple[ast.AST | None, str]:
     """把「可能带缩进的方法片段」解析成 AST。
 
@@ -214,6 +240,7 @@ def score_code(code: str, original: str = "", method: str = "") -> dict:
         "score": 0, "parse_ok": False, "full_method": False,
         "similarity": None, "minimal": False, "no_bare_except": True,
         "changed": False, "parse_error": "", "reason": "",
+        "syntax_only": True, "behavior_verified": False,
     }
     if not _code.strip():
         _out["reason"] = "空代码"
@@ -573,7 +600,17 @@ def note_round(record: dict, ledger_path: str | None = None) -> dict:
         _d = os.path.dirname(_p)
         if _d:
             os.makedirs(_d, exist_ok=True)
-        _line = json.dumps(record, ensure_ascii=False, default=str)
+        _rec = record
+        try:
+            import config as _cfg479l
+            _guard_on = bool(getattr(_cfg479l, "ENABLE_M479_SHADOW_GUARD", True))
+        except Exception as _e479lc:
+            silent_exc(_e479lc, where="autonomy.all_collab::note_round guard_cfg", level="debug")
+            _guard_on = True
+        if _guard_on and isinstance(record, dict):
+            _rec = dict(record)
+            _rec.setdefault("external_unverified", True)
+        _line = json.dumps(_rec, ensure_ascii=False, default=str)
         with _LOCK, open(_p, "a", encoding="utf-8") as _f:
             _f.write(_line + "\n")
         return {"ok": True, "path": _p}

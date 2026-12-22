@@ -438,6 +438,20 @@ class PulseLiver(BasePulseOrgan):
                 _ok383, _why383 = _si383(_txt383, "")
                 if not _ok383:
                     _flag383 = True
+            # ★493.411 E1：external_unverified 贯穿入库闸（开关 False 恢复旧行为）
+            _gate411_on_liver = True
+            try:
+                import config as _cfg411l
+                _gate411_on_liver = bool(getattr(
+                    _cfg411l, "ENABLE_M49411_EXTERNAL_UNVERIFIED_GATE", True))
+            except Exception as _e411lcfg:
+                silent_exc(_e411lcfg, "PulseLiver.493411.cfg", level="debug")
+                _gate411_on_liver = True
+            if _gate411_on_liver and (payload or {}).get("external_unverified") is True:
+                self._log(LogLevel.INFO,
+                          f"[493.411][肝入库闸] 拒 EXTERNAL_UNVERIFIED src={_src383 or '-'} "
+                          f"content={_txt383[:30]}")
+                return
             if _flag383:
                 self._log(LogLevel.INFO,
                           f"[493.383][肝入库联动] 拒吸收（胃拒/坏答案/低质量） src={_src383 or '-'} "

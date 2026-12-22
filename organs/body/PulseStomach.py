@@ -357,6 +357,7 @@ class PulseStomach(BasePulseOrgan):
         #   不报错、不改变任何既有字段）。
         node_source_url = str(payload.get("source_url", "") or "")[:500]
         node_untrusted = bool(payload.get("untrusted", False))
+        node_external_unverified = (payload.get("external_unverified") is True)
 
         if not content:
             return {"status": "skipped", "reason": "空内容"}
@@ -439,6 +440,7 @@ class PulseStomach(BasePulseOrgan):
                 source_time=source_time,
                 source=node_source,
                 verification_status=node_verification_status,
+                external_unverified=node_external_unverified,
             )
             if success:
                 return {"status": "queued", "content_preview": str(content)[:40]}
@@ -458,6 +460,7 @@ class PulseStomach(BasePulseOrgan):
             # ★493.96 刀4：来源标记透传（旧 payload ⇒ 空/False）
             source_url=node_source_url,
             untrusted=node_untrusted,
+            external_unverified=node_external_unverified,
         )
 
     def _do_digest(self, content: str, source_organ: str, trigger_reason: str,
@@ -468,12 +471,18 @@ class PulseStomach(BasePulseOrgan):
                    source: str = "",
                    verification_status: str = "",
                    source_url: str = "",
-                   untrusted: bool = False) -> dict[str, Any]:
+                   untrusted: bool = False,
+                   external_unverified: bool = False) -> dict[str, Any]:
         """执行知识消化（核心逻辑，可在异步线程中运行）"""
         # ★493.346 刀2(A81)：与肝同源的入库闸——问句/assistant 输出不入库
         try:
             from nucleus.knowledge.ingest_gate import should_ingest as _si346
-            _ok346, _why346 = _si346(content, source)
+            import config as _cfg411s
+            _gate411_on = bool(getattr(
+                _cfg411s, "ENABLE_M49411_EXTERNAL_UNVERIFIED_GATE", True))
+            _ok346, _why346 = _si346(
+                content, source,
+                external_unverified=(bool(external_unverified) and _gate411_on))
             if not _ok346:
                 self._log(LogLevel.INFO,
                           f"[493.346][胃入库闸] 拒 reason={_why346} content={str(content)[:20]}")

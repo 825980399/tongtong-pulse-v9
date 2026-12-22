@@ -2222,6 +2222,8 @@ class PulseInnerWorld(
             return None
         try:
             _t_call = time.time()
+            _exec = None
+            _ev_list_411: list[str] = []
             if _would == "self_report":
                 from nucleus.capability_plan import (
                     build_shadow_plan as _bsp408,
@@ -2253,6 +2255,53 @@ class PulseInnerWorld(
                 _evidence_ids = (list(_exec.get("evidence_ids") or [])
                                  if isinstance(_exec, dict) else [])
                 _plan_id = str(_exec.get("plan_id") or "") if isinstance(_exec, dict) else ""
+                # ★493.411：从真实 steps evidence 构造终答证据清单（缺失段用 -，≤160，去重≤5）
+                _ev_seen411 = set()
+                if isinstance(_exec, dict):
+                    for _st411 in (_exec.get("steps") or []):
+                        if not isinstance(_st411, dict):
+                            continue
+                        _st_eids = _st411.get("evidence_ids") or []
+                        _cap411 = str(_st411.get("capability_id") or "-")
+                        for _ei411, _it411 in enumerate(_st411.get("evidence") or []):
+                            if not isinstance(_it411, dict):
+                                continue
+                            _iid411 = _it411.get("id")
+                            if not _iid411 and isinstance(_st_eids, list) and _ei411 < len(_st_eids):
+                                _iid411 = _st_eids[_ei411]
+                            if not _iid411:
+                                _iid411 = f"{_cap411}:{_ei411}"
+                            _src411 = _it411.get("source")
+                            _path411 = _it411.get("path")
+                            _ts411 = _it411.get("timestamp")
+                            _seg411 = [
+                                "-" if _iid411 in (None, "") else str(_iid411),
+                                "-" if _src411 in (None, "") else str(_src411),
+                                "-" if _path411 in (None, "") else str(_path411),
+                                "-" if _ts411 is None else str(_ts411),
+                            ]
+                            _line411 = "|".join(_seg411)[:160]
+                            if len("|".join(_seg411)) > 160:
+                                _p411 = _seg411[2]
+                                _avail411 = 160 - len(_p411) - 3
+                                if _avail411 >= 6:
+                                    _s411 = _seg411[1][:min(len(_seg411[1]),
+                                                            max(1, _avail411 - 6))]
+                                    _rem411 = max(1, _avail411 - len(_s411))
+                                    _i411 = _seg411[0][:max(1, _rem411 - 1)]
+                                    _t411 = _seg411[3][:max(1, _avail411 - len(_s411)
+                                                           - len(_i411))]
+                                    _line411 = "|".join([_i411, _s411, _p411, _t411])[:160]
+                            if _line411 not in _ev_seen411:
+                                _ev_seen411.add(_line411)
+                                _ev_list_411.append(_line411)
+                                if len(_ev_list_411) >= 5:
+                                    break
+                        if len(_ev_list_411) >= 5:
+                            break
+                if not _ev_list_411:
+                    _ev_list_411 = [str(x)[:160] for x in _evidence_ids[:5]
+                                    if str(x).strip()]
             else:
                 from organs.brain import PulseSelfReport as _psr408b
                 _code_ev = _psr408b.extract_code_evidence(_q, _mem, limit=3)
@@ -2260,6 +2309,18 @@ class PulseInnerWorld(
                     _q, _code_ev, code_evidence_count=_cn) or "").strip()
                 if not _ans:
                     raise ValueError("code_reasoning_answer_empty")
+                _code_seen411 = set()
+                for _ce411 in (_code_ev or []):
+                    if not isinstance(_ce411, dict) or not _ce411.get("path"):
+                        continue
+                    _cl411 = f"code_evidence|{_ce411.get('path')}:{_ce411.get('line')}"[:160]
+                    if _cl411 not in _code_seen411:
+                        _code_seen411.add(_cl411)
+                        _ev_list_411.append(_cl411)
+                        if len(_ev_list_411) >= 5:
+                            break
+            _ext_unverified411 = (bool(_exec.get("external_unverified"))
+                                  if isinstance(_exec, dict) else False)
             _method = _would
             _user = getattr(ctx, "user_name", "")
             self._inference_count = int(getattr(self, "_inference_count", 0) or 0) + 1
@@ -2281,7 +2342,11 @@ class PulseInnerWorld(
                 from nucleus import dialogue_process_trace as _tr408
                 _tr408.stamp(
                     getattr(ctx, "correlation_id", ""),
-                    would_handler=_method, handled_by=_method, method=_method)
+                    would_handler=_method, handled_by=_method, method=_method,
+                    final_answer_source="local",
+                    final_answer_evidence_list=_ev_list_411,
+                    applied_proposals=[],
+                    external_unverified=_ext_unverified411)
             except Exception as _e_st408:
                 self._log(LogLevel.WARNING,
                           f"[493.408][WP-C2] trace stamp 失败: "
@@ -2292,9 +2357,17 @@ class PulseInnerWorld(
                 "correlation_id": getattr(ctx, "correlation_id", ""),
                 "source": "inner_world",
                 "strategy_applied": _sc,
+                "final_answer_source": "local",
+                "final_answer_evidence_list": _ev_list_411,
+                "applied_proposals": [],
+                "external_unverified": _ext_unverified411,
             }
             _result408: dict[str, Any] = {
                 "status": _method, "answer": _ans, "method": _method,
+                "final_answer_source": "local",
+                "final_answer_evidence_list": _ev_list_411,
+                "applied_proposals": [],
+                "external_unverified": _ext_unverified411,
             }
             if _would == "self_report":
                 _emit408["evidence_ids"] = _evidence_ids

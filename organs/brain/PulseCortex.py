@@ -2095,6 +2095,24 @@ class PulseCortex(BasePulseOrgan):
             self._m49398_log_ignored(_e398o, "493.398 user_turn_open")
         return bool(_new)
 
+    def _m49411_finish_fields(self, payload, ctx) -> dict:
+        """★493.411：从 payload→ctx 传终答证据清单/显式 source 给 trace.finish。"""
+        _out = {}
+        try:
+            _p = payload if isinstance(payload, dict) else {}
+            _c = ctx if isinstance(ctx, dict) else {}
+            for _k in ("final_answer_source", "final_answer_evidence_list",
+                       "evidence_list", "evidence_ids", "applied_proposals",
+                       "external_unverified", "llm_applied", "llm_proposal",
+                       "qica_intent_raw_before_llm", "llm_reject_reason"):
+                if _k in _p and _p.get(_k) is not None:
+                    _out[_k] = _p.get(_k)
+                elif _k in _c and _c.get(_k) is not None:
+                    _out[_k] = _c.get(_k)
+        except Exception as _e49411f:
+            self._m49398_log_ignored(_e49411f, "493.411 finish fields")
+        return _out
+
     def _m49398_finish_trace_once(self, correlation_id, payload: dict,
                                   ctx: dict | None = None) -> None:
         """★493.398：already_spoken RESULT 终局 trace.finish 恰好一次（真实 method/answer/latency/R0/evidence）。"""
@@ -2140,6 +2158,7 @@ class PulseCortex(BasePulseOrgan):
                 _rv = _p.get(_rk) if _rk in _p and _p.get(_rk) is not None else _c.get(_rk)
                 if _rv is not None:
                     _kw[_rk] = _rv
+            _kw.update(self._m49411_finish_fields(_p, _c))
             _tr398.finish(_cid, **_kw)
             _done.add(_cid)
             if len(_done) > 512:
@@ -2455,6 +2474,7 @@ class PulseCortex(BasePulseOrgan):
                 answer_preview=(answer if isinstance(answer, str) else ""),
                 latency_ms=_m426_lat,
                 evidence_count=_m491_ec,
+                **self._m49411_finish_fields(payload, ctx),
             )
         except Exception as _m426_e:
             self._log_ignored_exception(_m426_e, "426刀5 对话过程收口")

@@ -430,10 +430,12 @@ class TestAsyncShadow:
                     "candidates": [{"channel": "c1", "model": "m1", "ok": True,
                                     "score": 100, "code": _full,
                                     "score_detail": {"score": 100,
-                                                     "full_method": True}}],
+                                                     "full_method": True,
+                                                     "behavior_verified": True}}],
                     "best": {"channel": "c1", "model": "m1", "score": 100,
                              "code": _full,
-                             "score_detail": {"score": 100, "full_method": True}}}
+                             "score_detail": {"score": 100, "full_method": True,
+                                              "behavior_verified": True}}}
 
         monkeypatch.setattr(AC, "generate_candidates", _slow)
         monkeypatch.setattr(AC, "note_round", lambda rec, **k: {"ok": True})

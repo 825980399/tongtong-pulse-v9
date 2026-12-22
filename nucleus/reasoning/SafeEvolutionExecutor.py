@@ -3061,6 +3061,7 @@ class SafeEvolutionExecutor:
                 generate_candidates,
                 note_round,
                 score_code,
+                shadow_target_gate,
             )
         except Exception as _e479imp:
             silent_exc(_e479imp, where="SafeEvolutionExecutor::479ALL协作 import",
@@ -3070,6 +3071,19 @@ class SafeEvolutionExecutor:
             _issue = issue if isinstance(issue, dict) else {}
             _method = str(_issue.get("method") or "")
             _orig = str(code_snippet or "")
+            # ★493.411：479 影子护栏目标门（在 score_code 之前；拒绝时不调 provider/不写台账）
+            try:
+                _guard_on479 = bool(getattr(_cfg479, "ENABLE_M479_SHADOW_GUARD", True))
+            except Exception as _e479g:
+                silent_exc(_e479g, where="SafeEvolutionExecutor::479影子护栏开关", level="debug")
+                _guard_on479 = True
+            if _guard_on479:
+                _gok479, _gwhy479 = shadow_target_gate(_issue, _orig)
+                if not _gok479:
+                    _module_logger.info(
+                        "[493.411][479影子护栏] skip reason=%s file=%s method=%s",
+                        _gwhy479, str(_issue.get("file") or ""), _method)
+                    return answer
             _base = score_code(answer, original=_orig, method=_method)
             _bl = int(_base.get("score") or 0)
             _trig = int(getattr(_cfg479, "M479_ALL_COLLAB_TRIGGER_BELOW", 85) or 0)
@@ -3097,6 +3111,8 @@ class SafeEvolutionExecutor:
                 # 按需触发门：已达标，不烧配额也不加延迟
                 _row.update({"best_channel": "", "best_score": 0, "picked": False,
                              "skipped": "baseline_ok", "candidates": []})
+                if _guard_on479:
+                    _row["picked_reason"] = "baseline_ok"
                 note_round(_row)
                 return answer
 
@@ -3122,6 +3138,8 @@ class SafeEvolutionExecutor:
                         "best_channel": "", "best_score": 0, "picked": False,
                         "skipped": "shadow_inflight_full", "candidates": [],
                     })
+                    if _guard_on479:
+                        _row["picked_reason"] = "shadow_inflight_full"
                     note_round(_row)
                     return answer
                 try:
@@ -3147,8 +3165,14 @@ class SafeEvolutionExecutor:
             #   进 469 必拦；替换只会白烧延迟并让日志看起来「换过了」。
             _bd = (_best.get("score_detail") or {}) if isinstance(_best, dict) else {}
             _b_usable = bool(_bd.get("full_method") is True)
+            _behavior_ok479 = (bool(_bd.get("behavior_verified") is True)
+                               if _guard_on479 else True)
+            if (_guard_on479 and _pick and isinstance(_best, dict) and _bs > _bl
+                    and _behavior_ok479 is not True):
+                _module_logger.info(
+                    "[493.411][479影子护栏] 候选未通过行为验证，不替换")
             _chosen = ""
-            if _pick and isinstance(_best, dict) and _bs > _bl and _b_usable:
+            if _pick and isinstance(_best, dict) and _bs > _bl and _b_usable and _behavior_ok479 is True:
                 _chosen = str(_best.get("code") or "").strip()
                 if _chosen:
                     _module_logger.info(
@@ -3212,6 +3236,10 @@ class SafeEvolutionExecutor:
                     if isinstance(_c, dict)
                 ],
             })
+            if _guard_on479:
+                _row["picked_reason"] = (
+                    "picked_verified_better" if (_pick and _chosen)
+                    else ("not_better_or_unverified" if _pick else "shadow_keep"))
             note_round(_row)
             return _chosen or answer
         except Exception as _e479:
@@ -3268,6 +3296,14 @@ class SafeEvolutionExecutor:
                     _best.get("channel"), _best.get("model"),
                     int(_best.get("score") or 0), len(_cands),
                     int(_res.get("usable") or 0))
+            try:
+                import config as _cfg479w
+                _guard_worker479 = bool(getattr(
+                    _cfg479w, "ENABLE_M479_SHADOW_GUARD", True))
+            except Exception as _e479wg:
+                silent_exc(_e479wg, where="SafeEvolutionExecutor::479影子护栏worker开关",
+                           level="debug")
+                _guard_worker479 = True
             row.update({
                 "best_channel": (str(_best.get("channel") or "")
                                  if isinstance(_best, dict) else ""),
@@ -3289,6 +3325,9 @@ class SafeEvolutionExecutor:
                     for _c in _cands if isinstance(_c, dict)
                 ],
             })
+            if _guard_worker479:
+                row["picked_reason"] = "shadow_keep"
+                row["external_unverified"] = True
             _nr479(row)
         except Exception as _e:
             silent_exc(_e, where="SafeEvolutionExecutor::479影子后台执行",

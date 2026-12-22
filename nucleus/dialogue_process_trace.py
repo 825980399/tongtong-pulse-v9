@@ -395,6 +395,84 @@ def _m49401_sanitize_dialog_digest(value):
         return None
 
 
+_M49411_FINAL_SOURCES = ("local", "external_correction", "external_generation")
+
+
+def _m49411_str_list(value, limit: int = 5, item_limit: int = 160) -> list:
+    if not isinstance(value, (list, tuple)):
+        return []
+    _out = []
+    for _x in value:
+        if not isinstance(_x, str):
+            continue
+        _out.append(_x[:item_limit])
+        if len(_out) >= limit:
+            break
+    return _out
+
+
+def build_final_answer_fields(payload=None, ctx=None, record=None) -> dict:
+    """★493.411：终答字段纯函数派生（不依赖 dialogue_state_view.answer_source_of）。"""
+    try:
+        _sources = [x for x in (payload, ctx, record) if isinstance(x, dict)]
+        _src_val = None
+        for _s in _sources:
+            _v = _s.get("final_answer_source")
+            if isinstance(_v, str) and _v in _M49411_FINAL_SOURCES:
+                _src_val = _v
+                break
+        _llm_applied = any(_s.get("llm_applied") is True for _s in _sources)
+        _ext_corr = any(_s.get("external_correction") is True for _s in _sources)
+        if _src_val is None:
+            _src_val = "external_correction" if (_llm_applied or _ext_corr) else "local"
+        _ev = []
+        _ev_found = False
+        for _s in _sources:
+            for _fk in ("final_answer_evidence_list", "evidence_list", "evidence_ids"):
+                _v = _s.get(_fk)
+                if isinstance(_v, (list, tuple)) and len(_v) > 0:
+                    _cand = _m49411_str_list(_v, 5, 160)
+                    if _cand:
+                        _ev = _cand
+                        _ev_found = True
+                        break
+            if _ev_found:
+                break
+        _props = []
+        _prop_explicit = False
+        for _s in _sources:
+            if "applied_proposals" in _s and isinstance(_s.get("applied_proposals"), (list, tuple)):
+                _props = _m49411_str_list(_s.get("applied_proposals"), 5, 120)
+                _prop_explicit = True
+                break
+        if not _prop_explicit and _llm_applied:
+            for _s in _sources:
+                _lp = _s.get("llm_proposal")
+                if isinstance(_lp, dict):
+                    _item = _lp.get("lesson_id")
+                    if not isinstance(_item, str) or not _item.strip():
+                        _stage = _lp.get("stage")
+                        _target = _lp.get("target")
+                        _item = (f"semantic_correction:"
+                                 f"{_stage if isinstance(_stage, str) and _stage else '-'}:"
+                                 f"{_target if isinstance(_target, str) and _target else '-'}")
+                    _props = [_item[:120]]
+                    break
+        _ext_unv = bool(
+            any(_s.get("external_unverified") is True for _s in _sources)
+            or _src_val == "external_correction" or _llm_applied)
+        return {
+            "final_answer_source": _src_val,
+            "final_answer_evidence_list": _ev,
+            "applied_proposals": _props,
+            "external_unverified": _ext_unv,
+        }
+    except Exception as _e:
+        silent_exc(_e, where="dialogue_process_trace::build_final_answer_fields", level="debug")
+        return {"final_answer_source": "local", "final_answer_evidence_list": [],
+                "applied_proposals": [], "external_unverified": False}
+
+
 def _sanitize(rec: dict) -> dict:
     """按白名单收敛类型与长度，保证一行一条、可 JSON 序列化。"""
     _out = {
@@ -459,6 +537,19 @@ def _sanitize(rec: dict) -> dict:
         "llm_applied": (rec.get("llm_applied")
                         if isinstance(rec.get("llm_applied"), bool) else None),
         "llm_reject_reason": _clip(rec.get("llm_reject_reason"), 64),
+        # ★493.411 WP-C3C：终答 4 字段（不破坏既有读取方；无值→None/[]）
+        "final_answer_source": (rec.get("final_answer_source")
+                                if rec.get("final_answer_source") in _M49411_FINAL_SOURCES
+                                else None),
+        "final_answer_evidence_list": (
+            _m49411_str_list(rec.get("final_answer_evidence_list"), 5, 160)
+            if rec.get("final_answer_evidence_list") is not None else None),
+        "applied_proposals": (
+            _m49411_str_list(rec.get("applied_proposals"), 5, 120)
+            if rec.get("applied_proposals") is not None else None),
+        "external_unverified": (rec.get("external_unverified")
+                                if isinstance(rec.get("external_unverified"), bool)
+                                else None),
     }
     if rec.get("proposal_consume_gate") is not None:
         _out["proposal_consume_gate"] = _clip(rec.get("proposal_consume_gate"), 64)
@@ -521,6 +612,17 @@ def _finish_one(correlation_id: str, stage: str = "finished", **fields) -> dict 
         except (TypeError, ValueError) as _e:
             silent_exc(_e, where="dialogue_process_trace::_finish_one:latency", level="debug")
     _rec["stage"] = stage
+    # ★493.411 WP-C3C：终答字段派生（合并 rec+kw 后；显式字段优先保留；开关 False 不派生）
+    if bool(_cfg("ENABLE_M49411_TRACE_FINAL_FIELDS", True)):
+        try:
+            _ff49411 = build_final_answer_fields(record=_rec)
+            for _fk49411 in ("final_answer_source", "final_answer_evidence_list",
+                             "applied_proposals", "external_unverified"):
+                if _rec.get(_fk49411) is None:
+                    _rec[_fk49411] = _ff49411.get(_fk49411)
+        except Exception as _e49411f:
+            silent_exc(_e49411f, where="dialogue_process_trace::_finish_one.final_fields",
+                       level="debug")
     _row = _sanitize(_rec)
     _path = out_path(_rec.get("ts"))
     try:
