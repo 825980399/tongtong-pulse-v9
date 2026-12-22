@@ -186,10 +186,17 @@ class TestAllCollabGate:
         }
         monkeypatch.setattr(AC, "generate_candidates", lambda *a, **k: _fake)
         _written: list = []
-        monkeypatch.setattr(AC, "note_round", lambda rec, **k: _written.append(rec) or {"ok": True})
+        import threading as _threading
+        _done = _threading.Event()
+        def _note_22(rec, **k):
+            _written.append(rec)
+            _done.set()
+            return {"ok": True}
+        monkeypatch.setattr(AC, "note_round", _note_22)
         _ans = "def f(:\n    pass"  # 语法错 ⇒ baseline 0
         _out = self._inst()._m479_all_collab("p", _ans, {"method": "f"}, FULL_SAME)
         assert _out == _ans, "纯影子模式绝不能改写答案"
+        assert _done.wait(3.0), "异步影子 note_round 3s 内未写入"
         assert _written and _written[0]["picked"] is False
         assert _written[0]["best_score"] == 100
 
@@ -247,6 +254,35 @@ class TestAllCollabGate:
         _bad = "def f(:\n    pass"
         _out = self._inst()._m479_all_collab("p", _bad, {"method": "f"}, FULL_SAME)
         assert _out == _bad, "非完整方法即使 100 分也不许替换"
+
+    def test_23c_pick_on_refuses_behavior_unverified_candidate(self, monkeypatch):
+        """★493.412 观察项：PICK=True + 分数更高/完整方法但 behavior_verified=False
+        ⇒ 答案保持原样，台账 picked=False / picked_reason=not_better_or_unverified。"""
+        import config
+        monkeypatch.setattr(config, "ENABLE_M479_ALL_COLLAB", True)
+        monkeypatch.setattr(config, "M479_ALL_COLLAB_TRIGGER_BELOW", 85)
+        monkeypatch.setattr(config, "ENABLE_M479_ALL_COLLAB_PICK", True)
+        monkeypatch.setattr(config, "ENABLE_M479_SHADOW_GUARD", True, raising=False)
+        _fake = {
+            "ok": True, "elapsed": 1.0,
+            "candidates": [{"channel": "c1", "model": "m1", "ok": True,
+                            "score": 100, "elapsed": 1.0, "error": None,
+                            "code": FULL,
+                            "score_detail": {"score": 100, "full_method": True,
+                                             "behavior_verified": False}}],
+            "best": {"channel": "c1", "model": "m1", "score": 100, "code": FULL,
+                     "score_detail": {"score": 100, "full_method": True,
+                                      "behavior_verified": False}},
+        }
+        monkeypatch.setattr(AC, "generate_candidates", lambda *a, **k: _fake)
+        _written: list = []
+        monkeypatch.setattr(AC, "note_round",
+                            lambda rec, **k: _written.append(rec) or {"ok": True})
+        _bad = "def f(:\n    pass"
+        _out = self._inst()._m479_all_collab("p", _bad, {"method": "f"}, FULL_SAME)
+        assert _out == _bad, "未通过行为验证的候选即使 100 分也不得替换"
+        assert _written and _written[0]["picked"] is False
+        assert _written[0]["picked_reason"] == "not_better_or_unverified"
 
     def test_24_pick_on_keeps_answer_when_not_better(self, monkeypatch):
         """PICK=True 但 best 不高于 baseline ⇒ 保持原答案。"""

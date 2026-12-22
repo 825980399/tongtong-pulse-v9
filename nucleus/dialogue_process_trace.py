@@ -229,6 +229,10 @@ def stamp(correlation_id: str, **fields) -> None:
         for _k, _v in (fields or {}).items():
             if _v is None:
                 continue
+            # ★493.412：external_unverified 只升不降（已有 True 不被 False 降级）
+            if (_k == "external_unverified" and _v is False
+                    and _rec.get("external_unverified") is True):
+                continue
             _rec[str(_k)] = _v
     except Exception as _e:
         silent_exc(_e, where="dialogue_process_trace::stamp", level="debug")
@@ -620,6 +624,10 @@ def _finish_one(correlation_id: str, stage: str = "finished", **fields) -> dict 
                              "applied_proposals", "external_unverified"):
                 if _rec.get(_fk49411) is None:
                     _rec[_fk49411] = _ff49411.get(_fk49411)
+            # ★493.412：派生 True 必须升为 True（不得被已有 False 降级/阻挡）
+            if (_ff49411.get("external_unverified") is True
+                    and _rec.get("external_unverified") is not True):
+                _rec["external_unverified"] = True
         except Exception as _e49411f:
             silent_exc(_e49411f, where="dialogue_process_trace::_finish_one.final_fields",
                        level="debug")

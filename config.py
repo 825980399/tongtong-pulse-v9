@@ -10773,6 +10773,9 @@ ENABLE_LLM_OVERRIDE_PROPOSAL = True
 # True=_parse_llm_response 校验 method/paths/confidence；False=旧解析行为（回滚）
 ENABLE_LLM_METHOD_VALIDATION = True
 
+# ===== ★493.412 WP-C4 M271 字段级校正请求消费通道（唯一新增开关，默认 True；False 回 493.411）=====
+ENABLE_M271_FIELD_CORRECTION_CONSUME = True
+
 # ===== ★493.411 WP-C3C 479影子护栏/trace终答字段/入库external_unverified闸（默认 True；False 独立回滚）=====
 ENABLE_M479_SHADOW_GUARD = True
 ENABLE_M49411_TRACE_FINAL_FIELDS = True

@@ -4328,11 +4328,198 @@ class PulseInnerWorld(
             "target": "PulseInnerWorld._fallback_to_lung_model",
             "question": str(_u.get("question") or "")[:200],
             "local_understanding": str(_u.get("understanding") or "")[:300],
+            "local_uncertainty": str(_u.get("uncertainty") or "")[:200],
             "evidence_refs": list(_refs) if isinstance(_refs, list) else [],
             "fields_for_correction": ["evidence_refs", "uncertainty"],
             "whole_question_delegate": False,
             "external_unverified": True,
         }
+
+    @staticmethod
+    def _m271_field_result_skeleton(request: Any) -> dict[str, Any]:
+        _r = request if isinstance(request, dict) else {}
+        _t = _r.get("target")
+        return {
+            "schema_version": "m493412_m271_corr_v1",
+            "stage": "evidence_suggestion",
+            "target": (str(_t) if isinstance(_t, str) and _t
+                       else "PulseInnerWorld._fallback_to_lung_model"),
+            "applied": False,
+            "reject_reason": "",
+            "fields_applied": [],
+            "external_unverified": False,
+            "proposal": None,
+            "corrected_evidence_refs": [],
+            "corrected_uncertainty": "",
+            "provider": "",
+            "model": "",
+            "lesson_id": "",
+        }
+
+    def _m271_apply_field_correction_result(self, result: dict, request: dict,
+                                            correction: dict,
+                                            correlation_id: str = "") -> dict:
+        """★493.412 刀2：字段级闸 → 契约 builder → 本地字段级仲裁 → 应用/拒绝。"""
+        _res = dict(result) if isinstance(result, dict) else self._m271_field_result_skeleton(request)
+        _req = request if isinstance(request, dict) else {}
+        _corr = correction if isinstance(correction, dict) else {}
+        _res["applied"] = False
+        _res["reject_reason"] = ""
+        _res["fields_applied"] = []
+        _res["external_unverified"] = False
+        _res["proposal"] = None
+        _res["corrected_evidence_refs"] = []
+        _res["corrected_uncertainty"] = ""
+        _res["provider"] = ""
+        _res["model"] = ""
+        _res["lesson_id"] = ""
+        _write_keys = ("memory_write", "write_memory", "ontology_write", "write_ontology")
+        if any(_corr.get(_k) for _k in _write_keys):
+            _res["reject_reason"] = "would_write_memory_or_ontology"
+            return _res
+        _override_keys = ("answer", "final_answer", "final_answer_text")
+        if any(_k in _corr for _k in _override_keys) or _corr.get("whole_question_delegate") is True:
+            _res["reject_reason"] = "would_override_final_answer"
+            return _res
+        _ext_false = ("external_unverified" in _corr
+                      and _corr.get("external_unverified") is False)
+        _allowed_corr = {"evidence_refs", "evidence_refs_add", "uncertainty",
+                         "uncertainty_suggest", "confidence", "provider", "model",
+                         "prompt_hash", "lesson_id"}
+        for _k in _corr:
+            if _k in _allowed_corr:
+                continue
+            if _ext_false and _k == "external_unverified":
+                continue
+            _res["reject_reason"] = "op_not_allowed_for_stage"
+            return _res
+        try:
+            from organs.brain.PulseAllAssistanceContract import (
+                build_evidence_suggestion_proposal as _bsp412,
+                arbitrate_evidence_suggestion_proposal as _asp412,
+            )
+            _prop = _bsp412(
+                correlation_id=str(correlation_id or ""),
+                request=_req, correction=_corr,
+                provider=str(_corr.get("provider") or ""),
+                model=str(_corr.get("model") or ""),
+                prompt_hash=str(_corr.get("prompt_hash") or ""),
+                now=time.time())
+        except Exception as _e412b:
+            silent_exc(_e412b, "PulseInnerWorld.m271_field_correction.build", level="debug")
+            _prop = None
+        if not isinstance(_prop, dict):
+            _res["reject_reason"] = "op_not_allowed_for_stage"
+            return _res
+        if _ext_false:
+            _prop = dict(_prop)
+            _prop["external_unverified"] = False
+        try:
+            _ok412, _why412 = _asp412(_prop, request=_req)
+        except Exception as _e412a:
+            silent_exc(_e412a, "PulseInnerWorld.m271_field_correction.arbitrate", level="debug")
+            _ok412, _why412 = False, "op_not_allowed_for_stage"
+        _res["proposal"] = _prop
+        if not _ok412:
+            _res["reject_reason"] = str(_why412 or "op_not_allowed_for_stage")
+            return _res
+        _ops412 = _prop.get("proposal") if isinstance(_prop.get("proposal"), dict) else {}
+        _fields412 = []
+        _refs412 = []
+        if "evidence_refs_add" in _ops412:
+            _fields412.append("evidence_refs")
+            _raw_refs412 = _ops412.get("evidence_refs_add")
+            if isinstance(_raw_refs412, list):
+                for _r412 in _raw_refs412[:3]:
+                    _refs412.append(dict(_r412) if isinstance(_r412, dict) else str(_r412))
+        _unc412 = ""
+        if "uncertainty_suggest" in _ops412:
+            _fields412.append("uncertainty")
+            _raw_u412 = _ops412.get("uncertainty_suggest")
+            _unc412 = _raw_u412 if isinstance(_raw_u412, str) else ""
+        _res.update({
+            "applied": True,
+            "reject_reason": "",
+            "fields_applied": _fields412,
+            "external_unverified": True,
+            "proposal": _prop,
+            "corrected_evidence_refs": _refs412,
+            "corrected_uncertainty": _unc412,
+            "provider": str(_prop.get("provider") or ""),
+            "model": str(_prop.get("model") or ""),
+            "lesson_id": str(_prop.get("lesson_id") or ""),
+        })
+        return _res
+
+    def _m271_consume_field_correction(self, request: dict, understanding: dict | None = None,
+                                       correlation_id: str = "",
+                                       is_background: bool = False) -> dict[str, Any]:
+        """★493.412 刀2：可插拔 provider → 统一契约 → 本地字段级仲裁（默认无 provider]。"""
+        _req = request if isinstance(request, dict) else {}
+        _res = self._m271_field_result_skeleton(_req)
+        if is_background:
+            _res["reject_reason"] = "background_skipped"
+            self._last_m271_field_result = _res
+            self._log(LogLevel.DEBUG,
+                      "[493.412][M271字段校正] applied=False reason=background_skipped "
+                      "fields=[] provider=")
+            return _res
+        _prov = getattr(self, "_m271_field_correction_provider", None)
+        if not callable(_prov):
+            _res["reject_reason"] = "no_provider"
+            self._last_m271_field_result = _res
+            self._log(LogLevel.DEBUG,
+                      "[493.412][M271字段校正] applied=False reason=no_provider "
+                      "fields=[] provider=")
+            return _res
+        try:
+            import copy as _copy412
+            _corr = _prov(_copy412.deepcopy(_req))
+        except Exception as _e412p:
+            silent_exc(_e412p, "PulseInnerWorld.m271_field_correction.provider", level="debug")
+            _corr = None
+        if not isinstance(_corr, dict):
+            _res["reject_reason"] = "provider_error"
+            self._last_m271_field_result = _res
+            self._log(LogLevel.INFO,
+                      "[493.412][M271字段校正] applied=False reason=provider_error "
+                      "fields=[] provider=")
+            return _res
+        _res = self._m271_apply_field_correction_result(
+            _res, _req, _corr, correlation_id=str(correlation_id or ""))
+        self._last_m271_field_result = _res
+        _lvl412 = (LogLevel.INFO if _res.get("applied")
+                   or _res.get("reject_reason") not in ("no_provider", "background_skipped")
+                   else LogLevel.DEBUG)
+        self._log(_lvl412,
+                  f"[493.412][M271字段校正] applied={bool(_res.get('applied'))} "
+                  f"reason={_res.get('reject_reason', '')} "
+                  f"fields={_res.get('fields_applied', [])} "
+                  f"provider={_res.get('provider', '')}")
+        return _res
+
+    @staticmethod
+    def _m271_external_evidence_list(result: dict) -> list[str]:
+        _out: list[str] = []
+        _seen: set = set()
+        _refs = result.get("corrected_evidence_refs") if isinstance(result, dict) else None
+        for _ref in (_refs if isinstance(_refs, list) else []):
+            if isinstance(_ref, str):
+                _line = f"external_unverified|-|-|{_ref[:80]}"
+            elif isinstance(_ref, dict):
+                _path = str(_ref.get("path") or "-") or "-"
+                _nid = str(_ref.get("node_id") or "-") or "-"
+                _sum = str(_ref.get("summary") or "")[:80]
+                _line = f"external_unverified|{_path}|{_nid}|{_sum}"
+            else:
+                continue
+            _line = _line[:160]
+            if _line not in _seen:
+                _seen.add(_line)
+                _out.append(_line)
+                if len(_out) >= 5:
+                    break
+        return _out
 
     def _m271_local_first_fallback(self, ctx, guidance: dict | None = None,
                                    is_background: bool = False) -> dict[str, Any]:
@@ -4355,6 +4542,9 @@ class PulseInnerWorld(
                     _gap_fn(_q, "m271_local_background_skipped")
             except Exception as _e271bg:
                 silent_exc(_e271bg, "PulseInnerWorld.m271_local_first.background_gap", level="debug")
+            self._log(LogLevel.DEBUG,
+                      "[493.412][M271字段校正] applied=False reason=background_skipped "
+                      "fields=[] provider=")
             return {"status": "m271_local_background_skipped", "answer": None}
         _complexity = getattr(ctx, "_question_complexity", 0.3)
         _empathetic = getattr(ctx, "empathetic_note", "")
@@ -4381,13 +4571,63 @@ class PulseInnerWorld(
             answer=_local_ans, question=_q, method=_method,
             complexity=_complexity, empathetic_note=_empathetic,
             memory_context=_mem)
-        self._emit(InferenceEvent.RESULT, {
+        # ★493.412：字段级校正消费（开关 False 完整回 493.411 旧行为）
+        _consume412_on = True
+        try:
+            import config as _cfg412c
+            _consume412_on = bool(getattr(
+                _cfg412c, "ENABLE_M271_FIELD_CORRECTION_CONSUME", True))
+        except Exception as _e412cfg:
+            silent_exc(_e412cfg, "PulseInnerWorld.m271_local_first.consume_switch", level="debug")
+            _consume412_on = True
+        _corr_res412 = None
+        if _consume412_on:
+            _corr_res412 = self._m271_consume_field_correction(
+                _req, _und, correlation_id=str(_cid or ""), is_background=False)
+            if isinstance(_corr_res412, dict) and _corr_res412.get("applied"):
+                _cu412 = str(_corr_res412.get("corrected_uncertainty") or "")
+                if _cu412:
+                    final_answer = (final_answer
+                                    + f"\n（外部未核验校正建议：{_cu412}）")
+        _emit_payload412 = {
             "question": _q, "answer": final_answer, "method": _method,
             "confidence": _conf, "user_name": _user, "correlation_id": _cid,
             "field_correction_request": _req,
             "strategy_applied": _sc,
-        }, priority=5, layer="L2")
-        return {"status": _method, "answer": final_answer}
+        }
+        _result412: dict[str, Any] = {"status": _method, "answer": final_answer}
+        if _consume412_on and isinstance(_corr_res412, dict):
+            _applied412 = bool(_corr_res412.get("applied"))
+            _src412 = "external_correction" if _applied412 else "local"
+            _props412 = ([f"evidence_suggestion:{_req.get('target')}"]
+                         if _applied412 else [])
+            _ext_unv412 = bool(_applied412)
+            _ev_list412 = (self._m271_external_evidence_list(_corr_res412)
+                           if _applied412 else [])
+            _extra412 = {
+                "field_correction_request": _req,
+                "field_correction_result": _corr_res412,
+                "final_answer_source": _src412,
+                "applied_proposals": _props412,
+                "external_unverified": _ext_unv412,
+                "final_answer_evidence_list": _ev_list412,
+            }
+            _emit_payload412.update(_extra412)
+            _result412.update(_extra412)
+            if _cid:
+                try:
+                    from nucleus import dialogue_process_trace as _tr412
+                    _tr412.stamp(
+                        str(_cid),
+                        final_answer_source=_src412,
+                        final_answer_evidence_list=_ev_list412,
+                        applied_proposals=_props412,
+                        external_unverified=_ext_unv412)
+                except Exception as _e412st:
+                    silent_exc(_e412st, "PulseInnerWorld.m271_local_first.trace_stamp",
+                               level="debug")
+        self._emit(InferenceEvent.RESULT, _emit_payload412, priority=5, layer="L2")
+        return _result412
 
     def _m271_self_check(self, question: str, answer: str) -> dict:
         """[DEPRECATED 493.410] A2：S1 长度 / S2 完整性 / S3 实体覆盖 / S4 洁净。"""
