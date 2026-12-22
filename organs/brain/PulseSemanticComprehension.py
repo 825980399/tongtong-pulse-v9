@@ -974,11 +974,22 @@ class PulseSemanticComprehension(BasePulseOrgan):
             lessons = getattr(self, "_lessons", None)
             if not lessons:
                 return 0.0
+            _lessons_lock = getattr(self, "_lessons_lock", None)
             if isinstance(lessons, dict):
-                candidates = [str(k) for k in list(lessons.keys())]
+                if _lessons_lock is not None:
+                    # ★493.416 S1/T1：锁内只做 keys 快照，锁外再遍历计算（不新增 IO）
+                    with _lessons_lock:
+                        candidates = [str(k) for k in list(lessons.keys())]
+                else:
+                    candidates = [str(k) for k in list(lessons.keys())]
             else:
+                if _lessons_lock is not None:
+                    with _lessons_lock:
+                        _items = list(lessons)
+                else:
+                    _items = list(lessons)
                 candidates = []
-                for it in lessons:
+                for it in _items:
                     if isinstance(it, dict):
                         candidates.append(str(it.get("content", "")))
                     else:
@@ -1244,15 +1255,18 @@ class PulseSemanticComprehension(BasePulseOrgan):
             silent_exc(_e411win, "PulseSemanticComprehension.alternating_const_window",
                        level="debug")
         if llm_intent == local_intent:
-            _M351_SAME_WIN.append((str(llm_intent), str(local_intent), float(llm_conf)))
-            if len(_M351_SAME_WIN) > 20:
-                del _M351_SAME_WIN[:-20]
-            _same_run = 0
-            for _a, _b, _c in reversed(_M351_SAME_WIN):
-                if _a == str(llm_intent) and _b == str(local_intent) and abs(_c - float(llm_conf)) <= 0.01:
-                    _same_run += 1
-                else:
-                    break
+            # ★493.416 S1/T2：`_M351_LOCK` 不存在；`_M351_SAME_WIN` 与 `_M348_WIN`
+            #   生命周期/更新点一致，统一复用 `_M348_LOCK`，避免双锁锁序问题。
+            with _M348_LOCK:
+                _M351_SAME_WIN.append((str(llm_intent), str(local_intent), float(llm_conf)))
+                if len(_M351_SAME_WIN) > 20:
+                    del _M351_SAME_WIN[:-20]
+                _same_run = 0
+                for _a, _b, _c in reversed(_M351_SAME_WIN):
+                    if _a == str(llm_intent) and _b == str(local_intent) and abs(_c - float(llm_conf)) <= 0.01:
+                        _same_run += 1
+                    else:
+                        break
             if _same_run >= 5:
                 try:
                     from nucleus.logger import get_module_logger as _gml351
@@ -1262,7 +1276,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 except Exception as _e351:
                     silent_exc(_e351, "PulseSemanticComprehension.a104_log", level="debug")
             return False, "same_intent"
-        _M351_SAME_WIN.clear()
+        with _M348_LOCK:
+            _M351_SAME_WIN.clear()
         # ★493.348 刀2a：连续 3 次「同意图 + 置信度差 ≤0.01」⇒ 判常量输出
         _run = 0
         _last = None
