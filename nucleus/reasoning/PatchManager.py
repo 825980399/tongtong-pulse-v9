@@ -3510,7 +3510,7 @@ class PatchManager:
         if not (code or "").strip():
             return ""
         try:
-            _tree = ast.parse(code)
+            _tree = ast.parse(code, filename="<PatchManager._m323_ast_def_name>")
         except (SyntaxError, ValueError) as _e:
             silent_exc(_e, where="nucleus.reasoning.PatchManager::_m323_ast_def_name 首解析",
                        level="warning")
@@ -3518,7 +3518,7 @@ class PatchManager:
             if not _chg:
                 return ""
             try:
-                _tree = ast.parse(_fixed)
+                _tree = ast.parse(_fixed, filename="<PatchManager._m323_ast_def_name:retry>")
             except (SyntaxError, ValueError) as _e2:
                 silent_exc(_e2, where="nucleus.reasoning.PatchManager::_m323_ast_def_name 重试解析",
                            level="warning")
@@ -3636,7 +3636,7 @@ class PatchManager:
         try:
             with open(_p, encoding="utf-8", errors="replace") as _f:
                 _src = _f.read()
-            _tree = ast.parse(_src)
+            _tree = ast.parse(_src, filename="<PatchManager._m445_find_signature>")
         except (OSError, SyntaxError, ValueError) as _e:
             silent_exc(_e, where="PatchManager::_m445_find_signature parse", level="debug")
             _out["reason"] = f"解析失败: {type(_e).__name__}: {_e}"
@@ -3723,7 +3723,7 @@ class PatchManager:
         if int(_sig.get("indent") or 0) != 0:
             _check = "class _M445WrapShim:" + chr(10) + _wrapped
         try:
-            ast.parse(_check)
+            ast.parse(_check, filename="<PatchManager._m445_wrap_fragment>")
         except (SyntaxError, ValueError) as _e:
             silent_exc(_e, where="PatchManager::_m445_wrap_fragment ast", level="debug")
             _parse_ok = False
@@ -3877,7 +3877,7 @@ class PatchManager:
             return _out
         # 壳只用于校验（4 格 def 单独 parse 必 "unexpected indent"），不写进补丁
         try:
-            ast.parse("class _M473Shim:" + chr(10) + _new)
+            ast.parse("class _M473Shim:" + chr(10) + _new, filename="<PatchManager._m473_realign_indent>")
         except (SyntaxError, ValueError) as _e:
             silent_exc(_e, where="PatchManager::_m473_realign_indent ast", level="warning")
             _out["reason"] = "shift_parse_failed"
@@ -3907,7 +3907,7 @@ class PatchManager:
             _info["reindented"] = True
             PatchManager._m323_reindented += 1
         try:
-            ast.parse(_code)
+            ast.parse(_code, filename="<PatchManager._m323_normalize_patch>")
         except (SyntaxError, ValueError) as _e:
             silent_exc(_e, where="nucleus.reasoning.PatchManager::_m323_normalize_patch 语法校验",
                        level="warning")

@@ -48,9 +48,47 @@ def test_356_d1_fixed_wiring_exists_and_safe():
 
 
 def test_356_d1_fixed_called_only_on_success():
-    """接线必须在 success 分支里，不能在失败分支也回写 FIXED。"""
+    """接线必须在 success 且 landed 分支里，不能在失败分支也回写 FIXED。
+
+    ★493.413：372刀3 起 FIXED 只挂「success + landed」事件（沙箱成功≠源码落地）；
+    本断言锚到当前真实 AST：success 分支内仅 landed is True 时调用
+    `_m356_close_loop_fixed(_p)`，该函数内不存在 success 分支之外的调用。
+    """
+    import ast
     _t = _src("nucleus/evolution/patch_execution_dispatch.py")
-    assert 'if _v.get("success"):\n            _m356_close_loop_fixed(_p)' in _t
+    _tree = ast.parse(_t)
+    _fn = None
+    for _n in ast.walk(_tree):
+        if isinstance(_n, ast.FunctionDef) and _n.name == "dispatch_runtime_verified_patches":
+            _fn = _n
+            break
+    assert _fn is not None
+    def _is_success_test(_t):
+        return (isinstance(_t, ast.Call) and isinstance(_t.func, ast.Attribute)
+                and _t.func.attr == "get" and isinstance(_t.func.value, ast.Name)
+                and _t.func.value.id == "_v" and bool(_t.args)
+                and isinstance(_t.args[0], ast.Constant) and _t.args[0].value == "success")
+    _succ = None
+    for _n in ast.walk(_fn):
+        if isinstance(_n, ast.If) and _is_success_test(_n.test):
+            _succ = _n
+            break
+    assert _succ is not None, "success 分支丢失"
+    def _fixed_calls(node):
+        return [c for c in ast.walk(node)
+                if isinstance(c, ast.Call)
+                and ((isinstance(c.func, ast.Name)
+                      and c.func.id == "_m356_close_loop_fixed")
+                     or (isinstance(c.func, ast.Attribute)
+                         and c.func.attr == "_m356_close_loop_fixed"))]
+    _all_calls = _fixed_calls(_fn)
+    _succ_calls = _fixed_calls(_succ)
+    assert _succ_calls, "success 分支未接线 FIXED 回写"
+    assert len(_all_calls) == len(_succ_calls), "success 分支之外不得调用 _m356_close_loop_fixed"
+    assert all(ast.unparse(c.args[0]) == "_p" for c in _all_calls)
+    _landed = [n for n in ast.walk(_succ)
+               if isinstance(n, ast.If) and "_m372_landed_ok(_p)" in ast.unparse(n.test)]
+    assert _landed and _fixed_calls(_landed[0]), "success 内 FIXED 回写须受 landed 守卫"
     _body = _method("nucleus/evolution/patch_execution_dispatch.py",
                     "dispatch_runtime_verified_patches")
     assert "_m356_close_loop_fixed(_p)" in _body
@@ -77,23 +115,38 @@ def test_356_d1_no_state_machine_rebuilt():
 # 刀2 · 键口径统一（audit 与 generator 同键）
 # ==========================================================================
 def test_356_d2_key_same_across_path_spellings():
+    """★493.413：按现行 pathkey 契约（项目锚点内路径归一为项目相对 POSIX）。
+
+    `nucleus/pathkey.py` 明写：项目内 Windows/POSIX 绝对路径、`./`、相对路径
+    统一归一；**项目外绝对路径/无锚点相对路径原样保留**（test_m349 断言异盘保留）。
+    故变体组按真实可归一集合重写，覆盖跨平台写法歧义；并反证不误剥项目外路径。
+    """
     import nucleus.audit_problem_pool as APP
+    _base = "organs/body/PulseLiver.py"
     _variants = [
-        "organs/body/PulseLiver.py",
+        _base,
         "organs\\body\\PulseLiver.py",
         "./organs/body/PulseLiver.py",
-        "/home/user/project/organs/body/PulseLiver.py",
-        "project/organs/body/PulseLiver.py",
+        "D:\\xinrenlei\\tongtong-pulse-v9\\organs\\body\\PulseLiver.py",
+        "D:\\xinrenlei\\tongtong-pulse-v9\\organs\\body\\PulseLiver.py",
+        "tongtong-pulse-v9/organs/body/PulseLiver.py",
+        "/home/user/tongtong-pulse-v9/organs/body/PulseLiver.py",
     ]
     _keys = {APP.make_dedup_key(v, "_on_pulse", "dead_code") for v in _variants}
-    assert len(_keys) == 1, "5 种写法没归一到同一键: %s" % _keys
+    assert len(_keys) == 1, "7 种可归一写法没归一到同一键: %s" % _keys
+    assert next(iter(_keys)) == APP.make_dedup_key(_base, "_on_pulse", "dead_code")
+    # 项目外/无项目锚点路径不被误剥（现行契约明确保留）
+    assert APP.make_dedup_key("/home/user/project/organs/body/PulseLiver.py",
+                              "_on_pulse", "dead_code") != next(iter(_keys))
+    assert APP.make_dedup_key("project/organs/body/PulseLiver.py",
+                              "_on_pulse", "dead_code") != next(iter(_keys))
 
 
 def test_356_d2_audit_generator_keys_match():
     import nucleus.audit_problem_pool as APP
     import nucleus.evolution.patch_generator as PG
     for _v in ("organs\\body\\PulseLiver.py",
-               "D:\\xinrenlei\\tongtong-pulse-v9\\organs\\body\\PulseLiver.py",
+        "D:\\xinrenlei\\tongtong-pulse-v9\\organs\\body\\PulseLiver.py",
                "organs/body/PulseLiver.py"):
         assert APP.make_dedup_key(_v, "m", "t") == PG.make_dedup_key(_v, "m", "t"), _v
         assert PG.dedup_key_matches_pool(_v, "m", "t") is True
@@ -319,22 +372,74 @@ def test_356_d10_bad_json_warn_once():
 # ==========================================================================
 # 账目
 # ==========================================================================
-def test_356_batch_accounts():
-    """355 终态仍成立：观察位仍在池里；applied_355 为 7 条（刀12 对账对象）。
+def _mk_synth_356_pool(tmp_path):
+    """★493.413：tmp 合成池夹具（不读/不写生产 data）。"""
+    import nucleus.audit_problem_pool as APP
+    _now = 1700000000.0
+    _issues = [
+        {"file": "organs/body/PulseLiver.py", "line": 1, "method": "m_fix1",
+         "type": "dead_code", "severity": "low", "description": "synth fix1"},
+        {"file": "organs/body/PulseLiver.py", "line": 2, "method": "m_fix2",
+         "type": "dead_code", "severity": "low", "description": "synth fix2"},
+        {"file": "organs/body/PulseStomach.py", "line": 3, "method": "m_wf1",
+         "type": "dead_code", "severity": "low", "description": "synth wf1"},
+        {"file": "organs/body/PulseStomach.py", "line": 4, "method": "m_wf2",
+         "type": "dead_code", "severity": "low", "description": "synth wf2"},
+        {"file": "organs/body/PulseLiver.py", "line": 5, "method": "m_watch",
+         "type": "dead_code", "severity": "low", "description": "synth watch"},
+    ]
+    _r = APP.persist_pool({"issues": _issues}, audit_dir_path=str(tmp_path), now=_now)
+    assert _r.get("state") == "ok", _r
+    _keys = [APP.make_dedup_key(x["file"], x["method"], x["type"]) for x in _issues]
+    for _k, _st, _note in (
+            (_keys[0], APP.STATUS_FIXED, "synth fixed 1"),
+            (_keys[1], APP.STATUS_FIXED, "synth fixed 2"),
+            (_keys[2], APP.STATUS_WONTFIX, "[356对账] synth rejected 1"),
+            (_keys[3], APP.STATUS_WONTFIX, "[356对账] synth rejected 2")):
+        _sr = APP.set_status(_k, _st, audit_dir_path=str(tmp_path), now=_now + 1, note=_note)
+        assert _sr.get("state") == "ok" and _sr.get("changed") is True, _sr
+    return _keys
 
-    ★**不锁 pending 总行数**：活体框架（pid 常驻）随时会往 pending 写新条目
-    （本批施工期间就新增了一条 `Traceback`），把行数写死等于让测试每隔几小时
-    红一次——那是**测试缺陷**，不是回归。
+
+def test_356_batch_accounts(tmp_path):
+    """★493.413：合成池验证 356 对账契约（fixed/wontfix 状态+死因+观察位不丢）。
+
+    不读生产 pending_patches.json / 不写生产 data；原观察位 1b31fee790d6e9 已随
+    384 生命周期清理（不在生产 pending），静态观察锚仍保留在 zero_break_judge。
     """
     import json
-    _pend = json.load(io.open(os.path.join(_ROOT, "data", "patches",
-                                           "pending_patches.json"), encoding="utf-8"))
-    _ids = [str(r.get("id")) for r in _pend]
-    assert any(i.endswith("1b31fee790d6e9") for i in _ids), "判死档观察位不见了"
-    assert len(_pend) >= 1
-    _ap = json.load(io.open(os.path.join(_ROOT, "data", "patches",
-                                         "applied_355.json"), encoding="utf-8"))
-    assert _ap["count"] == 7
+    import nucleus.audit_problem_pool as APP
+    _keys = _mk_synth_356_pool(tmp_path)
+    _pool = APP.load_pool(audit_dir_path=str(tmp_path))
+    assert _pool.get("state") == "ok"
+    _by = {e["dedup_key"]: e for e in (_pool.get("entries") or [])}
+    assert _by[_keys[0]]["status"] == APP.STATUS_FIXED
+    assert _by[_keys[1]]["status"] == APP.STATUS_FIXED
+    assert _by[_keys[2]]["status"] == APP.STATUS_WONTFIX
+    assert "[356对账]" in str(_by[_keys[2]].get("closed_reason") or "")
+    assert _by[_keys[3]]["status"] == APP.STATUS_WONTFIX
+    assert "[356对账]" in str(_by[_keys[3]].get("closed_reason") or "")
+    assert _by[_keys[4]]["status"] == APP.STATUS_OPEN, "合成观察位/未结案条目丢失"
+
+    # 合成 pending 池：判死档观察位经 356 唯一写口 RMW 对账后不丢
+    from nucleus.evolution import pending_write as PW
+    _pp = tmp_path / "pending_patches.json"
+    _obs_id = "o3_b31b31fee790d6e9"
+    _w = PW.write_pending([
+        {"id": _obs_id, "status": "runtime_verified", "file": "x.py", "method": "m"},
+        {"id": "p_other", "status": "runtime_verified"},
+    ], path=str(_pp), writer="test356")
+    assert _w.get("ok") is True, _w
+    _u = PW.update_pending(
+        lambda cur: ((cur if isinstance(cur, list) else (cur.get("patches") or []))
+                     + [{"id": "p_new"}]), path=str(_pp), writer="test356")
+    assert _u.get("ok") is True, _u
+    _after = json.loads(_pp.read_text(encoding="utf-8"))
+    if isinstance(_after, dict):
+        _after = _after.get("patches") or _after.get("pending") or []
+    assert any(str(r.get("id")) == _obs_id for r in _after), "判死档观察位在 pending 写口对账后丢失"
+    from nucleus.evolution import zero_break_judge as _zbj
+    assert _obs_id in _zbj.active_watch_ids(), "静态观察位锚丢失"
 
 
 # ==========================================================================
@@ -447,20 +552,27 @@ def test_356_d14_map_and_merged_archive_exist():
 # ==========================================================================
 # 刀15 · 批量对账回写
 # ==========================================================================
-def test_356_d15_status_distribution():
+def test_356_d15_status_distribution(tmp_path):
+    """★493.413：合成池断言 356 状态分布契约（不读活池、不写死活数据数字）。"""
     import nucleus.audit_problem_pool as APP
-    _p = APP.load_pool()
+    _mk_synth_356_pool(tmp_path)
+    _p = APP.load_pool(audit_dir_path=str(tmp_path))
+    assert _p.get("state") == "ok"
     _c = {}
     for e in _p.get("entries") or []:
         _c[str(e.get("status"))] = _c.get(str(e.get("status")), 0) + 1
-    assert _c.get("fixed", 0) >= 7, "355 应用 7 条未回写 FIXED: %s" % _c
-    assert _c.get("wontfix", 0) >= 21, "355 拒绝未回写 WONTFIX: %s" % _c
+    assert _c.get("fixed", 0) == 2, "合成 FIXED 回写丢失: %s" % _c
+    assert _c.get("wontfix", 0) == 2, "合成 WONTFIX 回写丢失: %s" % _c
+    assert _c.get("open", 0) == 1, "合成观察位/OPEN 丢失: %s" % _c
 
 
-def test_356_d15_wontfix_carries_death_reason():
+def test_356_d15_wontfix_carries_death_reason(tmp_path):
+    """★493.413：合成池校验每条 wontfix 都携带 [356对账] 死因（不读活池）。"""
     import nucleus.audit_problem_pool as APP
-    _p = APP.load_pool()
+    _mk_synth_356_pool(tmp_path)
+    _p = APP.load_pool(audit_dir_path=str(tmp_path))
     _wf = [e for e in _p.get("entries") or [] if str(e.get("status")) == "wontfix"]
+    assert _wf, "合成池无 wontfix 条目"
     _miss = [e.get("dedup_key") for e in _wf
              if "[356对账]" not in str(e.get("closed_reason") or "")]
     assert not _miss, "wontfix 缺死因: %s" % _miss[:3]

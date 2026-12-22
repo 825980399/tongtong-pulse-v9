@@ -137,8 +137,11 @@ class TestB_RouteFallsBack(unittest.TestCase):
         self.assertIsInstance(res2, dict)
         self.assertIsNone(res2.get("answer"), "命中 unknown 经验后仍产出了答案")
         self.assertEqual(1, len(calls2), "开关关时必须仍然走 _fallback_to_lung_model")
-        self.assertTrue(any("408刀1" in str(m) for _, m in logs2),
-                        "缺少「仅作参考、不当答案」留痕")
+        # ★493.413：408刀1 旧日志口径已由 493.271/458 后现行日志替代
+        #   （「经验匹配类型=...但推理算子未产出答案，走兜底」）；保留
+        #   “开关关=委派+无答案+有留痕”三性质。
+        self.assertTrue(any("推理算子未产出答案，走兜底" in str(m) for _, m in logs2),
+                        "开关关回滚路径缺少现行兜底留痕")
 
     def test_11_status_never_experience_default(self):
         res, _logs, _calls = self._run(dict(self.MATCH))
@@ -166,16 +169,19 @@ class TestC_PositiveControl(unittest.TestCase):
              "source": "local", "matched_example": "规则1→A→B"}
 
     def test_20_deductive_still_answers(self):
+        """★493.413：现行生产为 493.271 A1/A2：typed 算子优先 + 自检 adopt/weak_match。"""
         logs = []
         iw = _mk_iw(logs)
-        iw._derive_deductive_chain = lambda q: "推导结论：B"
+        _ded = "推导结论：把这次经历整理成三条要点，结论为B。"
+        iw._derive_deductive_chain = lambda q: _ded
         calls = []
         iw._fallback_to_lung_model = lambda ctx, g=None, **kw: calls.append(1) or {}
         with patch("nucleus.mnemosyne.ReasoningExperience.get_reasoning_experience",
                    lambda *a, **k: _RXFake(dict(self.MATCH))):
             res = iw._detect_experience_route(_Ctx())
-        self.assertEqual({"status": "experience_deductive", "answer": "推导结论：B"}, res)
+        self.assertEqual({"status": "experience_deductive", "answer": _ded}, res)
         self.assertEqual([], calls, "能产出答案时不得再走兜底")
+        self.assertTrue(any("经验匹配成功" in str(m) for _, m in logs))
 
 
 # ------------------------------------------------------------------ D 全仓口径
@@ -223,25 +229,15 @@ class TestE_UseDefaultBranch(unittest.TestCase):
         assert cls.fn is not None, "找不到 _detect_experience_route"
 
     def _use_default_if(self):
-        """定位**「调用对应的推理算子」那一段**里的 `if _use_default:`。
+        """★493.413：定位现行 unknown/空类型默认相似度日志分支 `if _use_default:`。
 
-        ★不能取"第一个 `if _use_default:`" —— 上面还有一处同名的日志分支
-          （`unknown/空类型 → 使用默认内容相似度匹配`）。用「同一 body 里的
-          前一条语句是 `_experience_result = None`」定位，语义上就是那段派发。
-        """
+        493.271 后旧的 `_use_default → _experience_result` 派发段已重构为
+        统一 `_m271_ops` 算子循环；当前 `_use_default` 分支只负责日志留痕，
+        不得产出答案/调用 `_derive_*`。"""
         for _node in ast.walk(self.fn):
-            _body = getattr(_node, "body", None)
-            if not isinstance(_body, list):
-                continue
-            for _i in range(len(_body) - 1):
-                _a, _b = _body[_i], _body[_i + 1]
-                if not isinstance(_a, ast.Assign) or not isinstance(_b, ast.If):
-                    continue
-                _tg = [t.id for t in _a.targets if isinstance(t, ast.Name)]
-                if "_experience_result" not in _tg:
-                    continue
-                if isinstance(_b.test, ast.Name) and _b.test.id == "_use_default":
-                    return _b
+            if (isinstance(_node, ast.If) and isinstance(_node.test, ast.Name)
+                    and _node.test.id == "_use_default"):
+                return _node
         return None
 
     def _branch_nodes(self, _if):
@@ -277,6 +273,9 @@ class TestE_UseDefaultBranch(unittest.TestCase):
                      for t in n.targets if isinstance(t, ast.Name)]
         self.assertNotIn("_experience_result", _assigned,
                          "分支仍在给 `_experience_result` 赋值 —— 错答案路回来了")
+        # 旧错答案路符号全函数均不得出现
+        _attrs = {n.attr for n in ast.walk(self.fn) if isinstance(n, ast.Attribute)}
+        self.assertNotIn("_derive_experience_default", _attrs)
 
     def test_41_branch_still_logs(self):
         """分支体里仍要留痕 —— 删调用不等于删观测。"""
@@ -288,16 +287,22 @@ class TestE_UseDefaultBranch(unittest.TestCase):
                         "分支体里没有 _log 调用")
 
     def test_42_other_derivers_intact(self):
-        """其余 7 个推理算子分支一字未动（防"顺手删干净"）。"""
-        _names = set()
+        """其余 7 个推理算子与兜底调用仍在（现行 `_m271_ops` 属性表 + 调用）。"""
+        _attrs = set()
+        _calls = set()
         for n in ast.walk(self.fn):
+            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) \
+                    and n.value.id == "self":
+                _attrs.add(n.attr)
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
-                _names.add(n.func.attr)
+                _calls.add(n.func.attr)
         for _need in ("_derive_deductive_chain", "_derive_inductive_from_samples",
                       "_derive_self_analogy", "_derive_conflict_resolution",
                       "_derive_multi_variable", "_derive_long_term_evolution",
                       "_derive_meta_reflection", "_fallback_to_lung_model"):
-            self.assertIn(_need, _names, "推理算子分支被误删：%s" % _need)
+            self.assertIn(_need, _attrs | _calls, "推理算子/兜底被误删：%s" % _need)
+        self.assertIn("_m458_experience_no_delegate", _calls)
+        self.assertIn("_fallback_to_lung_model", _calls)
 
 
 if __name__ == "__main__":

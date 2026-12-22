@@ -32,11 +32,16 @@ def _psc(monkeypatch=None, fail_json=False):
 
 
 def test_j1_1_intent_enum_from_hierarchy():
+    from nucleus.qica.IntentChannels import ALL_INTENTS
     o = _psc()
     e = o._get_intent_enum()
-    assert len(e) == 24, e
+    # ★493.413：真值源 ALL_INTENTS 当前 26 项（新增 子代理任务/自我查询）
+    assert len(e) == len(ALL_INTENTS) == 26, e
+    assert "子代理任务" in e and "自我查询" in e
+    assert all(x in e for x in ALL_INTENTS)
     p = o._build_semantic_prompt("你好", e)
-    assert "状态查询" in p and "请求帮助" in p and "否定质疑" in p
+    for _need in ("状态查询", "请求帮助", "否定质疑", "子代理任务", "自我查询"):
+        assert _need in p, _need
 
 
 def test_j1_2_fallback_ten_with_warning(monkeypatch):

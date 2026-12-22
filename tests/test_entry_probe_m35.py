@@ -174,14 +174,35 @@ class TestModelCallCount(unittest.TestCase):
         self.assertEqual(len(calls), 0, "预判拦截后不得有任何模型兜底调用")
 
     def test_21_not_blocked_falls_through_to_per_step_calls(self):
+        """★493.413：现行执行链 compare/exclude 步走本地算子（0 LLM）不调模型兜底。
+
+        本问题计划 4 步：S1 了解A(retrieve) / S2 了解B(retrieve) /
+        S3 对比分析(compare) / S4 结论建议(exclude)；456 刀6 起 compare/exclude
+        由 `_m456_run_local_op` 本地执行并 continue，故模型兜底只落在实际
+        retrieve 步（2 步 × 每步恰 1 次）；本地算子步不调用 `_generate_branch_with_model`。
+        """
+        from collections import Counter
         iw = _mk_iw(_WEAK_POOL, None)
         _plan = PulseInnerWorld._generate_task_plan(iw, self._Q) or []
         self.assertGreaterEqual(len(_plan), 2, "本用例需多步计划")
+        _ops = [str(s.get("op") or "retrieve") for s in _plan]
+        self.assertEqual(_ops, ["retrieve", "retrieve", "compare", "exclude"], _ops)
+        _model_steps = [s for s, op in zip(_plan, _ops) if op not in ("compare", "exclude")]
+        _local_steps = [s for s, op in zip(_plan, _ops) if op in ("compare", "exclude")]
+        self.assertTrue(_model_steps and _local_steps)
         iw._m35_entry_probe = lambda *a, **k: None
         out = PulseInnerWorld._multi_step_execute_v2(iw, self._Q)
         self.assertIsNone(out)          # 全步失败 → P2-196 返回 None
-        self.assertEqual(len(iw._model_calls), len(_plan),
-                         "每步各 1 次模型兜底调用")
+        _want = [s["name"] for s in _model_steps]
+        self.assertEqual(len(iw._model_calls), len(_want),
+                         "总模型兜底调用数必须匹配实际 retrieve 步数（每步恰 1 次）")
+        _cnt = Counter(iw._model_calls)
+        self.assertEqual(set(_cnt), set(_want))
+        self.assertTrue(all(v == 1 for v in _cnt.values()), "每步兜底必须恰 1 次: %s" % _cnt)
+        self.assertNotIn(_local_steps[0]["name"], iw._model_calls,
+                         "本地算子步 compare 不得调模型兜底")
+        self.assertNotIn(_local_steps[1]["name"], iw._model_calls,
+                         "本地算子步 exclude 不得调模型兜底")
 
 
 class TestSourceWiring(unittest.TestCase):

@@ -6603,7 +6603,7 @@ class SafeEvolutionExecutor:
         for _abs in files or []:
             try:
                 with open(_abs, encoding="utf-8", errors="ignore") as _f:
-                    _tree = _ast.parse(_f.read())
+                    _tree = _ast.parse(_f.read(), filename="<SafeEvolutionExecutor._k2_classes_from_ast>")
             except (SyntaxError, OSError, ValueError) as _e:
                 silent_exc(_e, where="SafeEvolutionExecutor._k2_classes_from_ast", level="debug")
                 continue

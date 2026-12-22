@@ -113,7 +113,7 @@ def _m374_import_map(file_path: str) -> dict[str, str]:
     _out: dict[str, str] = {}
     try:
         with open(file_path, encoding="utf-8", errors="replace") as _f:
-            _tree = ast.parse(_f.read())
+            _tree = ast.parse(_f.read(), filename="<self_inspector>")
     except Exception as _e:
         silent_exc(_e, where="self_inspector::_m374_import_map", level="debug")
         return _out
@@ -176,7 +176,7 @@ def _m374_nested_func_lines(file_path: str) -> frozenset[int]:
     _out: set[int] = set()
     try:
         with open(file_path, encoding="utf-8", errors="replace") as _f:
-            _tree = ast.parse(_f.read())
+            _tree = ast.parse(_f.read(), filename="<self_inspector>")
     except Exception as _e:
         silent_exc(_e, where="self_inspector::_m374_nested_func_lines",
                    level="debug")
@@ -732,7 +732,7 @@ def _m378_get_tree(file_path: str):
             return _hit[1], _hit[2]
         with open(file_path, encoding="utf-8-sig") as _f:
             _content = _f.read()
-        _tree = ast.parse(_content)
+        _tree = ast.parse(_content, filename="<self_inspector._m378_get_tree>")
         if len(_M378_TREE_CACHE) > 600:
             try:
                 _M378_TREE_CACHE.pop(next(iter(_M378_TREE_CACHE)))
@@ -1363,7 +1363,7 @@ class SelfInspector(SilentLogMixin):
             if tree is None or content is None:
                 with open(file_path, encoding="utf-8-sig") as f:
                     content = f.read()
-                tree = ast.parse(content)
+                tree = ast.parse(content, filename="<self_inspector._parse_methods>")
             def _walk(node, scope):
                 for ch in ast.iter_child_nodes(node):
                     if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -1817,7 +1817,7 @@ class SelfInspector(SilentLogMixin):
         for _p in self._m379_iter_py_files(root):
             try:
                 _src = io.open(_p, encoding="utf-8", errors="ignore").read()  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
-                _tree = _ast.parse(_src)
+                _tree = _ast.parse(_src, filename="<self_inspector._m379_scan_publish_sites>")
             except (OSError, SyntaxError) as _e:
                 silent_exc(_e, "self_inspector.py:_m379_scan_publish_sites parse",
                            level="debug")
@@ -1878,7 +1878,7 @@ class SelfInspector(SilentLogMixin):
         for _p in self._m379_iter_py_files(root):
             try:
                 _tree = _ast.parse(io.open(_p, encoding="utf-8",  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
-                                           errors="ignore").read())
+                                           errors="ignore").read(), filename="<self_inspector._m379_reverse_callers>")
             except (OSError, SyntaxError) as _e:
                 silent_exc(_e, "self_inspector.py:_m379_reverse_callers parse",
                            level="debug")
@@ -5444,7 +5444,7 @@ class SelfInspector(SilentLogMixin):
             return
         try:
             # ★493.386 刀4(A147)：统一缩进包裹（7 空格注释行不再触发 IndentationError）；行号回正 -1
-            _tree = ast.parse("if True:\n" + textwrap.indent(body, "    "))
+            _tree = ast.parse("if True:\n" + textwrap.indent(body, "    "), filename="<self_inspector._check_lock_with_emit>")
         except (SyntaxError, ValueError) as _pe:
             silent_exc(_pe, where="self_inspector::_check_lock_with_emit parse", level="debug")
             return
@@ -5843,7 +5843,7 @@ class SelfInspector(SilentLogMixin):
         # ★493.384 刀4：守卫识别改用真实代码标识符（AST），拒绝注释/命名子串冒充
         try:
             _ids = set()
-            _t_guard = ast.parse(textwrap.dedent(body))
+            _t_guard = ast.parse(textwrap.dedent(body), filename="<self_inspector._m325_guard_ast>")
             for _n in ast.walk(_t_guard):
                 if isinstance(_n, ast.Name):
                     _ids.add(_n.id)
@@ -7952,7 +7952,7 @@ def _m325_build_name_index_unlocked(project_root=None):
                 _rel = os.path.relpath(_p, _root).replace(os.sep, "/")
                 try:
                     _src = open(_p, encoding="utf-8", errors="ignore").read()  # noqa: SIM115
-                    _tree = ast.parse(_src)
+                    _tree = ast.parse(_src, filename="<self_inspector>")
                 except (OSError, SyntaxError, ValueError) as _m369_e:
                     silent_exc(_m369_e, where="nucleus/self_inspector.py:_m325_build_name_index", level="debug")
                     continue
@@ -8266,7 +8266,7 @@ def _m331_framework_hook_names(root: str | None = None) -> set:
                     import io
                     _src = io.open(os.path.join(_base, _f), encoding="utf-8",  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
                                    errors="replace").read()
-                    _tree = ast.parse(_src)
+                    _tree = ast.parse(_src, filename="<self_inspector>")
                 except (SyntaxError, ValueError, OSError) as _pe:
                     silent_exc(_pe, where="self_inspector::_m331_framework_hook_names"
                                           " parse %s" % _f, level="debug")
@@ -9580,7 +9580,7 @@ def _m311_count_methods(path: str) -> int:
     """数一个文件里 def / async def 的数量（结构指纹的语义位）；解析失败 -1。"""
     try:
         with open(path, encoding="utf-8", errors="replace") as _f:
-            _tree = ast.parse(_f.read())
+            _tree = ast.parse(_f.read(), filename="<self_inspector>")
         return sum(1 for _n in ast.walk(_tree)
                    if isinstance(_n, (ast.FunctionDef, ast.AsyncFunctionDef)))
     except (OSError, SyntaxError) as e:
