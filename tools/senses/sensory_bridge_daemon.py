@@ -113,6 +113,26 @@ def _watch_parent(ppid: int) -> None:
             os._exit(0)
 
 
+# ★493.414 刀3：/speak 单飞（已有 speak 执行时新请求立即 busy，不排队叠加 SAPI）。
+_M493414_SPEAK_LOCK = threading.Lock()
+_M493414_SPEAK_BUSY = False
+
+
+def _m493414_acquire_speak() -> bool:
+    global _M493414_SPEAK_BUSY
+    with _M493414_SPEAK_LOCK:
+        if _M493414_SPEAK_BUSY:
+            return False
+        _M493414_SPEAK_BUSY = True
+        return True
+
+
+def _m493414_release_speak() -> None:
+    global _M493414_SPEAK_BUSY
+    with _M493414_SPEAK_LOCK:
+        _M493414_SPEAK_BUSY = False
+
+
 class _Handler(BaseHTTPRequestHandler):
     server_version = "SensoryBridgeDaemon/493.144"
 
@@ -158,7 +178,21 @@ class _Handler(BaseHTTPRequestHandler):
             if _path == "/listen":
                 return self._send(_sb.cmd_listen(float(_d.get("seconds") or 5.0)) or {"ok": False})
             if _path == "/speak":
-                return self._send(_sb.cmd_speak(str(_d.get("text") or "")) or {"ok": False})
+                # ★493.414 刀3：单飞保护；已有朗读在执行时立即 busy，不叠加 SAPI。
+                if not _m493414_acquire_speak():
+                    try:
+                        sys.stderr.write("[493.414] daemon speak busy: 已有朗读在执行，拒绝叠加\n")
+                        sys.stderr.flush()
+                    except Exception as _e_log:
+                        silent_exc(_e_log, where="sensory_bridge_daemon::speak.busy_log",
+                                   level="debug")
+                    return self._send({"ok": False, "error": "busy", "cmd": "speak",
+                                       "ts": time.time()})
+                try:
+                    _r = _sb.cmd_speak(str(_d.get("text") or "")) or {"ok": False}
+                finally:
+                    _m493414_release_speak()
+                return self._send(_r)
             return self._send({"ok": False, "error": "not found"}, 404)
         except Exception as _e:
             silent_exc(_e, where="sensory_bridge_daemon::do_POST", level="warning")

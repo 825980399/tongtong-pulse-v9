@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import socket
 import subprocess
 import threading
 import time
@@ -115,6 +116,88 @@ def bridge_python() -> str:
     return str(_cfg("SENSORY_BRIDGE_PYTHON", "") or "")
 
 
+# ------------------------------------------------------------------ ★493.414 刀1/刀2：speak 短播报与短超时
+_M493414_SPEAK_MAX_CHARS_DEFAULT = 120
+_M493414_SPEAK_TIMEOUT_DEFAULT = 10.0
+
+
+def _m493414_is_timeout(exc: BaseException) -> bool:
+    """493.414 刀2：区分「/speak 请求超时」与「daemon 不可达/其他异常」。"""
+    if isinstance(exc, TimeoutError):
+        return True
+    _reason = getattr(exc, "reason", None)
+    if isinstance(_reason, TimeoutError):
+        return True
+    return "timed out" in str(exc).lower()
+
+
+def _m493414_speak_max_chars() -> int:
+    """493.414 刀1：实际送 SAPI 的最大字数（env > config > 默认 120，范围 1..500）。"""
+    _env = (os.environ.get("SENSORY_BRIDGE_SPEAK_MAX_CHARS")
+            or os.environ.get("PULSE_SENSORY_BRIDGE_SPEAK_MAX_CHARS"))
+    if _env:
+        try:
+            return max(1, min(500, int(float(_env))))
+        except (TypeError, ValueError) as _e:
+            silent_exc(_e, where="sensory_bridge::_m493414_speak_max_chars[env]", level="debug")
+    try:
+        return max(1, min(500, int(_cfg("SENSORY_BRIDGE_SPEAK_MAX_CHARS",
+                                        _M493414_SPEAK_MAX_CHARS_DEFAULT))))
+    except (TypeError, ValueError) as _e2:
+        silent_exc(_e2, where="sensory_bridge::_m493414_speak_max_chars[cfg]", level="debug")
+        return _M493414_SPEAK_MAX_CHARS_DEFAULT
+
+
+def _m493414_speak_timeout() -> float:
+    """493.414 刀2：speak 专用短超时（env > config > 默认 10s，范围 0.1..60s）。"""
+    _env = (os.environ.get("SENSORY_BRIDGE_SPEAK_TIMEOUT")
+            or os.environ.get("PULSE_SENSORY_BRIDGE_SPEAK_TIMEOUT"))
+    if _env:
+        try:
+            return max(0.1, min(60.0, float(_env)))
+        except (TypeError, ValueError) as _e:
+            silent_exc(_e, where="sensory_bridge::_m493414_speak_timeout[env]", level="debug")
+    try:
+        return max(0.1, min(60.0, float(_cfg("SENSORY_BRIDGE_SPEAK_TIMEOUT",
+                                             _M493414_SPEAK_TIMEOUT_DEFAULT))))
+    except (TypeError, ValueError) as _e2:
+        silent_exc(_e2, where="sensory_bridge::_m493414_speak_timeout[cfg]", level="debug")
+        return _M493414_SPEAK_TIMEOUT_DEFAULT
+
+
+def _m493414_default_timeout(cmd: str) -> float:
+    """493.414 刀2：speak 用短超时；其余命令保持 SENSORY_BRIDGE_TIMEOUT 既有语义。"""
+    if cmd == "speak":
+        return _m493414_speak_timeout()
+    return float(_cfg("SENSORY_BRIDGE_TIMEOUT", 30.0))
+
+
+def _m493414_effective_timeout(cmd: str, timeout: float) -> float:
+    """493.414 刀2：speak 允许短到 0.1s；其他命令保留 max(5.0, timeout) 旧下限。"""
+    _t = float(timeout)
+    if cmd == "speak":
+        return max(0.1, _t)
+    return max(5.0, _t)
+
+
+def _m493414_port_reachable(port: int, eff_timeout: float) -> bool:
+    """493.414 刀2：超时后轻量探测 daemon 端口是否在监听（区分请求超时 vs 不可达）。
+
+    Windows 上连接未监听端口也可能抛 `URLError(TimeoutError)`，单看异常类型无法区分；
+    这里用独立短 TCP 连接探测：连得上 ⇒ daemon 可连接（请求超时，禁止二次 spawn）；
+    连不上 ⇒ daemon 不可达（允许按需 spawn 一次）。
+    """
+    if int(port) <= 0:
+        return False
+    _probe_to = min(0.25, max(0.05, float(eff_timeout) * 0.25))
+    try:
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=_probe_to):
+            return True
+    except OSError as _e:
+        _logger.debug("[493.414] daemon 端口可达性探测失败 port=%s: %s", port, type(_e).__name__)
+        return False
+
+
 # ------------------------------------------------------------------ ★493.144 刀3：常驻客户端
 _DAEMON_LOCK = threading.Lock()
 _DAEMON = None
@@ -143,7 +226,7 @@ class _SensoryDaemon:
     def available(self) -> bool:
         return self._proc is not None and self._port > 0 and self._fails < _DAEMON_FAIL_LIMIT
 
-    def _spawn(self) -> bool:
+    def _spawn(self, handshake_timeout: float | None = None) -> bool:
         _py = bridge_python()
         _script = os.path.join(_PROJECT_ROOT, "tools", "senses", "sensory_bridge_daemon.py")
         if not _py or not os.path.isfile(_py) or not os.path.isfile(_script):
@@ -161,9 +244,13 @@ class _SensoryDaemon:
             )
             _line = ""
             # ★493.295 刀3：readline 加读超时（线程+队列，不杀进程）
+            _rd_to = _m295_read_timeout()
+            if handshake_timeout is not None:
+                # ★493.414 刀2：speak 的 daemon 握手也受短超时约束
+                _rd_to = min(_rd_to, max(0.1, float(handshake_timeout)))
             try:
                 self._reader = _M295StdoutReader(self._proc.stdout, cmd="spawn").start()
-                _line = (self._reader.readline(_m295_read_timeout()) or "").strip()
+                _line = (self._reader.readline(_rd_to) or "").strip()
             except Exception as _e_rd:
                 silent_exc(_e_rd, where="sensory_bridge::_SensoryDaemon._spawn readline",
                            level="debug")
@@ -211,52 +298,84 @@ class _SensoryDaemon:
 
     # ---- 调用 ----
     def call(self, cmd: str, kwargs: dict, timeout: float) -> dict | None:
-        """成功返回 dict；不可用/失败返回 None（由 run() 回退按需 spawn）。"""
+        """成功返回 dict；不可用/失败返回 None（由 run() 回退按需 spawn）。
+
+        ★493.414 刀3：HTTP 请求不持全局 `_lock`（只在取端口/更新 _fails/_restarts/
+        熔断时短持锁），慢 `/speak` 不再阻塞 caps/look/listen。
+        ★493.414 刀2：daemon 可连接但 `/speak` 请求超时 ⇒ 返回结构化 timeout，
+        不再返回 None（阻止 run() 回退二次 spawn）。
+        """
         if cmd == "selftest":
             return None
+        _eff_to = _m493414_effective_timeout(cmd, timeout)
         with self._lock:
-            if not self.available() and not self._spawn():
-                self._fails = _DAEMON_FAIL_LIMIT
-                return None
+            if not self.available():
+                _sp_ok = self._spawn(_eff_to) if cmd == "speak" else self._spawn()
+                if not _sp_ok:
+                    self._fails = _DAEMON_FAIL_LIMIT
+                    return None
             if self._restarts > _DAEMON_MAX_RESTART and not self.available():
                 return None
-            try:
-                _base = f"http://127.0.0.1:{self._port}"
-                if cmd == "caps":
-                    _req = urllib.request.Request(_base + "/caps", method="GET")
-                    _body = None
-                elif cmd in ("look", "listen", "speak"):
-                    _payload = {}
-                    if cmd == "look":
-                        _payload = {"save": kwargs.get("save")}
-                    elif cmd == "listen":
-                        _payload = {"seconds": kwargs.get("seconds") or 5.0}
-                    else:
-                        _payload = {"text": kwargs.get("text") or ""}
-                    _body = json.dumps(_payload, ensure_ascii=False).encode("utf-8")
-                    _req = urllib.request.Request(_base + "/" + cmd, data=_body,
-                                                  method="POST",
-                                                  headers={"Content-Type": "application/json"})
+            _port = int(self._port)
+        if _port <= 0:
+            return None
+        try:
+            _base = f"http://127.0.0.1:{_port}"
+            if cmd == "caps":
+                _req = urllib.request.Request(_base + "/caps", method="GET")
+                _body = None
+            elif cmd in ("look", "listen", "speak"):
+                _payload = {}
+                if cmd == "look":
+                    _payload = {"save": kwargs.get("save")}
+                elif cmd == "listen":
+                    _payload = {"seconds": kwargs.get("seconds") or 5.0}
                 else:
-                    return None
-                _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-                with _opener.open(_req, timeout=max(5.0, float(timeout))) as _resp:
-                    _d = json.loads(_resp.read().decode("utf-8") or "{}")
-                if not isinstance(_d, dict):
-                    return None
-                _d.setdefault("cmd", cmd)
-                _d.setdefault("transport", "daemon")
+                    _payload = {"text": kwargs.get("text") or ""}
+                _body = json.dumps(_payload, ensure_ascii=False).encode("utf-8")
+                _req = urllib.request.Request(_base + "/" + cmd, data=_body,
+                                              method="POST",
+                                              headers={"Content-Type": "application/json"})
+            else:
+                return None
+            _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with _opener.open(_req, timeout=_eff_to) as _resp:
+                _d = json.loads(_resp.read().decode("utf-8") or "{}")
+            if not isinstance(_d, dict):
+                return None
+            _d.setdefault("cmd", cmd)
+            _d.setdefault("transport", "daemon")
+            with self._lock:
                 self._fails = 0
-                return _d
-            except BaseException as _e:
-                # ★493.144 返工2（P0）：daemon 崩后连接重置，3.14t 下 urllib 可能抛
-                #   KeyboardInterrupt（BaseException）—— 原来的 except Exception 漏掉它，
-                #   异常会传播到调用方。这里必须**绝不向上抛**（失败统一 return None 回退）。
-                silent_exc(_e, where="sensory_bridge::daemon.call", level="debug")
+            if cmd == "speak" and not _d.get("ok") and _d.get("error") == "busy":
+                _logger.warning("[493.414] 感官桥 speak 忙碌(busy): 服务端已有朗读，拒绝叠加")
+            return _d
+        except BaseException as _e:
+            # ★493.144 返工2（P0）：daemon 崩后连接重置，3.14t 下 urllib 可能抛
+            #   KeyboardInterrupt（BaseException）—— 原来的 except Exception 漏掉它，
+            #   异常会传播到调用方。这里必须**绝不向上抛**（失败统一 return None 回退）。
+            _is_timeout = _m493414_is_timeout(_e)
+            with self._lock:
                 self._fails += 1
                 if self._fails >= _DAEMON_FAIL_LIMIT:
                     self._kill()
+            if cmd == "speak" and _is_timeout:
+                if _m493414_port_reachable(_port, _eff_to):
+                    _logger.warning(
+                        "[493.414] 感官桥 speak 请求超时 %.1fs（daemon 可连接，快速失败，不再二次 spawn）",
+                        _eff_to)
+                    return {"ok": False, "error": "timeout", "cmd": "speak",
+                            "transport": "daemon", "seconds": round(_eff_to, 2),
+                            "ts": time.time()}
+                _logger.warning(
+                    "[493.414] 感官桥 speak 不可达 %.1fs（daemon 端口未监听，允许按需 spawn 一次）",
+                    _eff_to)
                 return None
+            silent_exc(_e, where="sensory_bridge::daemon.call", level="debug")
+            if cmd == "speak":
+                _logger.warning("[493.414] 感官桥 speak 调用失败 %s（非请求超时，可回退按需 spawn）",
+                                type(_e).__name__)
+            return None
 
 
 def _daemon_call(cmd: str, timeout: float | None, **kwargs) -> dict | None:
@@ -268,7 +387,7 @@ def _daemon_call(cmd: str, timeout: float | None, **kwargs) -> dict | None:
         with _DAEMON_LOCK:
             if _DAEMON is None:
                 _DAEMON = _SensoryDaemon()
-        _to = float(timeout if timeout is not None else _cfg("SENSORY_BRIDGE_TIMEOUT", 30.0))
+        _to = float(timeout if timeout is not None else _m493414_default_timeout(cmd))
         return _DAEMON.call(cmd, kwargs, _to)
     except Exception as _e:
         silent_exc(_e, where="sensory_bridge::_daemon_call", level="debug")
@@ -293,8 +412,10 @@ def run(cmd: str, timeout: float | None = None, **kwargs) -> dict:
     """
     if not enabled():
         return {"ok": False, "error": "disabled"}
+    _to = float(timeout if timeout is not None else _m493414_default_timeout(cmd))
+    _t_start = time.time()
     # ★493.144 刀3：优先常驻 HTTP；不可用/失败 ⇒ 回退下方按需 spawn（双轨保底）
-    _d = _daemon_call(cmd, timeout, **kwargs)
+    _d = _daemon_call(cmd, _to, **kwargs)
     if _d is not None:
         return _d
     _py = bridge_python()
@@ -314,12 +435,24 @@ def run(cmd: str, timeout: float | None = None, **kwargs) -> dict:
         else:
             _argv.extend([_flag, str(_v)])
 
-    _to = float(timeout if timeout is not None else _cfg("SENSORY_BRIDGE_TIMEOUT", 30.0))
+    _run_to = _m493414_effective_timeout(cmd, _to)
+    if cmd == "speak":
+        # ★493.414 刀2：daemon 尝试 + 按需 spawn 共用同一短超时预算（最坏 = 短超时 + 小余量）
+        _remain = _to - (time.time() - _t_start)
+        _run_to = max(0.1, min(_run_to, _remain))
     _t0 = time.time()
     try:
         _cp = subprocess.run(_argv, capture_output=True, text=True, check=False,
-                             timeout=max(5.0, _to), encoding="utf-8", errors="replace")
+                             timeout=_run_to, encoding="utf-8", errors="replace")
     except subprocess.TimeoutExpired as _e:
+        if cmd == "speak":
+            _logger.warning(
+                "[493.414] 感官桥 speak 按需 spawn 超时 %.1fs（短超时，不二次 spawn）", _run_to)
+            silent_exc(_e, where="nucleus.senses.sensory_bridge::run speak timeout",
+                       level="debug")
+            return {"ok": False, "error": "timeout", "cmd": cmd,
+                    "seconds": round(time.time() - _t0, 2),
+                    "timeout": round(_run_to, 2)}
         silent_exc(_e, where="nucleus.senses.sensory_bridge::run timeout"
                        "（桥解释器=312 设计如此：主进程 314t 无桥依赖）", level="debug")
         return {"ok": False, "error": "timeout", "cmd": cmd,
@@ -406,10 +539,36 @@ def listen(seconds: float = 5.0) -> dict:
 
 
 def speak(text: str) -> dict:
+    """★493.414 刀1/刀2：短上限 + 专用短超时；返回 truncated/original_chars。"""
     _t = (text or "").strip()
     if not _t:
         return {"ok": False, "error": "empty_text"}
-    return run("speak", timeout=30.0, text=_t[:500])
+    _orig = len(_t)
+    _limit = _m493414_speak_max_chars()
+    _say = _t if _orig <= _limit else _t[:_limit]
+    _to = _m493414_speak_timeout()
+    _res = run("speak", timeout=_to, text=_say)
+    if not isinstance(_res, dict):
+        _res = {"ok": False, "error": "invalid_result"}
+    _res["cmd"] = "speak"
+    _chars = _res.get("chars")
+    if not isinstance(_chars, int) or _chars < 0:
+        _chars = len(_say)
+        _res["chars"] = _chars
+    _side_orig = _res.get("original_chars")
+    _side_trunc = bool(_res.get("truncated"))
+    if isinstance(_side_orig, int) and _side_orig > _chars:
+        _side_trunc = True
+    if _orig > _chars or _side_trunc:
+        _res["original_chars"] = max(
+            _orig, (_side_orig if isinstance(_side_orig, int) else 0))
+        _res["truncated"] = True
+        _logger.info("[493.414] speak 文本截断: original_chars=%d chars=%d limit=%d",
+                     _res["original_chars"], _chars, _limit)
+    else:
+        _res.setdefault("original_chars", _orig)
+        _res.setdefault("truncated", False)
+    return _res
 
 
 def selftest() -> dict:

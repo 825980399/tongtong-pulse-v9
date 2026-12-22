@@ -156,29 +156,87 @@ def cmd_listen(seconds: float = 5.0) -> dict:
 
 
 # --------------------------------------------------------------------- 嘴巴
+# ★493.414 刀1：送 SAPI 的实际朗读上限（短播报；默认 120 字，env 可调，最高 500）。
+SPEAK_MAX_CHARS = 120
+
+
+def _m493414_speak_limit() -> int:
+    """493.414 刀1：speak 短播报上限（env > 模块常量）。"""
+    _raw = (os.environ.get("SENSORY_BRIDGE_SPEAK_MAX_CHARS")
+            or os.environ.get("PULSE_SENSORY_BRIDGE_SPEAK_MAX_CHARS") or "")
+    if _raw:
+        try:
+            return max(1, min(500, int(float(_raw))))
+        except (TypeError, ValueError) as _e:
+            silent_exc(_e, where="sensory_bridge::speak.limit", level="debug")
+    return SPEAK_MAX_CHARS
+
+
 def cmd_speak(text: str) -> dict:
-    """pyttsx3（Windows SAPI）朗读一段文本。"""
+    """pyttsx3（Windows SAPI）朗读一段文本（★493.414：短上限 + 不可用快速失败）。"""
     _t = (text or "").strip()
     if not _t:
-        return {"ok": False, "where": "speak.input", "error": "empty_text"}
+        return {"ok": False, "cmd": "speak", "where": "speak.input", "error": "empty_text"}
+    _orig = len(_t)
+    _limit = _m493414_speak_limit()
+    _say = _t if _orig <= _limit else _t[:_limit]
+    _truncated = _orig > len(_say)
+    _meta = {"cmd": "speak", "chars": len(_say), "original_chars": _orig,
+             "truncated": bool(_truncated)}
+    if _truncated:
+        try:
+            sys.stderr.write(
+                f"[493.414] speak 文本截断: original_chars={_orig} "
+                f"chars={len(_say)} limit={_limit}\n")
+            sys.stderr.flush()
+        except Exception as _e_log:
+            silent_exc(_e_log, where="sensory_bridge::speak.trunc_log", level="debug")
     try:
         import pyttsx3
-    except ImportError as _e:
+    except Exception as _e:
         silent_exc(_e, where="sensory_bridge::speak.import", level="debug")
-        return _err("speak.import", _e)
+        _r = _err("speak.import", _e)
+        _r.update(_meta)
+        return _r
     try:
         _engine = pyttsx3.init()
+    except Exception as _e:
+        silent_exc(_e, where="sensory_bridge::speak.init", level="debug")
+        _r = _err("speak.init", _e)
+        _r.update(_meta)
+        return _r
+    if _engine is None:
+        _r = {"ok": False, "cmd": "speak", "where": "speak.init", "error": "tts_init_none"}
+        _r.update(_meta)
+        return _r
+    try:
+        _voices = _engine.getProperty("voices")
+    except Exception as _e_v:
+        silent_exc(_e_v, where="sensory_bridge::speak.voices", level="debug")
+        _voices = None
+    if not _voices:
+        try:
+            _engine.stop()
+        except Exception as _e_stop:
+            silent_exc(_e_stop, where="sensory_bridge::speak.stop", level="debug")
+        _r = {"ok": False, "cmd": "speak", "where": "speak.voices", "error": "no_voice"}
+        _r.update(_meta)
+        return _r
+    try:
         _engine.setProperty("rate", 180)
-        _engine.say(_t[:500])
+        _engine.say(_say)
         _engine.runAndWait()
         try:
             _engine.stop()
         except Exception as _e_stop:
             silent_exc(_e_stop, where="sensory_bridge::speak.stop", level="debug")
-        return {"ok": True, "cmd": "speak", "chars": len(_t), "ts": time.time()}
+        return {"ok": True, "cmd": "speak", "chars": len(_say),
+                "original_chars": _orig, "truncated": bool(_truncated), "ts": time.time()}
     except Exception as _e:
         silent_exc(_e, where="sensory_bridge::speak", level="debug")
-        return _err("speak", _e)
+        _r = _err("speak", _e)
+        _r.update(_meta)
+        return _r
 
 
 # --------------------------------------------------------------------- 自检

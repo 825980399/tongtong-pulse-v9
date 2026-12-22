@@ -2605,6 +2605,14 @@ ENABLE_SENSORY_BRIDGE = os.environ.get("PULSE_SENSORY_BRIDGE", "1") == "1"
 #   ★493.132 刀5：本条为**设计说明**，不是待修缺陷。
 SENSORY_BRIDGE_PYTHON = _m295_probe_python("PULSE_BRIDGE_PYTHON", "SENSORY_BRIDGE_PYTHON")
 SENSORY_BRIDGE_TIMEOUT = float(os.environ.get("PULSE_BRIDGE_TIMEOUT", "30"))
+# ★493.414 刀1：speak 短播报上限（实际送 SAPI 的最大字数；默认 120，防 634 字长文本占满超时）。
+SENSORY_BRIDGE_SPEAK_MAX_CHARS = int(os.environ.get(
+    "SENSORY_BRIDGE_SPEAK_MAX_CHARS",
+    os.environ.get("PULSE_SENSORY_BRIDGE_SPEAK_MAX_CHARS", "120")))
+# ★493.414 刀2：speak 专用短超时（秒；默认 10，不改 look/listen 既有超时语义）。
+SENSORY_BRIDGE_SPEAK_TIMEOUT = float(os.environ.get(
+    "SENSORY_BRIDGE_SPEAK_TIMEOUT",
+    os.environ.get("PULSE_SENSORY_BRIDGE_SPEAK_TIMEOUT", "10")))
 # ★493.295 刀3：感官桥握手 readline 超时（原实现裸 readline，子进程不吐数据就永久阻塞）。
 #   代码优先级：env SENSORY_BRIDGE_READ_TIMEOUT > 本常量 > 默认 5.0；超时不杀进程。
 SENSORY_BRIDGE_READ_TIMEOUT = float(os.environ.get("PULSE_SENSORY_BRIDGE_READ_TIMEOUT", "5"))

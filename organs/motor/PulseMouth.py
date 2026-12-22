@@ -781,6 +781,7 @@ class PulseMouth(BasePulseOrgan):
         # 防重入：如果当前正在播放，直接返回
         with self._tts_lock:
             if self._tts_busy:
+                self._log(LogLevel.INFO, "[493.414] TTS 忽略新请求: busy（当前播报未结束）")
                 return
             self._tts_busy = True
 
@@ -799,11 +800,26 @@ class PulseMouth(BasePulseOrgan):
                 if _m477br and _m477br.get("ok"):
                     result["status"] = "success"
                     result["via"] = "sensory_bridge"
+                    if _m477br.get("truncated"):
+                        result["reason"] = "truncated"
+                        result["truncated"] = True
+                        result["chars"] = _m477br.get("chars")
+                        result["original_chars"] = _m477br.get("original_chars")
+                        self._log(LogLevel.INFO,
+                                  f"[493.414] TTS 播报截断: original_chars={_m477br.get('original_chars')} "
+                                  f"chars={_m477br.get('chars')}（原文/控制台不受影响）")
                     self._tts_fail_count = 0
                 else:
+                    _m493414_err = (str((_m477br or {}).get("error") or "")
+                                    if isinstance(_m477br, dict) else "")
+                    if _m493414_err in ("timeout", "busy"):
+                        result["reason"] = _m493414_err
+                        self._log(LogLevel.WARNING,
+                                  f"[493.414] TTS 播报 {_m493414_err}: 快速失败并释放 _tts_busy"
+                                  f"（chars={len(text)}）")
                     from nucleus.senses.c_ext_guard import sensory_bridge_enabled as _m358_on
                     if _m358_on():
-                        raise RuntimeError("sensory_bridge_enabled_skip_pyttsx3")
+                        raise RuntimeError(_m493414_err or "sensory_bridge_enabled_skip_pyttsx3")
                     import pyttsx3
                     engine = pyttsx3.init(driverName='sapi5')
                     engine.setProperty('rate', 180)
@@ -856,6 +872,7 @@ class PulseMouth(BasePulseOrgan):
                 "status": result.get("status", "unknown"),
                 "text": result.get("text", "")[:80],
                 "error": result.get("error", ""),
+                "reason": result.get("reason", ""),
             }
             log_data = []
             if os.path.exists(log_path):
