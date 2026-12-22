@@ -164,6 +164,7 @@ def _run(s):
 
 def test_t4_legal_proposal_shadow_only_zero_behavior_change(monkeypatch):
     import config
+    monkeypatch.setattr(config, "ENABLE_LLM_OVERRIDE_PROPOSAL", False, raising=False)
     PSM._M348_WIN.clear(); PSM._M351_SAME_WIN.clear(); PSM._R0_CONSUME_WARNED = False
     llm = {"intent": "概念解释", "confidence": 0.90,
            "method": "knowledge_retrieve", "paths": ["/知识"]}
@@ -196,6 +197,7 @@ def test_t4_legal_proposal_shadow_only_zero_behavior_change(monkeypatch):
 
 def test_t5_gate_fail_llm_none_and_shadow_switch_off(monkeypatch):
     import config
+    monkeypatch.setattr(config, "ENABLE_LLM_OVERRIDE_PROPOSAL", False, raising=False)
     PSM._M348_WIN.clear(); PSM._M351_SAME_WIN.clear()
     # 三闸不过（conf_gap）：本地值保留，但影子提案仍记录
     llm_fail = {"intent": "概念解释", "confidence": 0.40,
@@ -247,6 +249,7 @@ def test_t5_gate_fail_llm_none_and_shadow_switch_off(monkeypatch):
 
 def test_t6_raw_before_llm_not_polluted(monkeypatch):
     import config
+    monkeypatch.setattr(config, "ENABLE_LLM_OVERRIDE_PROPOSAL", False, raising=False)
     PSM._M348_WIN.clear(); PSM._M351_SAME_WIN.clear()
     # 覆写成功：intent 从 A→B，但 raw_before 固定为 A
     llm_ok = {"intent": "概念解释", "confidence": 0.9,

@@ -63,6 +63,8 @@ def _run_sem(s, PSM, q="分析一下推理逻辑缺陷", cid=None):
 
 
 def test_tw1_defaults_off_and_legacy_preserved(monkeypatch):
+    # ★493.410：旧 legacy 覆写断言显式走 kill switch 回滚（默认已改为仅提案）
+    monkeypatch.setattr(config, "ENABLE_LLM_OVERRIDE_PROPOSAL", False, raising=False)
     assert getattr(config, "ENABLE_M49401_SEMANTIC_FRAME") is False
     assert getattr(config, "ENABLE_M49401_DIALOGUE_STATE_VIEW") is False
     assert getattr(config, "ENABLE_M49401_REQUEST_ARBITRATOR") is False
@@ -138,6 +140,8 @@ def test_tw3_consume_applied_fields_and_payload(monkeypatch):
 
 
 def test_tw4_consume_reject_whole_rollback(monkeypatch):
+    # ★493.410：PCT=0 legacy 覆写回滚断言显式走 kill switch（默认仅提案）
+    monkeypatch.setattr(config, "ENABLE_LLM_OVERRIDE_PROPOSAL", False, raising=False)
     base_llm = {"intent": "概念解释", "confidence": 0.9, "method": "cognitive_compute",
                 "paths": ["/综合"]}
     bad_cases = [

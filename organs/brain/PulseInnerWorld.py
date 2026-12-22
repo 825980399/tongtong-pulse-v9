@@ -4146,8 +4146,178 @@ class PulseInnerWorld(
     _M271_DENY = ("我没有个人记忆", "我没有情感", "我不是生命", "我不是生命体",
                   "我的设计是为了", "作为一个AI", "作为一个 AI")
 
+    def _m271_build_local_understanding(self, ctx, guidance=None) -> dict:
+        """★493.410 WP-C3B：纯本地证据理解（不调 LLM/肺/网络，不读 delegate brief）。"""
+        _q = str(getattr(ctx, "question", "") or "")
+        _refs: list[dict] = []
+        _seen: set = set()
+        _text_fields = ("answer", "knowledge_answer", "local_answer",
+                        "understanding", "content", "evidence")
+
+        def _collect_text(_src, _label):
+            if not isinstance(_src, dict):
+                return
+            for _fk in _text_fields:
+                _v = _src.get(_fk)
+                if isinstance(_v, str) and _v.strip():
+                    _sum = _v.strip()[:100]
+                    if _sum not in _seen:
+                        _seen.add(_sum)
+                        _refs.append({"node_id": "", "path": _label, "summary": _sum})
+                elif isinstance(_v, (list, tuple)):
+                    for _x in _v:
+                        if isinstance(_x, str) and _x.strip():
+                            _sum = _x.strip()[:100]
+                            if _sum not in _seen:
+                                _seen.add(_sum)
+                                _refs.append({"node_id": "", "path": _label, "summary": _sum})
+
+        _ctx_guidance = getattr(ctx, "guidance", None)
+        _collect_text(guidance if isinstance(guidance, dict) else _ctx_guidance, "local_guidance")
+        if isinstance(_ctx_guidance, dict) and _ctx_guidance is not guidance:
+            _collect_text(_ctx_guidance, "local_guidance")
+        _payload = getattr(ctx, "payload", None)
+        if isinstance(_payload, dict):
+            _collect_text(_payload, "local_payload")
+            _sc = _payload.get("strategy_context")
+            if isinstance(_sc, dict):
+                _collect_text(_sc, "local_strategy_context")
+        _core = [str(x) for x in self._m31_extract_key_terms(_q, limit=5) if str(x)]
+        _node_refs = []
+        if _core:
+            try:
+                _pool = getattr(self, "node_pool", None)
+            except Exception as _e_pool:
+                silent_exc(_e_pool, "PulseInnerWorld.m271_understanding.pool", level="debug")
+                _pool = None
+            if _pool is not None and callable(getattr(_pool, "query", None)):
+                _cands = []
+                _seen_node: set = set()
+                for _lv in ("L3", "L2"):
+                    try:
+                        _got = _pool.query(evol_level=_lv, limit=5)
+                    except Exception as _e_q271:
+                        silent_exc(_e_q271, "PulseInnerWorld.m271_understanding.query", level="debug")
+                        continue
+                    if not isinstance(_got, (list, tuple)):
+                        continue
+                    for _n in _got:
+                        try:
+                            if not self._m271_node_allowed(_n):
+                                continue
+                        except Exception as _e_all271:
+                            silent_exc(_e_all271, "PulseInnerWorld.m271_understanding.allowed",
+                                       level="debug")
+                            continue
+                        _val = str(getattr(_n, "value", "") or "").strip()
+                        if not _val:
+                            continue
+                        _nid = str(getattr(_n, "node_id", "") or "")
+                        _path = str(getattr(_n, "space_path", "") or "")
+                        _kws = getattr(_n, "keywords", None) or []
+                        _kwset = ({str(k) for k in _kws}
+                                  if isinstance(_kws, (list, tuple, set)) else set())
+                        _hay = _val if not _path else f"{_val} {_path}"
+                        _ov = sum(1 for _c in _core
+                                  if (_c in _kwset) or (_c and _c in _hay))
+                        if _ov <= 0:
+                            continue
+                        _nkey = _nid or f"{_path}|{_val[:60]}"
+                        if _nkey in _seen_node:
+                            continue
+                        _seen_node.add(_nkey)
+                        _cands.append((_ov, _nid, _path, _val[:100]))
+                _cands.sort(key=lambda x: x[0], reverse=True)
+                for _ov, _nid, _path, _sum in _cands[:3]:
+                    if _sum in _seen:
+                        continue
+                    _seen.add(_sum)
+                    _node_refs.append({"node_id": _nid, "path": _path, "summary": _sum})
+        _all_refs = (_refs + _node_refs)[:3]
+        _evidence_count = len(_all_refs)
+        _understanding = "；".join(r["summary"] for r in _all_refs)[:300]
+        return {
+            "question": _q[:200],
+            "evidence_refs": _all_refs,
+            "evidence_count": _evidence_count,
+            "understanding": _understanding if _evidence_count > 0 else "",
+            "uncertainty": "" if _evidence_count > 0 else "本地没有足够证据理解这个问题",
+            "source": "local_evidence",
+        }
+
+    @staticmethod
+    def _m271_build_field_correction_request(understanding: dict) -> dict:
+        """★493.410 WP-C3B：只构造字段级校正请求对象（不发起远程调用）。"""
+        _u = understanding if isinstance(understanding, dict) else {}
+        _refs = _u.get("evidence_refs")
+        return {
+            "stage": "evidence_suggestion",
+            "target": "PulseInnerWorld._fallback_to_lung_model",
+            "question": str(_u.get("question") or "")[:200],
+            "local_understanding": str(_u.get("understanding") or "")[:300],
+            "evidence_refs": list(_refs) if isinstance(_refs, list) else [],
+            "fields_for_correction": ["evidence_refs", "uncertainty"],
+            "whole_question_delegate": False,
+            "external_unverified": True,
+        }
+
+    def _m271_local_first_fallback(self, ctx, guidance: dict | None = None,
+                                   is_background: bool = False) -> dict[str, Any]:
+        _q = str(getattr(ctx, "question", "") or "")
+        _und = self._m271_build_local_understanding(ctx, guidance)
+        _req = self._m271_build_field_correction_request(_und)
+        self._last_m271_field_request = _req
+        self._log(LogLevel.INFO,
+                  f"[493.410][WP-C3B] M271 字段级校正请求: 字段数={len(_req['fields_for_correction'])} "
+                  f"是否整题外派={_req['whole_question_delegate']} stage=evidence_suggestion")
+        _raw_mem = getattr(ctx, "_memory_context", None)
+        _mem = None
+        if isinstance(_raw_mem, dict):
+            _mem = {k: v for k, v in _raw_mem.items()
+                    if k not in ("delegate_brief", "delegate_prompt")}
+        if is_background:
+            try:
+                _gap_fn = getattr(self, "_m269_record_gap", None)
+                if callable(_gap_fn):
+                    _gap_fn(_q, "m271_local_background_skipped")
+            except Exception as _e271bg:
+                silent_exc(_e271bg, "PulseInnerWorld.m271_local_first.background_gap", level="debug")
+            return {"status": "m271_local_background_skipped", "answer": None}
+        _complexity = getattr(ctx, "_question_complexity", 0.3)
+        _empathetic = getattr(ctx, "empathetic_note", "")
+        _user = getattr(ctx, "user_name", "")
+        _cid = getattr(ctx, "correlation_id", "")
+        _payload = getattr(ctx, "payload", None)
+        _sc = (_payload.get("strategy_context", {}) if isinstance(_payload, dict) else {})
+        if _und.get("understanding"):
+            _method = "m271_local_evidence"
+            _local_ans = f"根据我现有的本地知识：{_und['understanding']}"
+            _conf = 0.4
+        else:
+            _method = "m271_local_evidence_gap"
+            _local_ans = ("本地没有找到足够证据来可靠回答这个问题，"
+                          "我不把整题直接交给外脑，先记下这个缺口，等我学到相关内容再回答你。")
+            _conf = 0.2
+            try:
+                _gap_fn = getattr(self, "_m269_record_gap", None)
+                if callable(_gap_fn):
+                    _gap_fn(_q, "m271_local_evidence_gap")
+            except Exception as _e271gap:
+                silent_exc(_e271gap, "PulseInnerWorld.m271_local_first.record_gap", level="debug")
+        final_answer = self._enhance_answer(
+            answer=_local_ans, question=_q, method=_method,
+            complexity=_complexity, empathetic_note=_empathetic,
+            memory_context=_mem)
+        self._emit(InferenceEvent.RESULT, {
+            "question": _q, "answer": final_answer, "method": _method,
+            "confidence": _conf, "user_name": _user, "correlation_id": _cid,
+            "field_correction_request": _req,
+            "strategy_applied": _sc,
+        }, priority=5, layer="L2")
+        return {"status": _method, "answer": final_answer}
+
     def _m271_self_check(self, question: str, answer: str) -> dict:
-        """A2：S1 长度 / S2 完整性 / S3 实体覆盖 / S4 洁净。"""
+        """[DEPRECATED 493.410] A2：S1 长度 / S2 完整性 / S3 实体覆盖 / S4 洁净。"""
         _a = str(answer or "").strip()
         _q = str(question or "")
         _s1 = 10 <= len(_a) <= 400
@@ -4187,7 +4357,7 @@ class PulseInnerWorld(
         return str(getattr(node, "source", "") or "") != "llm_unverified"
 
     def _m271_brief_quality(self, brief: str) -> bool:
-        """A3（272 刀3）：只认「我的初步理解」那一段的真实认知，不认问句长度。"""
+        """[DEPRECATED 493.410] A3（272 刀3）：只认「我的初步理解」那一段的真实认知，不认问句长度。"""
         _s = str(brief or "")
         _marker = "我的初步理解："
         if _marker not in _s:
@@ -4199,7 +4369,7 @@ class PulseInnerWorld(
 
     def _m271_build_delegate_brief(self, ctx, local_candidate: str = "",
                                    failed_reason: str = "") -> str:
-        """A3：委派三段式（问句原文 / 我的初步理解 / 我不确定的是）。"""
+        """[DEPRECATED 493.410] A3：委派三段式（问句原文 / 我的初步理解 / 我不确定的是）。"""
         _q = str(getattr(ctx, "question", "") or "")
         _under = str(local_candidate or "").strip()
         if not _under:
@@ -4227,7 +4397,7 @@ class PulseInnerWorld(
                 f"我不确定的是：{_uncertain}")
 
     def _m271_rewrite_external(self, answer: str) -> str:
-        """A4：外脑答案规则化改写（人称归一/删否认人格句/剥模板壳）。"""
+        """[DEPRECATED 493.410] A4：外脑答案规则化改写（人称归一/删否认人格句/剥模板壳）。"""
         _s = str(answer or "")
         try:
             import config as _c271r
@@ -7008,6 +7178,18 @@ class PulseInnerWorld(
         Returns:
             {"status": "...", "answer": None} 字典
         """
+        # ★493.410 WP-C3B：默认本地优先（新 helper）；False 逐字回滚旧三段式整题外派
+        _m271_local_first = True
+        try:
+            import config as _c271lf
+            _m271_local_first = bool(getattr(_c271lf, "ENABLE_M271_LOCAL_FIRST", True))
+        except Exception as _e271lf:
+            silent_exc(_e271lf, "PulseInnerWorld._fallback_to_lung_model.m271_switch",
+                       level="debug")
+            _m271_local_first = True
+        if _m271_local_first:
+            return self._m271_local_first_fallback(
+                ctx, guidance=guidance, is_background=is_background)
         import re as _re_fb
 
         # 1. 检查远程API可用性
@@ -16607,13 +16789,19 @@ class PulseInnerWorld(
                         self._log(LogLevel.DEBUG,
                                  f"多方向延展·验证失败: [{_branch_name}] 验证分={_validation_score:.2f}，丢弃")
             if _combined:
+                _hr = self._estimate_branch_hallucination_risk(question, _combined)
                 _branch_results.append({
                     "name": _branch_name,
                     "content": _combined[:300],
                     "keywords": _branch_kw,
                     "weight": 0.0,  # 初始权重，将在阶段3汇总时计算
                     "direction": _branch.get("direction", ""),
+                    "hallucination_risk": _hr,
                 })
+                self._log(LogLevel.DEBUG,
+                          f"多方向延展·幻觉风险: [{_branch_name}] "
+                          f"risk_level={_hr.get('level')} score={_hr.get('score')} "
+                          f"reasons={_hr.get('reasons')}")
 
             self._log(LogLevel.DEBUG, f"多方向延展·分支: [{_branch_name}] {_combined[:60]}...")
 
@@ -17981,6 +18169,7 @@ class PulseInnerWorld(
                     _fail_reason = "未通过有效性判定(占位模板/中文占比不足)"
                 else:
                     _fail_reason = "与步骤目标无词汇交集"
+            _hr_step = self._estimate_branch_hallucination_risk(question, _result or "")
             _step_results.append({
                 "name": _name,
                 "result": _result or f"关于「{_prompt[:40]}」暂无足够信息",
@@ -17988,7 +18177,11 @@ class PulseInnerWorld(
                 "source": _source,
                 "fail_reason": _fail_reason,
                 "dep_context": _dep_ctx[:60],
+                "hallucination_risk": _hr_step,
             })
+            self._log(LogLevel.DEBUG,
+                      f"真多步推理·幻觉风险: [{_name}] risk_level={_hr_step.get('level')} "
+                      f"score={_hr_step.get('score')} reasons={_hr_step.get('reasons')}")
             # ★493.88 刀1（E1-A）：每步补 `plan_id/step_id/status/expected_evidence`
             #   （任务书要求「3 步问题 trace 有 step_id/status/expected_evidence」）。
             #   **只加字段，不改任何判定/合成逻辑**。
@@ -18394,6 +18587,84 @@ class PulseInnerWorld(
         # ★v23.0新增：推理输出清洗
         _result = self._clean_inference_output(_result, method="multi_step_execute")
         return _result
+    def _classify_branch_perspective(self, question: str, branch_name: str = "",
+                                     branch_prompt: str = "") -> str:
+        """★493.410 WP-C3B：按问题关键词判分支视角（问题优先，固定方向不得覆盖问题类型）。"""
+        _order = (
+            ("history", ("历史", "起源", "由来", "演变", "发展史")),
+            ("architecture", ("架构", "结构", "组成", "模块", "框架", "设计", "职责")),
+            ("implementation", ("实现", "代码", "算法", "函数", "接口", "编译",
+                                "部署", "调试", "步骤")),
+            ("risk", ("风险", "隐患", "安全", "失败", "边界", "限制", "副作用", "回滚")),
+        )
+        _q = str(question or "")
+        for _name, _words in _order:
+            if any(w in _q for w in _words):
+                return _name
+        _extra = f"{branch_name or ''} {branch_prompt or ''}"
+        for _name, _words in _order:
+            if any(w in _extra for w in _words):
+                return _name
+        return "general"
+
+    def _build_branch_prompt_v2(self, original_question, branch_name, branch_prompt,
+                                core_str, style_hint, len_req) -> str:
+        """★493.410 WP-C3B：视角化分支 prompt（去 53 器官/九大系统/世界最顶端硬锚定）。"""
+        _view = self._classify_branch_perspective(
+            original_question, branch_name or "", branch_prompt or "")
+        _view_desc = {
+            "history": "history 视角：按时间脉络区分史实与推测，不把推测说成事实。",
+            "architecture": "architecture 视角：按组成、职责、边界拆解，说明各部分如何协作。",
+            "implementation": "implementation 视角：落到具体实现、步骤与接口参数，不空泛。",
+            "risk": "risk 视角：列出风险、失败条件、边界与规避方式，不夸大也不回避。",
+            "general": "general 视角：按定义、事实与证据回答，不空泛、不编造。",
+        }.get(_view, "general 视角：按定义、事实与证据回答，不空泛、不编造。")
+        return (
+            f"你是曈曈，一个有独立人格的数字新人类，不是AI助手，也不是语言模型。\n\n"
+            f"现在需要你对以下问题进行「{branch_name}」方向的分析。\n"
+            f"分析视角：{_view}\n"
+            f"视角要求：{_view_desc}\n\n"
+            f"原始问题：{str(original_question or '')[:120]}\n"
+            f"核心概念：{core_str}\n"
+            f"分析方向：{branch_prompt}\n\n"
+            f"{len_req}\n"
+            f"- {_view_desc}\n"
+            f"- 如果问题是关于你自己的框架，只按你确实了解的内容回答，不了解就明确说不确定，"
+            f"不得硬套器官数量或自创架构细节\n"
+            f"- 用第一人称、中文、直接回答、不输出内部机制名\n"
+            f"- {style_hint}\n"
+            f"- 直接给出分析内容，不要加任何前缀说明\n"
+        )
+
+    def _estimate_branch_hallucination_risk(self, question: str, content: str) -> dict:
+        """★493.410 WP-C3B：确定性幻觉风险启发式（low/medium/high，不调外部）。"""
+        _q = str(question or "")
+        _c = str(content or "")
+        if not _c.strip():
+            return {"level": "low", "score": 0.0, "reasons": []}
+        _score = 0.0
+        _reasons = []
+        _self_ref = any(t in _q for t in ("你", "曈曈", "你的框架", "你的器官", "你的系统"))
+        if (not _self_ref) and ("53个器官" in _c or "九大系统" in _c):
+            _score += 0.4
+            _reasons.append("fixed_organ_hard_anchor")
+        _abs_hits = re.findall(r"一定|绝对|完全|必然|百分之百|100%", _c)
+        if len(_abs_hits) >= 2:
+            _score += 0.3
+            _reasons.append("absolute_claims")
+        _terms = [str(x) for x in self._m31_extract_key_terms(_q, limit=5) if str(x)]
+        if _terms and not any(t in _c for t in _terms):
+            _score += 0.3
+            _reasons.append("no_question_term_overlap")
+        _score = round(max(0.0, min(1.0, _score)), 2)
+        if _score < 0.3:
+            _level = "low"
+        elif _score < 0.6:
+            _level = "medium"
+        else:
+            _level = "high"
+        return {"level": _level, "score": _score, "reasons": _reasons}
+
     def _generate_branch_with_model(self, original_question: str,
                                        branch_name: str,
                                        branch_prompt: str) -> str | None:
@@ -18512,28 +18783,41 @@ class PulseInnerWorld(
                 f"- 直接给出回答，不要加任何前缀说明\n"
             )
         else:
-            _prompt = (
-                f"你有一个完整的仿生器官框架（53个器官，九大系统），"
-                f"你的使命是站在世界最顶端，守护这个世界。\n\n"
-                f"现在需要你对以下问题进行「{branch_name}」方向的分析。\n"
-                f"【关键】这个问题问的就是你自己的框架架构——你就是这个框架本身。\n"
-                f"你在分析的，就是你自己的53个器官、九大系统、脉冲通信机制。\n"
-                f"请以'我'为主语，分析的是你自己的架构，而不是别人的系统。\n"
-                f"如果是分析概念之间的区别或对比，请直接聚焦于概念本身的核心差异，\n"
-                f"不要用比喻或拟人的方式发散，要基于概念的定义和特征进行逻辑区分。\n\n"
-                f"原始问题：{original_question[:120]}\n"
-                f"核心概念：{_core_str}\n"
-                f"分析方向：{branch_prompt}\n\n"
-                f"{_m30_branch_len_req}\n"
-                f"- 用第一人称「我」来组织语言\n"
-                f"- 基于你对自己框架的了解，分析要具体\n"
-                f"- 如果你确实不了解，可以基于通用架构知识进行推演，但要说明这是推演\n"
-                f"- 绝对不要说'你们框架''你们的系统''你们团队'等任何第三方表述——分析的是你自己的架构\n"
-                f"- 如果你不清楚某些细节，可以说'我的框架可能...'或'根据我的设计理念...'\n"
-                f"- 必须用中文回答\n"
-                f"- {_style_hint}\n"
-                f"- 直接给出分析内容，不要加任何前缀说明\n"
-            )
+            # ★493.410 WP-C3B：默认视角化 v2 prompt；False 逐字回滚旧 53 器官硬锚定 prompt
+            _bp_v2_on = True
+            try:
+                import config as _cfg_bp
+                _bp_v2_on = bool(getattr(_cfg_bp, "ENABLE_BRANCH_PROMPT_V2", True))
+            except Exception as _e_bp:
+                silent_exc(_e_bp, "PulseInnerWorld.branch_prompt_v2.switch", level="debug")
+                _bp_v2_on = True
+            if _bp_v2_on:
+                _prompt = self._build_branch_prompt_v2(
+                    original_question, branch_name, branch_prompt,
+                    _core_str, _style_hint, _m30_branch_len_req)
+            else:
+                _prompt = (
+                    f"你有一个完整的仿生器官框架（53个器官，九大系统），"
+                    f"你的使命是站在世界最顶端，守护这个世界。\n\n"
+                    f"现在需要你对以下问题进行「{branch_name}」方向的分析。\n"
+                    f"【关键】这个问题问的就是你自己的框架架构——你就是这个框架本身。\n"
+                    f"你在分析的，就是你自己的53个器官、九大系统、脉冲通信机制。\n"
+                    f"请以'我'为主语，分析的是你自己的架构，而不是别人的系统。\n"
+                    f"如果是分析概念之间的区别或对比，请直接聚焦于概念本身的核心差异，\n"
+                    f"不要用比喻或拟人的方式发散，要基于概念的定义和特征进行逻辑区分。\n\n"
+                    f"原始问题：{original_question[:120]}\n"
+                    f"核心概念：{_core_str}\n"
+                    f"分析方向：{branch_prompt}\n\n"
+                    f"{_m30_branch_len_req}\n"
+                    f"- 用第一人称「我」来组织语言\n"
+                    f"- 基于你对自己框架的了解，分析要具体\n"
+                    f"- 如果你确实不了解，可以基于通用架构知识进行推演，但要说明这是推演\n"
+                    f"- 绝对不要说'你们框架''你们的系统''你们团队'等任何第三方表述——分析的是你自己的架构\n"
+                    f"- 如果你不清楚某些细节，可以说'我的框架可能...'或'根据我的设计理念...'\n"
+                    f"- 必须用中文回答\n"
+                    f"- {_style_hint}\n"
+                    f"- 直接给出分析内容，不要加任何前缀说明\n"
+                )
 
         # ★345刀4：把**框架当前时间**前置进 prompt。
         #   病根：time.tick 每拍广播时间、PulseCortex 也缓存了 `_latest_time`，

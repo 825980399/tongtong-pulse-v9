@@ -10,6 +10,7 @@
 import time
 from typing import Any
 
+from nucleus._silent_except import silent_exc
 from nucleus.const import LogLevel
 from utils.time_utils import get_current_datetime
 
@@ -27,8 +28,17 @@ class PulseInnerWorldEmotionAugMixin:
                 answer = answer.get("answer", "") or answer.get("result", "") or str(answer)
             else:
                 answer = str(answer)
+        # ★493.410 WP-C3B：默认 True 不调用旧外脑改写/自检；ENABLE_M271_LOCAL_FIRST=False 回滚旧块
+        _m271_old_branch = False
+        try:
+            import config as _cfg_ea271
+            _m271_old_branch = not bool(getattr(_cfg_ea271, "ENABLE_M271_LOCAL_FIRST", True))
+        except Exception as _e_ea271:
+            silent_exc(_e_ea271, "PulseInnerWorldEmotionAug.enhance_answer.m271_switch",
+                       level="debug")
+            _m271_old_branch = False
         # ★493.271 A4：外脑答案先曈曈化（人称归一/删否认人格句/剥模板壳）
-        if any(x in answer for x in ("作为一个数字生命体", "我没有个人记忆", "以下是")):
+        if _m271_old_branch and any(x in answer for x in ("作为一个数字生命体", "我没有个人记忆", "以下是")):
             answer = self._m271_rewrite_external(answer)
             _chk271 = self._m271_self_check(question, answer)
             if _chk271.get("verdict") == "reject":

@@ -413,6 +413,7 @@ class PulseSemanticComprehension(BasePulseOrgan):
             _r0_proposal = None
             _r0_applied = None
             _r0_reject_reason = ""
+            _m49410_proposal_only = False
             # 4. 如果需要大模型，调用并比对
             llm_result = None
             _m49391_gate_reason = "not_called"   # ★493.391 影子观测：真实分支原因，不伪造
@@ -552,17 +553,32 @@ class PulseSemanticComprehension(BasePulseOrgan):
                                 _pb406["reject_reason"] = _rej406
                             _r0_proposal, _r0_applied, _r0_reject_reason = _pb406, False, _rej406
                     else:
-                        # legacy 路径（默认/开关关/PCT 未命中/仲裁器关）：全程与 493.405 一致
-                        if _m49391_gate_ok:
-                            _old_intent = local_intent
-                            local_intent = _llm_intent
-                            local_method = llm_result.get("method", local_method)
-                            local_paths = llm_result.get("paths", local_paths)
-                            confidence = _llm_conf
-                            self._record_semantic_override(
-                                content, _old_intent, _llm_intent, confidence, _llm_conf)
-                        elif _llm_intent == local_intent and _llm_conf > confidence:
-                            confidence = _llm_conf
+                        # ★493.410 WP-C3B：legacy 路径按开关分流
+                        _m49410_override_proposal = True
+                        try:
+                            import config as _c410_ov
+                            _m49410_override_proposal = bool(getattr(
+                                _c410_ov, "ENABLE_LLM_OVERRIDE_PROPOSAL", True))
+                        except Exception as _e410_ov:
+                            silent_exc(_e410_ov,
+                                       "PulseSemanticComprehension.classify.override_prop_switch",
+                                       level="debug")
+                            _m49410_override_proposal = True
+                        if _m49410_override_proposal:
+                            # 只记提案标志，不改主链字段/不 bump/不记录 override
+                            _m49410_proposal_only = True
+                        else:
+                            # 旧逻辑回滚（逐字保留）
+                            if _m49391_gate_ok:
+                                _old_intent = local_intent
+                                local_intent = _llm_intent
+                                local_method = llm_result.get("method", local_method)
+                                local_paths = llm_result.get("paths", local_paths)
+                                confidence = _llm_conf
+                                self._record_semantic_override(
+                                    content, _old_intent, _llm_intent, confidence, _llm_conf)
+                            elif _llm_intent == local_intent and _llm_conf > confidence:
+                                confidence = _llm_conf
                 else:
                     _m49391_gate_reason = "no_llm_result"
                     if _consume_flag and _consume_gate406 is None:
@@ -605,6 +621,39 @@ class PulseSemanticComprehension(BasePulseOrgan):
                               f"[493.397][R0] 影子提案异常（忽略，不改主链）: "
                               f"{type(_e_r0s).__name__}: {_e_r0s}")
                     _r0_proposal, _r0_applied, _r0_reject_reason = None, None, ""
+            # ★493.410 WP-C3B：legacy 仅提案模式——复用/补构造 R0 契约提案，禁止改主链
+            if _m49410_proposal_only and need_llm and isinstance(llm_result, dict):
+                if not isinstance(_r0_proposal, dict):
+                    try:
+                        _p410_lung = getattr(self, "lung", None)
+                        _p410_model = (str(getattr(_p410_lung, "model_name", "") or "")[:80]
+                                       if _p410_lung else "")
+                        _p410_out = _r0_build_shadow(
+                            correlation_id, _r0_before, llm_result,
+                            intent_enum=self._get_intent_enum(),
+                            method_enum=_r0_method_enum(),
+                            provider="lung.analyze_semantics",
+                            model=_p410_model, prompt_hash="", now=time.time())
+                        _r0_proposal = _p410_out.get("llm_proposal")
+                        _r0_reject_reason = str(_p410_out.get("llm_reject_reason") or "")
+                    except Exception as _e410_sp:
+                        self._log(LogLevel.DEBUG,
+                                  f"[493.410] 补构造语义提案异常（忽略）: "
+                                  f"{type(_e410_sp).__name__}: {_e410_sp}")
+                _r0_applied = False
+                if isinstance(_r0_proposal, dict):
+                    _r0_proposal = dict(_r0_proposal)
+                    _r0_proposal["applied"] = False
+                    _rr410 = str(_r0_reject_reason or _r0_proposal.get("reject_reason")
+                                 or "R0_shadow_only")
+                    _r0_proposal["reject_reason"] = _rr410
+                    _r0_reject_reason = _rr410
+                elif not _r0_reject_reason:
+                    _r0_reject_reason = "R0_shadow_only"
+                self._log(LogLevel.INFO,
+                          f"[493.410] 语义LLM仅提案不覆写主链 "
+                          f"gate={_m49391_gate_why or _m49391_gate_reason or 'unknown'} "
+                          f"proposal_reason={_r0_reject_reason or 'R0_shadow_only'}")
             # ★493.391：LLM override 完成之后、发射 CLASSIFY_RESULT 之前的只读影子拒识
             _m49391_shadow = evaluate_reject_shadow(
                 local_intent, confidence, bool(need_llm), _m49391_gate_reason,
@@ -1089,7 +1138,7 @@ class PulseSemanticComprehension(BasePulseOrgan):
         return prompt
 
     def _parse_llm_response(self, reply: str, content: str) -> dict | None:
-        """解析大模型返回的JSON结果"""
+        """解析大模型返回的JSON结果（★493.410：method/paths/confidence 入口校验）。"""
         try:
             # 尝试提取JSON部分
             import re
@@ -1108,6 +1157,46 @@ class PulseSemanticComprehension(BasePulseOrgan):
 
             if not intent or not isinstance(paths, list):
                 return None
+
+            _m49410_validate = True
+            try:
+                import config as _cfg_p410
+                _m49410_validate = bool(getattr(
+                    _cfg_p410, "ENABLE_LLM_METHOD_VALIDATION", True))
+            except Exception as _e_p410cfg:
+                silent_exc(_e_p410cfg, "PulseSemanticComprehension.parse.validate_switch",
+                           level="debug")
+                _m49410_validate = True
+            if _m49410_validate:
+                if not isinstance(intent, str) or not intent.strip():
+                    self._log(LogLevel.DEBUG, "[493.410] parse reject: intent invalid")
+                    return None
+                if not isinstance(method, str) or method not in _r0_method_enum():
+                    self._log(LogLevel.DEBUG, "[493.410] parse reject: method not in enum")
+                    return None
+                if len(paths) > 3:
+                    self._log(LogLevel.DEBUG, "[493.410] parse reject: paths len > 3")
+                    return None
+                try:
+                    from nucleus.knowledge_paths import valid_path as _vp410
+                except Exception as _e_vp410:
+                    silent_exc(_e_vp410, "PulseSemanticComprehension.parse.knowledge_paths",
+                               level="debug")
+                    return None
+                for _p410 in paths:
+                    if not isinstance(_p410, str) or not _vp410(_p410):
+                        self._log(LogLevel.DEBUG, "[493.410] parse reject: path not whitelisted")
+                        return None
+                if (isinstance(confidence, bool)
+                        or not isinstance(confidence, (int, float))):
+                    self._log(LogLevel.DEBUG, "[493.410] parse reject: confidence type")
+                    return None
+                import math as _math410
+                _conf_f410 = float(confidence)
+                if (not _math410.isfinite(_conf_f410)
+                        or not (0.0 <= _conf_f410 <= 1.0)):
+                    self._log(LogLevel.DEBUG, "[493.410] parse reject: confidence range")
+                    return None
 
             return {
                 "intent": intent,

@@ -10762,3 +10762,13 @@ ENABLE_DEEP_THINK_NEW = True
 ENABLE_RELEVANCE_GATE_REMEDIATION = False
 # False=本批新逻辑（_integrate_answers 已弃用，返回原始答案）；True=恢复旧外部答案拼接逻辑（回滚）
 ENABLE_LEGACY_INTEGRATE_ANSWERS = False
+
+# ===== ★493.410 WP-C3B M271/多分支/语义提案整改（默认 True；各自 False 可逐项回滚旧行为）=====
+# True=本地证据理解优先（字段级校正请求，不整题外派三段式）；False=旧三段式 brief 整题外派（回滚）
+ENABLE_M271_LOCAL_FIRST = True
+# True=视角化分支 prompt（去 53 器官/九大系统硬锚定）；False=旧 53 器官硬锚定 prompt（回滚）
+ENABLE_BRANCH_PROMPT_V2 = True
+# True=语义 LLM 结果仅走提案通道不覆写主链；False=旧直接覆写主链+置信度 bump（回滚）
+ENABLE_LLM_OVERRIDE_PROPOSAL = True
+# True=_parse_llm_response 校验 method/paths/confidence；False=旧解析行为（回滚）
+ENABLE_LLM_METHOD_VALIDATION = True

@@ -95,7 +95,10 @@ def _run_sem(s, *, local_intent="知识查询", local_conf=0.9, llm=None):
 import time
 
 
-def test_t3_shadow_reject_rules_and_payload_unchanged():
+def test_t3_shadow_reject_rules_and_payload_unchanged(monkeypatch):
+    # ★493.410：旧覆写行为由 kill switch 显式回滚（默认已改为仅提案）
+    import config as _cfg410
+    monkeypatch.setattr(_cfg410, "ENABLE_LLM_OVERRIDE_PROPOSAL", False, raising=False)
     # 1) 低置信 + 未调用 LLM（need_llm False? 高阈值 makes need_llm True but fake None -> no_llm_result）
     s = _sem(); r, p = _run_sem(s, local_intent="知识查询", local_conf=0.20, llm=None)
     assert p["reject_shadow"] is True
