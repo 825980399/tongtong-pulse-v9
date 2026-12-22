@@ -387,7 +387,25 @@ class ChatService:
 
         # ★第80批 T6：关键副作用（推 Web 回复）前置到 print 之前——GBK 重定向下 print
         #   抛 UnicodeEncodeError 也不影响回复推送（P0-2 根因：:217 print 先于 _push_reply 阻断推送）。
-        _push_reply(content, source)
+        # ★493.420 A158-2：回复带 reply_to=correlation_id；测试信息供审计/过滤
+        _m420_is_test = payload.get("is_test")
+        if not isinstance(_m420_is_test, bool):
+            try:
+                from nucleus.dialogue_process_trace import is_test_cid as _m420_itc
+                _m420_is_test = bool(_m420_itc(_reply_cid))
+            except Exception as _e420itc:
+                silent_exc(_e420itc, "chat_service.py:493.420 is_test_cid", level="debug")
+                _m420_is_test = False
+        _m420_sid = str(payload.get("session_id") or "")[:80]
+        try:
+            _push_reply(content, source,
+                        correlation_id=(_reply_cid or None),
+                        is_test=bool(_m420_is_test),
+                        session_id=_m420_sid)
+        except TypeError as _e420sig:
+            # 兼容既有 2 参桩（如测试 monkeypatch lambda c, s=""）
+            _push_reply(content, source)
+            silent_exc(_e420sig, "chat_service.py:493.420 push_reply compat", level="debug")
 
         # 显示回复（包 try-except，GBK 场景降级 ASCII 占位，不中断 handler）
         _head = (f"{'[异步]' if _is_unbound else ''}{_icon}{_prefix}").strip()

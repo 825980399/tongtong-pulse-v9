@@ -790,6 +790,13 @@ class PulseCortex(BasePulseOrgan):
             if payload.get("is_queue_hint") or (
                     payload.get("is_progress") and _source in ("lung", "cortex")):
                 return {"status": "progress_acked", "correlation_id": _cid}
+            # ★493.420 A158：统一 REPLY 出口兜底收口 trace（仅 pending；已 finish 返回 None 不双写）
+            try:
+                _m420_ans_reply = str(payload.get("content") or "")
+                if _cid and _m420_ans_reply:
+                    self._m420_finish_trace_pending(_cid, _m420_ans_reply, payload)
+            except Exception as _e420fr:
+                self._log_ignored_exception(_e420fr, "493.420 REPLY fallback trace")
             # ★493.398 A89：source∈lung/cortex/b2_adopted 均终局销账（b2_adopted 采纳即发不再漏关护栏）
             if _cid and _source in ("lung", "cortex", "b2_adopted"):
                 self._m49398_finalize_turn(_cid, reason="reply", payload=payload)
@@ -893,6 +900,23 @@ class PulseCortex(BasePulseOrgan):
     # ===== ★493.345 刀3(A88)：出口统一记账 =====
     def _emit(self, event_type: str, payload: dict | None = None, **kw):
         if event_type == MouthEvent.SPEAK and isinstance(payload, dict):
+            # ★493.420 A158：SPEAK payload 补齐本轮测试/会话元数据（供 Mouth→REPLY→chat_service 透传）
+            try:
+                _m420_cid_sp = str(payload.get("correlation_id") or kw.get("correlation_id") or "")
+                _m345c_sp = getattr(self, "_m345_dialog_ctx", None)
+                if _m420_cid_sp and isinstance(_m345c_sp, dict):
+                    _lk420 = getattr(self, "_m345_lock", None)
+                    if _lk420 is not None:
+                        with _lk420:
+                            _mc420 = dict(_m345c_sp.get(_m420_cid_sp) or {})
+                    else:
+                        _mc420 = dict(_m345c_sp.get(_m420_cid_sp) or {})
+                    for _mk420 in ("session_id", "message_id", "actor_role",
+                                   "is_test", "client_msg_id"):
+                        if _mk420 in _mc420 and _mk420 not in payload:
+                            payload[_mk420] = _mc420[_mk420]
+            except Exception as _e_enrich420:
+                self._log_ignored_exception(_e_enrich420, "493.420 SPEAK metadata enrich")
             try:
                 from nucleus.faulthandler_watch import touch as _fh_touch351b
                 _fh_touch351b()
@@ -947,6 +971,32 @@ class PulseCortex(BasePulseOrgan):
             del _ring[:-200]
         self._m49401_last_turns = _ring
 
+    def _m420_finish_trace_pending(self, correlation_id, answer: str,
+                                   payload: dict | None = None) -> None:
+        """★493.420 A158：任何 REPLY 出口兜底收口（仅 pending 时；已 finish 返回 None 不双写）。"""
+        try:
+            from nucleus import dialogue_process_trace as _tr420
+            _cid = str(correlation_id or "")
+            if not _cid or not str(answer or "").strip():
+                return
+            _p = payload if isinstance(payload, dict) else {}
+            _method = str(_p.get("method") or _p.get("reasoning_path") or "cortex_reply")[:40]
+            _source = str(_p.get("source") or "cortex")[:40]
+            _kw = {"method": _method,
+                   "source": _source,
+                   "answer_preview": str(answer or "")[:120]}
+            _rec = getattr(_tr420, "_pending", {}).get(_cid)
+            if isinstance(_rec, dict):
+                _t0 = _rec.get("_t0")
+                if _t0 is not None:
+                    try:
+                        _kw["latency_ms"] = round((time.time() - float(_t0)) * 1000, 1)
+                    except (TypeError, ValueError) as _e420lat:
+                        self._log_ignored_exception(_e420lat, "493.420 trace latency")
+            _tr420.finish_pending(_cid, **_kw)
+        except Exception as _e420f:
+            self._log_ignored_exception(_e420f, "493.420 trace fallback finish")
+
     def _m345_ledger_dialog(self, payload: dict, kw: dict) -> None:
         _source = str(payload.get("source") or "")
         if _source.startswith("initiative_"):
@@ -956,6 +1006,18 @@ class PulseCortex(BasePulseOrgan):
             return
         _cid = str(payload.get("correlation_id") or kw.get("correlation_id") or "")
         if not _cid:
+            return
+        # ★493.420 A158：所有 REPLY/SPEAK 出口兜底 trace 收口；测试 cid 不写记忆
+        _m420_test_cid = False
+        try:
+            from nucleus.dialogue_process_trace import is_test_cid as _m420_itc
+            _m420_test_cid = bool(_m420_itc(_cid))
+        except Exception as _e420itc:
+            self._log_ignored_exception(_e420itc, "493.420 is_test_cid ledger")
+        _m420_ans = str(payload.get("content") or "")
+        if _m420_ans and not payload.get("is_progress"):
+            self._m420_finish_trace_pending(_cid, _m420_ans, payload)
+        if _m420_test_cid:
             return
         _now = time.time()
         with self._m345_lock:
@@ -1030,6 +1092,13 @@ class PulseCortex(BasePulseOrgan):
         #   （跨轮稳定；绝不用每轮变化的 correlation_id 当会话键）。
         session_id = (payload.get("session_id") or payload.get("user_id")
                       or user_name or "用户")
+        # ★493.420 A158：Web 测试身份/会话元数据（仅元数据，不做权限判定）
+        _m420_message_id = str(payload.get("message_id") or "").strip()[:64]
+        _m420_client_msg_id = str(payload.get("client_msg_id") or "").strip()[:80]
+        _m420_actor_role = str(payload.get("actor_role") or "owner").strip()[:32] or "owner"
+        _m420_is_test = bool(payload.get("is_test") is True)
+        _m420_source = str(payload.get("source") or "web_chat").strip()[:40] or "web_chat"
+        _m420_session_id = str(session_id or "").strip()[:80] or "用户"
         file_paths = payload.get("file_paths", [])
         code_blocks = payload.get("code_blocks", [])
         # ★492-4：合成流量判据（is_synthetic 或 acc 测试桩），随消息上下文透传到
@@ -1109,13 +1178,40 @@ class PulseCortex(BasePulseOrgan):
             # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
             self._correlation_counter += 1
             correlation_id = f"ctx:{self._correlation_counter}:{int(time.time() * 1000)}"
+        if not _m420_message_id:
+            _m420_message_id = str(correlation_id or "")[:64]
+        if _m420_is_test and correlation_id:
+            try:
+                from nucleus.dialogue_process_trace import mark_test_cid as _m420_mark
+                _m420_mark(correlation_id, _m420_actor_role)
+            except Exception as _e420mk:
+                self._log_ignored_exception(_e420mk, "493.420 mark_test_cid")
+        try:
+            from nucleus import dialogue_process_trace as _m420_tr
+            _m420_tr.begin(
+                correlation_id, content, user_name,
+                source=_m420_source,
+                session_id=_m420_session_id,
+                message_id=_m420_message_id,
+                actor_role=_m420_actor_role,
+                is_test=_m420_is_test,
+                client_msg_id=_m420_client_msg_id)
+        except Exception as _e420tb:
+            self._log_ignored_exception(_e420tb, "493.420 trace begin")
 
         # 暂存消息上下文（含文件和代码信息）
         # ★493.345 刀3(A88)：在 fastpath 块之前登记问题（快路也要能被出口记账取到）
         try:
             with self._m345_lock:
                 self._m345_dialog_ctx[correlation_id] = {
-                    "question": content, "user_name": user_name, "ts": time.time()}
+                    "question": content, "user_name": user_name, "ts": time.time(),
+                    "session_id": _m420_session_id,
+                    "message_id": _m420_message_id,
+                    "actor_role": _m420_actor_role,
+                    "is_test": _m420_is_test,
+                    "client_msg_id": _m420_client_msg_id,
+                    "source": _m420_source,
+                }
                 if len(self._m345_dialog_ctx) > 200:
                     _old = sorted(self._m345_dialog_ctx.items(), key=lambda kv: kv[1].get("ts", 0))
                     for _k, _v in _old[:len(self._m345_dialog_ctx) - 200]:
@@ -1142,6 +1238,13 @@ class PulseCortex(BasePulseOrgan):
             "file_paths": file_paths,
             "code_blocks": code_blocks,
             "m492_origin": _m492_origin,   # ★492-4：随消息上下文透传
+            # ★493.420 A158：Web 测试/会话元数据
+            "session_id": _m420_session_id,
+            "message_id": _m420_message_id,
+            "actor_role": _m420_actor_role,
+            "is_test": _m420_is_test,
+            "client_msg_id": _m420_client_msg_id,
+            "source": _m420_source,
         }
         # 清理过期暂存（超过30秒未匹配的）
         self._cleanup_pending()
@@ -2173,6 +2276,13 @@ class PulseCortex(BasePulseOrgan):
         _p = payload if isinstance(payload, dict) else {}
         if not _cid or _p.get("is_progress"):
             return False
+        # ★493.420 A158：测试轮不得写入真实对话记忆（统一入口隔离）
+        try:
+            from nucleus.dialogue_process_trace import is_test_cid as _m420_itc
+            if _m420_itc(_cid):
+                return False
+        except Exception as _e420itc:
+            self._m49398_log_ignored(_e420itc, "493.420 test cid memory")
         _source = str(_p.get("source") or "")
         if _source.startswith("initiative_"):
             return False
@@ -3657,6 +3767,18 @@ class PulseCortex(BasePulseOrgan):
 
         # 所有问题都先问内在世界（就像人类先想"我知道这个吗？"）
         if self.inner_world is not None:
+            _m420_meta = {}
+            try:
+                _m345c420 = getattr(self, "_m345_dialog_ctx", None)
+                if isinstance(_m345c420, dict):
+                    _mc420 = _m345c420.get(correlation_id) or {}
+                    if isinstance(_mc420, dict):
+                        for _mk420 in ("session_id", "message_id", "actor_role",
+                                       "is_test", "client_msg_id", "source"):
+                            if _mk420 in _mc420 and _mc420[_mk420] is not None:
+                                _m420_meta[_mk420] = _mc420[_mk420]
+            except Exception as _e420meta:
+                self._log_ignored_exception(_e420meta, "493.420 route metadata")
             self._pending_inner_world[correlation_id] = {
                 "content": _enhanced_content,
                 "user_name": user_name,
@@ -3665,6 +3787,7 @@ class PulseCortex(BasePulseOrgan):
                 "file_paths": file_paths or [],
                 "code_blocks": code_blocks or [],
                 "tool_hint": tool_hint,  # 新增: 工具适用性提示
+                **_m420_meta,
             }
             # ===== 新增: 策略生成上下文 =====
             strategy_context = self._build_strategy_context(content, intent, user_name, tool_hint)
@@ -3712,6 +3835,7 @@ class PulseCortex(BasePulseOrgan):
                 "tool_hint": tool_hint,
                 "strategy_context": strategy_context,
                 "context_signal": _context_signal,  # 【P2-4新增】语境信号
+                **_m420_meta,
                 **_m492_fields,
             }, priority=7, layer="L2")
             return {
@@ -3741,6 +3865,14 @@ class PulseCortex(BasePulseOrgan):
             if _fallback_reason == "route_table"
             else {"content": content, "user_name": user_name,
                   "source": "cortex_fallback"})
+        # ★493.420 A158：旧兜底 payload 不含 cid（405 契约固定），用作用域 cid 兜底收口 trace
+        try:
+            if _fallback_target == MouthEvent.SPEAK:
+                self._m420_finish_trace_pending(
+                    correlation_id, str(_payload405.get("content") or content),
+                    _payload405)
+        except Exception as _e420fb:
+            self._log_ignored_exception(_e420fb, "493.420 fallback trace")
         self._emit(_fallback_target, _payload405, priority=7, layer="L1")
         self._decision_count += 1
         _ret405 = {

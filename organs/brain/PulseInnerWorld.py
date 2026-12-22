@@ -13418,7 +13418,8 @@ class PulseInnerWorld(
                               method: str, confidence: float,
                               organ: str = None, organ_confidence: float = None,
                               entities: list = None, correlation_id: str = "",
-                              source: str = "", skip_snapshot: bool = False):
+                              source: str = "", skip_snapshot: bool = False,
+                              is_test: bool = False):
         """
         记录一次对话到记忆库。
 
@@ -13429,6 +13430,16 @@ class PulseInnerWorld(
         否则用 link_organ(question) 生成候选器官（精确/模糊命中取 organ，歧义取 candidates）。
         旧 50 条记忆不补该字段（ContextSnapshot 向后兼容，缺字段视为无器官上下文）。
         """
+        # ★493.420 A158：测试轮隔离（最先判断，A46 兜底/身份抽取/快照/记忆全部跳过）
+        try:
+            from nucleus.dialogue_process_trace import is_test_cid as _m420_itc
+            if is_test or _m420_itc(correlation_id):
+                return
+        except Exception as _e420t:
+            silent_exc(_e420t, where="PulseInnerWorld::_record_conversation test_cid",
+                       level="debug")
+            if is_test:
+                return
         # ★A46（493.340 前置，2026-12-13 小林拍板）：默认用户兜底。
         #   人脸识别未录入/未对准期间，链路判"访客"是正确降级，但会导致对话全不落账。
         #   开关 PULSE_ENABLE_DEFAULT_USER=1 时，在唯一落账口把"访客/用户/空"归到默认用户；

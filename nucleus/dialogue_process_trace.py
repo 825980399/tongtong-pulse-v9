@@ -87,6 +87,46 @@ def _out_dir() -> str:
     return os.path.join(_root(), "data", "experience")
 
 
+# ------------------------------------------------------------------ ★493.420 A158：测试 cid 有界注册表
+_M420_TEST_CIDS_LOCK = threading.Lock()
+_M420_TEST_CIDS: dict[str, dict] = {}
+_M420_TEST_CIDS_CAP = 512
+
+
+def mark_test_cid(cid: str, actor_role: str = "") -> bool:
+    """登记测试轮 correlation_id（线程安全、上限 512、按插入序淘汰最旧）。"""
+    _c = str(cid or "").strip()
+    if not _c:
+        return False
+    try:
+        with _M420_TEST_CIDS_LOCK:
+            if len(_M420_TEST_CIDS) >= _M420_TEST_CIDS_CAP and _c not in _M420_TEST_CIDS:
+                while len(_M420_TEST_CIDS) >= _M420_TEST_CIDS_CAP:
+                    _oldest = next(iter(_M420_TEST_CIDS), None)
+                    if _oldest is None:
+                        break
+                    _M420_TEST_CIDS.pop(_oldest, None)
+            _M420_TEST_CIDS[_c] = {"actor_role": str(actor_role or "")[:32],
+                                   "ts": time.time()}
+        return True
+    except Exception as _e:
+        silent_exc(_e, where="dialogue_process_trace::mark_test_cid", level="debug")
+        return False
+
+
+def is_test_cid(cid: str) -> bool:
+    """判断该 correlation_id 是否测试轮登记（供记忆/知识/trace 隔离）。"""
+    _c = str(cid or "").strip()
+    if not _c:
+        return False
+    try:
+        with _M420_TEST_CIDS_LOCK:
+            return _c in _M420_TEST_CIDS
+    except Exception as _e:
+        silent_exc(_e, where="dialogue_process_trace::is_test_cid", level="debug")
+        return False
+
+
 def out_path(now: float | None = None) -> str:
     """当天的 jsonl 路径（按本地日期切分，跨天自动换文件）。"""
     _t = time.localtime(float(now if now is not None else time.time()))
@@ -644,6 +684,14 @@ def _sanitize(rec: dict) -> dict:
         "ts_text": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(float(rec.get("ts") or 0))),
         "correlation_id": _clip(rec.get("correlation_id"), 60),
         "stage": _clip(rec.get("stage") or "finished", 24),
+        # ★493.420 A158：Web 测试身份/会话元数据（默认空串 / False / os.getpid()）
+        "source": _clip(rec.get("source"), 40),
+        "session_id": _clip(rec.get("session_id"), 80),
+        "message_id": _clip(rec.get("message_id"), 64),
+        "actor_role": _clip(rec.get("actor_role"), 32),
+        "is_test": (rec.get("is_test") if isinstance(rec.get("is_test"), bool) else False),
+        "pid": (rec.get("pid") if isinstance(rec.get("pid"), int)
+                and not isinstance(rec.get("pid"), bool) else os.getpid()),
         "user_question": _clip(rec.get("user_question")),
         "user_name": _clip(rec.get("user_name"), 40),
         "intent": _clip(rec.get("intent"), 40),
@@ -822,6 +870,27 @@ def finish(correlation_id: str, **fields) -> dict | None:
         return _finish_one(correlation_id, stage="finished", **fields)
     except Exception as _e:
         silent_exc(_e, where="dialogue_process_trace::finish", level="debug")
+        return None
+
+
+def finish_pending(correlation_id: str, **fields) -> dict | None:
+    """★493.420 A158：仅当 cid 仍 pending 时收口（已 finish 返回 None，不双写）。
+
+    已有入口 source（如 web_chat）不被后续 reply source 覆盖，保留通道口径。
+    """
+    _cid = str(correlation_id or "")
+    if not _cid:
+        return None
+    try:
+        _rec = _pending.get(_cid)
+        if not isinstance(_rec, dict):
+            return None
+        _f = dict(fields or {})
+        if "source" in _f and _rec.get("source"):
+            _f.pop("source", None)
+        return finish(_cid, **_f)
+    except Exception as _e:
+        silent_exc(_e, where="dialogue_process_trace::finish_pending", level="debug")
         return None
 
 

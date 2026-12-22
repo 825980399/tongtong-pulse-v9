@@ -2357,6 +2357,9 @@ class PulseLung(BasePulseOrgan):
                                     is_rate_limit: bool = False,
                                     is_timeout: bool = False) -> None:
         """T3/T7：记录一次渠道结果并动态调整并发上限（成功缓慢+1 / 失败立即-1）。"""
+        # ★493.420 A157：影子调用不得碰真实渠道并发管理器（覆盖成功/失败/未来调用点）
+        if _m416_shadow_get():
+            return
         _mgr = self._channel_concurrency()
         if _mgr is None:
             return
@@ -2610,6 +2613,9 @@ class PulseLung(BasePulseOrgan):
         未知 kind 也会计数（记 `unknown`），防止新信号被静默丢弃。
         """
         try:
+            # ★493.420 A157：影子调用不得登记质量门信号（不改计数/末次/日志）
+            if _m416_shadow_get():
+                return
             _k = str(kind or "")
             if _k not in self.M363_QUALITY_SIGNALS:
                 _k = "unknown:%s" % _k[:24]
@@ -3369,8 +3375,12 @@ class PulseLung(BasePulseOrgan):
                         self._update_channel_health(_name, True, _latency)
                     self._record_model_result(_ch.get("model", _name), True)
                     self._adjust_channel_concurrency(_name, True, latency=_latency)
-                    self._log(LogLevel.INFO,
-                              f"[渠道] {_name} 调用成功（{_latency:.2f}s, {len(_reply)}字）")
+                    if _m416_shadow_get():
+                        self._log(LogLevel.DEBUG,
+                                  f"[影子渠道] {_name} 调用成功（{_latency:.2f}s, {len(_reply)}字）")
+                    else:
+                        self._log(LogLevel.INFO,
+                                  f"[渠道] {_name} 调用成功（{_latency:.2f}s, {len(_reply)}字）")
                     return _reply
 
                 if _m360_trunc:
@@ -3387,8 +3397,12 @@ class PulseLung(BasePulseOrgan):
                     self._update_channel_health(_name, False, _latency)
                 self._record_model_result(_ch.get("model", _name), False)
                 self._adjust_channel_concurrency(_name, False, latency=_latency)
-                self._log(LogLevel.WARNING,
-                          f"[渠道] {_name} 调用失败（{_latency:.2f}s），轮询下一个")
+                if _m416_shadow_get():
+                    self._log(LogLevel.DEBUG,
+                              f"[影子渠道] {_name} 调用失败（{_latency:.2f}s），影子不污染真实健康")
+                else:
+                    self._log(LogLevel.WARNING,
+                              f"[渠道] {_name} 调用失败（{_latency:.2f}s），轮询下一个")
 
         self._log(LogLevel.WARNING, f"[渠道] 所有渠道均失败（来源={caller}）")
         # ★453R刀3：两段都失败 ⇒ **统一终态**。不再把兜底话术绑在

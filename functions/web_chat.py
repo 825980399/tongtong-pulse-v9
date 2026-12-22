@@ -28,17 +28,112 @@ _reply_queue: deque = deque(maxlen=200)
 _reply_lock = threading.Lock()
 _reply_seq = 0          # ★480 刀17：单调递增游标
 
+# ★493.420 A158：Web 消息 ID / 元数据
+_m420_msg_seq = 0
+_m420_msg_lock = threading.Lock()
+_M420_ROLE_DISPLAY = {"owner": "小林", "star": "星轨", "lamp": "路灯", "guest": "访客"}
+_M420_TEST_ROLE_DISPLAY = {"owner": "测试", "star": "星轨", "lamp": "路灯", "guest": "访客"}
 
-def push_reply(content: str, source: str = ""):
+
+def _m420_new_message_id() -> str:
+    global _m420_msg_seq
+    with _m420_msg_lock:
+        _m420_msg_seq += 1
+        _seq = _m420_msg_seq
+    return f"ctx:web:{int(time.time() * 1000)}:{_seq}"[:64]
+
+
+def _m420_clean_text(value, limit: int) -> str:
+    if isinstance(value, str):
+        return value.strip()[:limit]
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)[:limit]
+    return ""
+
+
+def _m420_is_loopback_addr(addr) -> bool:
+    try:
+        _ip = str((addr or ("",))[0] or "").strip()
+    except Exception as _e:
+        silent_exc(_e, where="functions.web_chat::_m420_is_loopback_addr", level="debug")
+        return False
+    return _ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+
+def _m420_safe_print(msg: str) -> None:
+    try:
+        print(msg)
+    except Exception as _e:
+        silent_exc(_e, where="functions.web_chat::_m420_safe_print.stdout", level="debug")
+        try:
+            import sys as _sys
+            _sys.stdout.write(str(msg) + "\n")
+        except Exception as _e2:
+            silent_exc(_e2, where="functions.web_chat::_m420_safe_print.fallback", level="debug")
+
+
+def _m420_print_input(user_name: str, actor_role: str, session_id: str,
+                      message_id: str, is_test: bool, text: str) -> None:
+    """★493.420 A158：非空输入打印到服务进程控制台（安全 stdout + logger 各一条）。"""
+    _t = str(text or "")
+    if not _t:
+        return
+    try:
+        _m420_safe_print(f"💬 {user_name}: {_t[:300]}")
+    except Exception as _e:
+        silent_exc(_e, where="functions.web_chat::_m420_print_input.stdout", level="debug")
+    try:
+        _m480_lg().info(
+            "[493.420][Web输入] actor=%s session=%s msg_id=%s is_test=%s: %s",
+            str(actor_role or "owner"), str(session_id or ""), str(message_id or ""),
+            bool(is_test), _t[:300])
+    except Exception as _e2:
+        silent_exc(_e2, where="functions.web_chat::_m420_print_input.logger", level="debug")
+
+
+def push_reply(content: str, source: str = "", correlation_id: str | None = None,
+               is_test: bool = False, session_id: str = ""):
     global _reply_seq
     with _reply_lock:
         _reply_seq += 1
+        _reply_to = None
+        if correlation_id is not None and str(correlation_id).strip():
+            _reply_to = str(correlation_id).strip()[:64]
         _reply_queue.append({
             "content": content,
             "source": source,
             "timestamp": time.time(),
             "seq": _reply_seq,
+            "role": "assistant",
+            "reply_to": _reply_to,
+            "session_id": str(session_id or "")[:80],
+            "is_test": bool(is_test),
         })
+
+
+def push_user_message(content: str, user_name: str = "", actor_role: str = "owner",
+                      session_id: str = "", message_id: str = "",
+                      client_msg_id: str = "", source: str = "web_chat"):
+    """★493.420 A158：Page 回显后台注入的用户消息（role=user；先用户后回复）。"""
+    global _reply_seq
+    with _reply_lock:
+        _reply_seq += 1
+        _role = str(actor_role or "owner")[:32]
+        _uname = str(user_name or _M420_ROLE_DISPLAY.get(_role, "你"))[:40]
+        _item = {
+            "role": "user",
+            "content": str(content or ""),
+            "actor_role": _role,
+            "user_name": _uname,
+            "session_id": str(session_id or "")[:80],
+            "message_id": str(message_id or "")[:64],
+            "client_msg_id": str(client_msg_id or "")[:80],
+            "source": str(source or "web_chat")[:40],
+            "timestamp": time.time(),
+            "seq": _reply_seq,
+        }
+        _reply_queue.append(_item)
+        return _item
 
 
 def pop_replies(since_id=None):
@@ -235,6 +330,12 @@ body {
 
 <script>
 let pendingFiles = [];
+// ★493.420 A158-3：统一游标轮询（单飞，仅带 since= 的 /replies 请求）
+let replyCursor = 0;
+let polling = false;
+let pendingReplyTo = null;
+let pendingMessageId = null;
+const seenClientMsgIds = new Set();
 
 // 拖拽上传支持
 const dropZone = document.getElementById('dropZone');
@@ -333,15 +434,17 @@ async function sendMessage() {
             displayText = '[已上传: ' + fileNames.join(', ') + ']';
         }
     }
+    const clientMsgId = 'web:' + Date.now() + ':' + Math.random().toString(36).slice(2, 10);
+    seenClientMsgIds.add(clientMsgId);
     
-    // 显示用户消息
+    // 显示用户消息（带 data-client-msg-id 供回显去重）
     if (displayText) {
-        addMessage('user', '你', displayText);
+        addMessage('user', '你', displayText, clientMsgId);
     }
     input.value = '';
     
     // 构建发送数据
-    const sendData = { message: text || '' };
+    const sendData = { message: text || '', client_msg_id: clientMsgId };
     if (filePaths.length > 0) {
         sendData.file_paths = filePaths;
     }
@@ -354,8 +457,11 @@ async function sendMessage() {
             body: JSON.stringify(sendData)
         });
         if (response.ok) {
-            const thinkingId = addThinking();
-            pollReplies(thinkingId);
+            const data = await response.json();
+            pendingReplyTo = data.correlation_id || data.message_id || null;
+            pendingMessageId = data.message_id || null;
+            addThinking();
+            pollReplies();
         }
     } catch (e) {
         addMessage('bot', '曈曈', '发送失败，请检查服务是否运行');
@@ -366,10 +472,13 @@ function escapeHtml(str) {
     return (str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
-function addMessage(type, sender, text) {
+function addMessage(type, sender, text, clientMsgId) {
     const area = document.getElementById('chatArea');
     const div = document.createElement('div');
     div.className = 'message ' + type;
+    if (clientMsgId) {
+        div.setAttribute('data-client-msg-id', clientMsgId);
+    }
     
     // ★FIX: 先转义 HTML，防止用户输入/AI回复中的 <script>/<img> 等标签触发 XSS
     let content = escapeHtml(text || '');
@@ -391,6 +500,7 @@ function addMessage(type, sender, text) {
 
 function addThinking() {
     const area = document.getElementById('chatArea');
+    if (document.getElementById('thinkingIndicator')) return 'thinkingIndicator';
     const div = document.createElement('div');
     div.className = 'thinking';
     div.id = 'thinkingIndicator';
@@ -401,34 +511,61 @@ function addThinking() {
 }
 
 function removeThinking(id) {
-    const el = document.getElementById(id);
+    const el = document.getElementById(id || 'thinkingIndicator');
     if (el) el.remove();
 }
 
-async function pollReplies(thinkingId) {
-    let attempts = 0;
-    const maxAttempts = 60;
-    
-    while (attempts < maxAttempts) {
-        try {
-            const response = await fetch('/replies');
-            const data = await response.json();
-            
-            if (data.replies && data.replies.length > 0) {
-                removeThinking(thinkingId);
-                for (const reply of data.replies) {
-                    addMessage('bot', '曈曈', reply.content);
-                }
-                return;
-            }
-        } catch (e) {}
-        
-        attempts++;
-        await new Promise(r => setTimeout(r, 1000));
+function roleDisplay(role) {
+    if (role === 'star') return '星轨';
+    if (role === 'lamp') return '路灯';
+    if (role === 'owner') return '小林';
+    if (role === 'guest') return '访客';
+    return '你';
+}
+
+function renderReply(reply) {
+    if (!reply) return;
+    if (reply.role === 'user') {
+        const cid = reply.client_msg_id || '';
+        if (cid && seenClientMsgIds.has(cid)) return;
+        if (cid) seenClientMsgIds.add(cid);
+        const sender = reply.user_name || roleDisplay(reply.actor_role) || '你';
+        addMessage('user', sender, reply.content, cid);
+        return;
     }
-    
-    removeThinking(thinkingId);
-    addMessage('bot', '曈曈', '思考超时，请稍后再试');
+    // assistant（含 initiative_* 主动消息，均显示为曈曈）
+    if (pendingReplyTo && (!reply.reply_to || reply.reply_to === pendingReplyTo || reply.reply_to === pendingMessageId)) {
+        removeThinking();
+        pendingReplyTo = null;
+        pendingMessageId = null;
+    }
+    addMessage('bot', '曈曈', reply.content);
+}
+
+async function pollReplies() {
+    if (polling) return;
+    polling = true;
+    try {
+        const response = await fetch('/replies?since=' + replyCursor);
+        const data = await response.json();
+        const replies = data.replies || [];
+        let maxSeq = replyCursor;
+        for (const reply of replies) {
+            if (reply && typeof reply.seq === 'number' && reply.seq > maxSeq) {
+                maxSeq = reply.seq;
+            }
+            renderReply(reply);
+        }
+        if (typeof data.cursor === 'number') {
+            if (data.cursor > replyCursor) replyCursor = data.cursor;
+        } else if (maxSeq > replyCursor) {
+            replyCursor = maxSeq;
+        }
+    } catch (e) {
+        // 轮询失败保持游标不变，下次重试
+    } finally {
+        polling = false;
+    }
 }
 
 function clearChat() {
@@ -443,19 +580,8 @@ document.addEventListener('keydown', function(e) {
     }
 });
 
-setInterval(async () => {
-    try {
-        const response = await fetch('/replies');
-        const data = await response.json();
-        if (data.replies && data.replies.length > 0) {
-            const thinking = document.getElementById('thinkingIndicator');
-            if (thinking) thinking.remove();
-            for (const reply of data.replies) {
-                addMessage('bot', '曈曈', reply.content);
-            }
-        }
-    } catch (e) {}
-}, 2000);
+// 单套轮询（单飞循环；sendMessage 只触发一次立即拉取，不另起循环）
+setInterval(() => { pollReplies(); }, 1000);
 </script>
 </body>
 </html>
@@ -667,8 +793,45 @@ class WebChatHandler(BaseHTTPRequestHandler):
         body = self.rfile.read(content_length)
         try:
             data = json.loads(body)
+            if not isinstance(data, dict):
+                raise ValueError("invalid payload")
             message = data.get('message', '')
+            if not isinstance(message, str):
+                message = str(message or "")
             file_paths = data.get('file_paths', [])
+            if not isinstance(file_paths, list):
+                file_paths = []
+
+            # ★493.420 A158：入口生成 message_id（=本轮 correlation_id）+ 元数据校验
+            message_id = _m420_new_message_id()
+            _client_msg_id = _m420_clean_text(data.get('client_msg_id'), 80)
+            _session_in = _m420_clean_text(data.get('session_id'), 80)
+            _role_raw = data.get('actor_role')
+            _role_given = isinstance(_role_raw, str) and bool(_role_raw.strip())
+            _role = _m420_clean_text(_role_raw, 32).lower() if _role_given else "owner"
+            if _role not in _M420_ROLE_DISPLAY:
+                _role = "owner"
+            _is_test = data.get('is_test') is True
+            if _is_test and not _m420_is_loopback_addr(getattr(self, 'client_address', None)):
+                _is_test = False
+            if _is_test:
+                _user_name = _M420_TEST_ROLE_DISPLAY.get(_role, "测试")
+            elif _role_given:
+                _user_name = _M420_ROLE_DISPLAY.get(_role, "访客")
+            else:
+                _user_name = self._get_current_user_name()
+            _session_id = (_session_in or (_user_name or "用户"))[:80]
+            if message:
+                _m420_print_input(_user_name, _role, _session_id, message_id,
+                                  _is_test, message)
+            if _is_test:
+                try:
+                    from nucleus.dialogue_process_trace import mark_test_cid as _m420_mark
+                    _m420_mark(message_id, _role)
+                except Exception as _e_mark:
+                    silent_exc(_e_mark,
+                               where="functions.web_chat::_handle_send mark_test_cid",
+                               level="debug")
 
             if (message or file_paths) and hasattr(self.server, 'info_field') and hasattr(self.server, 'pulse_core'):
                 parsed = {"text": message, "code_blocks": [], "file_paths": list(file_paths)}
@@ -684,7 +847,7 @@ class WebChatHandler(BaseHTTPRequestHandler):
                 if parsed["code_blocks"]:
                     parsed["text"] = re.sub(code_pattern, '【代码片段】', message, flags=re.DOTALL).strip()
 
-                user_name = self._get_current_user_name()
+                user_name = _user_name
 
                 # ★286批刀5：用户通过 Web 对话出现 → 发射 presence（无摄像头时也"眼前有人"）。
                 #   节流：同一 user 在 60s 内只发一次，避免每条消息都刷 presence。
@@ -707,6 +870,17 @@ class WebChatHandler(BaseHTTPRequestHandler):
 
                 # 发射文本消息
                 if parsed["text"]:
+                    # ★493.420 A158：先入队用户回显（先用户、后回复）
+                    try:
+                        push_user_message(
+                            message or parsed["text"], user_name=_user_name,
+                            actor_role=_role, session_id=_session_id,
+                            message_id=message_id, client_msg_id=_client_msg_id,
+                            source="web_chat")
+                    except Exception as _e_push:
+                        silent_exc(_e_push,
+                                   where="functions.web_chat::_handle_send push_user_message",
+                                   level="debug")
                     chat_pulse = self.server.pulse_core.emit(
                         source_organ="Web对话",
                         event_type=ChatEvent.MESSAGE,
@@ -714,11 +888,20 @@ class WebChatHandler(BaseHTTPRequestHandler):
                             "content": parsed["text"],
                             "original_input": message,
                             "user_name": user_name,
-                            "is_complex": len(message) > 50,
                             # ★487-3：合成流量标记（真实 Web 对话恒为 False；acc 测试桩置 True 供排除）
-                            "is_synthetic": False,
+                            # ★493.420：测试轮 is_test=True 时 is_synthetic=True（沿用 acc 测试桩排除链）
+                            "is_synthetic": bool(_is_test),
+                            "is_complex": len(message) > 50,
                             "code_blocks": parsed["code_blocks"],
                             "file_paths": parsed["file_paths"],
+                            # ★493.420 A158：本轮 ID 与测试身份/会话元数据
+                            "correlation_id": message_id,
+                            "message_id": message_id,
+                            "client_msg_id": _client_msg_id,
+                            "session_id": _session_id,
+                            "actor_role": _role,
+                            "is_test": bool(_is_test),
+                            "source": "web_chat",
                         },
                         priority=5,
                         layer="L1"
@@ -775,7 +958,12 @@ class WebChatHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header('Content-Type', 'application/json; charset=utf-8')
             self.end_headers()
-            self.wfile.write(json.dumps({"status": "sent"}).encode('utf-8'))
+            self.wfile.write(json.dumps({
+                "status": "sent",
+                "message_id": message_id,
+                "correlation_id": message_id,
+                "session_id": _session_id,
+            }, ensure_ascii=False).encode('utf-8'))
         except Exception as e:
             self.send_response(400)
             self.end_headers()

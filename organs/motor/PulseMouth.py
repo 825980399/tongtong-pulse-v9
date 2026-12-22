@@ -458,6 +458,16 @@ class PulseMouth(BasePulseOrgan):
         user_name = payload.get("user_name", "用户")
         source = payload.get("source", "")
         correlation_id = payload.get("correlation_id", "")  # ★v27.1修复：传递对话ID用于输出完成回调
+        # ★493.420 A158：测试轮跳过知识消化/TTS；REPLY/reply_history 照常保留审计
+        _m420_is_test = False
+        if correlation_id:
+            try:
+                from nucleus.dialogue_process_trace import is_test_cid as _m420_itc
+                _m420_is_test = bool(_m420_itc(correlation_id))
+            except Exception as _e420itc:
+                from nucleus._silent_except import silent_exc as _m420_se
+                _m420_se(_e420itc, where="PulseMouth._on_speak 493.420 is_test_cid",
+                         level="debug")
 
         if not content:
             return {"status": "skipped", "reason": "空内容"}
@@ -618,6 +628,10 @@ class PulseMouth(BasePulseOrgan):
         self._reply_count += 1
 
         # 纯输出（L1实时交互层）
+        _m420_reply_meta = {}
+        for _mk420 in ("session_id", "message_id", "actor_role", "is_test", "client_msg_id"):
+            if _mk420 in payload and payload.get(_mk420) is not None:
+                _m420_reply_meta[_mk420] = payload.get(_mk420)
         self._emit(MouthEvent.REPLY, {
             "content": reply_text,
             "user_name": user_name,
@@ -629,6 +643,7 @@ class PulseMouth(BasePulseOrgan):
             "is_progress": bool(payload.get("is_progress", False)),
             "is_queue_hint": bool(payload.get("is_queue_hint", False)),
             "correlation_id": correlation_id,  # ★v27.1修复：传递对话ID用于输出完成回调
+            **_m420_reply_meta,
         }, priority=8, layer="L1")
         # ★492.5-6：补「嘴节点」出词完成打点（复用 486 对话框 trace 开关，
         #   关开关时 record 内部直接 return，逐字回改前）。
@@ -643,7 +658,8 @@ class PulseMouth(BasePulseOrgan):
 
         # 模型生成和内在沉思的回复都是高质量知识，优先保障高重要性
         # ★493.387退补刀2(A155)：排队提示/进度临时提示不送胃消化、不落知识
-        if not (payload.get("is_queue_hint") or payload.get("is_progress")):
+        # ★493.420 A158：测试轮不送知识消化、不语音播报
+        if not (_m420_is_test or payload.get("is_queue_hint") or payload.get("is_progress")):
             importance = "A" if source in ("lung", "inner_world") else "B"
             self._emit(DigestEvent.KNOWLEDGE, {
                 "content": reply_text,
@@ -652,7 +668,8 @@ class PulseMouth(BasePulseOrgan):
                 "importance": importance,
             }, priority=3, layer="L2")
         # 语音朗读回复内容（后台线程，不阻塞）
-        self._speak_tts(reply_text)
+        if not _m420_is_test:
+            self._speak_tts(reply_text)
         return {
             "status": "replied",
             "reply_preview": reply_text[:80],
