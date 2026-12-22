@@ -384,15 +384,22 @@ def test_tc2_pulse_selfreport_providers_and_answer(tmp_path, monkeypatch):
 
     _insp_calls = []
     issues = [
+        {"file": "organs/brain/C.py", "line": 33, "type": "trace_distortion",
+         "severity": "low", "description": "轨迹被失真"},
+        {"file": "organs/brain/D.py", "line": 44, "type": "print_debug",
+         "severity": "info", "description": "调试输出信息"},
         {"file": "organs/brain/A.py", "line": 11, "type": "hardcoded_template",
          "severity": "high", "description": "发现硬编码模板"},
         {"file": "organs/brain/B.py", "line": 22, "type": "unknown_type",
          "severity": "medium", "description": "覆盖主链顺序"},
         {"file": "organs/brain/C.py", "line": 33, "type": "trace_distortion",
-         "severity": "low", "description": "轨迹被失真"},
+         "severity": "low", "description": "轨迹被失真（重复行）"},
+        "非dict坏项",
     ]
     class _Inspector:
         def detect_code_issues(self, target_organs=None, min_severity=None):
+            # ★493.408补正 B1：模拟真实 API 定向扫描无视 min_severity，
+            #   原样返回 low/info 且 low 排在 high 前面、含重复行。
             _insp_calls.append((list(target_organs or []), min_severity))
             return issues
     insp = _Inspector()
@@ -401,22 +408,81 @@ def test_tc2_pulse_selfreport_providers_and_answer(tmp_path, monkeypatch):
                              "PulseSemanticComprehension"))
     assert _insp_calls == [(
         ["PulseInnerWorld", "PulseCortex", "PulseSemanticComprehension"], "medium")]
-    assert len(defects) == 3
-    assert defects[0]["path"] == "organs/brain/A.py:11"
+    assert len(defects) == 2, "仅 high/medium 生成证据；low/info/非dict 必须过滤"
+    assert [d["path"] for d in defects] == [
+        "organs/brain/A.py:11", "organs/brain/B.py:22"]
     assert defects[0]["id"] == "self_awareness:organs/brain/A.py:11:hardcoded_template"
     assert defects[0]["payload"] == {
         "issue_type": "hardcoded_template", "severity": "P0",
         "description": "发现硬编码模板"}
     assert defects[1]["payload"]["severity"] == "P1"
     assert defects[1]["payload"]["issue_type"] == "overwrite_main_chain"
-    assert defects[2]["payload"]["severity"] == "P2"
-    assert defects[2]["payload"]["issue_type"] == "trace_distortion"
+    assert all(d["payload"]["severity"] in ("P0", "P1") for d in defects)
+    _defects_json = json.dumps(defects, ensure_ascii=False)
+    assert "C.py:33" not in _defects_json and "D.py:44" not in _defects_json
+    assert "low" not in _defects_json and "info" not in _defects_json
     assert all(d["source"] == "self_awareness" and d["timestamp"] is None
                for d in defects)
     assert all(len(d["summary"]) <= 100 for d in defects)
-    assert len(PSR.self_awareness_provider(insp, limit=2)) == 2
+    # limit 是过滤后保留条目的上限：前面的 low/info 不得挤掉后面的 high
+    _lim1 = PSR.self_awareness_provider(insp, limit=1)
+    assert len(_lim1) == 1 and _lim1[0]["path"] == "organs/brain/A.py:11"
+    _lim2 = PSR.self_awareness_provider(insp, limit=2)
+    assert [d["path"] for d in _lim2] == [
+        "organs/brain/A.py:11", "organs/brain/B.py:22"]
+    assert len(PSR.self_awareness_provider(insp, limit=10)) == 2
     assert PSR.self_awareness_provider(None) == []
     assert PSR.self_awareness_provider(object()) == []
+
+    # 缺失/空/未知 severity → 按 medium 保留并映射 P1（不产生 P2）
+    class _MissingSevInspector:
+        def detect_code_issues(self, target_organs=None, min_severity=None):
+            return [
+                {"file": "organs/brain/M.py", "line": 7, "type": "other",
+                 "description": "缺失 severity"},
+                {"file": "organs/brain/N.py", "line": 8, "type": "other",
+                 "severity": "weird", "description": "未知 severity"},
+                {"file": "organs/brain/O.py", "line": 9, "type": "other",
+                 "severity": "", "description": "空 severity"},
+            ]
+    _missing_sev = PSR.self_awareness_provider(_MissingSevInspector())
+    assert len(_missing_sev) == 3
+    assert all(d["payload"]["severity"] == "P1" for d in _missing_sev)
+
+    # 新增场景：只有 low/info 数据 → provider 返回 []，答案诚实说未发现且不出现 low 锚点
+    class _LowInfoInspector:
+        def detect_code_issues(self, target_organs=None, min_severity=None):
+            return [
+                {"file": "organs/brain/LowOnly.py", "line": 51,
+                 "type": "print_debug", "severity": "low",
+                 "description": "低级别打印"},
+                {"file": "organs/brain/InfoOnly.py", "line": 52,
+                 "type": "status_request_duplicate", "severity": "info",
+                 "description": "信息级重复"},
+            ]
+    _low_defects = PSR.self_awareness_provider(_LowInfoInspector())
+    assert _low_defects == []
+    low_plan_result = {
+        "plan_id": "cp_low_only_408",
+        "status": "all_gap",
+        "steps": [
+            {"step_id": "s1", "capability_id": "self_awareness",
+             "status": "truthful_gap", "evidence": _low_defects,
+             "evidence_ids": [], "gap": "empty_evidence",
+             "elapsed_ms": 0.0, "external_unverified": False},
+        ],
+        "evidence_ids": [],
+        "truthful_gaps": ["empty_evidence"],
+        "external_unverified": False,
+        "elapsed_ms": 0.0,
+    }
+    low_ans = PSR.build_self_report_answer("q", low_plan_result, days=30)
+    assert "二、推理/代码自审缺陷（SelfInspector medium+）" in low_ans
+    assert "本次自审未发现 medium 及以上代码缺陷（或 SelfInspector 未启用/无结果）" in low_ans
+    assert "LowOnly.py" not in low_ans and "InfoOnly.py" not in low_ans
+    assert ".py:" not in low_ans
+    for _w in ("递进式深度思考", "广度思考", "前提追问", "三轮递进"):
+        assert _w not in low_ans
 
     class _BadInspector:
         def detect_code_issues(self, target_organs=None, min_severity=None):
@@ -451,7 +517,12 @@ def test_tc2_pulse_selfreport_providers_and_answer(tmp_path, monkeypatch):
     assert "code_learning_stats）：共 4 条" in ans
     assert "organs/brain/A.py:11 [P0] hardcoded_template: 发现硬编码模板" in ans
     assert "organs/brain/B.py:22 [P1] overwrite_main_chain: 覆盖主链顺序" in ans
-    assert "organs/brain/C.py:33 [P2] trace_distortion: 轨迹被失真" in ans
+    assert "organs/brain/C.py:33 [P2] trace_distortion: 轨迹被失真" not in ans
+    assert "C.py:33" not in ans and "D.py:44" not in ans
+    assert "[P2]" not in ans
+    _defect_lines = [ln for ln in ans.splitlines()
+                     if ln.startswith("- organs/brain/")]
+    assert len(_defect_lines) == 2, _defect_lines
     assert "证据缺口：provider_missing" in ans
     for _w in ("递进式深度思考", "广度思考", "前提追问", "三轮递进"):
         assert _w not in ans

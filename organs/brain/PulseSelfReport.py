@@ -250,12 +250,35 @@ def _severity_to_level(severity: Any) -> str:
     return "P2"
 
 
+def _provider_severity(raw: Any) -> str | None:
+    """★493.408补正 B1：provider 侧二次 severity 过滤与 P 级映射。
+
+    SelfInspector.detect_code_issues(target_organs=...) 定向扫描会早退跳过
+    min_severity 过滤（既有旁债，本批不改扫描器），故这里返回后兜底：
+    high→P0；medium/缺失/空/未知→P1（与扫描器文档口径一致）；low/info→None(跳过)。
+    注：`_severity_to_level` 的 P2 映射保留给未来/其他显式传入场景，本路径不再产生 P2。
+    """
+    _sev = str(raw or "").strip().lower()
+    if _sev in ("low", "info"):
+        return None
+    if _sev == "high":
+        return "P0"
+    if _sev == "medium":
+        return "P1"
+    return "P1"
+
+
 def self_awareness_provider(
         inspector: Any,
         target_organs: tuple[str, ...] = ("PulseInnerWorld", "PulseCortex",
                                           "PulseSemanticComprehension"),
         limit: int = 10) -> list[dict]:
-    """只读调用 SelfInspector.detect_code_issues（medium+）并映射为缺陷证据。"""
+    """只读调用 SelfInspector.detect_code_issues（medium+）并映射为缺陷证据。
+
+    ★493.408补正 B1：调 detect_code_issues 后先逐条按 severity 二次过滤
+    （仅保留 high/medium/缺失/未知→P0/P1；low/info 直接跳过），再取前 limit 条，
+    避免定向扫描旁债返回的 low/info 冒充 medium+ 或挤掉真正的 high/medium。
+    """
     if inspector is None:
         return []
     try:
@@ -279,6 +302,9 @@ def self_awareness_provider(
             break
         if not isinstance(_it, dict):
             continue
+        _severity = _provider_severity(_it.get("severity"))
+        if _severity is None:
+            continue
         _file = _it.get("file") or _it.get("file_path") or _it.get("path") or ""
         _file_s = str(_file or "").strip()
         _line_raw = _it.get("line")
@@ -291,7 +317,6 @@ def self_awareness_provider(
                            type(_e).__name__)
                 _line_n = 0
         _loc = f"{_file_s}:{_line_n}" if _line_n > 0 else (_file_s or "unknown")
-        _severity = _severity_to_level(_it.get("severity"))
         _desc = str(_it.get("description") or "")[:200]
         _itype = _map_issue_type(_it.get("type"), _desc)
         _item = SelfDefectItem(location=_loc, issue_type=_itype,
