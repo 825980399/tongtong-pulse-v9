@@ -3384,9 +3384,14 @@ class PulseLung(BasePulseOrgan):
                     return _reply
 
                 if _m360_trunc:
-                    self._log(LogLevel.WARNING,
-                              f"[渠道] {_name} 结果被截断（finish_reason=length），"
-                              f"高级任务回退下一档")
+                    if _m416_shadow_get():
+                        self._log(LogLevel.DEBUG,
+                                  f"[影子渠道] {_name} 结果被截断（finish_reason=length），"
+                                  f"高级任务回退下一档")
+                    else:
+                        self._log(LogLevel.WARNING,
+                                  f"[渠道] {_name} 结果被截断（finish_reason=length），"
+                                  f"高级任务回退下一档")
                 if not self._m360_is_paid_channel(_ch):
                     _m360_free_done += 1
                     # ★363刀D1：免费档已试 >2 次仍未成 ⇒ 记「重试超限」，放行付费
@@ -3404,7 +3409,10 @@ class PulseLung(BasePulseOrgan):
                     self._log(LogLevel.WARNING,
                               f"[渠道] {_name} 调用失败（{_latency:.2f}s），轮询下一个")
 
-        self._log(LogLevel.WARNING, f"[渠道] 所有渠道均失败（来源={caller}）")
+        if _m416_shadow_get():
+            self._log(LogLevel.DEBUG, f"[影子渠道] 所有渠道均失败（来源={caller}）")
+        else:
+            self._log(LogLevel.WARNING, f"[渠道] 所有渠道均失败（来源={caller}）")
         # ★453R刀3：两段都失败 ⇒ **统一终态**。不再把兜底话术绑在
         #   「can_retry=True 且抢到信号量」的分支里（那样同类失败会随机换路径）。
         if _m453_budget is not None and not _m453_retrying:

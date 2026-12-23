@@ -533,8 +533,8 @@ function renderReply(reply) {
         addMessage('user', sender, reply.content, cid);
         return;
     }
-    // assistant（含 initiative_* 主动消息，均显示为曈曈）
-    if (pendingReplyTo && (!reply.reply_to || reply.reply_to === pendingReplyTo || reply.reply_to === pendingMessageId)) {
+    // ★493.421 A159-O2：仅当前轮 reply_to 严格匹配才消 thinking/清 pending（initiative 无 reply_to 不误消）
+    if (pendingReplyTo && reply.reply_to && (reply.reply_to === pendingReplyTo || reply.reply_to === pendingMessageId)) {
         removeThinking();
         pendingReplyTo = null;
         pendingMessageId = null;

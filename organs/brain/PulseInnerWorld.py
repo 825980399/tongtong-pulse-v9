@@ -2974,7 +2974,7 @@ class PulseInnerWorld(
                     self._emit(InferenceEvent.RESULT, {
                         "question": ctx.question, "answer": _final,
                         "method": _method, "confidence": 0.65, "user_name": ctx.user_name,
-                        "ctx.correlation_id": ctx.correlation_id,
+                        "correlation_id": ctx.correlation_id,
                         "confidence_hint": "moderate",
                         "strategy_applied": ctx.payload.get("strategy_context", {}),
                         "emotion_strategy": True,

@@ -1097,7 +1097,8 @@ class PulseCortex(BasePulseOrgan):
         _m420_client_msg_id = str(payload.get("client_msg_id") or "").strip()[:80]
         _m420_actor_role = str(payload.get("actor_role") or "owner").strip()[:32] or "owner"
         _m420_is_test = bool(payload.get("is_test") is True)
-        _m420_source = str(payload.get("source") or "web_chat").strip()[:40] or "web_chat"
+        # ★493.421 A159-O3：无 source 的非 Web 入口（PulseEars/chat_service）默认记 chat_event，不再误标 web_chat
+        _m420_source = str(payload.get("source") or "chat_event").strip()[:40] or "chat_event"
         _m420_session_id = str(session_id or "").strip()[:80] or "用户"
         file_paths = payload.get("file_paths", [])
         code_blocks = payload.get("code_blocks", [])

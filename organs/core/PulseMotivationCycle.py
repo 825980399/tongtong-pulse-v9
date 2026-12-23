@@ -210,6 +210,19 @@ class PulseMotivationCycle(BasePulseOrgan):
         - 低置信度（<0.4）→ 负向体验（挫败压力）
         - 中等置信度 → 中性体验（仅记录，低奖赏）
         """
+        # ★493.421 A160：测试轮 RESULT 不得进入经验池/隔离区/节流窗口（入口最先判断）
+        _m421_cid = str(payload.get("correlation_id") or "")
+        _m421_is_test = payload.get("is_test") is True
+        if not _m421_is_test and _m421_cid:
+            try:
+                from nucleus.dialogue_process_trace import is_test_cid as _m421_itc
+                _m421_is_test = bool(_m421_itc(_m421_cid))
+            except Exception as _e421itc:
+                silent_exc(_e421itc, "PulseMotivationCycle.m421.is_test_cid", level="debug")
+        if _m421_is_test:
+            self._log(LogLevel.DEBUG,
+                      f"[A160][测试隔离] 测试轮 RESULT 跳过经验记录 cid={_m421_cid[:24]}")
+            return {"status": "ignored_test"}
         # ★493.272c C3：伪事件隔离——arb_rejected / is_meta 不记体验、不动压力
         if (payload.get("is_meta")
                 or str(payload.get("status") or "") == "arb_rejected"
