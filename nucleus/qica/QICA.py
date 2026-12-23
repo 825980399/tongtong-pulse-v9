@@ -1564,6 +1564,34 @@ class QICA(BasePulseOrgan):
         # ===== 映射追加结束 =====
 
         return anchor
+    def _m49429_words_v2(self, raw_input: str) -> set:
+        """★493.429 A164 刀2：路径关键词整词切分（jieba + 短语去壳；仅开关开时调用）。"""
+        import re as _re_m49429
+        _text = str(raw_input or "")
+        _shell = _text
+        for _p in ("请帮我", "帮我", "麻烦", "一下", "请", "能不能", "可以", "帮忙", "替我"):
+            _shell = _shell.replace(_p, " ")
+        _stop = {"什么是", "是什么", "为什么", "如何", "怎么", "这个", "那个",
+                 "一个", "一种", "帮我", "请", "怎么样", "什么样", "能不能",
+                 "可以", "一下", "的", "了", "吗", "呢"}
+        _raw_words = set(_re_m49429.findall(r"[A-Za-z0-9_]{2,}", _text))
+        for _seg in (_text, _shell):
+            try:
+                _raw_words |= set(self._get_segmented_words(_seg))
+            except Exception as _e429:
+                silent_exc(_e429, where="QICA._m49429_words_v2", level="debug")
+        _out = set()
+        for _w0 in _raw_words:
+            _w = str(_w0 or "").strip().lower()
+            if len(_w) < 2 or _w in _stop:
+                continue
+            _out.add(_w)
+            # jieba 可能把「今天天气」并成一个词：补拆已知时间/天气子词，保整词进集合
+            for _sub in ("今天", "明天", "昨天", "今年", "现在", "天气", "气温", "搜索", "查询"):
+                if len(_w) > len(_sub) and _sub in _w:
+                    _out.add(_sub)
+        return _out
+
     def _resolve_knowledge_paths(self, intent_type: str, default_paths: list,
                                    raw_input: str = "") -> list:
         if not self._knowledge_tree or not self._node_pool:
@@ -1596,13 +1624,18 @@ class QICA(BasePulseOrgan):
 
             # 从用户输入中提取关键词
             _input_words = set()
+            _seg_v2 = bool(getattr(config, "QICA_PATH_SEGMENT_V2", False))
             if raw_input:
-                import re as _re_kw
-                for _m in _re_kw.finditer(r'[\u4e00-\u9fff]{2,6}', raw_input):
-                    _w = _m.group()
-                    if _w not in ["什么是", "是什么", "为什么", "如何", "怎么",
-                                   "这个", "那个", "一个", "一种", "帮我", "请"]:
-                        _input_words.add(_w.lower())
+                if _seg_v2:
+                    # ★493.429 A164 刀2：jieba 整词 + 短语去壳（默认关回旧正则）
+                    _input_words = self._m49429_words_v2(raw_input)
+                else:
+                    import re as _re_kw
+                    for _m in _re_kw.finditer(r'[\u4e00-\u9fff]{2,6}', raw_input):
+                        _w = _m.group()
+                        if _w not in ["什么是", "是什么", "为什么", "如何", "怎么",
+                                       "这个", "那个", "一个", "一种", "帮我", "请"]:
+                            _input_words.add(_w.lower())
 
             # 对每个路径计算相关性评分
             _max_nodes = max(_path_dist.values()) if _path_dist else 1
@@ -1639,7 +1672,8 @@ class QICA(BasePulseOrgan):
 
             if _top_paths:
                 self._log(LogLevel.INFO,
-                         f"QICA语义路径: 输入关键词={list(_input_words)[:5]}, "
+                         f"QICA语义路径: 输入关键词="
+                         f"{(sorted(_input_words)[:5] if _seg_v2 else list(_input_words)[:5])}, "
                          f"排序结果={_top_paths}")
                 return _top_paths
 

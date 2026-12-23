@@ -10797,3 +10797,12 @@ ENABLE_M49416_GATE_WINDOW_OBSERVE = True
 ENABLE_M49416_GATE_WINDOW_ENFORCE = False
 # W1 窄意图豁免清单（非开关；空元组=0 个豁免意图，打 WARNING 一次，不自动降级 OBSERVE；ENFORCE=True 时照常按 W1 改判）
 M49416_W1_EXEMPT_INTENTS = ("时间日程", "状态查询", "健康检查", "身份确认")
+
+# ===== ★493.429 A164 语义 P0 止损三刀（独立开关，默认 False 回旧行为） =====
+# 刀1：直答前置目标动作守卫（True 才启用；False 逐字回旧“见今天等即答当前时间”）
+ENABLE_M49429_DIRECT_GUARD = False
+# 刀2：QICA 路径关键词切词 V2（True=用 jieba/短语去壳保整词；False=旧 2-6 连续汉字正则）
+QICA_PATH_SEGMENT_V2 = False
+# 刀3：Cortex 意图→策略映射 V2（True=26/26 补齐且未映射显式“不会”；False=旧映射+默认 rule_reason）
+ENABLE_M49429_CORTEX_INTENT_MAP_V2 = False
+CORTEX_INTENT_MAP_V2 = False

@@ -47,6 +47,20 @@ _M493105_PENALIZED_TOTAL = 0
 
 
 
+# ★493.429 A164 刀1：直答前置目标动作守卫（只在这些动作/外部实时词出现时禁止时间直答）
+_M49429_ACTION_WORDS = (
+    "搜索", "搜一下", "帮我搜", "搜一搜", "查一下", "查资料", "查查", "查询",
+    "查找", "打开", "算一下", "计算", "运行", "执行", "启动", "播放",
+    "天气", "气温", "下雨", "最新", "新闻", "热搜", "比分", "股票", "汇率", "路况",
+)
+
+
+def _m49429_is_action_query(q: str) -> bool:
+    """★493.429 A164 刀1：目标动作/外部实时词命中判定（不看纯时间问句）。"""
+    _s = str(q or "")
+    return any(_w in _s for _w in _M49429_ACTION_WORDS)
+
+
 def _m337_is_relative_time(q: str) -> bool:
     """★493.337 刀3：只有「最近 + 时间量词/动作短语」才算相对时间指向。"""
     _s = str(q or "")
@@ -1603,7 +1617,13 @@ class PulseInnerWorldKnowledgeMixin:
                 _result = round(_a / _b, 1) if _b else 0
             _op_name = {'+': '加法', '-': '减法', '*': '乘法', '/': '除法'}.get(_op, '运算')
             return f"{_a}{_op}{_b}等于{_result}。这是基础的{_op_name}运算，在十进制算术体系下结果是确定的。"
-        if any(k in _q for k in ("今年", "哪一年", "几月", "几号", "星期几", "几点", "现在时间", "今天")):
+        _m49429_guard = bool(getattr(_cfg, "ENABLE_M49429_DIRECT_GUARD", False))
+        _m49429_action_hit = bool(_m49429_guard and _m49429_is_action_query(_q))
+        if _m49429_action_hit:
+            self._log(LogLevel.DEBUG,
+                      f"[A164][49429] 目标动作守卫跳过时间直答 q={_q[:30]}")
+        if (not _m49429_action_hit) and any(
+                k in _q for k in ("今年", "哪一年", "几月", "几号", "星期几", "几点", "现在时间", "今天")):
             _t = time.localtime()
             return (f"现在是 {_t.tm_year} 年 {_t.tm_mon} 月 {_t.tm_mday} 日，"
                     f"星期{'一二三四五六日'[_t.tm_wday]}，{_t.tm_hour:02d}:{_t.tm_min:02d}。")

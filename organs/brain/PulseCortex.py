@@ -4080,8 +4080,16 @@ class PulseCortex(BasePulseOrgan):
         import config
         # ★用户可经 config.CORTEX_INTENT_STRATEGY_MAP 覆盖默认映射（意图->类别）
         _override = getattr(config, "CORTEX_INTENT_STRATEGY_MAP", None)
+        _m49429_v2 = bool(
+            getattr(config, "ENABLE_M49429_CORTEX_INTENT_MAP_V2", False)
+            or getattr(config, "CORTEX_INTENT_MAP_V2", False))
         if isinstance(_override, dict) and intent in _override:
             _cat = _override[intent]
+        elif _m49429_v2:
+            # ★493.429 A164 刀3：26/26 映射补齐；未映射显式“不会”，禁止默认落 rule_reason
+            _cat = self._CORTEX_INTENT_STRATEGY_DEFAULT_V2.get(intent)
+            if _cat is None:
+                _cat = "不会"
         else:
             _cat = self._CORTEX_INTENT_STRATEGY_DEFAULT.get(intent, "rule_reason")
         _names = {
@@ -4120,6 +4128,39 @@ class PulseCortex(BasePulseOrgan):
         "情感表达": "rule_reason",
         # 技术推理 → 认知计算
         "技术推理": "cognitive_compute",
+    }
+
+    # ★493.429 A164 刀3：26/26 策略映射 V2（仅 ENABLE_M49429_CORTEX_INTENT_MAP_V2/CORTEX_INTENT_MAP_V2=True 使用；
+    # 前 16 类与旧表逐字一致，不改变既有映射；新增 10 类按语义就近映射）
+    _CORTEX_INTENT_STRATEGY_DEFAULT_V2: ClassVar[dict] = {
+        # —— 旧 16 类（逐字保留）——
+        "身份确认": "knowledge_retrieve",
+        "关系查询": "knowledge_retrieve",
+        "知识查询": "knowledge_retrieve",
+        "概念解释": "knowledge_retrieve",
+        "深度分析": "multi_step",
+        "对比分析": "multi_step",
+        "创造性思考": "multi_branch",
+        "健康检查": "dedicated",
+        "元认知报告": "dedicated",
+        "规则查阅": "rule_reason",
+        "系统命令": "rule_reason",
+        "状态查询": "rule_reason",
+        "情感问候": "rule_reason",
+        "一般对话": "rule_reason",
+        "情感表达": "rule_reason",
+        "技术推理": "cognitive_compute",
+        # —— 新增 10 类（补齐 26/26）——
+        "搜索获取": "搜索/浏览器",
+        "任务执行": "控制器",
+        "时间日程": "时间直答",
+        "自我查询": "自我报告",
+        "记忆回想": "knowledge_retrieve",
+        "学习成长": "dedicated",
+        "追问澄清": "multi_step",
+        "否定质疑": "multi_step",
+        "请求帮助": "multi_step",
+        "子代理任务": "dedicated",
     }
 
     def _build_strategy_context(self, content: str, intent: str,
