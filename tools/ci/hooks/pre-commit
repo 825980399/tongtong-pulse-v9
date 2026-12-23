@@ -2,6 +2,7 @@
 # 第126批 T-126c + 第150批 T150-1 / T150-5 + 第162批刀13/14/15 提速
 # 门禁链路（任一违规即阻断提交）：
 #   1) cw2  静默except + CRCRLF 行尾污染
+#   1.0) print 增量门禁（493.426 A51：AST 基线，新增 print 超基线即阻断）
 #   2) cw3-B ctx 陈旧读 = 0（每次提交，覆盖 _ir_→_ir_ 两级调用）
 #   3) cw3-A 语义守恒（仅当 organs/brain/PulseInnerWorld.py 变更时）
 #   4) T150-5 门禁隔离守卫：CI 门禁文件不得与业务代码同批暂存
@@ -86,6 +87,8 @@ if [ "$SKIP_CODE_GATES" -ne 1 ]; then
   # ★493.86 刀2（活账 #7.2）：依赖一致性两门（此前脚本存在但**未接主闸**）
   GATE_RQ1="$ROOT/tools/ci/check_requirements_declared_imports.py"
   GATE_RQ2="$ROOT/tools/ci/check_requirements_lock_consistency.py"
+  # ★493.426 A51：print AST 基线增量门禁（硬门禁，缺失/增量均 FAIL）
+  GATE_PRINT="$ROOT/tools/ci/count_print_ast.py"
   if [ "${GATE_PARALLEL:-1}" != "0" ]; then
     echo "[pre-commit] GATE_PARALLEL：5 静态门并发执行"
     if [ -f "$GATE_DEP" ]; then "$PY" "$GATE_DEP" >/tmp/_pc_dep.log 2>&1 & pid_dep=$!; else pid_dep=""; fi
@@ -96,6 +99,7 @@ if [ "$SKIP_CODE_GATES" -ne 1 ]; then
     # ★493.86 刀2：依赖声明对账 + requirements/lock 一致性（fail-closed）
     if [ -f "$GATE_RQ1" ]; then "$PY" "$GATE_RQ1" >/tmp/_pc_rq1.log 2>&1 & pid_rq1=$!; else pid_rq1=""; fi
     if [ -f "$GATE_RQ2" ]; then "$PY" "$GATE_RQ2" >/tmp/_pc_rq2.log 2>&1 & pid_rq2=$!; else pid_rq2=""; fi
+    if [ -f "$GATE_PRINT" ]; then "$PY" "$GATE_PRINT" --check >/tmp/_pc_print.log 2>&1 & pid_print=$!; else pid_print=""; fail "print 增量门禁脚本缺失：$GATE_PRINT"; fi
     if [ -n "$pid_dep" ]; then wait "$pid_dep"; st=$?; [ "$st" -ne 0 ] && fail "弃用 import 门禁未通过（详见 /tmp/_pc_dep.log）"; fi
     if [ -n "$pid_es" ];  then wait "$pid_es";  st=$?; [ "$st" -ne 0 ] && fail "事件字符串门禁未通过（详见 /tmp/_pc_es.log）"; fi
     if [ -n "$pid_bc" ];  then wait "$pid_bc";  st=$?; [ "$st" -ne 0 ] && fail "C-8 断链门禁未通过（详见 /tmp/_pc_bc.log）"; fi
@@ -104,6 +108,7 @@ if [ "$SKIP_CODE_GATES" -ne 1 ]; then
     # ★493.86 刀2：两门 fail-closed（脚本本身 rc!=0 即阻断）
     if [ -n "$pid_rq1" ]; then wait "$pid_rq1"; st=$?; [ "$st" -ne 0 ] && fail "依赖声明对账门禁未通过：生产代码有未声明第三方 import（详见 /tmp/_pc_rq1.log，或 python tools/ci/check_requirements_declared_imports.py）"; fi
     if [ -n "$pid_rq2" ]; then wait "$pid_rq2"; st=$?; [ "$st" -ne 0 ] && fail "requirements/lock 一致性门禁未通过：lock 缺条目或文件缺失（详见 /tmp/_pc_rq2.log，或 python tools/ci/check_requirements_lock_consistency.py）"; fi
+    if [ -n "$pid_print" ]; then wait "$pid_print"; st=$?; [ "$st" -ne 0 ] && fail "print 增量门禁未通过（新增 print 超过基线；详见 /tmp/_pc_print.log，或 python tools/ci/count_print_ast.py --check）"; fi
   else
     # 串行回退
     if [ -f "$GATE_DEP" ]; then "$PY" "$GATE_DEP"; st=$?; [ "$st" -ne 0 ] && fail "弃用 import 门禁未通过（新增非豁免 hybrid/structured scheduler import，应改用 parallel_scheduler.get_parallel_scheduler）"; fi
@@ -111,6 +116,7 @@ if [ "$SKIP_CODE_GATES" -ne 1 ]; then
     if [ -f "$GATE_BC" ];  then "$PY" "$GATE_BC";  st=$?; [ "$st" -ne 0 ] && fail "C-8 断链门禁未通过（孤岛文件数/零引用入口方法数/零引用 set_* 数 任一较基线上升）"; fi
     if [ -f "$GATE_AE" ];  then "$PY" "$GATE_AE";  st=$?; [ "$st" -ne 0 ] && fail "silent_exc arity 门禁未通过（存在 silent_exc(...) 缺必填 e 实参，应为 silent_exc(e, where=...)）"; fi
     if [ -f "$GATE_LA" ];  then "$PY" "$GATE_LA";  st=$?; [ "$st" -ne 0 ] && fail "legacy 装配段防回潮门禁未通过（legacy 段 _create_organ 调用超基线/停用标注丢失/开关被置 False）"; fi
+    if [ -f "$GATE_PRINT" ]; then "$PY" "$GATE_PRINT" --check; st=$?; [ "$st" -ne 0 ] && fail "print 增量门禁未通过（新增 print 超过基线；python tools/ci/count_print_ast.py --check）"; else fail "print 增量门禁脚本缺失：$GATE_PRINT"; fi
   fi
 
   # --- 1.6) B156-0 红基线 · 片1 collect 门禁（刀9 增量门默认；fail-safe 升级全量）---

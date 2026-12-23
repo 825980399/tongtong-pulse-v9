@@ -1,9 +1,9 @@
 {
-  "total": 113,
+  "total": 114,
   "per_file": {
     "functions/health_ui.py": 1,
     "functions/runtime_state_writer.py": 1,
-    "functions/web_chat.py": 1,
+    "functions/web_chat.py": 2,
     "main.py": 3,
     "nucleus/SearchIntentClassifier.py": 1,
     "nucleus/chronos/TimeCore.py": 3,
@@ -47,6 +47,6 @@
     "utils/time_utils.py": 1
   },
   "per_file_count": 44,
-  "generated_at": "2026-12-14",
+  "generated_at": "2026-12-23",
   "rule": "ast.Call func.id=='print'，排除 if __name__=='__main__' 块"
 }
