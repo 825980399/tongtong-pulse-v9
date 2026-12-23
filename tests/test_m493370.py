@@ -111,3 +111,34 @@ def test_a51_print_check(tmp_path):
     # 真仓库
     r4 = subprocess.run([sys.executable, script, "--check"], capture_output=True, text=True, timeout=120)
     assert r4.returncode == 0 and "OK total=" in r4.stdout, (r4.returncode, r4.stdout, r4.stderr)
+
+
+def test_a51_reanchored_baseline_blocks_increment(tmp_path):
+    """★493.426：基线重锚(113→114, web_chat 1→2)后 --check 仍能拦住新增 print（tmp 隔离树）。"""
+    script = os.path.join(ROOT, "tools", "ci", "count_print_ast.py")
+    real_base = os.path.join(ROOT, "tools", "ci", "baselines", "print_baseline_20261214.json")
+    with open(real_base, encoding="utf-8") as _f:
+        data = json.load(_f)
+    assert data["total"] == 114, data.get("total")
+    assert data["per_file"].get("functions/web_chat.py") == 2, data.get("per_file", {}).get("functions/web_chat.py")
+    (tmp_path / "functions").mkdir()
+    wc = tmp_path / "functions" / "web_chat.py"
+    wc.write_text('print("a")\nprint("b")\n', encoding="utf-8")
+    tmp_base = tmp_path / "print_baseline.json"
+    tmp_base.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    r1 = subprocess.run([sys.executable, script, "--root", str(tmp_path),
+                         "--baseline", str(tmp_base), "--check"],
+                        capture_output=True, text=True, timeout=30)
+    assert r1.returncode == 0 and "OK total=2 baseline=114" in r1.stdout, (r1.returncode, r1.stdout, r1.stderr)
+    with open(wc, "a", encoding="utf-8") as _f:
+        _f.write('print("x")\n')
+    r2 = subprocess.run([sys.executable, script, "--root", str(tmp_path),
+                         "--baseline", str(tmp_base), "--check"],
+                        capture_output=True, text=True, timeout=30)
+    assert r2.returncode != 0 and "functions/web_chat.py: 当前 3 > 基线 2" in r2.stdout, (
+        r2.returncode, r2.stdout, r2.stderr)
+    wc.write_text('print("a")\nprint("b")\n', encoding="utf-8")
+    r3 = subprocess.run([sys.executable, script, "--root", str(tmp_path),
+                         "--baseline", str(tmp_base), "--check"],
+                        capture_output=True, text=True, timeout=30)
+    assert r3.returncode == 0 and "OK total=2 baseline=114" in r3.stdout, (r3.returncode, r3.stdout, r3.stderr)
