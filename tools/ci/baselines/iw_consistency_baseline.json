@@ -122,16 +122,17 @@
    "event_hist": {}
   }
  },
- "delta_reason": "493.351 刀2 A89 采纳即emit + 心跳 touch; 493.383 P0对话质量：QICA意图/损坏门+投诉纠错检测(emit priority7 +1)+最终净化标记; 493.422 A162 测试轮学习写入隔离(_m422_is_test_turn + 收口/沉思兜底/M271两处)",
+ "delta_reason": "493.351 刀2 A89 采纳即emit + 心跳 touch; 493.383 P0对话质量：QICA意图/损坏门+投诉纠错检测(emit priority7 +1)+最终净化标记; 493.422 A162 测试轮学习写入隔离(_m422_is_test_turn + 收口/沉思兜底/M271两处); 493.424 A163 测试轮学习旁路隔离(PulseInnerWorld symbolic/trace标记 + support trace拦截)",
  "expected_delta": {
   "organs/brain/PulseInnerWorld.py": {
    "try": 53,
    "except": 52,
-   "if": 188,
+   "if": 192,
    "for": 29,
-   "return": 104,
+   "while": 1,
+   "return": 105,
    "raise": 3,
-   "methods": 34,
+   "methods": 35,
    "emit_calls": 4
   },
   "organs/brain/pulse_inner_world_emotion_aug.py": {
@@ -139,10 +140,10 @@
    "except": 1
   },
   "organs/brain/pulse_inner_world_support.py": {
-   "try": 9,
-   "except": 9,
-   "if": 13,
-   "return": 17,
+   "try": 10,
+   "except": 10,
+   "if": 17,
+   "return": 18,
    "methods": 6,
    "emit_calls": 1
   }
