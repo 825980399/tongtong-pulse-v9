@@ -215,6 +215,23 @@ class PulseInterestModel(BasePulseOrgan):
 
         event_type = pulse.get("event_type", "")
         payload = pulse.get("payload", {})
+        # ★493.422 A162：测试轮隔离（四入口按 is_test / 测试 cid 跳过；不看文本关键词）
+        if event_type in (ChatEvent.MESSAGE, MouthEvent.SPEAK, EarEvent.HEARD,
+                          ReflectionEvent.INSIGHT):
+            _m422_pl = payload if isinstance(payload, dict) else {}
+            _m422_cid = str(_m422_pl.get("correlation_id") or _m422_pl.get("message_id") or "")
+            _m422_is_test = _m422_pl.get("is_test") is True
+            if not _m422_is_test and _m422_cid:
+                try:
+                    from nucleus.dialogue_process_trace import is_test_cid as _m422_itc
+                    _m422_is_test = bool(_m422_itc(_m422_cid))
+                except Exception as _e422i:
+                    silent_exc(_e422i, where="PulseInterestModel.on_pulse.a162_test_cid",
+                               level="debug")
+            if _m422_is_test:
+                self._log(LogLevel.DEBUG,
+                          f"[A162][测试隔离] 兴趣模型跳过测试轮 cid={_m422_cid[:24]}")
+                return None
         if event_type == EarEvent.HEARD:
             text = payload.get("text", payload.get("user_input", ""))
             self._analyze_and_boost(text)

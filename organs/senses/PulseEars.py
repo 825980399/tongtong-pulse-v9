@@ -233,12 +233,34 @@ class PulseEars(BasePulseOrgan):
 
         # P4修复: 将非代码文本内容发射给胃消化为知识节点（v9.5: L2认知思考层）
         if len(content.strip()) >= 5:
-            self._emit(DigestEvent.KNOWLEDGE, {
-                "content": content,
-                "source_organ": "耳朵",
-                "trigger_reason": "chat.conversation",
-                "user_name": user_name,
-            }, priority=3, layer="L2")
+            # ★493.422 A162：测试轮跳过知识消化发射（只按 is_test / 测试 cid，不看文本关键词）
+            _m422_cid = str(payload.get("correlation_id") or payload.get("message_id") or "")
+            _m422_is_test = payload.get("is_test") is True
+            if not _m422_is_test:
+                try:
+                    from nucleus.dialogue_process_trace import is_test_cid as _m422_itc
+                except Exception as _e422i:
+                    silent_exc(_e422i, where="PulseEars._on_chat_message.a162_test_cid", level="debug")
+                    _m422_itc = None
+                if _m422_itc is not None:
+                    for _m422_k in ("correlation_id", "message_id"):
+                        _m422_id = str(payload.get(_m422_k) or "")
+                        if _m422_id and _m422_itc(_m422_id):
+                            _m422_is_test = True
+                            _m422_cid = _m422_cid or _m422_id
+                            break
+            if _m422_is_test:
+                self._log(LogLevel.DEBUG,
+                          f"[A162][测试隔离] 耳朵跳过测试轮知识消化 cid={_m422_cid[:24]}")
+            else:
+                self._emit(DigestEvent.KNOWLEDGE, {
+                    "content": content,
+                    "source_organ": "耳朵",
+                    "trigger_reason": "chat.conversation",
+                    "user_name": user_name,
+                    "correlation_id": _m422_cid,
+                    "is_test": False,
+                }, priority=3, layer="L2")
 
         return {
             "status": "detected",

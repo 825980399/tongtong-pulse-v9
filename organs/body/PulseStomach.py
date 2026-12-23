@@ -278,6 +278,27 @@ class PulseStomach(BasePulseOrgan):
         # ★T3: 自适应降频接线——仅 digest 类事件武装 30s 节流；
         #      非 digest 事件（system.status.request / emotion / review）不抢占节流窗口，避免 digest 静默丢弃
         if event_type in (DigestEvent.KNOWLEDGE, KnowledgeEvent.RAW):
+            # ★493.422 A162：测试轮防御（先于 30s 自适应节流注册/检查，测试轮不吃真实轮窗口）
+            _m422_pl = payload if isinstance(payload, dict) else {}
+            _m422_cid = str(_m422_pl.get("correlation_id") or _m422_pl.get("message_id") or "")
+            _m422_is_test = _m422_pl.get("is_test") is True
+            if not _m422_is_test:
+                try:
+                    from nucleus.dialogue_process_trace import is_test_cid as _m422_itc
+                except Exception as _e422s:
+                    silent_exc(_e422s, where="PulseStomach.on_pulse.a162_test_cid", level="debug")
+                    _m422_itc = None
+                if _m422_itc is not None:
+                    for _m422_k in ("correlation_id", "message_id"):
+                        _m422_id = str(_m422_pl.get(_m422_k) or "")
+                        if _m422_id and _m422_itc(_m422_id):
+                            _m422_is_test = True
+                            _m422_cid = _m422_cid or _m422_id
+                            break
+            if _m422_is_test:
+                self._log(LogLevel.DEBUG,
+                          f"[A162][测试隔离] 胃跳过测试轮消化 cid={_m422_cid[:24]}")
+                return {"status": "ignored_test"}
             try:
                 from nucleus.runtime_metrics import get_adaptive_controller
                 _ctrl = get_adaptive_controller()

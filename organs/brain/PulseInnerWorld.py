@@ -1269,13 +1269,18 @@ class PulseInnerWorld(
                     "confidence_hint": "low",
                 }, priority=6, layer="L2")
                 # 将兜底回答发射为消化脉冲，让胃创建L1节点
-                self._emit(DigestEvent.KNOWLEDGE, {
-                    "content": f"[内在沉思·兜底回答] {fallback_answer}",
-                    "source_organ": self.organ_name,
-                    "trigger_reason": "contemplation.fallback",
-                    "importance": "B",
-                    "view_mode": "INNER_VIEW",
-                }, priority=3, layer="L2")
+                if self._m422_is_test_turn(getattr(ctx, "payload", None),
+                                           str(getattr(ctx, "correlation_id", "") or "")):
+                    self._log(LogLevel.DEBUG,
+                              f"[A162][测试隔离] 内在世界跳过测试轮学习写入 cid={str(getattr(ctx, 'correlation_id', '') or '')[:24]}")
+                else:
+                    self._emit(DigestEvent.KNOWLEDGE, {
+                        "content": f"[内在沉思·兜底回答] {fallback_answer}",
+                        "source_organ": self.organ_name,
+                        "trigger_reason": "contemplation.fallback",
+                        "importance": "B",
+                        "view_mode": "INNER_VIEW",
+                    }, priority=3, layer="L2")
                 return {"status": "contemplation_match", "answer": fallback_answer}
             else:
                 # ★FIX: 抽象概念/知识陈述在源头拦截，不发射无效搜索
@@ -3172,6 +3177,23 @@ class PulseInnerWorld(
 
 
 
+    def _m422_is_test_turn(self, payload, cid: str = "") -> bool:
+        """★493.422 A162：测试轮判定（is_test 或测试 cid 注册表；不看文本关键词）。"""
+        _pl = payload if isinstance(payload, dict) else {}
+        if _pl.get("is_test") is True:
+            return True
+        for _id in (str(cid or ""), str(_pl.get("correlation_id") or ""),
+                    str(_pl.get("message_id") or "")):
+            if not _id:
+                continue
+            try:
+                from nucleus.dialogue_process_trace import is_test_cid as _m422_itc
+                if _m422_itc(_id):
+                    return True
+            except Exception as _e422i:
+                silent_exc(_e422i, where="PulseInnerWorld._m422_is_test_turn", level="debug")
+        return False
+
     def _on_inference_request(self, payload: dict) -> dict[str, Any]:
         """推理入口外壳（★456刀1 拆分）：构造上下文 → 跑原主体 → 统一收口假设。
 
@@ -3206,16 +3228,27 @@ class PulseInnerWorld(
             _result = dict(_result)
             _result["answer"] = self._sanitize_answer(_result["answer"])
             # ★493.269 A2：答不出 → 记缺口 + 诚实回话；A4：答得出 → 写应答经验
+            # ★493.422 A162：测试轮不写 /学习缺口 与应答经验（只按 is_test / 测试 cid）
+            _m422_ctx_cid = str(getattr(_ctx, "correlation_id", "") or "")
+            _m422_ctx_test = self._m422_is_test_turn(payload, _m422_ctx_cid)
             if self._m269_is_no_answer(_result["answer"]):
-                _m269_gid = self._m269_record_gap(
-                    _ctx.question, str(_result.get("status") or "no_answer"))
                 _result["answer"] = "这个我现在确实没有，已经记成待学；等我学到再回答你。"
-                if _m269_gid:
-                    _result["gap_node_id"] = _m269_gid
+                if _m422_ctx_test:
+                    self._log(LogLevel.DEBUG,
+                              f"[A162][测试隔离] 内在世界跳过测试轮学习写入 cid={_m422_ctx_cid[:24]}")
+                else:
+                    _m269_gid = self._m269_record_gap(
+                        _ctx.question, str(_result.get("status") or "no_answer"))
+                    if _m269_gid:
+                        _result["gap_node_id"] = _m269_gid
             else:
-                self._m269_write_experience(
-                    _ctx.question, _result["answer"], self._m269_keywords(_ctx.question),
-                    method=str(_result.get("status") or _result.get("method") or ""))
+                if _m422_ctx_test:
+                    self._log(LogLevel.DEBUG,
+                              f"[A162][测试隔离] 内在世界跳过测试轮学习写入 cid={_m422_ctx_cid[:24]}")
+                else:
+                    self._m269_write_experience(
+                        _ctx.question, _result["answer"], self._m269_keywords(_ctx.question),
+                        method=str(_result.get("status") or _result.get("method") or ""))
         return _result
 
     def _m456_request_core(self, _ctx, payload: dict) -> dict[str, Any]:
@@ -4536,12 +4569,17 @@ class PulseInnerWorld(
             _mem = {k: v for k, v in _raw_mem.items()
                     if k not in ("delegate_brief", "delegate_prompt")}
         if is_background:
-            try:
-                _gap_fn = getattr(self, "_m269_record_gap", None)
-                if callable(_gap_fn):
-                    _gap_fn(_q, "m271_local_background_skipped")
-            except Exception as _e271bg:
-                silent_exc(_e271bg, "PulseInnerWorld.m271_local_first.background_gap", level="debug")
+            if self._m422_is_test_turn(getattr(ctx, "payload", None),
+                                       str(getattr(ctx, "correlation_id", "") or "")):
+                self._log(LogLevel.DEBUG,
+                          f"[A162][测试隔离] 内在世界跳过测试轮学习写入 cid={str(getattr(ctx, 'correlation_id', '') or '')[:24]}")
+            else:
+                try:
+                    _gap_fn = getattr(self, "_m269_record_gap", None)
+                    if callable(_gap_fn):
+                        _gap_fn(_q, "m271_local_background_skipped")
+                except Exception as _e271bg:
+                    silent_exc(_e271bg, "PulseInnerWorld.m271_local_first.background_gap", level="debug")
             self._log(LogLevel.DEBUG,
                       "[493.412][M271字段校正] applied=False reason=background_skipped "
                       "fields=[] provider=")
@@ -4561,12 +4599,17 @@ class PulseInnerWorld(
             _local_ans = ("本地没有找到足够证据来可靠回答这个问题，"
                           "我不把整题直接交给外脑，先记下这个缺口，等我学到相关内容再回答你。")
             _conf = 0.2
-            try:
-                _gap_fn = getattr(self, "_m269_record_gap", None)
-                if callable(_gap_fn):
-                    _gap_fn(_q, "m271_local_evidence_gap")
-            except Exception as _e271gap:
-                silent_exc(_e271gap, "PulseInnerWorld.m271_local_first.record_gap", level="debug")
+            if self._m422_is_test_turn(getattr(ctx, "payload", None),
+                                       str(getattr(ctx, "correlation_id", "") or "")):
+                self._log(LogLevel.DEBUG,
+                          f"[A162][测试隔离] 内在世界跳过测试轮学习写入 cid={str(getattr(ctx, 'correlation_id', '') or '')[:24]}")
+            else:
+                try:
+                    _gap_fn = getattr(self, "_m269_record_gap", None)
+                    if callable(_gap_fn):
+                        _gap_fn(_q, "m271_local_evidence_gap")
+                except Exception as _e271gap:
+                    silent_exc(_e271gap, "PulseInnerWorld.m271_local_first.record_gap", level="debug")
         final_answer = self._enhance_answer(
             answer=_local_ans, question=_q, method=_method,
             complexity=_complexity, empathetic_note=_empathetic,
@@ -7551,7 +7594,13 @@ class PulseInnerWorld(
             silent_exc(_e271d, where="PulseInnerWorld.A3 brief switch", level="debug")
             _m271_brief_on = True
         if _m271_brief_on and not self._m271_brief_quality(_m271_brief):
-            _m271_gid = self._m269_record_gap(ctx.question, "delegate_brief_too_short")
+            if self._m422_is_test_turn(getattr(ctx, "payload", None),
+                                       str(getattr(ctx, "correlation_id", "") or "")):
+                _m271_gid = ""
+                self._log(LogLevel.DEBUG,
+                          f"[A162][测试隔离] 内在世界跳过测试轮学习写入 cid={str(getattr(ctx, 'correlation_id', '') or '')[:24]}")
+            else:
+                _m271_gid = self._m269_record_gap(ctx.question, "delegate_brief_too_short")
             _m271_honest = "这个我暂时想不清楚，我先记下来。"
             self._log(LogLevel.INFO,
                       f"[A3] 委派 brief 认知不足（初步理解段<40 或空壳），拒绝外派: "

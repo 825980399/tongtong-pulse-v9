@@ -129,7 +129,23 @@ class PulseReflection(BasePulseOrgan):
 
     # ========== 复盘队列管理 ==========
 
+    def _m422_is_test(self, data: dict[str, Any]) -> bool:
+        """★493.422 A162：测试轮判定（is_test 或测试 cid 注册表；不看文本关键词）。"""
+        if isinstance(data, dict) and data.get("is_test") is True:
+            return True
+        _cid = str((data.get("correlation_id") if isinstance(data, dict) else "") or "")
+        if not _cid:
+            return False
+        try:
+            from nucleus.dialogue_process_trace import is_test_cid as _m422_itc
+            return bool(_m422_itc(_cid))
+        except Exception as _e422r:
+            silent_exc(_e422r, where="PulseReflection._m422_is_test", level="debug")
+            return False
+
     def _enqueue_reflection(self, payload: dict[str, Any]):
+        _m422_cid = str(payload.get("correlation_id") or "")
+        _m422_is_test = self._m422_is_test(payload)
         with self._lock:
             record = {
                 "timestamp": time.time(),
@@ -137,6 +153,8 @@ class PulseReflection(BasePulseOrgan):
                 "response": payload.get("response", ""),
                 "reasoning_path": payload.get("reasoning_path", "unknown"),
                 "user_name": payload.get("user_name", "unknown"),
+                "correlation_id": _m422_cid,
+                "is_test": bool(_m422_is_test),
                 "reflected": False,
             }
             self._reflection_queue.append(record)
@@ -178,6 +196,13 @@ class PulseReflection(BasePulseOrgan):
             issues = 0
 
             for record in pending:
+                # ★493.422 A162：测试轮跳过复盘（标记已处理，不调 _analyze_interaction）
+                if self._m422_is_test(record):
+                    self._log(LogLevel.DEBUG,
+                              f"[A162][测试隔离] 前额叶跳过测试轮复盘 cid={str(record.get('correlation_id') or '')[:24]}")
+                    with self._lock:
+                        record["reflected"] = True
+                    continue
                 result = self._analyze_interaction(record)
                 if result and result.get("has_issues"):
                     issues += 1
@@ -209,6 +234,13 @@ class PulseReflection(BasePulseOrgan):
             if record is None:
                 return None
 
+            # ★493.422 A162：测试轮跳过复盘（标记已处理，不调 _analyze_interaction）
+            if self._m422_is_test(record):
+                record["reflected"] = True
+                self._log(LogLevel.DEBUG,
+                          f"[A162][测试隔离] 前额叶跳过测试轮复盘 cid={str(record.get('correlation_id') or '')[:24]}")
+                return None
+
         result = self._analyze_interaction(record)
 
         with self._lock:
@@ -228,6 +260,13 @@ class PulseReflection(BasePulseOrgan):
         issues = 0
 
         for record in pending[:10]:
+            # ★493.422 A162：测试轮跳过复盘（标记已处理，不调 _analyze_interaction）
+            if self._m422_is_test(record):
+                self._log(LogLevel.DEBUG,
+                          f"[A162][测试隔离] 前额叶跳过测试轮复盘 cid={str(record.get('correlation_id') or '')[:24]}")
+                with self._lock:
+                    record["reflected"] = True
+                continue
             result = self._analyze_interaction(record)
             if result and result.get("has_issues"):
                 issues += 1
