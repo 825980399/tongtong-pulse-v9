@@ -152,6 +152,28 @@ class PulseGlobalLearner(BasePulseOrgan):
 
     # ========== 脉冲入口 ==========
 
+    def _m424_is_test_data(self, data: Any) -> bool:
+        """★493.424 A163：测试标记/测试 cid 判定（不看文本关键词）。"""
+        if not isinstance(data, dict):
+            return False
+        if data.get("is_test") is True:
+            return True
+        for _k in ("correlation_id", "message_id"):
+            _cid = str(data.get(_k) or "")
+            if not _cid:
+                continue
+            try:
+                from nucleus.dialogue_process_trace import is_test_cid as _m424_itc
+                if _m424_itc(_cid):
+                    return True
+            except Exception as _e424i:
+                silent_exc(_e424i, where="PulseGlobalLearner._m424_is_test_data", level="debug")
+        for _k in ("local", "llm"):
+            _sub = data.get(_k)
+            if isinstance(_sub, dict) and self._m424_is_test_data(_sub):
+                return True
+        return False
+
     def on_pulse(self, pulse: dict[str, Any]) -> dict[str, Any] | None:
         event_type = pulse.get("event_type", "")
         payload = pulse.get("payload", {})
@@ -162,7 +184,13 @@ class PulseGlobalLearner(BasePulseOrgan):
             return self._on_status_request()
         return None
 
-    def _on_heartbeat(self, payload: dict) -> dict[str, Any]:
+    def _on_heartbeat(self, payload: dict | None = None) -> dict[str, Any]:
+        if self._m424_is_test_data(payload or {}):
+            _m424_cid = str((payload or {}).get("correlation_id")
+                            or (payload or {}).get("message_id") or "")
+            self._log(LogLevel.DEBUG,
+                      f"[A163][测试隔离] 全局学习跳过测试轮综合优化 cid={_m424_cid[:24]}")
+            return {"status": "ignored_test"}
         # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
         self._heartbeat_count += 1
         now = time.time()
@@ -178,11 +206,11 @@ class PulseGlobalLearner(BasePulseOrgan):
         if self._heartbeat_count % _audit_interval == 0:
             if now - self._last_audit_time >= 10:  # 防止同一秒内重复触发
                 self._last_audit_time = now
-                return self._run_audit_cycle()
+                return self._run_audit_cycle(payload)
 
         return {"status": "waiting", "next_audit_in": _audit_interval - (self._heartbeat_count % _audit_interval)}
 
-    def _run_audit_cycle(self) -> dict[str, Any]:
+    def _run_audit_cycle(self, payload: dict | None = None) -> dict[str, Any]:
         """执行一次全域自学习审计（增强版：整体异常保护）"""
         result = {
             "status": "audit_completed",
@@ -191,6 +219,14 @@ class PulseGlobalLearner(BasePulseOrgan):
             "lessons_learned": 0,
             "api_calls_this_cycle": 0,
         }
+        if self._m424_is_test_data(payload or {}):
+            _m424_cid = str((payload or {}).get("correlation_id")
+                            or (payload or {}).get("message_id") or "")
+            self._log(LogLevel.DEBUG,
+                      f"[A163][测试隔离] 全局学习跳过测试轮综合优化 cid={_m424_cid[:24]}")
+            result["status"] = "ignored_test"
+            return result
+        self._m424_round_test_seen = False
 
         try:
             # 1. 检查漂移
@@ -208,8 +244,12 @@ class PulseGlobalLearner(BasePulseOrgan):
             result["lessons_learned"] = lessons
             result["api_calls_this_cycle"] = self._api_calls_this_cycle if hasattr(self, '_api_calls_this_cycle') else 0
 
-            # 4. 记录审计体验
-            self._record_audit_experience(result)
+            # 4. 记录审计体验（★493.424：本轮命中/过滤过测试来源课程时不写经验池）
+            if getattr(self, "_m424_round_test_seen", False):
+                self._log(LogLevel.DEBUG,
+                          "[A163][测试隔离] 全局学习跳过测试轮综合优化 cid=")
+            else:
+                self._record_audit_experience(result)
             self._log(LogLevel.INFO,
                  f"全域自学习审计: 漂移={result['drift_detected']}, "
                  f"抽样={result['samples_taken']}, 学习={result['lessons_learned']}")
@@ -316,6 +356,13 @@ class PulseGlobalLearner(BasePulseOrgan):
         for _l in _lessons or []:
             if not isinstance(_l, dict):
                 continue
+            # ★493.424 A163：防御过滤测试标记/测试 cid 来源课程（真实课程不受影响）
+            if self._m424_is_test_data(_l):
+                _m424_cid = str(_l.get("correlation_id") or _l.get("message_id") or "")
+                self._m424_round_test_seen = True
+                self._log(LogLevel.DEBUG,
+                          f"[A163][测试隔离] 全局学习跳过测试轮综合优化（过滤测试来源课程） cid={_m424_cid[:24]}")
+                continue
             _content = str(_l.get("content", ""))[:200]
             _out.append({
                 "source": "semantic",
@@ -324,6 +371,9 @@ class PulseGlobalLearner(BasePulseOrgan):
                 "llm_result": _l.get("llm", {}),
                 "suggestion": "",
                 "category": self._classify(_content),
+                "correlation_id": str(_l.get("correlation_id") or ""),
+                "message_id": str(_l.get("message_id") or ""),
+                "is_test": bool(_l.get("is_test") is True),
             })
         return _out
 
@@ -547,6 +597,12 @@ class PulseGlobalLearner(BasePulseOrgan):
 
     def _publish_conclusion(self, conclusion: dict[str, Any]) -> None:
         """把结构化学习结论写 INFO 日志 + 体验池（**不自动执行**建议）。"""
+        if self._m424_is_test_data(conclusion):
+            _m424_cid = str(conclusion.get("correlation_id")
+                            or conclusion.get("message_id") or "")
+            self._log(LogLevel.DEBUG,
+                      f"[A163][测试隔离] 全局学习跳过测试轮综合优化 cid={_m424_cid[:24]}")
+            return
         _cat = str(conclusion.get("问题描述", "")).split("：")[0]
         self._log(LogLevel.INFO,
                   f"[全局学习器] 学习结论: 类别={_cat}, "
@@ -582,6 +638,19 @@ class PulseGlobalLearner(BasePulseOrgan):
             return 0
         if not self._is_enabled():
             return 0
+        _m424_clean = []
+        for _s in samples:
+            if self._m424_is_test_data(_s):
+                _m424_cid = str(_s.get("correlation_id") or _s.get("message_id") or "")
+                self._m424_round_test_seen = True
+                self._log(LogLevel.DEBUG,
+                          f"[A163][测试隔离] 全局学习跳过测试轮综合优化（过滤测试来源课程） cid={_m424_cid[:24]}")
+            else:
+                _m424_clean.append(_s)
+        if len(_m424_clean) != len(samples):
+            samples = _m424_clean
+            if not samples:
+                return 0
 
         _groups: dict[str, list[dict[str, Any]]] = {}
         for _s in samples:
@@ -633,6 +702,11 @@ class PulseGlobalLearner(BasePulseOrgan):
 
     def _record_audit_experience(self, result: dict):
         """将审计结果记录为体验"""
+        if self._m424_is_test_data(result):
+            _m424_cid = str(result.get("correlation_id") or result.get("message_id") or "")
+            self._log(LogLevel.DEBUG,
+                      f"[A163][测试隔离] 全局学习跳过测试轮综合优化 cid={_m424_cid[:24]}")
+            return
         if self.experience_pool:
             self.experience_pool.record_experience(
                 motivation="自我审计",

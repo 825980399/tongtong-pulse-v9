@@ -428,11 +428,35 @@ class PulseSemanticComprehension(BasePulseOrgan):
             silent_exc(e, where="organs.brain.PulseSemanticComprehension::_claim_classify_once L199", level="debug")
             return True
 
+    def _m424_is_test_payload(self, payload: dict) -> bool:
+        """★493.424 A163：测试轮判定（is_test 或 correlation_id/message_id 命中测试 cid）。"""
+        if not isinstance(payload, dict):
+            return False
+        if payload.get("is_test") is True:
+            return True
+        for _k in ("correlation_id", "message_id"):
+            _cid = str(payload.get(_k) or "")
+            if not _cid:
+                continue
+            try:
+                from nucleus.dialogue_process_trace import is_test_cid as _m424_itc
+                if _m424_itc(_cid):
+                    return True
+            except Exception as _e424i:
+                silent_exc(_e424i, where="PulseSemanticComprehension._m424_is_test_payload",
+                           level="debug")
+        return False
+
     def _on_semantic_classify(self, payload: dict) -> dict[str, Any]:
         """处理大脑皮层发来的语义分类请求（增强版：整体异常保护）"""
         content = payload.get("content", "")
         user_name = payload.get("user_name", "用户")
         correlation_id = payload.get("correlation_id", "")
+        # ★493.424 A163：测试轮标记（结果仍正常返回主链，只隔离长期学习写入）
+        _m424_is_test = self._m424_is_test_payload(payload)
+        if _m424_is_test:
+            self._log(LogLevel.DEBUG,
+                      f"[A163][测试隔离] 语义理解跳过测试轮学习写入 cid={str(correlation_id or '')[:24]}")
         # ★493.364 刀2(A65)：L2 语义理解耗时观测（入口 start）
         _m364_l2_t0 = time.perf_counter()
         # ★493.11-2：稳定会话键（QICA 按此分桶，避免 A 的「它呢」绑到 B 的上一轮）
@@ -491,7 +515,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 content, user_name, correlation_id, session_id,
                 context_organ=_ctx_organ,
                 context_organ_age=_ctx_organ_age,
-                context_organ_confidence=_ctx_organ_conf)
+                context_organ_confidence=_ctx_organ_conf,
+                is_test=_m424_is_test)
             # ★493.338 刀1：QICA.classify_internal 返回 task_type，消费方原先只读 intent_type
             local_intent = self._m338_local_intent(local_result)
             local_method = local_result.get("suggested_method", "knowledge_retrieve")
@@ -604,6 +629,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
                     "correlation_id": correlation_id,
                     "content": content,
                     "user_name": user_name,
+                    "is_test": bool(_m424_is_test),
+                    "message_id": str(payload.get("message_id") or ""),
                     "local_intent": local_intent,
                     "local_method": local_method,
                     "local_paths": list(local_paths) if isinstance(local_paths, (list, tuple))
@@ -622,9 +649,11 @@ class PulseSemanticComprehension(BasePulseOrgan):
             if need_llm and not _m416_shadow_async:
                 llm_result = self._call_llm_for_semantics(content, user_name)
                 if llm_result:
-                    # 记录比对差异
-                    self._record_lesson(content, local_intent, local_method, local_paths,
-                                        llm_result, confidence, reason)
+                    # 记录比对差异（★493.424 A163：测试轮不调用 _record_lesson）
+                    if not _m424_is_test:
+                        self._record_lesson(content, local_intent, local_method, local_paths,
+                                            llm_result, confidence, reason,
+                                            correlation_id=correlation_id, is_test=False)
                     _llm_intent = llm_result.get("intent")
                     _m49391_shadow_intent = "" if _llm_intent is None else str(_llm_intent)
                     _llm_conf = float(llm_result.get("confidence") or 0.0)
@@ -705,8 +734,9 @@ class PulseSemanticComprehension(BasePulseOrgan):
                             local_paths = _new_paths406
                             confidence = _new_conf406
                             try:
-                                self._record_semantic_override(
-                                    content, _old_intent406, local_intent, confidence, _llm_conf)
+                                if not _m424_is_test:
+                                    self._record_semantic_override(
+                                        content, _old_intent406, local_intent, confidence, _llm_conf)
                             except Exception as _e406rec:
                                 silent_exc(_e406rec, "PulseSemanticComprehension.wp-b.record", level="debug")
                             if isinstance(_pb406, dict):
@@ -743,8 +773,9 @@ class PulseSemanticComprehension(BasePulseOrgan):
                                 local_method = llm_result.get("method", local_method)
                                 local_paths = llm_result.get("paths", local_paths)
                                 confidence = _llm_conf
-                                self._record_semantic_override(
-                                    content, _old_intent, _llm_intent, confidence, _llm_conf)
+                                if not _m424_is_test:
+                                    self._record_semantic_override(
+                                        content, _old_intent, _llm_intent, confidence, _llm_conf)
                             elif _llm_intent == local_intent and _llm_conf > confidence:
                                 confidence = _llm_conf
                 else:
@@ -973,7 +1004,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
     def _local_classify(self, content: str, user_name: str, correlation_id: str,
                         session_id: str = "", context_organ: str = None,
                         context_organ_age: int = None,
-                        context_organ_confidence: float = None) -> dict:
+                        context_organ_confidence: float = None,
+                        is_test: bool = False) -> dict:
         """调用QICA进行本地分类（493.11-2：带稳定 session_id 分桶；493.13-4：透传 context_organ）"""
         if not self.qica:
             # QICA未注入，返回兜底
@@ -993,6 +1025,7 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 "content": content,
                 "user_name": user_name,
                 "correlation_id": correlation_id,
+                "is_test": bool(is_test),          # ★493.424 A163：测试元数据透传 QICA
                 "session_id": session_id,          # 493.11-2
                 # 493.13-4：显式上下文器官（长程指代接线，交 QICA._context_assist 消费）
                 "context_organ": context_organ,
@@ -1519,12 +1552,18 @@ class PulseSemanticComprehension(BasePulseOrgan):
 
     def _record_lesson(self, content: str, local_intent: str, local_method: str,
                        local_paths: list, llm_result: dict, local_confidence: float,
-                       reason: str, feedback: bool = True):
+                       reason: str, feedback: bool = True,
+                       correlation_id: str = "", is_test: bool = False):
         """
         记录一次本地与大模型的比对结果到学习库。
         ★493.416 T6：`feedback` 默认 True 逐字现状；异步影子 worker 传 False，
         QICA feedback/成长对比只由主线程推进。
+        ★493.424 A163：测试轮不写学习库（is_test 防御；调用方已先判跳过）。
         """
+        if is_test:
+            self._log(LogLevel.DEBUG,
+                      f"[A163][测试隔离] 语义理解跳过测试轮学习写入 cid={str(correlation_id or '')[:24]}")
+            return
         lesson = {
             "content": content[:200],
             "local": {
@@ -1536,6 +1575,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
             "llm": llm_result,
             "reason": reason,
             "timestamp": time.time(),
+            "correlation_id": str(correlation_id or ""),
+            "is_test": bool(is_test),
         }
 
         with self._lessons_lock:
@@ -1922,13 +1963,20 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 return self._m416_shadow_row(
                     ctx, elapsed_ms=_elapsed_ms, state="rejected",
                     reject_reason="no_llm_result", gate_ok=None)
-            try:
-                self._record_lesson(
-                    _content, _local_intent, _local_method, _local_paths,
-                    llm_result, _local_conf, _reason, feedback=False)
-            except Exception as _e_rec:
-                silent_exc(_e_rec, where="PulseSemanticComprehension.m416.record_lesson",
-                           level="debug")
+            if self._m424_is_test_payload(ctx):
+                # ★493.424 A163：测试轮影子对照保留审计行，但不写学习库/成长对比
+                self._log(LogLevel.DEBUG,
+                          f"[A163][测试隔离] 语义理解跳过测试轮学习写入 cid={str((ctx or {}).get('correlation_id') or '')[:24]}")
+            else:
+                try:
+                    self._record_lesson(
+                        _content, _local_intent, _local_method, _local_paths,
+                        llm_result, _local_conf, _reason, feedback=False,
+                        correlation_id=str((ctx or {}).get("correlation_id") or ""),
+                        is_test=False)
+                except Exception as _e_rec:
+                    silent_exc(_e_rec, where="PulseSemanticComprehension.m416.record_lesson",
+                               level="debug")
             _llm_intent = llm_result.get("intent")
             try:
                 _llm_conf = float(llm_result.get("confidence") or 0.0)

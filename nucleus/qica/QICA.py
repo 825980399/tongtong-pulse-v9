@@ -510,14 +510,34 @@ class QICA(BasePulseOrgan):
         self._knowledge_tree = tree
     # ========== 事件处理 ==========
 
+    def _m424_is_test_payload(self, payload: dict) -> bool:
+        """★493.424 A163：测试轮判定（is_test 或 correlation_id/message_id 命中测试 cid）。"""
+        if not isinstance(payload, dict):
+            return False
+        if payload.get("is_test") is True:
+            return True
+        for _k in ("correlation_id", "message_id"):
+            _cid = str(payload.get(_k) or "")
+            if not _cid:
+                continue
+            try:
+                from nucleus.dialogue_process_trace import is_test_cid as _m424_itc
+                if _m424_itc(_cid):
+                    return True
+            except Exception as _e424i:
+                silent_exc(_e424i, where="QICA._m424_is_test_payload", level="debug")
+        return False
+
     def classify_internal(self, payload: dict) -> dict[str, Any]:
         """
         ★v24.0新增：纯分类方法，不发射脉冲。
         供语义理解器调用，避免重复发射 CLASSIFY_RESULT。
+        ★493.424 A163：测试轮不写会话历史/上下文（仍完成分类返回主链）。
         """
         raw_text = payload.get("content", "")
         user_name = payload.get("user_name", "用户")  # noqa: F841
-        correlation_id = payload.get("correlation_id", "")  # noqa: F841
+        correlation_id = payload.get("correlation_id", "")
+        _m424_is_test = self._m424_is_test_payload(payload)
         # ★493.11-2：稳定 session key（不随 correlation_id 每轮变化）
         session_id = self._m49311_session_id(payload)
         # ★493.13-4/5：Cortex 显式注入的上下文器官（长程指代接线）。
@@ -539,9 +559,13 @@ class QICA(BasePulseOrgan):
         anchor = self._i_classify(anchor)
 
         # ★本地语义理解增强：上下文辅助（追问/指代消解）+ 意图特征向量 + 记录上下文
-        anchor = self._context_assist(raw_text, anchor, session_id)
+        anchor = self._context_assist(raw_text, anchor, session_id, read_only=_m424_is_test)
         anchor["intent_vector"] = self._build_intent_vector(anchor)
-        self._record_context(anchor, session_id)
+        if _m424_is_test:
+            self._log(LogLevel.DEBUG,
+                      f"[A163][测试隔离] QICA 跳过测试轮会话记录 cid={str(correlation_id or '')[:24]}")
+        else:
+            self._record_context(anchor, session_id)
         # ★P1-45：统一意图精修后处理（覆盖关键词/融合/默认三条路径）
         anchor = self._apply_intent_refine(raw_text, anchor)
         # ★预埋PHASE18数据：推理模式使用信号（灰度，关闭时 no-op）
@@ -1107,10 +1131,17 @@ class QICA(BasePulseOrgan):
         _buckets.move_to_end(session_id)
         return _buckets[session_id][0]
 
-    def _m49311_history(self, session_id):
-        """读当前会话历史（list 副本）；开关关 → legacy 全局 list（493.10 行为）。"""
+    def _m49311_history(self, session_id, create: bool = True):
+        """读当前会话历史（list 副本）；开关关 → legacy 全局 list（493.10 行为）。
+
+        ★493.424 A163：create=False 时只读不建桶（测试轮不因读取创建测试会话键）。
+        """
         if not self._m49311_session_on():
             return list(self._context_history)
+        if not create:
+            _buckets = getattr(self, "_session_histories", None)
+            _ent = _buckets.get(session_id) if isinstance(_buckets, dict) else None
+            return list(_ent[0]) if _ent else []
         return list(self._m49311_bucket(session_id))
 
     def _m49311_record(self, row: dict, session_id) -> None:
@@ -1123,7 +1154,8 @@ class QICA(BasePulseOrgan):
         self._m49311_bucket(session_id).append(row)
 
     def _context_assist(self, raw_text: str, anchor: dict[str, Any],
-                        session_id: str | None = None) -> dict[str, Any]:
+                        session_id: str | None = None,
+                        read_only: bool = False) -> dict[str, Any]:
         """上下文辅助：用最近 N 轮分类结果辅助当前分类（追问/指代消解/意图连贯性）。
 
         规则（轻量、不强行改意图，仅做信号增强）：
@@ -1132,11 +1164,12 @@ class QICA(BasePulseOrgan):
             2. 指代消解：当前含「它/这个/那个」等指代词 → 标记 has_anaphora，
                提示下游可回看上轮实体。
             3. 意图连贯性：若当前与上轮意图一致，置信度小幅上浮。
+        ★493.424 A163：read_only=True 时只读历史不建会话桶（测试轮隔离）。
         """
         # 493.11-2：按 session 取历史；开关关 → 全局 list（逐字回 493.10）
         _sid = session_id or anchor.get("session_id") or "__global__"
         with self._context_lock:
-            _history = self._m49311_history(_sid)
+            _history = self._m49311_history(_sid, create=not read_only)
         anchor["session_id"] = _sid
         anchor["context_assisted"] = False
         anchor["has_anaphora"] = any(_p in raw_text for _p in ("它", "这个", "那个", "那", "这"))

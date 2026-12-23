@@ -192,8 +192,32 @@ class PulseHormones(BasePulseOrgan):
 
     # ========== 事件处理 ==========
 
+    def _m424_is_test_payload(self, payload: dict) -> bool:
+        """★493.424 A163：测试轮判定（is_test 或 correlation_id/message_id 命中测试 cid）。"""
+        if not isinstance(payload, dict):
+            return False
+        if payload.get("is_test") is True:
+            return True
+        for _k in ("correlation_id", "message_id"):
+            _cid = str(payload.get(_k) or "")
+            if not _cid:
+                continue
+            try:
+                from nucleus.dialogue_process_trace import is_test_cid as _m424_itc
+                if _m424_itc(_cid):
+                    return True
+            except Exception as _e424i:
+                silent_exc(_e424i, where="PulseHormones._m424_is_test_payload", level="debug")
+        return False
+
     def _on_detect(self, payload: dict) -> dict[str, Any]:
         """检测情绪（情感深度升级版）"""
+        # ★493.424 A163：测试轮跳过情绪状态/时间线/社会记忆写入（真实轮不变）
+        if self._m424_is_test_payload(payload):
+            _m424_cid = str(payload.get("correlation_id") or payload.get("message_id") or "")
+            self._log(LogLevel.DEBUG,
+                      f"[A163][测试隔离] 激素跳过测试轮状态写入 cid={_m424_cid[:24]}")
+            return {"status": "ignored_test"}
         content = payload.get("content", "")
         user_name = payload.get("user_name", "用户")
 

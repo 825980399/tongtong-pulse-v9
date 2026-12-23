@@ -2000,7 +2000,7 @@ class PulseInnerWorldSupportMixin:
                          confidence: float, user_name: str,
                          duration: float = 0.0, complexity: float = 0.0,
                          tuning_hint: str = "", reasoning_steps: list | None = None,
-                         correlation_id: str = ""):
+                         correlation_id: str = "", is_test: bool = False):
         """
         记录推理链，用于元认知反思。
 
@@ -2018,6 +2018,25 @@ class PulseInnerWorldSupportMixin:
             question = ""
         if answer is None:
             answer = ""
+
+        # ★493.424 A163：测试轮不写推理链/不追加 trace（真实轮逐字不变）
+        _m424_cid = str(correlation_id or "")
+        _m424_is_test = bool(is_test)
+        if not _m424_is_test and _m424_cid:
+            try:
+                from nucleus.dialogue_process_trace import is_test_cid as _m424_itc
+                _m424_is_test = bool(_m424_itc(_m424_cid))
+            except Exception as _e424tc:
+                silent_exc(_e424tc, where="pulse_inner_world_support._trace_inference.a163_test_cid",
+                           level="debug")
+        if not _m424_is_test and _m424_cid:
+            _m424_seen = getattr(self, "_m424_test_cids", None)
+            if isinstance(_m424_seen, dict) and _m424_cid in _m424_seen:
+                _m424_is_test = True
+        if _m424_is_test:
+            self._log(LogLevel.DEBUG,
+                      f"[A163][测试隔离] 内在世界跳过测试轮推理链记录 cid={_m424_cid[:24]}")
+            return
 
         # ★推理轨迹增强：显式标记「是否降级到大模型」，
         # 让「框架自己算不出、依赖外部模型」的比例可量化、可复盘，

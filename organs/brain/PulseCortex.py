@@ -1361,6 +1361,7 @@ class PulseCortex(BasePulseOrgan):
                 "content": content,
                 "user_name": user_name,
                 "correlation_id": correlation_id,
+                "is_test": bool(_m420_is_test),  # ★493.424 A163：测试轮元数据透传
                 "session_id": session_id,          # 493.11-2：稳定会话键
                 # 493.13-4：显式上下文器官（取代弱信号 history[-1] 兜底）
                 "context_organ": _ctx_organ["organ"] if _ctx_organ else None,
@@ -2399,6 +2400,7 @@ class PulseCortex(BasePulseOrgan):
                 "content": _ctx.get("content", ""),
                 "user_name": _q_user,
                 "correlation_id": _cid,
+                "is_test": bool(_ctx.get("is_test") is True),  # ★493.424 A163：排队会话元数据透传
                 # 493.11-2：排队会话从暂存 ctx 取，缺则用 user_name 兜底（稳定）
                 "session_id": (_ctx.get("session_id") or _ctx.get("user_id")
                                or _ctx.get("user_name") or "用户"),

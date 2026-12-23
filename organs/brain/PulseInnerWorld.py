@@ -3194,6 +3194,19 @@ class PulseInnerWorld(
                 silent_exc(_e422i, where="PulseInnerWorld._m422_is_test_turn", level="debug")
         return False
 
+    def _m424_note_test_cid(self, cid: str) -> None:
+        """★493.424 A163：登记本轮测试 cid（供推理 trace 写入等下游统一判定）。"""
+        _cid = str(cid or "")
+        if not _cid:
+            return
+        _tc = getattr(self, "_m424_test_cids", None)
+        if not isinstance(_tc, dict):
+            _tc = {}
+            self._m424_test_cids = _tc
+        _tc[_cid] = time.time()
+        while len(_tc) > 256:
+            _tc.pop(next(iter(_tc)), None)
+
     def _on_inference_request(self, payload: dict) -> dict[str, Any]:
         """推理入口外壳（★456刀1 拆分）：构造上下文 → 跑原主体 → 统一收口假设。
 
@@ -3215,6 +3228,9 @@ class PulseInnerWorld(
         _ctx = self._ir_build_context(payload)
         if _ctx is None:
             return {"status": "skipped", "reason": "空问题"}
+        # ★493.424 A163：即使 is_test=True 未登记 cid，本轮请求的 trace 也不追加
+        if self._m422_is_test_turn(payload, str(getattr(_ctx, "correlation_id", "") or "")):
+            self._m424_note_test_cid(str(getattr(_ctx, "correlation_id", "") or ""))
         self._m456_reset_pending()
         # ★457：登记请求级意图 + 假设链起点（必须在跑主体之前）
         self._m457_begin_request(_ctx)
@@ -7733,29 +7749,35 @@ class PulseInnerWorld(
             return None
 
         # 记录推理能力自评到验证学习枢纽（对错学习闭环的数据源）
-        try:
-            from nucleus.mnemosyne.verification_learning_hub import (
-                get_verification_learning_hub,
-            )
-            _hub = get_verification_learning_hub()
-            _hub.record(
-                organ="inner_world",
-                task_type=f"symbolic_{_result.task_type}",
-                input_summary=ctx.question,
-                local_result={
-                    "answer": _result.answer,
-                    "steps_count": len(_result.steps),
-                    "solved": _result.solved,
-                },
-                confidence=_result.confidence,
-                relevance_score=1.0,
-                needs_verification=not _result.solved,
-                verification_result={"solved": _result.solved, "steps_count": len(_result.steps)},
-                api_better=not _result.solved,
-                lesson="",
-            )
-        except Exception as e:
-            self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
+        # ★493.424 A163：测试轮跳过验证学习记录（符号推理返回/控制流不变）
+        if self._m422_is_test_turn(getattr(ctx, "payload", None),
+                                   str(getattr(ctx, "correlation_id", "") or "")):
+            self._log(LogLevel.DEBUG,
+                      f"[A163][测试隔离] 内在世界跳过测试轮验证记录 cid={str(getattr(ctx, 'correlation_id', '') or '')[:24]}")
+        else:
+            try:
+                from nucleus.mnemosyne.verification_learning_hub import (
+                    get_verification_learning_hub,
+                )
+                _hub = get_verification_learning_hub()
+                _hub.record(
+                    organ="inner_world",
+                    task_type=f"symbolic_{_result.task_type}",
+                    input_summary=ctx.question,
+                    local_result={
+                        "answer": _result.answer,
+                        "steps_count": len(_result.steps),
+                        "solved": _result.solved,
+                    },
+                    confidence=_result.confidence,
+                    relevance_score=1.0,
+                    needs_verification=not _result.solved,
+                    verification_result={"solved": _result.solved, "steps_count": len(_result.steps)},
+                    api_better=not _result.solved,
+                    lesson="",
+                )
+            except Exception as e:
+                self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
 
         if not _result.solved or not _result.answer:
             return None
