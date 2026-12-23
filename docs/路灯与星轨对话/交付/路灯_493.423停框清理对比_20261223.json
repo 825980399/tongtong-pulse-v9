@@ -1,0 +1,267 @@
+{
+  "batch": "493.423",
+  "head": "668690d5",
+  "dry_run": {
+    "mode": "dry_run",
+    "root": "D:\\xinrenlei\\tongtong-pulse-v9",
+    "started_at": "2026-12-23 19:02:31",
+    "changes": {
+      "K1_snapshot": {
+        "before": {
+          "nodes": 4105,
+          "l1_count": 4105
+        },
+        "after": {
+          "nodes": 4104,
+          "l1_count": 4104
+        },
+        "removed": 1
+      },
+      "K2_parquet": {
+        "l1_before": 4105,
+        "l1_after": 4104,
+        "removed_rows": 1
+      },
+      "K3_cold": {
+        "tombstone_added": 1,
+        "cold_index_removed": 1,
+        "cold_parquet_row_kept": true
+      },
+      "K4_vectors": {
+        "before": {
+          "count": 22101,
+          "matrix_rows": 22101
+        },
+        "after": {
+          "count": 22100,
+          "matrix_rows": 22100
+        },
+        "removed": 1
+      },
+      "K5_snapshot_meta": {
+        "emotion_timeline_removed": 1,
+        "session_histories_removed": [
+          "star_live_20261223_422_s1"
+        ]
+      },
+      "S1_semantic_lessons": {
+        "before": 200,
+        "after": 198,
+        "removed": [
+          "7db53a9370",
+          "42c83d038c"
+        ]
+      },
+      "S2_verification_learning": {
+        "before": 2000,
+        "after": 1996,
+        "removed": [
+          "vl_1798010772823_2000",
+          "vl_1798010773835_2000",
+          "vl_1798019232386_2000",
+          "vl_1798019233305_2000"
+        ]
+      },
+      "S3_experience_pool": {
+        "before": 800,
+        "after": 797,
+        "removed": [
+          "exp_1798011084378_1423",
+          "exp_1798014786807_1424",
+          "exp_1798019590273_1425"
+        ]
+      },
+      "S4_inference_trace": {
+        "before": 50,
+        "after": 48,
+        "removed": [
+          {
+            "ts": 1798010776.179871,
+            "q": "请确认本周值班安排"
+          },
+          {
+            "ts": 1798019235.3172889,
+            "q": "请确认明天上午的值班人员"
+          }
+        ]
+      }
+    },
+    "would_change_files": [
+      "data\\knowledge\\pulse_l1_snapshot.json",
+      "data\\knowledge\\parquet\\evol_level=L1\\3febe41614314656ab5b31b6e9ccc12e-0.parquet",
+      "data\\knowledge\\cold.tombstone.json",
+      "data\\knowledge\\cold.index.json",
+      "data\\knowledge\\vectors.npz",
+      "data\\knowledge\\vectors_meta.json",
+      "data\\knowledge\\snapshot_meta_state.json",
+      "data\\semantic_lessons.json",
+      "data\\verification_learning.json",
+      "data\\experience\\experience_pool.json",
+      "data\\context\\inference_trace.json"
+    ],
+    "planned_counts": {
+      "snapshot_node": 1,
+      "parquet_l1_row": 1,
+      "vector_row": 1,
+      "tombstone_added": 1,
+      "cold_index_removed": 1,
+      "emotion_timeline_removed": 1,
+      "session_histories_removed": 1,
+      "semantic_lessons_removed": 2,
+      "verification_learning_removed": 4,
+      "experience_pool_removed": 3,
+      "inference_trace_removed": 2
+    },
+    "planned_total_change": 18
+  },
+  "apply": {
+    "mode": "apply",
+    "root": "D:\\xinrenlei\\tongtong-pulse-v9",
+    "started_at": "2026-12-23 19:02:49",
+    "changes": {
+      "K1_snapshot": {
+        "before": {
+          "nodes": 4105,
+          "l1_count": 4105
+        },
+        "after": {
+          "nodes": 4104,
+          "l1_count": 4104
+        },
+        "removed": 1
+      },
+      "K2_parquet": {
+        "l1_before": 4105,
+        "l1_after": 4104,
+        "removed_rows": 1
+      },
+      "K3_cold": {
+        "tombstone_added": 1,
+        "cold_index_removed": 1,
+        "cold_parquet_row_kept": true
+      },
+      "K4_vectors": {
+        "before": {
+          "count": 22101,
+          "matrix_rows": 22101
+        },
+        "after": {
+          "count": 22100,
+          "matrix_rows": 22100
+        },
+        "removed": 1
+      },
+      "K5_snapshot_meta": {
+        "emotion_timeline_removed": 1,
+        "session_histories_removed": [
+          "star_live_20261223_422_s1"
+        ]
+      },
+      "S1_semantic_lessons": {
+        "before": 200,
+        "after": 198,
+        "removed": [
+          "7db53a9370",
+          "42c83d038c"
+        ]
+      },
+      "S2_verification_learning": {
+        "before": 2000,
+        "after": 1996,
+        "removed": [
+          "vl_1798010772823_2000",
+          "vl_1798010773835_2000",
+          "vl_1798019232386_2000",
+          "vl_1798019233305_2000"
+        ]
+      },
+      "S3_experience_pool": {
+        "before": 800,
+        "after": 797,
+        "removed": [
+          "exp_1798011084378_1423",
+          "exp_1798014786807_1424",
+          "exp_1798019590273_1425"
+        ]
+      },
+      "S4_inference_trace": {
+        "before": 50,
+        "after": 48,
+        "removed": [
+          {
+            "ts": 1798010776.179871,
+            "q": "请确认本周值班安排"
+          },
+          {
+            "ts": 1798019235.3172889,
+            "q": "请确认明天上午的值班人员"
+          }
+        ]
+      }
+    },
+    "backup": {
+      "backup_dir": "D:\\xinrenlei\\tongtong-pulse-v9\\.bak_batch423\\apply_493.423_20261223_190244",
+      "files": 11,
+      "manifest": "D:\\xinrenlei\\tongtong-pulse-v9\\.bak_batch423\\apply_493.423_20261223_190244\\SHA256_MANIFEST.txt",
+      "manifest_sha256": "723b4e16d6c21464f1091718e1bafef63ecb5179ec3342142200f0e7c2742553"
+    },
+    "post": {
+      "snapshot": {
+        "nodes": 4104,
+        "l1_count": 4104,
+        "target_present": false
+      },
+      "parquet_l1": {
+        "rows": 4104,
+        "target_present": false
+      },
+      "parquet_L2": {
+        "rows": 16861
+      },
+      "parquet_L3": {
+        "rows": 1141
+      },
+      "cold": {
+        "index_len": 2461,
+        "cold_ids": 3238,
+        "tombstone": 18477,
+        "target_in_index": false,
+        "target_in_tomb": true,
+        "cold_only": 0,
+        "index_eq": true
+      },
+      "vectors": {
+        "count": 22100,
+        "node_ids": 22100,
+        "matrix_rows": 22100,
+        "target_present": false,
+        "unique": true
+      },
+      "snapshot_meta": {
+        "emotion_timeline": 4,
+        "session_histories": []
+      },
+      "semantic_lessons": 198,
+      "verification_learning": 1996,
+      "experience_pool": 797,
+      "inference_trace": {
+        "traces": 48,
+        "total_count": 48
+      }
+    },
+    "changed_files": [
+      "data\\context\\inference_trace.json",
+      "data\\experience\\experience_pool.json",
+      "data\\knowledge\\cold.index.json",
+      "data\\knowledge\\cold.tombstone.json",
+      "data\\knowledge\\parquet\\evol_level=L1\\3febe41614314656ab5b31b6e9ccc12e-0.parquet",
+      "data\\knowledge\\pulse_l1_snapshot.json",
+      "data\\knowledge\\snapshot_meta_state.json",
+      "data\\knowledge\\vectors.npz",
+      "data\\knowledge\\vectors_meta.json",
+      "data\\semantic_lessons.json",
+      "data\\verification_learning.json"
+    ],
+    "unchanged": false
+  }
+}

@@ -445,12 +445,17 @@ def run(root: Path, apply: bool, backup_dir: Path | None, report: Path | None) -
         }
         summary["planned_counts"] = plan_counts
         summary["planned_total_change"] = sum(plan_counts.values())
-        # 清理临时文件（dry-run 不写盘，但 K2 创建了临时 parquet）
+        # 清理临时文件（dry-run 不写盘；K2/K4 预写临时文件也必须回收）
         tmp_pq = summary.pop("_pending_parquet_tmp", None)
         if tmp_pq and Path(tmp_pq).exists():
             Path(tmp_pq).unlink()
         summary.pop("_pending_parquet_dst", None)
-        summary.pop("_pending_vec", None)
+        pend_vec = summary.pop("_pending_vec", None)
+        if pend_vec:
+            for _k in ("vec_tmp", "meta_tmp"):
+                _p = Path(pend_vec.get(_k, ""))
+                if _p.is_file():
+                    _p.unlink()
         if report:
             report.parent.mkdir(parents=True, exist_ok=True)
             report.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
