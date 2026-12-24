@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import re
+import sys
 import time
 from collections import Counter, defaultdict
 
@@ -40,7 +41,7 @@ _CREATE_RE = re.compile(r"self\.(\w+)\s*=\s*self\._create_organ\(\s*(\w+)\s*,\s*
 
 
 def _log(msg: str) -> None:
-    print(msg, file=__import__("sys").stderr)
+    sys.stderr.write(msg.rstrip() + "\n")
 
 
 def _iter_py(root: str):
@@ -55,7 +56,8 @@ def _read(path: str) -> str:
     try:
         with open(path, "r", encoding="utf-8", errors="ignore") as fh:
             return fh.read()
-    except OSError:
+    except OSError as _e:
+        _log(f"[ledger] 读取失败 {path}: {_e}")
         return ""
 
 
@@ -63,7 +65,8 @@ def _line_count(path: str) -> int:
     try:
         with open(path, "rb") as fh:
             return sum(1 for _ in fh)
-    except OSError:
+    except OSError as _e:
+        _log(f"[ledger] 行数失败 {path}: {_e}")
         return 0
 
 
@@ -232,11 +235,11 @@ def main() -> int:
     s = data["switches"]
     e = data["events"]
     d = data["data"]
-    print(f"[ledger] organs={o['file_count']}files/{o['instance_count']}instances/{o['unique_class_count']}classes | "
+    sys.stdout.write(f"[ledger] organs={o['file_count']}files/{o['instance_count']}instances/{o['unique_class_count']}classes | "
           f"switches={s['total']}(True{s['true']}/False{s['false']}/dead{len(s['dead_candidates'])}) | "
           f"events={e['event_consts']}consts/{e['event_classes']}classes/zeroemit{len(e['emit_zero_candidates'])} | "
-          f"data_dirs={len(d['dirs'])} | modules={data['modules']['count']} | {m['elapsed_sec']}s")
-    print(f"[ledger] out={out}")
+          f"data_dirs={len(d['dirs'])} | modules={data['modules']['count']} | {m['elapsed_sec']}s\n")
+    sys.stdout.write(f"[ledger] out={out}\n")
     return 0
 
 
