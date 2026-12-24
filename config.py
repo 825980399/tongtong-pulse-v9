@@ -10800,12 +10800,12 @@ M49416_W1_EXEMPT_INTENTS = ("时间日程", "状态查询", "健康检查", "身
 
 # ===== ★493.429 A164 语义 P0 止损三刀（独立开关，默认 False 回旧行为） =====
 # 刀1：直答前置目标动作守卫（True 才启用；False 逐字回旧“见今天等即答当前时间”）
-ENABLE_M49429_DIRECT_GUARD = False
+ENABLE_M49429_DIRECT_GUARD = True
 # 刀2：QICA 路径关键词切词 V2（True=用 jieba/短语去壳保整词；False=旧 2-6 连续汉字正则）
-QICA_PATH_SEGMENT_V2 = False
+QICA_PATH_SEGMENT_V2 = True
 # 刀3：Cortex 意图→策略映射 V2（True=26/26 补齐且未映射显式“不会”；False=旧映射+默认 rule_reason）
-ENABLE_M49429_CORTEX_INTENT_MAP_V2 = False
-CORTEX_INTENT_MAP_V2 = False
+ENABLE_M49429_CORTEX_INTENT_MAP_V2 = True
+CORTEX_INTENT_MAP_V2 = True
 
 # ===== ★493.430 A164 白名单别名扩展（默认 False 回旧行为；不改 CANONICAL_PATH_ROOTS 11 根）=====
-KNOWLEDGE_PATH_ALIAS_V2 = False
+KNOWLEDGE_PATH_ALIAS_V2 = True

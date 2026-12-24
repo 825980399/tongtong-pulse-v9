@@ -53,16 +53,18 @@ def _semantic_parse(paths):
 
 
 def test_t01_alias_paths_allowed_when_switch_on_and_off_rollback():
-    assert config.KNOWLEDGE_PATH_ALIAS_V2 is False
-    # 默认关：旧 11 根白名单，别名路径仍 False
-    for _p, _mapped in _ALIASES:
-        assert KP.valid_path(_p) is False, _p
-        assert KP.resolve_path_alias(_p) == _p
-    assert KP.CANONICAL_PATH_ROOTS == (
-        "/身份", "/知识", "/技术", "/自我", "/本能",
-        "/社会", "/自我理解", "/综合", "/时间", "/反思", "/推导")
-    config.KNOWLEDGE_PATH_ALIAS_V2 = True
+    _orig_sw = config.KNOWLEDGE_PATH_ALIAS_V2
     try:
+        # 开关关：旧 11 根白名单，别名路径仍 False
+        config.KNOWLEDGE_PATH_ALIAS_V2 = False
+        for _p, _mapped in _ALIASES:
+            assert KP.valid_path(_p) is False, _p
+            assert KP.resolve_path_alias(_p) == _p
+        assert KP.CANONICAL_PATH_ROOTS == (
+            "/身份", "/知识", "/技术", "/自我", "/本能",
+            "/社会", "/自我理解", "/综合", "/时间", "/反思", "/推导")
+        # 开关开：别名归一后通过
+        config.KNOWLEDGE_PATH_ALIAS_V2 = True
         for _p, _mapped in _ALIASES:
             assert KP.valid_path(_p) is True, _p
             assert KP.resolve_path_alias(_p) == _mapped, (_p, KP.resolve_path_alias(_p))
@@ -75,10 +77,11 @@ def test_t01_alias_paths_allowed_when_switch_on_and_off_rollback():
             assert KP.valid_path(_rp) is False, _rp
         assert KP.valid_path("/知识") is True and KP.valid_path("/实时信息") is True
     finally:
-        config.KNOWLEDGE_PATH_ALIAS_V2 = False
+        config.KNOWLEDGE_PATH_ALIAS_V2 = _orig_sw
 
 
 def test_t02_alias_does_not_bypass_security_checks():
+    _orig_sw = config.KNOWLEDGE_PATH_ALIAS_V2
     config.KNOWLEDGE_PATH_ALIAS_V2 = True
     try:
         _bad = (
@@ -99,24 +102,26 @@ def test_t02_alias_does_not_bypass_security_checks():
         _long = "/实时信息/" + "x" * 125
         assert len(_long) > KP.MAX_PATH_LEN and KP.valid_path(_long) is False
     finally:
-        config.KNOWLEDGE_PATH_ALIAS_V2 = False
+        config.KNOWLEDGE_PATH_ALIAS_V2 = _orig_sw
 
 
 def test_t03_three_validation_sites_consistent_and_consume_untouched():
     assert config.ENABLE_LLM_OVERRIDE_PROPOSAL_CONSUME is False
-    # 关闭时三处一致拒绝
-    for _p, _ in _ALIASES:
-        assert KP.valid_path(_p) is False
-        assert _contract_arbitrate([_p]) == (False, "paths_not_whitelisted")
-        assert _semantic_parse([_p]) is None
-        _cls = {"intent_type": "知识查询", "suggested_method": "knowledge_retrieve",
-                "knowledge_paths": [_p], "confidence": 0.8,
-                "semantic_mapping_version": "v1_20261219"}
-        _f = SF.build_semantic_frame(raw_text="请帮我查一下郑州天气", cid="c-430-0",
-                                     classification=_cls, now=1.0)
-        assert _f and _f.get("would_reject_reason") == "paths_not_whitelisted", _p
-    config.KNOWLEDGE_PATH_ALIAS_V2 = True
+    _orig_sw = config.KNOWLEDGE_PATH_ALIAS_V2
     try:
+        # 关闭时三处一致拒绝
+        config.KNOWLEDGE_PATH_ALIAS_V2 = False
+        for _p, _ in _ALIASES:
+            assert KP.valid_path(_p) is False
+            assert _contract_arbitrate([_p]) == (False, "paths_not_whitelisted")
+            assert _semantic_parse([_p]) is None
+            _cls = {"intent_type": "知识查询", "suggested_method": "knowledge_retrieve",
+                    "knowledge_paths": [_p], "confidence": 0.8,
+                    "semantic_mapping_version": "v1_20261219"}
+            _f = SF.build_semantic_frame(raw_text="请帮我查一下郑州天气", cid="c-430-0",
+                                         classification=_cls, now=1.0)
+            assert _f and _f.get("would_reject_reason") == "paths_not_whitelisted", _p
+        config.KNOWLEDGE_PATH_ALIAS_V2 = True
         for _p, _ in _ALIASES:
             assert KP.valid_path(_p) is True, _p
             assert _contract_arbitrate([_p]) == (True, ""), _p
@@ -137,11 +142,11 @@ def test_t03_three_validation_sites_consistent_and_consume_untouched():
             assert _contract_arbitrate([_bad])[0] is False
             assert _semantic_parse([_bad]) is None
     finally:
-        config.KNOWLEDGE_PATH_ALIAS_V2 = False
+        config.KNOWLEDGE_PATH_ALIAS_V2 = _orig_sw
 
 
-def test_t04_alias_switch_default_false_and_roots_documented():
-    assert config.KNOWLEDGE_PATH_ALIAS_V2 is False
+def test_t04_alias_switch_boolean_and_roots_documented():
+    assert isinstance(config.KNOWLEDGE_PATH_ALIAS_V2, bool)
     assert KP.KNOWLEDGE_PATH_ALIAS_VERSION == "v2"
     assert len(KP.CANONICAL_PATH_ROOTS) == 11
     assert "/实时信息" not in KP.CANONICAL_PATH_ROOTS

@@ -51,15 +51,16 @@ def _iw_for_direct():
 
 
 def test_t01_direct_guard_blocks_time_answer_for_action_query():
-    assert config.ENABLE_M49429_DIRECT_GUARD is False
+    _orig_sw = config.ENABLE_M49429_DIRECT_GUARD
     iw = _iw_for_direct()
     q_action = "郑州今天天气怎么样，帮我搜索一下"
-    # 默认关：旧行为逐字保持（见“今天”即回当前时间）
-    old = iw._contemplative_reason(q_action, direct_only=True)
-    assert old and "现在是" in old, old
-    # 开关开：目标动作问句不再被时间直答抢答
-    config.ENABLE_M49429_DIRECT_GUARD = True
     try:
+        # 开关关：旧行为逐字保持（见“今天”即回当前时间）
+        config.ENABLE_M49429_DIRECT_GUARD = False
+        old = iw._contemplative_reason(q_action, direct_only=True)
+        assert old and "现在是" in old, old
+        # 开关开：目标动作问句不再被时间直答抢答
+        config.ENABLE_M49429_DIRECT_GUARD = True
         for q in (q_action, "帮我搜索郑州天气", "郑州今天的天气怎么样",
                   "帮我查一下明天北京的天气", "请打开今天的热搜新闻"):
             r = iw._contemplative_reason(q, direct_only=True)
@@ -70,21 +71,21 @@ def test_t01_direct_guard_blocks_time_answer_for_action_query():
             assert r and "现在是" in r and "星期" in r, (q, r)
         assert any("[A164][49429]" in m for _lv, m in iw.logs), iw.logs
     finally:
-        config.ENABLE_M49429_DIRECT_GUARD = False
+        config.ENABLE_M49429_DIRECT_GUARD = _orig_sw
 
 
 def test_t02_qica_path_segment_v2_keeps_whole_words():
-    assert config.QICA_PATH_SEGMENT_V2 is False
+    _orig_sw = config.QICA_PATH_SEGMENT_V2
     q = _qica_for_paths()
     raw = "帮我搜索郑州今天的天气"
-    # 默认关：旧正则切片（2-6 连续汉字）
-    q._log = lambda lv, msg, *a, **k: q.logs.append((lv, str(msg)))
-    q._resolve_knowledge_paths("搜索获取", ["/知识"], raw_input=raw)
-    _old_log = [m for _lv, m in q.logs if "QICA语义路径: 输入关键词=" in m]
-    assert _old_log, q.logs
-    # 开启 V2：搜索/天气/郑州/今天完整词进入 _input_words 并记录
-    config.QICA_PATH_SEGMENT_V2 = True
     try:
+        # 开关关：旧正则切片（2-6 连续汉字）
+        config.QICA_PATH_SEGMENT_V2 = False
+        q._resolve_knowledge_paths("搜索获取", ["/知识"], raw_input=raw)
+        _old_log = [m for _lv, m in q.logs if "QICA语义路径: 输入关键词=" in m]
+        assert _old_log, q.logs
+        # 开启 V2：搜索/天气/郑州/今天完整词进入 _input_words 并记录
+        config.QICA_PATH_SEGMENT_V2 = True
         q2 = _qica_for_paths()
         top = q2._resolve_knowledge_paths("搜索获取", ["/知识"], raw_input=raw)
         _v2_log = [m for _lv, m in q2.logs if "QICA语义路径: 输入关键词=" in m]
@@ -99,7 +100,7 @@ def test_t02_qica_path_segment_v2_keeps_whole_words():
         for _w in ("搜索", "天气", "郑州", "今天"):
             assert _w in _w3, _w3
     finally:
-        config.QICA_PATH_SEGMENT_V2 = False
+        config.QICA_PATH_SEGMENT_V2 = _orig_sw
 
 
 def test_t03_qica_path_segment_v2_offline_replay_12_questions(tmp_path):
@@ -117,6 +118,7 @@ def test_t03_qica_path_segment_v2_offline_replay_12_questions(tmp_path):
         "搜索获取是什么意思",
         "记忆回想机制怎么工作",
     )
+    _orig_sw_replay = config.QICA_PATH_SEGMENT_V2
     config.QICA_PATH_SEGMENT_V2 = True
     try:
         q = _qica_for_paths()
@@ -138,13 +140,11 @@ def test_t03_qica_path_segment_v2_offline_replay_12_questions(tmp_path):
         (tmp_path / "replay_493429.json").write_text(
             json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
     finally:
-        config.QICA_PATH_SEGMENT_V2 = False
+        config.QICA_PATH_SEGMENT_V2 = _orig_sw_replay
 
 
 def test_t04_cortex_intent_map_26_of_26_and_unmapped_explicit_wont(monkeypatch):
     from organs.brain.PulseCortex import PulseCortex
-    assert config.ENABLE_M49429_CORTEX_INTENT_MAP_V2 is False
-    assert config.CORTEX_INTENT_MAP_V2 is False
     pc = PulseCortex.__new__(PulseCortex)
     v2map = PulseCortex._CORTEX_INTENT_STRATEGY_DEFAULT_V2
     oldmap = PulseCortex._CORTEX_INTENT_STRATEGY_DEFAULT
@@ -157,6 +157,7 @@ def test_t04_cortex_intent_map_26_of_26_and_unmapped_explicit_wont(monkeypatch):
         assert v2map[_k] == _v, (_k, v2map[_k], _v)
     # 开启 V2
     monkeypatch.setattr(config, "ENABLE_M49429_CORTEX_INTENT_MAP_V2", True, raising=False)
+    monkeypatch.setattr(config, "CORTEX_INTENT_MAP_V2", True, raising=False)
     expected = {
         "搜索获取": ("搜索/浏览器", "搜索/浏览器"),
         "任务执行": ("控制器", "控制器"),
@@ -189,8 +190,8 @@ def test_t04_cortex_intent_map_26_of_26_and_unmapped_explicit_wont(monkeypatch):
     assert pc._cort_select_intent_strategy("搜索获取")["category"] == "rule_reason"
 
 
-def test_t05_a164_switches_default_off():
-    assert config.ENABLE_M49429_DIRECT_GUARD is False
-    assert config.QICA_PATH_SEGMENT_V2 is False
-    assert config.ENABLE_M49429_CORTEX_INTENT_MAP_V2 is False
-    assert config.CORTEX_INTENT_MAP_V2 is False
+def test_t05_a164_switches_boolean():
+    assert isinstance(config.ENABLE_M49429_DIRECT_GUARD, bool)
+    assert isinstance(config.QICA_PATH_SEGMENT_V2, bool)
+    assert isinstance(config.ENABLE_M49429_CORTEX_INTENT_MAP_V2, bool)
+    assert isinstance(config.CORTEX_INTENT_MAP_V2, bool)
