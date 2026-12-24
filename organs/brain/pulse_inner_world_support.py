@@ -29,6 +29,14 @@ from nucleus.diagnostics import get_diagnostics
 from nucleus.iw_text_guard import _search_prefix_pattern
 from nucleus.knowledge.PlaceholderSanitizer import contains_placeholder_literal
 from nucleus._silent_except import silent_exc
+# ★493.435 A164：S1/S2 纯函数导出（供测试/后续 WP 引用；默认开关关时不参与行为）
+from nucleus.honest_quad import (
+    build_honest_quad as _m49433_build_quad,
+    build_honest_quad as _m49433_build_honest_quad,
+    build_knowledge_evidence_list as _m49433_knowledge_evidence_list,
+    m49433_would_rewrite as _m49433_would_rewrite,
+    normalize_gap as _m49433_normalize_gap,
+)
 
 #: ★452刀2：寒暄/身份问候短语（判"不占环形缓冲"用，只做精确短语匹配）。
 #: 这些是 426 trace 实测里反复出现、且不含任何推理内容的问题。

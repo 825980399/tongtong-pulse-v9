@@ -765,6 +765,12 @@ def _sanitize(rec: dict) -> dict:
     }
     if rec.get("proposal_consume_gate") is not None:
         _out["proposal_consume_gate"] = _clip(rec.get("proposal_consume_gate"), 64)
+    # ★493.435 A164：诚实四元组只读埋点（仅开关开且调用方传入时出现；关时零新增 key）
+    if "would_rewrite" in rec and isinstance(rec.get("would_rewrite"), bool):
+        _out["would_rewrite"] = rec.get("would_rewrite")
+    if "honest_reason" in rec and isinstance(rec.get("honest_reason"), str) \
+            and rec.get("honest_reason").strip():
+        _out["honest_reason"] = _clip(rec.get("honest_reason"), 80)
     # ★493.403 WP-A：四影子字段仅在有值时登记（全关/无值 trace 与现状一致，不出现 key）
     _m49401_errs = []
     for _k in ("semantic_frame_digest", "capability_plan_digest"):

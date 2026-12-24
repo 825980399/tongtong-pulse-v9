@@ -10812,3 +10812,8 @@ KNOWLEDGE_PATH_ALIAS_V2 = True
 
 # ===== ★493.434 A164 WP-0 语义帧 v2.1 契约（纯契约；默认 False，不改任何行为）=====
 ENABLE_M49432_FRAME_V21 = False
+
+# ===== ★493.435 A164 表达层诚实四元组埋点（默认全 False；只算只记，不改文本）=====
+ENABLE_M49433_HONEST_GATE = False
+M49433_HONEST_GATE_ENFORCE = False
+ENABLE_M49433_QUAD_BRIEF = False

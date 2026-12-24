@@ -1351,6 +1351,7 @@ class PulseInnerWorld(
         # 知识检索
         # ★v22.0重构：如果大脑皮层给出了建议路径，优先在建议路径下检索
         _qica_paths = ctx.payload.get("strategy_context", {}).get("knowledge_paths", [])  # type: ignore[possibly-unbound]
+        _m49433_hit_nodes: list = []
         # ★第九批 3.4（星轨 P2-9）：QICA 建议 /人物/{人名} 时先查身份知识库。
         #   此前知识树里没有这些路径，检索必然落空，于是「小林是谁」每次都重新瞎猜。
         _identity_hit = self._identity_lookup(ctx.question)  # type: ignore[possibly-unbound]
@@ -1393,6 +1394,7 @@ class PulseInnerWorld(
                             and self._is_answerable_value(_val)
                             and self._m271_node_allowed(_nodes[0])):
                         _path_knowledge = _val[:200]  # type: ignore[possibly-unbound]
+                        _m49433_hit_nodes.append(_nodes[0])
                         self._log(LogLevel.INFO, f"QICA路径优先检索: 路径={_path}, 命中={len(_nodes)}个节点")  # type: ignore[possibly-unbound]
                         break
             knowledge_answer = _path_knowledge or self._knowledge_retrieve(ctx.question)  # type: ignore[possibly-unbound]
@@ -1474,6 +1476,14 @@ class PulseInnerWorld(
                         "search_correlation_id": ctx.correlation_id,
                     }, priority=2, layer="L3")
                     self._log(LogLevel.INFO, f"知识补充搜索: '{ctx._supplement_topic[:40]}' (检索置信度={knowledge_hint})")
+            if _m49433_hit_nodes:
+                try:
+                    import config as _c49433n
+                    if bool(getattr(_c49433n, "ENABLE_M49433_HONEST_GATE", False)):
+                        self._m49433_last_hit_nodes = list(_m49433_hit_nodes[:5])
+                except Exception as _e49433n:
+                    silent_exc(_e49433n, "PulseInnerWorld._ir_assemble_knowledge_answer.ev_nodes",
+                               level="debug")
             self._emit(InferenceEvent.RESULT, {
                 "question": ctx.question, "answer": final_knowledge_answer,
                 "method": "knowledge", "confidence": 0.7, "user_name": ctx.user_name,
@@ -1481,6 +1491,9 @@ class PulseInnerWorld(
                 "confidence_hint": knowledge_hint,
                 "strategy_applied": ctx.payload.get("strategy_context", {}),
                 "essence_inquiry": essence_question,
+                **self._m49433_emit_fields(
+                    answer=final_knowledge_answer, method="knowledge",
+                    question=ctx.question, nodes=_m49433_hit_nodes),
             }, priority=7, layer="L2")
             # ===== 新增: 自主建议生成——基于理解主动提供帮助 =====
             proactive_suggestion = self._generate_proactive_suggestion(ctx.question, knowledge_answer, ctx.user_name)
@@ -1826,12 +1839,26 @@ class PulseInnerWorld(
                 memory_context=ctx._memory_context
             )
             _final = self._sanitize_answer(str(_final or ""))
+            if _knowledge_node is not None or _qica_hit_path:
+                try:
+                    import config as _c49433q
+                    if bool(getattr(_c49433q, "ENABLE_M49433_HONEST_GATE", False)):
+                        _hn49433 = [_knowledge_node] if _knowledge_node is not None else []
+                        if not _hn49433 and _knowledge_result:
+                            _hn49433 = []
+                        self._m49433_last_hit_nodes = list(_hn49433[:5])
+                except Exception as _e49433q:
+                    silent_exc(_e49433q, "PulseInnerWorld._ir_qica_knowledge_retrieve.ev_nodes",
+                               level="debug")
             self._emit(InferenceEvent.RESULT, {
                 "question": ctx.question, "answer": _final,
                 "method": "qica_knowledge", "confidence": 0.75, "user_name": ctx.user_name,
                 "correlation_id": ctx.correlation_id,
                 "confidence_hint": "moderate",
                 "strategy_applied": ctx.payload.get("strategy_context", {}),
+                **self._m49433_emit_fields(
+                    answer=_final, method="qica_knowledge", question=ctx.question,
+                    nodes=([_knowledge_node] if _knowledge_node is not None else [])),
             }, priority=7, layer="L2")
             return {"status": "qica_knowledge", "answer": _final}
         return None
@@ -3625,6 +3652,64 @@ class PulseInnerWorld(
             "reasoning_duration": round(reasoning_duration, 2),
         }
 
+    # ========== ★493.435 A164：表达层诚实四元组只读埋点（默认关；不改文本） ==========
+    def _m49433_would_rewrite(self, *args, **kwargs):
+        from nucleus import honest_quad as _hq49433
+        return _hq49433._m49433_would_rewrite(*args, **kwargs)
+
+    def _m49433_build_honest_quad(self, *args, **kwargs):
+        from nucleus import honest_quad as _hq49433
+        return _hq49433.build_honest_quad(*args, **kwargs)
+
+    def _m49433_build_quad(self, *args, **kwargs):
+        return self._m49433_build_honest_quad(*args, **kwargs)
+
+    def _m49433_evidence_list(self, *args, **kwargs):
+        from nucleus import honest_quad as _hq49433
+        return _hq49433.build_knowledge_evidence_list(*args, **kwargs)
+
+    def _m49433_honest_trace_fields(self, answer="", evidence_list=None, method="",
+                                    **kwargs):
+        """只读判定并返回 trace 字段；开关关/异常均返回 {}，绝不改文本。"""
+        try:
+            import config as _c49433tf
+            if not bool(getattr(_c49433tf, "ENABLE_M49433_HONEST_GATE", False)):
+                return {}
+            _wr, _why = self._m49433_would_rewrite(
+                answer=answer, evidence_list=evidence_list, method=method, **kwargs)
+            return {"would_rewrite": bool(_wr), "honest_reason": str(_why)[:80]}
+        except Exception as _e49433tf:
+            silent_exc(_e49433tf, "PulseInnerWorld._m49433_honest_trace_fields", level="debug")
+            return {}
+
+    def _m49433_emit_fields(self, answer="", method="", question="",
+                            evidence_list=None, nodes=None, intent_type="",
+                            confidence=None):
+        """★493.435 S2：开关开时生成检索证据 + trace 只读字段；开关关返回 {}（零变化）。"""
+        try:
+            import config as _c49433ef
+            if not bool(getattr(_c49433ef, "ENABLE_M49433_HONEST_GATE", False)):
+                return {}
+            from nucleus import honest_quad as _hq49433ef
+            _ev = evidence_list if isinstance(evidence_list, (list, tuple)) else []
+            _ev = [str(x).strip() for x in _ev if str(x).strip()]
+            if (not _ev) and method in _hq49433ef.KNOWLEDGE_METHODS:
+                _ev = _hq49433ef.build_knowledge_evidence_list(
+                    question=question, answer=answer, method=method,
+                    nodes=nodes if isinstance(nodes, (list, tuple)) else [])
+            _out = {}
+            if _ev:
+                _out["final_answer_evidence_list"] = list(_ev[:5])
+            _wr, _why = _hq49433ef._m49433_would_rewrite(
+                answer=answer, evidence_list=_ev, method=method, question=question,
+                intent_type=intent_type or "", confidence=confidence)
+            _out["would_rewrite"] = bool(_wr)
+            _out["honest_reason"] = str(_why)[:80]
+            return _out
+        except Exception as _e49433ef:
+            silent_exc(_e49433ef, "PulseInnerWorld._m49433_emit_fields", level="debug")
+            return {}
+
     # ========== ★345刀3：输出端处理类型标识（单点收口） ==========
 
     def _emit(self, event_type: str, payload: dict | None = None,
@@ -3662,6 +3747,43 @@ class PulseInnerWorld(
                 annotate_payload(payload)
             except Exception as _m345_e:
                 silent_exc(_m345_e, where="PulseInnerWorld._emit 345刀3 标注", level="debug")
+            # ★493.435 A164 S1/S2：开关开时才只读计算；只在 trace 字段记录，不改 answer 文本
+            try:
+                import config as _c49433e
+                if bool(getattr(_c49433e, "ENABLE_M49433_HONEST_GATE", False)):
+                    from nucleus import honest_quad as _hq49433e
+                    _p49433 = dict(payload)
+                    _meth49433 = str(_p49433.get("method") or "")
+                    _ev49433 = _p49433.get("final_answer_evidence_list")
+                    _has_ev49433 = (isinstance(_ev49433, list)
+                                    and any(str(_x).strip() for _x in _ev49433))
+                    _nodes49433 = getattr(self, "_m49433_last_hit_nodes", None)
+                    try:
+                        self._m49433_last_hit_nodes = None
+                    except Exception as _e49433n:
+                        silent_exc(_e49433n, "PulseInnerWorld._emit.m49433.clear_nodes",
+                                   level="debug")
+                    if (not _has_ev49433) and _meth49433 in _hq49433e.KNOWLEDGE_METHODS:
+                        _ev49433 = _hq49433e.build_knowledge_evidence_list(
+                            question=_p49433.get("question", ""),
+                            answer=_p49433.get("answer", ""),
+                            method=_meth49433,
+                            nodes=_nodes49433 if isinstance(_nodes49433, list) else [])
+                        if _ev49433:
+                            _p49433["final_answer_evidence_list"] = _ev49433
+                    _wr49433, _why49433 = _hq49433e._m49433_would_rewrite(
+                        answer=_p49433.get("answer", ""),
+                        evidence_list=_ev49433 if isinstance(_ev49433, list) else [],
+                        method=_meth49433,
+                        question=_p49433.get("question", ""),
+                        intent_type=(_p49433.get("intent_type")
+                                     or _p49433.get("qica_intent_type") or ""),
+                        confidence=_p49433.get("confidence"))
+                    _p49433["would_rewrite"] = bool(_wr49433)
+                    _p49433["honest_reason"] = str(_why49433)[:80]
+                    payload = _p49433
+            except Exception as _e49433:
+                silent_exc(_e49433, "PulseInnerWorld._emit.m49433_honest_gate", level="debug")
         return super()._emit(event_type, payload, target_organ=target_organ,
                              priority=priority, ttl_ns=ttl_ns, layer=layer)
 

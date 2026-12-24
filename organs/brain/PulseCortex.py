@@ -2209,7 +2209,8 @@ class PulseCortex(BasePulseOrgan):
             for _k in ("final_answer_source", "final_answer_evidence_list",
                        "evidence_list", "evidence_ids", "applied_proposals",
                        "external_unverified", "llm_applied", "llm_proposal",
-                       "qica_intent_raw_before_llm", "llm_reject_reason"):
+                       "qica_intent_raw_before_llm", "llm_reject_reason",
+                       "would_rewrite", "honest_reason"):
                 if _k in _p and _p.get(_k) is not None:
                     _out[_k] = _p.get(_k)
                 elif _k in _c and _c.get(_k) is not None:
