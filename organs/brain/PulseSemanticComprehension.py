@@ -1394,13 +1394,16 @@ class PulseSemanticComprehension(BasePulseOrgan):
                     self._log(LogLevel.DEBUG, "[493.410] parse reject: paths len > 3")
                     return None
                 try:
-                    from nucleus.knowledge_paths import valid_path as _vp410
+                    from nucleus.knowledge_paths import (
+                        resolve_path_alias as _rpa410,
+                        valid_path as _vp410,
+                    )
                 except Exception as _e_vp410:
                     silent_exc(_e_vp410, "PulseSemanticComprehension.parse.knowledge_paths",
                                level="debug")
                     return None
                 for _p410 in paths:
-                    if not isinstance(_p410, str) or not _vp410(_p410):
+                    if not isinstance(_p410, str) or not _vp410(_rpa410(_p410)):
                         self._log(LogLevel.DEBUG, "[493.410] parse reject: path not whitelisted")
                         return None
                 if (isinstance(confidence, bool)

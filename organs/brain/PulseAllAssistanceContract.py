@@ -47,6 +47,7 @@ REJECT_REASONS = (
 from nucleus.knowledge_paths import (
     MAX_PATH_LEN,
     MAX_PATHS,
+    resolve_path_alias as _resolve_path_alias,
     valid_path as _valid_path,
 )
 
@@ -294,7 +295,8 @@ def arbitrate_semantic_proposal(
                 or not isinstance(_ps, dict)
                 or _ps.get("overflow") is True or _ps.get("oversize") is True
                 or _ps.get("invalid_type") is True or _ps.get("invalid_element") is True
-                or any(not _valid_path(x) for x in _pvals)):
+                or any((not isinstance(x, str)) or not _valid_path(_resolve_path_alias(x))
+                       for x in _pvals)):
             return False, "paths_not_whitelisted"
     # 4) confidence
     _conf = proposal.get("confidence")

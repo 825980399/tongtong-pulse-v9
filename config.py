@@ -10806,3 +10806,6 @@ QICA_PATH_SEGMENT_V2 = False
 # 刀3：Cortex 意图→策略映射 V2（True=26/26 补齐且未映射显式“不会”；False=旧映射+默认 rule_reason）
 ENABLE_M49429_CORTEX_INTENT_MAP_V2 = False
 CORTEX_INTENT_MAP_V2 = False
+
+# ===== ★493.430 A164 白名单别名扩展（默认 False 回旧行为；不改 CANONICAL_PATH_ROOTS 11 根）=====
+KNOWLEDGE_PATH_ALIAS_V2 = False
