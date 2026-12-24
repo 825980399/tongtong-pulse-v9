@@ -900,7 +900,45 @@ class PulseInnerWorld(
     def _m49401_arbitration_shadow(self, _ctx, payload: dict | None = None,
                                    detector_candidates: list | None = None,
                                    winner: str | None = None) -> None:
-        """★493.403 WP-A：RequestArbitrator 纯影子旁路（默认关；不改 detector 数组/返回值/路由）。"""
+        """★493.403 WP-A：RequestArbitrator 纯影子旁路（默认关；不改 detector 数组/返回值/路由）。
+
+        ★493.436 WP-1：ENABLE_M49432_FRAME_SINGLE_SOURCE=True 时只读 payload.semantic_frame；
+        缺帧记 frame_missing，不自行 build 新帧（防第二真源）。关时逐字走旧路。
+        """
+        _m49432_single = False
+        try:
+            import config as _c49432a
+            _m49432_single = bool(getattr(_c49432a, "ENABLE_M49432_FRAME_SINGLE_SOURCE", False))
+        except Exception as _e49432a:
+            silent_exc(_e49432a, "PulseInnerWorld.m49401_arbitration_shadow.single_cfg",
+                       level="debug")
+            _m49432_single = False
+        if _m49432_single:
+            _p432 = payload if isinstance(payload, dict) else {}
+            _cid432 = str(getattr(_ctx, "correlation_id", "") or _p432.get("correlation_id", "") or "")
+            _f432 = _p432.get("semantic_frame")
+            if not isinstance(_f432, dict):
+                self._log(LogLevel.DEBUG,
+                          f"[493.436][WP-1] frame_missing cid={_cid432[:24]}")
+                if _cid432:
+                    try:
+                        from nucleus import dialogue_process_trace as _tr432a
+                        _tr432a.stamp(_cid432, frame_missing=True)
+                    except Exception as _e432as:
+                        silent_exc(_e432as, "PulseInnerWorld.m49401_arbitration_shadow.frame_missing",
+                                   level="debug")
+                return
+            _fid432 = str(_f432.get("frame_id") or _p432.get("frame_id") or "")
+            self._log(LogLevel.DEBUG,
+                      f"[493.436][WP-1] inner_world arbitration frame_id={_fid432} "
+                      f"cid={_cid432[:24]}")
+            if _cid432 and _fid432:
+                try:
+                    from nucleus import dialogue_process_trace as _tr432a
+                    _tr432a.stamp(_cid432, frame_id=_fid432)
+                except Exception as _e432as:
+                    silent_exc(_e432as, "PulseInnerWorld.m49401_arbitration_shadow.frame_id",
+                               level="debug")
         try:
             import config as _c403i
             if not bool(getattr(_c403i, "ENABLE_M49401_REQUEST_ARBITRATOR", False)):
@@ -918,10 +956,15 @@ class PulseInnerWorld(
                 arbitrate_request as _arb403, get_shadow as _gsh403,
             )
             _sh = _gsh403(_cid)
-            _frame = (_p.get("semantic_frame") or _p.get("_m49401_frame")
-                      or _sh.get("frame"))
-            _view = (_p.get("dialogue_state_view") or _p.get("_m49401_view")
-                     or _sh.get("view"))
+            if _m49432_single:
+                _frame = _p.get("semantic_frame")
+                _view = (_p.get("dialogue_state_view") or _p.get("dialogue_state_snapshot")
+                         or _sh.get("view"))
+            else:
+                _frame = (_p.get("semantic_frame") or _p.get("_m49401_frame")
+                          or _sh.get("frame"))
+                _view = (_p.get("dialogue_state_view") or _p.get("_m49401_view")
+                         or _sh.get("view"))
             _question = str(getattr(_ctx, "question", "") or _p.get("question", "") or "")
             if not isinstance(_frame, dict) and _question.strip():
                 from nucleus.semantic_frame_v2 import build_semantic_frame as _bsf403
@@ -946,6 +989,8 @@ class PulseInnerWorld(
                 current_chain=_chain407)
             from nucleus import dialogue_process_trace as _tr403i
             _stamp403 = {"arbitration": _arb}
+            if _m49432_single and _fid432:
+                _stamp403["frame_id"] = _fid432
             if _arb.get("would_handler") != _arb.get("handled_by"):
                 _stamp403["shadow_error"] = (
                     f"arbitration_mismatch would={_arb.get('would_handler')} "
@@ -972,6 +1017,42 @@ class PulseInnerWorld(
         复用 SemanticFrame + DialogueStateView + arbitrate_request，无问句正则/固定词；
         只读 view.last_turn 组装本地证据回答，不调模型、不对无上一轮假命中。
         """
+        _m49432_single = False
+        try:
+            import config as _c49432d
+            _m49432_single = bool(getattr(_c49432d, "ENABLE_M49432_FRAME_SINGLE_SOURCE", False))
+        except Exception as _e49432d:
+            silent_exc(_e49432d, "PulseInnerWorld.detect_dialogue_state_query.single_cfg",
+                       level="debug")
+            _m49432_single = False
+        if _m49432_single:
+            _p432d = getattr(ctx, "payload", None)
+            _p432d = _p432d if isinstance(_p432d, dict) else {}
+            _cid432d = str(getattr(ctx, "correlation_id", "")
+                           or _p432d.get("correlation_id", "") or "")
+            _f432d = _p432d.get("semantic_frame")
+            if not isinstance(_f432d, dict):
+                self._log(LogLevel.DEBUG,
+                          f"[493.436][WP-1] frame_missing cid={_cid432d[:24]}")
+                if _cid432d:
+                    try:
+                        from nucleus import dialogue_process_trace as _tr432d
+                        _tr432d.stamp(_cid432d, frame_missing=True)
+                    except Exception as _e432ds:
+                        silent_exc(_e432ds, "PulseInnerWorld.detect_dialogue_state_query.frame_missing",
+                                   level="debug")
+                return None
+            _fid432d = str(_f432d.get("frame_id") or _p432d.get("frame_id") or "")
+            self._log(LogLevel.DEBUG,
+                      f"[493.436][WP-1] inner_world dialogue_state frame_id={_fid432d} "
+                      f"cid={_cid432d[:24]}")
+            if _cid432d and _fid432d:
+                try:
+                    from nucleus import dialogue_process_trace as _tr432d
+                    _tr432d.stamp(_cid432d, frame_id=_fid432d)
+                except Exception as _e432ds:
+                    silent_exc(_e432ds, "PulseInnerWorld.detect_dialogue_state_query.frame_id",
+                               level="debug")
         if not self._m49407_priority_adjust_on():
             return None
         try:
@@ -982,9 +1063,14 @@ class PulseInnerWorld(
                 arbitrate_request as _arb407, get_shadow as _gsh407,
             )
             _sh = _gsh407(_cid) if _cid else {}
-            _frame = _p.get("semantic_frame") or _p.get("_m49401_frame") or _sh.get("frame")
-            _view = (_p.get("dialogue_state_view") or _p.get("dialogue_state_snapshot")
-                     or _sh.get("view"))
+            if _m49432_single:
+                _frame = _p.get("semantic_frame")
+                _view = (_p.get("dialogue_state_view") or _p.get("dialogue_state_snapshot")
+                         or _sh.get("view"))
+            else:
+                _frame = _p.get("semantic_frame") or _p.get("_m49401_frame") or _sh.get("frame")
+                _view = (_p.get("dialogue_state_view") or _p.get("dialogue_state_snapshot")
+                         or _sh.get("view"))
             if not isinstance(_frame, dict) or not isinstance(_view, dict):
                 return None
             # 禁用条件先拒（不禁 followup_without_antecedent；View 有 last_turn 时仲裁器派生 refs）
@@ -3255,6 +3341,40 @@ class PulseInnerWorld(
         _ctx = self._ir_build_context(payload)
         if _ctx is None:
             return {"status": "skipped", "reason": "空问题"}
+        # ★493.436 A164 WP-1：只读上游 payload.semantic_frame 并记 frame_id；缺帧记 frame_missing（不自建）
+        try:
+            import config as _c49432i
+            _m49432_single_i = bool(getattr(_c49432i, "ENABLE_M49432_FRAME_SINGLE_SOURCE", False))
+        except Exception as _e49432i:
+            silent_exc(_e49432i, "PulseInnerWorld._on_inference_request.single_cfg",
+                       level="debug")
+            _m49432_single_i = False
+        if _m49432_single_i:
+            _p432i = payload if isinstance(payload, dict) else {}
+            _cid432i = str(_p432i.get("correlation_id", "") or "")
+            _f432i = _p432i.get("semantic_frame")
+            if isinstance(_f432i, dict):
+                _fid432i = str(_f432i.get("frame_id") or _p432i.get("frame_id") or "")
+                self._log(LogLevel.DEBUG,
+                          f"[493.436][WP-1] inner_world request frame_id={_fid432i} "
+                          f"cid={_cid432i[:24]}")
+                if _cid432i and _fid432i:
+                    try:
+                        from nucleus import dialogue_process_trace as _tr432i
+                        _tr432i.stamp(_cid432i, frame_id=_fid432i)
+                    except Exception as _e432is:
+                        silent_exc(_e432is, "PulseInnerWorld._on_inference_request.frame_id",
+                                   level="debug")
+            else:
+                self._log(LogLevel.DEBUG,
+                          f"[493.436][WP-1] frame_missing cid={_cid432i[:24]}")
+                if _cid432i:
+                    try:
+                        from nucleus import dialogue_process_trace as _tr432i
+                        _tr432i.stamp(_cid432i, frame_missing=True)
+                    except Exception as _e432is:
+                        silent_exc(_e432is, "PulseInnerWorld._on_inference_request.frame_missing",
+                                   level="debug")
         # ★493.424 A163：即使 is_test=True 未登记 cid，本轮请求的 trace 也不追加
         if self._m422_is_test_turn(payload, str(getattr(_ctx, "correlation_id", "") or "")):
             self._m424_note_test_cid(str(getattr(_ctx, "correlation_id", "") or ""))

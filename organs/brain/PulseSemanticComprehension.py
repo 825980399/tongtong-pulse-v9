@@ -447,6 +447,85 @@ class PulseSemanticComprehension(BasePulseOrgan):
                            level="debug")
         return False
 
+    def _m49432_build_frame_single_source(self, content: str, correlation_id: str,
+                                          local_intent: str, local_method: str,
+                                          local_paths: list, confidence: float,
+                                          now: float | None = None) -> tuple[dict | None, str]:
+        """★493.436 A164 WP-1：本地产出一份完整 SemanticFrame v2.1（纯结构，不改路由/答复）。
+
+        local 结果优先；LLM 仅保留既有 llm_proposal 字段，绝不覆盖 intent/goal_action。
+        失败返回 (None, reason)，由调用方只保留旧 compat + truthful_gap，不阻断旧链。
+        """
+        try:
+            from nucleus import semantic_frame_v2 as _sfw
+            from nucleus import intent_capability_table as _ictw
+            from nucleus import capability_plan as _cpw
+            from nucleus.qica.IntentChannels import ALL_INTENTS as _all_ints
+            _intent = str(local_intent or "一般对话").strip()[:80] or "一般对话"
+            try:
+                _conf = float(confidence)
+            except (TypeError, ValueError) as _ecw:
+                silent_exc(_ecw, "PulseSemanticComprehension.m49432.conf", level="debug")
+                _conf = 0.0
+            if not (_conf == _conf):
+                _conf = 0.0
+            _conf = max(0.0, min(1.0, _conf))
+            _row = _ictw.lookup(_intent)
+            _act = _row.get("primary_action")
+            if _act not in _sfw.GOAL_ACTIONS:
+                _act = "none"
+            _caps = [c for c in (_row.get("capability_ids") or [])
+                     if c in _sfw.EXECUTOR_CAPABILITY_IDS]
+            _cap = _caps[0] if _caps else "multi_step"
+            _prov = _cpw._PROVIDERS.get(_cap)
+            if not _prov:
+                _prov = "multi_step:plan" if _cap == "multi_step" else f"{_cap}:default"
+            _prov = _cpw.resolve_provider_alias(_prov)
+            _mode = ("search" if _cap == "external_search"
+                     else ("action" if _cap == "tool_execute" else "read"))
+            _ro = _cap not in ("external_search", "tool_execute")
+            _route = _sfw._INTENT_TO_ROUTE.get(_intent, "知识")
+            _paths = [str(_x) for _x in (local_paths or ["/知识"])
+                      if isinstance(_x, str)][:3] or ["/知识"]
+            _unc = []
+            if _conf < 0.5:
+                _unc.append("low_intent_conf")
+            if _act == "none" or not _caps:
+                _unc.append("executor_unavailable")
+            if _intent not in _all_ints:
+                _unc.append("ambiguous_intent")
+            _sf = _sfw.build_semantic_frame(
+                raw_text=content, cid=str(correlation_id or ""),
+                classification={
+                    "intent_type": _intent,
+                    "suggested_method": str(local_method or "knowledge_retrieve"),
+                    "knowledge_paths": _paths,
+                    "confidence": _conf,
+                    "semantic_mapping_version": "v2_1_20261224",
+                },
+                now=float(now if now is not None else time.time()),
+                schema_version=_sfw.SCHEMA_VERSION_V21,
+                goal_action=_act,
+                slots={_k: "" for _k in _sfw.SLOT_KEYS},
+                intent={"qica_raw": _intent, "mapped": _route,
+                        "route_key_8": _route, "source": "local"},
+                executor={"capability_id": _cap, "provider": _prov,
+                          "mode": _mode, "read_only": bool(_ro)},
+                confidences={"intent_confidence": _conf, "evidence_confidence": 0.0,
+                             "execution_confidence": 0.0},
+                uncertainties=_unc,
+            )
+            if not isinstance(_sf, dict):
+                return None, "build_none"
+            _ok, _why = _sfw.validate_semantic_frame(_sf)
+            if not _ok:
+                return None, str(_why or "validate_failed")
+            return _sf, ""
+        except Exception as _ew:
+            silent_exc(_ew, "PulseSemanticComprehension._m49432_build_frame_single_source",
+                       level="debug")
+            return None, "exception"
+
     def _on_semantic_classify(self, payload: dict) -> dict[str, Any]:
         """处理大脑皮层发来的语义分类请求（增强版：整体异常保护）"""
         content = payload.get("content", "")
@@ -866,11 +945,53 @@ class PulseSemanticComprehension(BasePulseOrgan):
             from nucleus.field.external_dependency_observe import observe_semantic_decision
             observe_semantic_decision(need_llm)
 
+            # ★493.436 A164 WP-1：语义帧 v2.1 唯一产出（默认关；开=只增帧/frame_id，不改答复）
+            _m49432_single = False
+            try:
+                import config as _c49432
+                _m49432_single = bool(getattr(_c49432, "ENABLE_M49432_FRAME_SINGLE_SOURCE", False))
+            except Exception as _e49432c:
+                silent_exc(_e49432c, "PulseSemanticComprehension.m49432.cfg", level="debug")
+                _m49432_single = False
+            _m49432_extra: dict[str, Any] = {}
+            if _m49432_single and isinstance(content, str) and content.strip():
+                _m49432_lint = str((_r0_before or {}).get("intent") or local_intent or "")
+                _m49432_lmeth = str((_r0_before or {}).get("method") or local_method or "")
+                _m49432_lpaths = (_r0_before or {}).get("paths") or local_paths
+                _m49432_lconf = (_r0_before or {}).get("confidence", confidence)
+                _m49432_frame, _m49432_why = self._m49432_build_frame_single_source(
+                    content, str(correlation_id or ""), _m49432_lint, _m49432_lmeth,
+                    list(_m49432_lpaths or ["/知识"]), _m49432_lconf, now=time.time())
+                if isinstance(_m49432_frame, dict):
+                    _m49432_fid = str(_m49432_frame.get("frame_id") or "")
+                    from nucleus.semantic_frame_v2 import (
+                        semantic_frame_digest as _m49432_dig,
+                    )
+                    _m49432_extra["semantic_frame"] = _m49432_frame
+                    _m49432_extra["frame_id"] = _m49432_fid
+                    _m49432_extra["semantic_frame_digest"] = _m49432_dig(_m49432_frame, 200)
+                    self._log(LogLevel.DEBUG,
+                              f"[493.436][WP-1] semantic_frame produced frame_id={_m49432_fid} "
+                              f"cid={str(correlation_id or '')[:24]}")
+                    try:
+                        from nucleus.request_arbitrator import remember_shadow as _m49432_rem
+                        _m49432_rem(str(correlation_id or ""), frame=_m49432_frame)
+                    except Exception as _e49432rem:
+                        silent_exc(_e49432rem, "PulseSemanticComprehension.m49432.remember",
+                                   level="debug")
+                else:
+                    _m49432_extra["semantic_frame_truthful_gap"] = str(_m49432_why or "validate_failed")[:120]
+                    _m49432_extra["truthful_gap"] = str(_m49432_why or "validate_failed")[:120]
+                    self._log(LogLevel.WARNING,
+                              f"[493.436][WP-1] semantic_frame truthful_gap "
+                              f"reason={_m49432_why} cid={str(correlation_id or '')[:24]}")
+
             # ★493.403 WP-A：语义 v2 影子帧/能力计划（只读旁路、默认关、异常零外抛；不改主链变量）
             _m49401_extra = {}
             try:
                 import config as _c403
                 if (bool(getattr(_c403, "ENABLE_M49401_SEMANTIC_FRAME", False))
+                        and not _m49432_single
                         and isinstance(content, str) and content.strip()):
                     from nucleus.semantic_frame_v2 import (
                         build_semantic_frame as _b_sf403,
@@ -938,6 +1059,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 "llm_reject_reason": _r0_reject_reason,
                 # ★493.403 WP-A 四影子摘要（仅开关开且有值时写入；全关时零新增键）
                 **_m49401_extra,
+                # ★493.436 WP-1 帧唯一产出（仅开关开且有值时写入；关时零新增键）
+                **_m49432_extra,
             }, priority=7, layer="L2")
 
             # ★493.416补正 B1：emit_done_ms（emit 之后、既有 end/end_error 之前）

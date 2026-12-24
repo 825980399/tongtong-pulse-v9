@@ -771,6 +771,11 @@ def _sanitize(rec: dict) -> dict:
     if "honest_reason" in rec and isinstance(rec.get("honest_reason"), str) \
             and rec.get("honest_reason").strip():
         _out["honest_reason"] = _clip(rec.get("honest_reason"), 80)
+    # ★493.436 A164 WP-1：frame_id/frame_missing 仅在有值时登记（关/无值零新增 key）
+    if "frame_id" in rec and isinstance(rec.get("frame_id"), str) and rec.get("frame_id").strip():
+        _out["frame_id"] = _clip(rec.get("frame_id"), 64)
+    if rec.get("frame_missing") is True:
+        _out["frame_missing"] = True
     # ★493.403 WP-A：四影子字段仅在有值时登记（全关/无值 trace 与现状一致，不出现 key）
     _m49401_errs = []
     for _k in ("semantic_frame_digest", "capability_plan_digest"):

@@ -1476,6 +1476,32 @@ class PulseCortex(BasePulseOrgan):
         _m49391_intent = _m49391_meta["qica_intent_mapped"]
         _m49391_fallback = _m49391_meta["mapping_fallback"]
         _m49391_suggested = payload.get("suggested_method", "knowledge_retrieve")
+        # ★493.436 A164 WP-1：Cortex 只复制上游 payload.semantic_frame，不重建；缺帧记 frame_missing
+        _m49432_single = False
+        try:
+            import config as _c49432c
+            _m49432_single = bool(getattr(_c49432c, "ENABLE_M49432_FRAME_SINGLE_SOURCE", False))
+        except Exception as _e49432c:
+            self._log_ignored_exception(_e49432c, "493.436 cortex frame switch")
+            _m49432_single = False
+        _m49432_frame = (payload.get("semantic_frame")
+                         if (_m49432_single and isinstance(payload.get("semantic_frame"), dict))
+                         else None)
+        _m49432_fid = ""
+        _m49432_trace = {}
+        if _m49432_single:
+            if _m49432_frame is not None:
+                _m49432_fid = str(_m49432_frame.get("frame_id")
+                                  or payload.get("frame_id") or "")
+                if _m49432_fid:
+                    _m49432_trace["frame_id"] = _m49432_fid
+                self._log(LogLevel.DEBUG,
+                          f"[493.436][WP-1] cortex copy frame_id={_m49432_fid} "
+                          f"cid={str(correlation_id or '')[:24]}")
+            else:
+                _m49432_trace["frame_missing"] = True
+                self._log(LogLevel.DEBUG,
+                          f"[493.436][WP-1] frame_missing cid={str(correlation_id or '')[:24]}")
         # ★493.403 WP-A：DialogueStateView 只读聚合影子（默认关；不改任何既有字段/行为）
         _m49401_ds_fields = {}
         try:
@@ -1534,6 +1560,7 @@ class PulseCortex(BasePulseOrgan):
                                     intent_type, _m49391_intent, _m49391_fallback,
                                     payload, _m49391_path),
                                 **_m49401_ds_fields,
+                                **_m49432_trace,
                             )
                         except Exception as _m49391_te:
                             self._log_ignored_exception(_m49391_te, "493.391 493.9-4 trace stamp")
@@ -1579,16 +1606,25 @@ class PulseCortex(BasePulseOrgan):
                 **self._m49391_build_trace_fields(
                     intent_type, intent, _m49391_fallback, payload, _m49391_self_path),
                 **_m49401_ds_fields,
+                **_m49432_trace,
             )
         except Exception as _m426_e:
             self._log_ignored_exception(_m426_e, "426刀5 对话过程开记录")
+        _m49432_route_kw = {}
+        if _m49432_single:
+            _m49432_route_kw = {
+                "semantic_frame": _m49432_frame,
+                "frame_id": _m49432_fid,
+                "frame_missing": bool(_m49432_trace.get("frame_missing")),
+            }
         return self._route_by_intent(correlation_id, intent, content, user_name,
                                      file_paths=ctx.get("file_paths", []),
                                      code_blocks=ctx.get("code_blocks", []),
                                      suggested_method=_suggested_method,
                                      intent_type=intent_type,
                                      m492_origin=str(ctx.get("m492_origin") or "user"),
-                                     knowledge_paths=_knowledge_paths)
+                                     knowledge_paths=_knowledge_paths,
+                                     **_m49432_route_kw)
 
     def extend_remediation_lock(self, correlation_id: str,
                                 extra_seconds: float = 60.0,
@@ -3671,7 +3707,10 @@ class PulseCortex(BasePulseOrgan):
                          suggested_method: str = "knowledge_retrieve",
                          knowledge_paths: list | None = None,
                          intent_type: str = "",
-                         m492_origin: str = "user") -> dict[str, Any]:
+                         m492_origin: str = "user",
+                         frame_missing: bool = False,
+                         semantic_frame: dict | None = None,
+                         frame_id: str = "") -> dict[str, Any]:
         """根据意图执行路由（v9.5: 所有发射脉冲标记L1实时交互层）
 
         ★405刀4：首行的 `route_target` 不再赋值即弃 —— 由
@@ -3685,6 +3724,30 @@ class PulseCortex(BasePulseOrgan):
         # 按路由表分发
         # ★405刀4：F841 抑制已摘掉 —— 下面兜底分支真的会读它。
         route_target = self._intent_routes.get(intent, MouthEvent.SPEAK)
+        # ★493.436 A164 WP-1：只复制上游帧元数据（不重建）；关/缺省时零字段
+        _m49432_frame = semantic_frame if isinstance(semantic_frame, dict) else None
+        _m49432_fid = str(frame_id or (_m49432_frame.get("frame_id")
+                                       if _m49432_frame is not None else "") or "")
+        try:
+            import config as _cfg432r
+            _m49432_single_r = bool(getattr(_cfg432r, "ENABLE_M49432_FRAME_SINGLE_SOURCE", False))
+        except Exception as _e432r:
+            self._log_ignored_exception(_e432r, "493.436 route frame switch")
+            _m49432_single_r = False
+        if _m49432_single_r and _m49432_frame is None and not frame_missing and not _m49432_fid:
+            frame_missing = True
+            self._log(LogLevel.DEBUG,
+                      f"[493.436][WP-1] frame_missing cid={str(correlation_id or '')[:24]}")
+        _m49432_rtrace = {}
+        if _m49432_fid:
+            _m49432_rtrace["frame_id"] = _m49432_fid
+        if frame_missing:
+            _m49432_rtrace["frame_missing"] = True
+        _m49432_req = {}
+        _m49432_pending = {}
+        if _m49432_frame is not None:
+            _m49432_req = {"semantic_frame": _m49432_frame, "frame_id": _m49432_fid}
+            _m49432_pending = {"semantic_frame": _m49432_frame, "frame_id": _m49432_fid}
 
         # ===== 新增: 工具认知判断 =====
         # 在发给内在世界之前，先判断"这个问题最适合用哪种工具"
@@ -3765,6 +3828,7 @@ class PulseCortex(BasePulseOrgan):
                 experience_hits=self._m426_experience_brief(content),
                 channel_candidates=_m426_ch_names,
                 channel_reason=_m426_ch_reason,
+                **_m49432_rtrace,
             )
         except Exception as _m426_e:
             self._log_ignored_exception(_m426_e, "426刀5 对话过程基础留痕")
@@ -3792,6 +3856,7 @@ class PulseCortex(BasePulseOrgan):
                 "code_blocks": code_blocks or [],
                 "tool_hint": tool_hint,  # 新增: 工具适用性提示
                 **_m420_meta,
+                **_m49432_pending,
             }
             # ===== 新增: 策略生成上下文 =====
             strategy_context = self._build_strategy_context(content, intent, user_name, tool_hint)
@@ -3841,6 +3906,7 @@ class PulseCortex(BasePulseOrgan):
                 "context_signal": _context_signal,  # 【P2-4新增】语境信号
                 **_m420_meta,
                 **_m492_fields,
+                **_m49432_req,
             }, priority=7, layer="L2")
             return {
                 "status": "inner_world_requested",
@@ -4433,6 +4499,8 @@ class PulseCortex(BasePulseOrgan):
                                    payload: dict, self_index_path: str) -> dict:
         """★493.391 MVP-1：10 个最小影子决策 trace 字段（不改原有字段语义）。"""
         _p = payload if isinstance(payload, dict) else {}
+        import config as _cfg432tr
+        _m49432_on = bool(getattr(_cfg432tr, "ENABLE_M49432_FRAME_SINGLE_SOURCE", False))
         _reasons = _p.get("reject_reasons")
         if not isinstance(_reasons, (list, tuple)):
             _reasons = []
@@ -4460,6 +4528,11 @@ class PulseCortex(BasePulseOrgan):
                if _p.get("capability_plan_digest") else {}),
             **({"proposal_consume_gate": str(_p.get("proposal_consume_gate"))[:64]}
                if _p.get("proposal_consume_gate") else {}),
+            # ★493.436 WP-1：仅 payload 带值时透传 frame_id / frame_missing（关/无值零新增）
+            **({"frame_id": str(_p.get("frame_id"))[:64]}
+               if (_m49432_on and _p.get("frame_id")) else {}),
+            **({"frame_missing": True}
+               if (_m49432_on and _p.get("frame_missing") is True) else {}),
         }
 
     def _fallback_intent(self, content: str) -> str:
