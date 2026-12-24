@@ -10809,3 +10809,6 @@ CORTEX_INTENT_MAP_V2 = True
 
 # ===== ★493.430 A164 白名单别名扩展（默认 False 回旧行为；不改 CANONICAL_PATH_ROOTS 11 根）=====
 KNOWLEDGE_PATH_ALIAS_V2 = True
+
+# ===== ★493.434 A164 WP-0 语义帧 v2.1 契约（纯契约；默认 False，不改任何行为）=====
+ENABLE_M49432_FRAME_V21 = False

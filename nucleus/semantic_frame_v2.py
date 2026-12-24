@@ -12,6 +12,27 @@ from typing import Any
 
 _LOG = logging.getLogger(__name__)
 SCHEMA_VERSION = "semantic_frame_v2"
+#: ★493.434 A164 WP-0：v2.1 版本化契约（additive，不静默塞进 v2；v2 旧帧规则保持）
+SCHEMA_VERSION_V21 = "semantic_frame_v2_1"
+GOAL_ACTIONS = (
+    "external_search", "local_knowledge_retrieve", "dialogue_state_query",
+    "self_awareness", "code_learning_stats", "legs_learn_log",
+    "experience_retrieve", "tool_execute", "multi_step", "clarify",
+    "respond_chat", "none",
+)
+SLOT_KEYS = ("time", "place", "object", "topic", "action")
+INTENT_SOURCES = ("local", "llm_shadow", "human")
+EXECUTOR_MODES = ("read", "search", "action")
+EXECUTOR_CAPABILITY_IDS = (
+    "local_knowledge_retrieve", "external_search", "dialogue_state_query",
+    "code_learning_stats", "self_awareness", "legs_learn_log",
+    "experience_retrieve", "tool_execute", "multi_step",
+)
+V21_FIELDS = ("goal_action", "slots", "intent", "executor", "confidences", "uncertainties")
+UNCERTAINTY_ENUMS = (
+    "low_intent_conf", "ambiguous_intent", "executor_unavailable",
+    "evidence_insufficient", "multi_goal",
+)
 SPEECH_ACTS = ("question", "command", "correction", "followup", "chat",
                "self_review", "unknown")
 GOAL_TYPES = ("learn_about", "analyze_defect", "self_status", "external_search",
@@ -129,15 +150,96 @@ def _speech_act(raw_text: str, intent_type: str) -> str:
     return "unknown"
 
 
+def _m49432_uncertainty_ok(v: Any) -> bool:
+    """★493.434：uncertainties 枚举（slot_missing:* 必须带非空槽位名）。"""
+    if not isinstance(v, str):
+        return False
+    if v in UNCERTAINTY_ENUMS:
+        return True
+    if v.startswith("slot_missing:"):
+        _slot = v.split(":", 1)[1]
+        return bool(_slot) and len(_slot) <= 20
+    return False
+
+
+def _m49432_validate_v21(frame: dict) -> tuple[bool, str]:
+    """★493.434 A164：v2.1 新增字段严格校验（缺失必填/枚举越界/超长/非法 provider 均拒）。"""
+    for _k in V21_FIELDS:
+        if _k not in frame:
+            return False, f"missing:{_k}"
+    if frame.get("goal_action") not in GOAL_ACTIONS:
+        return False, "goal_action"
+    _slots = frame.get("slots")
+    if not isinstance(_slots, dict) or set(_slots.keys()) != set(SLOT_KEYS):
+        return False, "slots_keys"
+    for _sk in SLOT_KEYS:
+        _sv = _slots.get(_sk)
+        if not isinstance(_sv, str) or len(_sv) > 40:
+            return False, f"slots:{_sk}"
+    _intent = frame.get("intent")
+    if not isinstance(_intent, dict):
+        return False, "intent"
+    _i_keys = {"qica_raw", "mapped", "route_key_8", "source"}
+    if set(_intent.keys()) != _i_keys:
+        return False, "intent_keys"
+    if not isinstance(_intent.get("qica_raw"), str) or len(_intent.get("qica_raw")) > 80:
+        return False, "intent:qica_raw"
+    if not isinstance(_intent.get("mapped"), str) or len(_intent.get("mapped")) > 40:
+        return False, "intent:mapped"
+    if _intent.get("route_key_8") not in ROUTE_KEYS_8:
+        return False, "intent:route_key_8"
+    if _intent.get("source") not in INTENT_SOURCES:
+        return False, "intent:source"
+    _exec = frame.get("executor")
+    if not isinstance(_exec, dict):
+        return False, "executor"
+    _e_keys = {"capability_id", "provider", "mode", "read_only"}
+    if set(_exec.keys()) != _e_keys:
+        return False, "executor_keys"
+    if _exec.get("capability_id") not in EXECUTOR_CAPABILITY_IDS:
+        return False, "executor:capability_id"
+    _prov = _exec.get("provider")
+    if (not isinstance(_prov, str) or not _prov.strip() or len(_prov) > 120
+            or ".py" in _prov or re.search(r":\d+", _prov)):
+        return False, "executor:provider"
+    if _exec.get("mode") not in EXECUTOR_MODES:
+        return False, "executor:mode"
+    if not isinstance(_exec.get("read_only"), bool):
+        return False, "executor:read_only"
+    _confs = frame.get("confidences")
+    if not isinstance(_confs, dict):
+        return False, "confidences"
+    _c_keys = {"intent_confidence", "evidence_confidence", "execution_confidence"}
+    if set(_confs.keys()) != _c_keys:
+        return False, "confidences_keys"
+    for _ck in ("intent_confidence", "evidence_confidence", "execution_confidence"):
+        _cv = _confs.get(_ck)
+        if not _num(_cv) or not (0.0 <= float(_cv) <= 1.0):
+            return False, f"confidences:{_ck}"
+    _unc = frame.get("uncertainties")
+    if not isinstance(_unc, list) or len(_unc) > 6:
+        return False, "uncertainties"
+    if any(not _m49432_uncertainty_ok(_u) for _u in _unc):
+        return False, "uncertainties:enum"
+    return True, ""
+
+
 def validate_semantic_frame(frame: Any) -> tuple[bool, str]:
-    """Schema 校验（additionalProperties=false + 长度/枚举/格式）；返回 (ok, reason)。"""
+    """Schema 校验（additionalProperties=false + 长度/枚举/格式）；返回 (ok, reason)。
+
+    ★493.434：schema_version==semantic_frame_v2_1 时走 v2.1 新增字段严格校验；
+    v2 旧帧仍按原规则通过且不得携带 v2.1 字段（additionalProperties 拦截）。
+    """
     if not isinstance(frame, dict):
         return False, "not_dict"
+    _sv = frame.get("schema_version")
     _allowed = {"frame_id", "cid", "raw_text", "schema_version", "created_at",
                 "speech_act", "goals", "context_refs", "evidence_needs",
                 "candidate_capabilities", "needs_clarification",
                 "clarification_question", "risk_flags", "compat",
                 "would_reject_reason"}
+    if _sv == SCHEMA_VERSION_V21:
+        _allowed = _allowed | set(V21_FIELDS)
     if any(k not in _allowed for k in frame):
         return False, "additionalProperties"
     for k in ("frame_id", "cid", "raw_text", "schema_version", "created_at",
@@ -150,7 +252,7 @@ def validate_semantic_frame(frame: Any) -> tuple[bool, str]:
         return False, "cid/raw_text"
     if len(frame["raw_text"]) > 500:
         return False, "raw_text_too_long"
-    if frame.get("schema_version") != SCHEMA_VERSION:
+    if _sv not in (SCHEMA_VERSION, SCHEMA_VERSION_V21):
         return False, "schema_version"
     if not _num(frame.get("created_at")):
         return False, "created_at"
@@ -229,6 +331,8 @@ def validate_semantic_frame(frame: Any) -> tuple[bool, str]:
     if "would_reject_reason" in frame and (not isinstance(frame["would_reject_reason"], str)
                                            or len(frame["would_reject_reason"]) > 120):
         return False, "would_reject_reason"
+    if _sv == SCHEMA_VERSION_V21:
+        return _m49432_validate_v21(frame)
     return True, ""
 
 
@@ -250,6 +354,17 @@ def build_semantic_frame(*args, **kwargs) -> dict | None:
     cid = "" if cid is None else str(cid)
     now = kwargs.pop("now", kwargs.pop("created_at", None))
     _now = float(now) if _num(now) else time.time()
+    # ★493.434 A164 v2.1：可选新参数；全缺省 → 不写 v2.1 字段（旧 v2 帧逐字不变）
+    _v21_sv = kwargs.pop("schema_version", None)
+    _v21_ga = kwargs.pop("goal_action", None)
+    _v21_slots = kwargs.pop("slots", None)
+    _v21_intent = kwargs.pop("intent", None)
+    _v21_executor = kwargs.pop("executor", None)
+    _v21_conf = kwargs.pop("confidences", None)
+    _v21_unc = kwargs.pop("uncertainties", None)
+    _v21_on = (_v21_sv == SCHEMA_VERSION_V21) or any(
+        _x is not None for _x in (_v21_ga, _v21_slots, _v21_intent, _v21_executor,
+                                  _v21_conf, _v21_unc))
     _raw = raw_text[:500]
     intent_type = str(classification.get("intent_type") or classification.get("qica_intent_raw") or "一般对话")
     method_in = classification.get("suggested_method")
@@ -362,6 +477,39 @@ def build_semantic_frame(*args, **kwargs) -> dict | None:
         "risk_flags": risks,
         "compat": compat,
     }
+    if _v21_on:
+        frame["schema_version"] = SCHEMA_VERSION_V21
+        _ga_out = _v21_ga if _v21_ga is not None else "none"
+        _slots_in = _v21_slots if isinstance(_v21_slots, dict) else {}
+        frame["goal_action"] = _ga_out
+        frame["slots"] = {
+            _sk: ("" if _slots_in.get(_sk) is None else str(_slots_in.get(_sk))[:40])
+            for _sk in SLOT_KEYS
+        }
+        _int_in = _v21_intent if isinstance(_v21_intent, dict) else {}
+        _route_out = compat["route_key_8"]
+        frame["intent"] = {
+            "qica_raw": str(_int_in.get("qica_raw", intent_type))[:80],
+            "mapped": str(_int_in.get("mapped", _route_out))[:40],
+            "route_key_8": _int_in.get("route_key_8", _route_out),
+            "source": _int_in.get("source", "local"),
+        }
+        _exec_in = _v21_executor if isinstance(_v21_executor, dict) else {}
+        _cap_def = _ga_out if _ga_out in EXECUTOR_CAPABILITY_IDS else "multi_step"
+        frame["executor"] = {
+            "capability_id": _exec_in.get("capability_id", _cap_def),
+            "provider": _exec_in.get("provider", "multi_step:plan"),
+            "mode": _exec_in.get("mode", "read"),
+            "read_only": _exec_in.get("read_only", True),
+        }
+        _conf_in = _v21_conf if isinstance(_v21_conf, dict) else {}
+        frame["confidences"] = {
+            "intent_confidence": _conf_in.get("intent_confidence", _conf),
+            "evidence_confidence": _conf_in.get("evidence_confidence", 0.0),
+            "execution_confidence": _conf_in.get("execution_confidence", 0.0),
+        }
+        frame["uncertainties"] = (
+            list(_v21_unc) if isinstance(_v21_unc, (list, tuple)) else [])
     if _reject:
         frame["would_reject_reason"] = _reject
     return frame

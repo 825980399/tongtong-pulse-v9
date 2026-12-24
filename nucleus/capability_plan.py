@@ -14,16 +14,40 @@ CAPABILITY_IDS = ("local_knowledge_retrieve", "external_search", "dialogue_state
                   "code_learning_stats", "self_awareness", "legs_learn_log",
                   "experience_retrieve", "tool_execute")
 ON_FAILURE = ("abort", "skip_step", "fallback_truthful_gap")
+# ★493.434 A164 WP-0：provider 稳定 module:function 别名（不再写行号字符串）
 _PROVIDERS = {
-    "local_knowledge_retrieve": "PulseKnowledgeRetriever.py:117",
-    "external_search": "PulseController.py:4247+SearchIntentClassifier.py:57",
-    "dialogue_state_query": "DialogueStateView (PulseCortex._m345_dialog_ctx)",
-    "code_learning_stats": "PulseCortex._maybe_append_self_state:570",
-    "self_awareness": "PulseInnerWorld._generate_self_awareness_snapshot:15539",
-    "legs_learn_log": "PulseLegs._write_learn_log:1708 (WP-C 查；WP-A 仅计划项)",
-    "experience_retrieve": "PulseInnerWorld._m269_lookup_experience",
-    "tool_execute": "ToolRegistry.execute",
+    "local_knowledge_retrieve": "pulse_knowledge_retriever:retrieve",
+    "external_search": "pulse_controller:search",
+    "dialogue_state_query": "dialogue_state_view:build",
+    "code_learning_stats": "pulse_self_report:code_learning_provider",
+    "self_awareness": "pulse_self_report:self_awareness_provider",
+    "legs_learn_log": "pulse_self_report:legs_learn_provider",
+    "experience_retrieve": "pulse_inner_world:lookup_experience",
+    "tool_execute": "tool_registry:execute",
 }
+PROVIDERS = _PROVIDERS
+#: 旧行号/签名 provider 字符串 → 稳定别名（旧读兼容；一一对应；旧字符串仍可解析）
+PROVIDER_ALIAS_LEGACY = {
+    "PulseKnowledgeRetriever.py:117": "pulse_knowledge_retriever:retrieve",
+    "PulseController.py:4247+SearchIntentClassifier.py:57": "pulse_controller:search",
+    "DialogueStateView (PulseCortex._m345_dialog_ctx)": "dialogue_state_view:build",
+    "PulseCortex._maybe_append_self_state:570": "pulse_self_report:code_learning_provider",
+    "PulseInnerWorld._generate_self_awareness_snapshot:15539": "pulse_self_report:self_awareness_provider",
+    "PulseLegs._write_learn_log:1708 (WP-C 查；WP-A 仅计划项)": "pulse_self_report:legs_learn_provider",
+    "PulseInnerWorld._m269_lookup_experience": "pulse_inner_world:lookup_experience",
+    "ToolRegistry.execute": "tool_registry:execute",
+}
+PROVIDER_ALIAS_LEGACY_REVERSE = {v: k for k, v in PROVIDER_ALIAS_LEGACY.items()}
+
+
+def resolve_provider_alias(provider: Any) -> str:
+    """★493.434：稳定别名解析（旧行号字符串→稳定别名；新别名/未知原样返回）。"""
+    _p = "" if provider is None else str(provider)
+    if _p in PROVIDER_ALIAS_LEGACY:
+        return PROVIDER_ALIAS_LEGACY[_p]
+    if _p in _PROVIDERS.values():
+        return _p
+    return _p
 _CAP_STEPS = {
     "learn_about": ("local_knowledge_retrieve", "legs_learn_log"),
     "analyze_defect": ("self_awareness", "code_learning_stats"),
