@@ -776,6 +776,19 @@ def _sanitize(rec: dict) -> dict:
         _out["frame_id"] = _clip(rec.get("frame_id"), 64)
     if rec.get("frame_missing") is True:
         _out["frame_missing"] = True
+    # ★493.437 A164 WP-2：动作分派只读对账字段（仅 action_status 存在时登记；关时零新增 key）
+    if isinstance(rec.get("action_status"), str) and rec.get("action_status").strip():
+        _out["action_status"] = _clip(rec.get("action_status"), 24)
+        if isinstance(rec.get("plan_id"), str) and rec.get("plan_id").strip():
+            _out["plan_id"] = _clip(rec.get("plan_id"), 64)
+        if isinstance(rec.get("provider"), str) and rec.get("provider").strip():
+            _out["provider"] = _clip(rec.get("provider"), 80)
+        if isinstance(rec.get("evidence_ids"), list):
+            _out["evidence_ids"] = _list_of(rec.get("evidence_ids"), 10, 80)
+        if rec.get("intent_method_mismatch") is True:
+            _out["intent_method_mismatch"] = True
+        if isinstance(rec.get("action_anomaly"), str) and rec.get("action_anomaly").strip():
+            _out["action_anomaly"] = _clip(rec.get("action_anomaly"), 80)
     # ★493.403 WP-A：四影子字段仅在有值时登记（全关/无值 trace 与现状一致，不出现 key）
     _m49401_errs = []
     for _k in ("semantic_frame_digest", "capability_plan_digest"):
@@ -850,6 +863,14 @@ def _finish_one(correlation_id: str, stage: str = "finished", **fields) -> dict 
         except Exception as _e49411f:
             silent_exc(_e49411f, where="dialogue_process_trace::_finish_one.final_fields",
                        level="debug")
+    # ★493.437 A164 WP-2：动作分派观察存在时，实际 method≠建议 method 记意图方法不一致（不静默）
+    if _rec.get("action_status") is not None:
+        _sug437 = _clip(_rec.get("suggested_method"), 64).strip()
+        _act437 = _clip(_rec.get("method"), 64).strip()
+        if _sug437 and _act437 and _sug437 != _act437:
+            _rec["intent_method_mismatch"] = True
+            if not _rec.get("action_anomaly"):
+                _rec["action_anomaly"] = "intent_method_mismatch"
     _row = _sanitize(_rec)
     _path = out_path(_rec.get("ts"))
     try:

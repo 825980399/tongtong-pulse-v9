@@ -10820,3 +10820,7 @@ ENABLE_M49433_QUAD_BRIEF = False
 
 # ===== ★493.436 A164 WP-1 语义帧 v2.1 唯一产出/影子（默认 False；关=旧路逐字同基线）=====
 ENABLE_M49432_FRAME_SINGLE_SOURCE = False
+
+# ===== ★493.437 A164 WP-2 动作分派 ActionDispatcher 只读（默认 False；观察不改终答）=====
+ENABLE_M49432_ACTION_DISPATCH = False
+ENABLE_M49432_ACTION_DISPATCH_ENFORCE = False

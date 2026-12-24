@@ -3320,6 +3320,60 @@ class PulseInnerWorld(
         while len(_tc) > 256:
             _tc.pop(next(iter(_tc)), None)
 
+    def _m49437_action_observe(self, ctx, payload: dict) -> None:
+        """★493.437 A164 WP-2：只读动作分派观察（默认关；开=产 ActionResult + trace 对账，不改终答）。"""
+        try:
+            import config as _c49437
+            if not bool(getattr(_c49437, "ENABLE_M49432_ACTION_DISPATCH", False)):
+                return
+        except Exception as _e49437c:
+            silent_exc(_e49437c, "PulseInnerWorld.m49437.cfg", level="debug")
+            return
+        try:
+            from nucleus import action_dispatcher as _ad437
+            from nucleus import capability_plan as _cp437
+            from nucleus import dialogue_process_trace as _tr437
+            _p437 = payload if isinstance(payload, dict) else {}
+            _cid437 = str(getattr(ctx, "correlation_id", "")
+                          or _p437.get("correlation_id", "") or "")
+            _f437 = _p437.get("semantic_frame")
+            if not isinstance(_f437, dict):
+                self._log(LogLevel.DEBUG, f"[493.437][WP-2] frame_missing cid={_cid437[:24]}")
+                if _cid437:
+                    _tr437.stamp(_cid437, action_status="truthful_gap", evidence_ids=[],
+                                 action_anomaly="frame_missing")
+                return
+            _cp437p = getattr(ctx, "payload", None)
+            _cp437p = _cp437p if isinstance(_cp437p, dict) else _p437
+            try:
+                _insp437 = self._get_self_inspector()
+            except Exception as _e437insp:
+                silent_exc(_e437insp, "PulseInnerWorld.m49437.inspector", level="debug")
+                _insp437 = None
+            _plan437 = _cp437.build_shadow_plan(_f437)
+            _res437 = _ad437.dispatch(_f437, _plan437, _cid437, context={
+                "cid": _cid437,
+                "question": str(getattr(ctx, "question", "") or ""),
+                "knowledge_retrieve": getattr(self, "_knowledge_retrieve", None),
+                "dialogue_state_view": _cp437p.get("dialogue_state_view"),
+                "dialogue_state_snapshot": _cp437p.get("dialogue_state_snapshot"),
+                "trace_row": _cp437p.get("trace_row"),
+                "inference_trace": _cp437p.get("inference_trace"),
+                "self_inspector": _insp437,
+                "node_pool": getattr(self, "node_pool", None),
+            })
+            _tf437 = _ad437.reconcile_trace_fields(_f437, _res437)
+            self._log(LogLevel.DEBUG,
+                      f"[493.437][WP-2] action_dispatch "
+                      f"frame_id={_tf437.get('frame_id', '')} "
+                      f"plan_id={_tf437.get('plan_id', '')} "
+                      f"status={_tf437.get('action_status', '')} "
+                      f"provider={_tf437.get('provider', '')} cid={_cid437[:24]}")
+            if _cid437 and _tf437:
+                _tr437.stamp(_cid437, **_tf437)
+        except Exception as _e49437:
+            silent_exc(_e49437, "PulseInnerWorld.m49437.action_observe", level="debug")
+
     def _on_inference_request(self, payload: dict) -> dict[str, Any]:
         """推理入口外壳（★456刀1 拆分）：构造上下文 → 跑原主体 → 统一收口假设。
 
@@ -3375,6 +3429,8 @@ class PulseInnerWorld(
                     except Exception as _e432is:
                         silent_exc(_e432is, "PulseInnerWorld._on_inference_request.frame_missing",
                                    level="debug")
+        # ★493.437 A164 WP-2：只读动作分派观察（默认关；只落计划/对账，不改答不执行外部动作）
+        self._m49437_action_observe(_ctx, payload)
         # ★493.424 A163：即使 is_test=True 未登记 cid，本轮请求的 trace 也不追加
         if self._m422_is_test_turn(payload, str(getattr(_ctx, "correlation_id", "") or "")):
             self._m424_note_test_cid(str(getattr(_ctx, "correlation_id", "") or ""))
