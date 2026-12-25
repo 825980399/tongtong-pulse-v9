@@ -9,7 +9,7 @@
     python tools\\framework_ledger.py --root . --out data\\reports\\framework_ledger\\ledger.json
 
 输出 JSON 含五张客观表：
-  organs   器官文件 vs main.py _create_organ 注册（未注册清单）
+  organs   器官文件 vs main.py 装配机制（_create_organ + load_organs_from_dir + 离线黑名单 + 未映射）
   switches config.py ENABLE_* 开关 + 全仓读取点（0 读取 = 死开关候选）
   events   nucleus/const.py Event 常量 + 全仓 _emit 发射点（近似 emit 计数）
   data     data/ 各子目录文件数/大小 + 全仓字符串引用计数
@@ -38,6 +38,12 @@ _EV_CLS_RE = re.compile(r"^class\s+(\w*Event)\s*[:\(]", re.M)
 _EV_CONST_RE = re.compile(r"^(\s{4})([A-Z][A-Z0-9_]*)\s*=", re.M)
 _EMIT_RE = re.compile(r"_emit\(\s*([A-Za-z]+Event\.[A-Za-z0-9_]+)")
 _CREATE_RE = re.compile(r"self\.(\w+)\s*=\s*self\._create_organ\(\s*(\w+)\s*,\s*[\"']([^\"']+)[\"']")
+_DIR_LOAD_RE = re.compile(r"load_organs_from_dir\(\s*[\"']([\w]+)[\"']\s*\)")
+
+# ★organ_loader.py::load_organs_from_dir 内的「已下线器官黑名单」：功能被 PulseInnerWorld
+# 推理链路替代，_simulate_inference 为假实现；跳过自动加载以消除幽灵监听。按**文件名**判。
+# 来源锚点：nucleus/organ_loader.py `_OFFLINE_ORGANS = {"PulseInferenceEngine", "PulseInferenceCache"}`。
+_OFFLINE_ORGANS = {"PulseInferenceEngine", "PulseInferenceCache"}
 
 
 def _log(msg: str) -> None:
@@ -71,7 +77,15 @@ def _line_count(path: str) -> int:
 
 
 def scan_organs(root: str) -> dict:
-    """organs/ 下器官文件 vs main.py _create_organ 注册。"""
+    """organs/ 下器官文件 vs main.py 装配机制（_create_organ + load_organs_from_dir）。
+
+    装配机制四类：
+      1) create_organ  —— main.py 硬编码 `self.x = self._create_organ(类, 名)`
+      2) dir:<子目录>  —— main.py `self.organ_loader.load_organs_from_dir("子目录")` 按文件名动态装配
+      3) offline       —— organ_loader 黑名单（有意下线，跳过装配）
+      4) unmapped      —— 未命中上述机制（多为已注册器官内部实例化/mixin/契约数据类/视觉引擎实现，
+                          需人工核实；机器账只负责客观标出，不做主观归类）
+    """
     organ_dir = os.path.join(root, "organs")
     files = []
     if os.path.isdir(organ_dir):
@@ -90,12 +104,31 @@ def scan_organs(root: str) -> dict:
         var, cls, name = m.group(1), m.group(2), m.group(3)
         instances.append({"var": var, "class": cls, "name": name})
         by_class[cls] += 1
+
+    # 目录动态装配：解析 load_organs_from_dir("xxx") 调用到的子目录名
+    dir_loaded = sorted(set(_DIR_LOAD_RE.findall(main_src)))
+
+    # 为每个器官文件打 register 标签（按文件名/路径客观判定）
+    created_classes = set(by_class.keys())
+    for f in files:
+        rel = f["rel"]
+        base = os.path.basename(rel)[:-3]  # 文件名去掉 .py = 装配时用的键/类名
+        parts = rel.split("/")
+        subdir = parts[1] if len(parts) >= 3 and parts[0] == "organs" else ""
+        if base in created_classes:
+            f["register"] = "create_organ"
+        elif subdir in dir_loaded:
+            f["register"] = "offline" if base in _OFFLINE_ORGANS else f"dir:{subdir}"
+        else:
+            f["register"] = "unmapped"
     return {
         "organ_files": sorted(files, key=lambda x: x["rel"]),
         "instances": instances,
         "instance_count": len(instances),
         "unique_class_count": len(by_class),
         "file_count": len(files),
+        "dir_loaded": dir_loaded,
+        "offline_organs": sorted(_OFFLINE_ORGANS),
     }
 
 
@@ -235,7 +268,10 @@ def main() -> int:
     s = data["switches"]
     e = data["events"]
     d = data["data"]
-    sys.stdout.write(f"[ledger] organs={o['file_count']}files/{o['instance_count']}instances/{o['unique_class_count']}classes | "
+    unmapped = sum(1 for f in o["organ_files"] if f["register"] == "unmapped")
+    offline = sum(1 for f in o["organ_files"] if f["register"] == "offline")
+    sys.stdout.write(f"[ledger] organs={o['file_count']}files/{o['instance_count']}create_instances/{o['unique_class_count']}classes/"
+          f"dir_loaded{o['dir_loaded']}/unmapped{unmapped}/offline{offline} | "
           f"switches={s['total']}(True{s['true']}/False{s['false']}/dead{len(s['dead_candidates'])}) | "
           f"events={e['event_consts']}consts/{e['event_classes']}classes/zeroemit{len(e['emit_zero_candidates'])} | "
           f"data_dirs={len(d['dirs'])} | modules={data['modules']['count']} | {m['elapsed_sec']}s\n")
