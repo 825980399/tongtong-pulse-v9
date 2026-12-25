@@ -19,8 +19,8 @@ from __future__ import annotations
 from nucleus._silent_except import silent_exc
 
 _SEARCH_PREFIX_ALT_NEW = (
-    r"搜索(?:一下|下)?|查找(?:一下|下)?|查(?:一下|下)?|帮我[找查]|搜一下|"
-    r"百度(?:一下|下)?|谷歌(?:一下|下)?|上网查"
+    r"搜索(?:一下|下)?|查找(?:一下|下)?|查(?:一下|下)?|帮我查找(?:一下|下)?|帮我[找查](?:一下|下)?|"
+    r"搜一下|百度(?:一下|下)?|谷歌(?:一下|下)?|上网查"
 )
 #: 修复前的原始写法（灰度关闭时逐字退回，保证零回归）
 _SEARCH_PREFIX_ALT_OLD = (
