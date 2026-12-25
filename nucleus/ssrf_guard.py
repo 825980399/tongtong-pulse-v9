@@ -359,6 +359,240 @@ def reset_dns_cache_for_tests() -> None:
         _M49398_DNS_FAIL.clear()
 
 
+# ========== ★493.444 A165：搜索源 HTTP 层按 host 熔断 + 健康检查 ==========
+# 总开关默认 False：关时 safe_get_with_hops 不读不写本段任何状态/日志（逐字同基线）。
+_M49444_LOCK = None
+#: host -> {count: 连续失败次数, opened_at: 最近失败时间, cooldown_s: 当前冷却, blocked_logged: bool}
+_M49444_HOSTS: dict[str, dict[str, Any]] = {}
+_M49444_STATS: dict[str, int] = {
+    "blocked": 0, "opened": 0, "probe_success": 0, "probe_fail": 0,
+}
+
+
+def _m49444_lock():
+    global _M49444_LOCK
+    if _M49444_LOCK is None:
+        _M49444_LOCK = threading.Lock()
+    return _M49444_LOCK
+
+
+def _m49444_circuit_on() -> bool:
+    """★493.444 A165：搜索源 HTTP 熔断总开关（默认 False；关=零行为变化）。"""
+    try:
+        import config as _c
+        return bool(getattr(_c, "ENABLE_M49444_SEARCH_SOURCE_CIRCUIT", False))
+    except Exception as _e:
+        silent_exc(_e, where="ssrf_guard::_m49444_circuit_on", level="debug")
+        return False
+
+
+def _m49444_fail_threshold() -> int:
+    return max(1, int(_m493110_cfg_num("M49444_SEARCH_CIRCUIT_FAIL_THRESHOLD", 3)))
+
+
+def _m49444_cooldown_s() -> float:
+    return max(0.0, _m493110_cfg_num("M49444_SEARCH_CIRCUIT_COOLDOWN_S", 30.0))
+
+
+def _m49444_max_s() -> float:
+    return max(_m49444_cooldown_s(),
+               _m493110_cfg_num("M49444_SEARCH_CIRCUIT_MAX_S", 600.0))
+
+
+def _m49444_host_of(url_or_host: Any) -> str:
+    _s = str(url_or_host or "").strip()
+    if not _s:
+        return ""
+    if "://" in _s:
+        try:
+            return str(urlparse(_s).hostname or "").strip().lower()
+        except ValueError as _e:
+            silent_exc(_e, where="ssrf_guard::_m49444_host_of", level="debug")
+            return ""
+    return _s.split("/")[0].split(":")[0].strip().lower()
+
+
+def _m49444_record_http_failure(host_or_url: Any, now: float | None = None) -> None:
+    """记录一次 HTTP 源失败：连续失败达阈值 → 熔断；half-open 再失败 → 冷却翻倍（封顶 MAX_S）。"""
+    if not _m49444_circuit_on():
+        return
+    _h = _m49444_host_of(host_or_url)
+    if not _h:
+        return
+    try:
+        _now = float(now) if now is not None else time.time()
+        _thr = _m49444_fail_threshold()
+        _base = _m49444_cooldown_s()
+        _max = _m49444_max_s()
+        _evt = None
+        with _m49444_lock():
+            _prev = _M49444_HOSTS.get(_h) or {"count": 0, "opened_at": 0.0,
+                                              "cooldown_s": _base}
+            _prev_n = int(_prev.get("count", 0) or 0)
+            _n = _prev_n + 1
+            if _n >= _thr:
+                _prev_cd = float(_prev.get("cooldown_s", _base) or _base)
+                if _prev_n >= _thr:
+                    _cd = min(max(_prev_cd, _base) * 2.0, _max)
+                    _M49444_STATS["probe_fail"] = int(
+                        _M49444_STATS.get("probe_fail", 0)) + 1
+                    _evt = ("probe_fail", _n, _cd)
+                else:
+                    _cd = _base
+                    _M49444_STATS["opened"] = int(
+                        _M49444_STATS.get("opened", 0)) + 1
+                    _evt = ("opened", _n, _cd)
+            else:
+                _cd = _base
+            _M49444_HOSTS[_h] = {"count": _n, "opened_at": _now,
+                                 "cooldown_s": _cd, "blocked_logged": False}
+        if _evt is not None:
+            if _evt[0] == "probe_fail":
+                _LOGGER.warning(
+                    "circuit_open HTTP 搜索源 half-open 试探失败 host=%s "
+                    "fail_streak=%d cooldown=%.1fs", _h, _evt[1], _evt[2])
+            else:
+                _LOGGER.warning(
+                    "circuit_open HTTP 搜索源熔断 host=%s fail_streak=%d "
+                    "cooldown=%.1fs", _h, _evt[1], _evt[2])
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="ssrf_guard::_m49444_record_http_failure", level="debug")
+
+
+def _m49444_record_http_success(host_or_url: Any) -> None:
+    """HTTP 成功：清除该 host 失败连击；若原为熔断/half-open ⇒ 恢复闭合。"""
+    if not _m49444_circuit_on():
+        return
+    _h = _m49444_host_of(host_or_url)
+    if not _h:
+        return
+    try:
+        _thr = _m49444_fail_threshold()
+        _recovered = False
+        with _m49444_lock():
+            _prev = _M49444_HOSTS.pop(_h, None)
+            if _prev is not None and int(_prev.get("count", 0) or 0) >= _thr:
+                _M49444_STATS["probe_success"] = int(
+                    _M49444_STATS.get("probe_success", 0)) + 1
+                _recovered = True
+        if _recovered:
+            _LOGGER.info("circuit_closed HTTP 搜索源恢复 host=%s", _h)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="ssrf_guard::_m49444_record_http_success", level="debug")
+
+
+def _m49444_circuit_allow(host_or_url: Any) -> tuple[bool, str]:
+    """请求前检查：熔断冷却期内拒；冷却到期放行一次 half-open 试探。"""
+    if not _m49444_circuit_on():
+        return True, ""
+    _h = _m49444_host_of(host_or_url)
+    if not _h:
+        return True, ""
+    try:
+        _now = time.time()
+        _thr = _m49444_fail_threshold()
+        _blocked = False
+        _rem = 0.0
+        _log_now = False
+        with _m49444_lock():
+            _e = _M49444_HOSTS.get(_h)
+            if _e is not None and int(_e.get("count", 0) or 0) >= _thr:
+                _cd = float(_e.get("cooldown_s", _m49444_cooldown_s()) or 0.0)
+                _opened = float(_e.get("opened_at", 0.0) or 0.0)
+                _rem = _opened + _cd - _now
+                if _rem > 0.0:
+                    _blocked = True
+                    _M49444_STATS["blocked"] = int(
+                        _M49444_STATS.get("blocked", 0)) + 1
+                    if not _e.get("blocked_logged"):
+                        _e["blocked_logged"] = True
+                        _log_now = True
+        if _blocked:
+            if _log_now:
+                _LOGGER.warning(
+                    "circuit_open HTTP 搜索源熔断冷却中 host=%s remaining=%.1fs",
+                    _h, _rem)
+            return False, "circuit_open: 源熔断"
+        return True, ""
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="ssrf_guard::_m49444_circuit_allow", level="debug")
+        return True, ""
+
+
+def m49444_search_circuit_stats() -> dict:
+    """★493.444 刀2：只读健康检查（对齐 m49398_dns_stats 形态；不写路径/不触发请求）。"""
+    try:
+        _now = time.time()
+        _thr = _m49444_fail_threshold()
+        _base = _m49444_cooldown_s()
+        _max = _m49444_max_s()
+        _hosts: dict[str, Any] = {}
+        _streaks: dict[str, int] = {}
+        _open: list[str] = []
+        _half: list[str] = []
+        with _m49444_lock():
+            _entries = dict(_M49444_HOSTS)
+            _stats = dict(_M49444_STATS)
+        for _h, _e in sorted(_entries.items()):
+            _n = int(_e.get("count", 0) or 0)
+            _cd = float(_e.get("cooldown_s", _base) or _base)
+            _opened = float(_e.get("opened_at", 0.0) or 0.0)
+            _rem = 0.0
+            if _n >= _thr:
+                _rem = max(0.0, _opened + _cd - _now)
+                if _rem > 0.0:
+                    _state = "open"
+                    _open.append(_h)
+                else:
+                    _state = "half_open"
+                    _half.append(_h)
+            else:
+                _state = "closed"
+            _hosts[_h] = {
+                "state": _state,
+                "fail_streak": _n,
+                "cooldown_s": round(_cd, 3),
+                "remaining_s": round(_rem, 3),
+                "half_open": _state == "half_open",
+                "opened_at": round(_opened, 3),
+            }
+            _streaks[_h] = _n
+        return {
+            "enabled": _m49444_circuit_on(),
+            "fail_threshold": _thr,
+            "cooldown_s": _base,
+            "max_s": _max,
+            "hosts": _hosts,
+            "fail_streaks": _streaks,
+            "circuit_open_hosts": sorted(_open),
+            "half_open_hosts": sorted(_half),
+            "circuit_blocked_total": int(_stats.get("blocked", 0)),
+            "circuit_open_events": int(_stats.get("opened", 0)),
+            "half_open_probe_success": int(_stats.get("probe_success", 0)),
+            "half_open_probe_fail": int(_stats.get("probe_fail", 0)),
+        }
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="ssrf_guard::m49444_search_circuit_stats", level="debug")
+        return {"enabled": False, "hosts": {}, "fail_streaks": {},
+                "circuit_open_hosts": [], "half_open_hosts": []}
+
+
+#: 别名：health/诊断读入口
+m49444_search_circuit_health = m49444_search_circuit_stats
+
+
+def reset_m49444_search_circuit_for_tests() -> None:
+    """★493.444：单测重置（仅清内存熔断状态/统计，不触盘/不触网络）。"""
+    try:
+        with _m49444_lock():
+            _M49444_HOSTS.clear()
+            for _k in list(_M49444_STATS):
+                _M49444_STATS[_k] = 0
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="ssrf_guard::reset_m49444_search_circuit_for_tests",
+                   level="debug")
+
+
 def is_safe_http_url(url: str) -> tuple[bool, str]:
     """
     返回 (是否允许, 拒绝原因)。
@@ -697,6 +931,7 @@ def safe_get_with_hops(session, url: str, max_hops: int = M49396_MAX_REDIRECT_HO
 
     _t0 = time.monotonic()
     _seen: set[str] = set()
+    _m49444_enabled = _m49444_circuit_on()
     for _hop in range(max_hops + 1):
         # ---- 每跳都要过两道校验 ----
         _ok1, _why1 = validate_outbound_url(_cur, enforce_whitelist=False)
@@ -717,17 +952,33 @@ def safe_get_with_hops(session, url: str, max_hops: int = M49396_MAX_REDIRECT_HO
                 return None, _cur, "deadline_exceeded"
             _hop_timeout = min(float(timeout), _left)
 
+        # ★493.444 A165 刀1：按 host HTTP 熔断（默认关；关时不读写任何状态）
+        _m49444_host = _m49444_host_of(_cur) if _m49444_enabled else ""
+        if _m49444_enabled:
+            _m49444_ok, _m49444_why = _m49444_circuit_allow(_m49444_host)
+            if not _m49444_ok:
+                return None, _cur, _m49444_why
+
         try:
             _resp = session.get(_cur, allow_redirects=False,
                                 timeout=_hop_timeout, **kwargs)
         except Exception as _e:  # noqa: BLE001
+            if _m49444_enabled:
+                _m49444_record_http_failure(_m49444_host)
             silent_exc(_e, where="ssrf_guard::safe_get_with_hops.request",
                        level="warning")
             return None, _cur, f"request_error: {type(_e).__name__}"
 
         _code = int(getattr(_resp, "status_code", 0) or 0)
         if _code not in _REDIRECT_CODES:
+            if _m49444_enabled:
+                if 200 <= _code < 400:
+                    _m49444_record_http_success(_m49444_host)
+                else:
+                    _m49444_record_http_failure(_m49444_host)
             return _resp, _cur, ""
+        if _m49444_enabled:
+            _m49444_record_http_success(_m49444_host)
 
         # ---- 重定向：取 Location 并校验下一跳 ----
         _loc = ""

@@ -248,6 +248,49 @@ def mark_external_unverified(evidence: Any) -> list[dict]:
     return _out
 
 
+def _m49444_degrade_on() -> bool:
+    """★493.444 A165 刀3：搜索源熔断降级本地检索总开关（默认 False；关=旧 truthful_gap）。"""
+    try:
+        import config as _c
+        return bool(getattr(_c, "ENABLE_M49444_SEARCH_SOURCE_CIRCUIT", False))
+    except Exception as _e:
+        silent_exc(_e, where="search_action_adapter.m49444.degrade_cfg", level="debug")
+        return False
+
+
+def _m49444_search_source_hosts() -> set[str]:
+    """从既有 domestic 搜索模板解析搜索源 host（只读配置，不联网）。"""
+    try:
+        import config as _cfg
+        _perm = getattr(_cfg, "CONTROLLER_PERMISSION", None)
+        _ts = _perm.get("search_urls_domestic") if isinstance(_perm, dict) else None
+        _out: set[str] = set()
+        for _t in (_ts if isinstance(_ts, (list, tuple)) else []):
+            _u = str(_t or "").replace("{query}", "q")
+            _h = urllib.parse.urlparse(_u).hostname
+            if _h:
+                _out.add(_h.lower())
+        return _out
+    except Exception as _e:
+        silent_exc(_e, where="search_action_adapter.m49444.source_hosts", level="debug")
+        return set()
+
+
+def _m49444_external_sources_all_open() -> bool:
+    """★493.444：全部已配置 domestic 搜索源 host 均处于熔断 open 时返回 True。"""
+    if not _m49444_degrade_on():
+        return False
+    try:
+        from nucleus import ssrf_guard as _sg
+        _st = _sg.m49444_search_circuit_stats()
+        _open = {str(h).lower() for h in (_st.get("circuit_open_hosts") or [])}
+        _hosts = _m49444_search_source_hosts()
+        return bool(_hosts) and _hosts.issubset(_open)
+    except Exception as _e:
+        silent_exc(_e, where="search_action_adapter.m49444.all_open", level="debug")
+        return False
+
+
 class SearchActionAdapter:
     """goal_action=external_search 的薄适配器：KAR → Controller 深搜 → 证据/缺口。"""
 
@@ -256,6 +299,68 @@ class SearchActionAdapter:
         self.context = _ctx
         _q = query if str(query or "").strip() else _ctx.get("question")
         self.query = clean_search_query(_q)
+
+    def _m49444_norm_local(self, raw: Any) -> list[dict]:
+        _out: list[dict] = []
+        for _i, _x in enumerate(raw if isinstance(raw, (list, tuple)) else []):
+            if not isinstance(_x, dict):
+                continue
+            _sum = str(_x.get("summary") or _x.get("value") or "").strip()[:120]
+            if not _sum:
+                continue
+            _id = _clip(_x.get("id") or f"local:{_i}", MAX_EVIDENCE_ID_LEN)
+            _out.append({"id": _id, "source": "local_knowledge_retrieve",
+                         "summary": _sum, "unverified": False})
+            if len(_out) >= MAX_EVIDENCE:
+                break
+        return _out
+
+    def _m49444_local_fallback(self) -> list[dict]:
+        """★493.444 刀3：外搜不可用兜底，只读复用本地知识检索（不写盘/不联网）。"""
+        try:
+            from nucleus.action_dispatcher import build_readonly_providers as _brp
+            _ctx = dict(self.context)
+            _ctx["question"] = self.query
+            _prov = _brp(_ctx)
+            _fn = _prov.get("local_knowledge_retrieve")
+            if callable(_fn):
+                _ev = self._m49444_norm_local(_fn())
+                if _ev:
+                    return _ev
+        except Exception as _e1:
+            silent_exc(_e1, where="search_action_adapter.m49444.local_adapter",
+                       level="debug")
+        try:
+            _kr = self.context.get("knowledge_retriever")
+            if _kr is None and self.context.get("node_pool") is not None:
+                from organs.brain.PulseKnowledgeRetriever import (
+                    PulseKnowledgeRetriever as _PKR,
+                )
+                _kr = _PKR(node_pool=self.context.get("node_pool"),
+                           knowledge_tree=self.context.get("knowledge_tree"))
+            if _kr is not None:
+                for _meth in ("retrieve_by_path_fuzzy_match",
+                              "retrieve_self_knowledge",
+                              "retrieve_organ_alias_knowledge"):
+                    _mfn = getattr(_kr, _meth, None)
+                    if not callable(_mfn):
+                        continue
+                    try:
+                        _ans = _mfn(self.query)
+                    except Exception as _em:
+                        silent_exc(_em, where="search_action_adapter.m49444.local_retriever",
+                                   level="debug")
+                        _ans = None
+                    if isinstance(_ans, str) and _ans.strip():
+                        _s = _ans.strip()
+                        _id = "local:" + hashlib.sha1(
+                            _s.encode("utf-8", errors="replace")).hexdigest()[:12]
+                        return [{"id": _id, "source": "local_knowledge_retrieve",
+                                 "summary": _s[:120], "unverified": False}]
+        except Exception as _e2:
+            silent_exc(_e2, where="search_action_adapter.m49444.local_retriever_pool",
+                       level="debug")
+        return []
 
     def _result(self, status: str, evidence: list[dict], gap: str) -> dict:
         _ev = mark_external_unverified(evidence)
@@ -272,44 +377,53 @@ class SearchActionAdapter:
         _kar = self.context.get("kar_acquire")
         _ctrl = self.context.get("controller_deep_search")
         _use_default = bool(self.context.get("use_default_search_deps"))
-        if not callable(_kar) and _use_default:
-            _kar = default_kar_acquire
-        if not callable(_ctrl) and _use_default:
-            _ctrl = default_controller_deep_search
-        # 1) KAR（既有 KnowledgeAcquisitionRouter.acquire）
-        if callable(_kar):
-            try:
-                _raw = _call_provider(_kar, self.query)
-            except Exception as _e_kar:
-                silent_exc(_e_kar, where="nucleus.search_action_adapter.kar",
-                           level="debug")
-                _gaps.append(f"kar_error:{type(_e_kar).__name__}")
-            else:
-                _ev = extract_evidence("kar", _raw, self.query)
-                if _ev:
-                    return self._result("ok", _ev, "")
-                _gaps.append("kar_no_result")
+        _m49444_deg = _m49444_degrade_on()
+        if _m49444_deg and _m49444_external_sources_all_open():
+            _gaps.append("search_sources_circuit_open")
         else:
-            _gaps.append("kar_unavailable")
-        # 2) Controller 深搜（既有 CONTROLLER_OPEN_URL + domestic 队列）
-        if callable(_ctrl):
-            try:
-                _raw2 = _call_controller(_ctrl, self.query,
-                                         self.context.get("emit_open_url"))
-            except Exception as _e_ctrl:
-                silent_exc(_e_ctrl, where="nucleus.search_action_adapter.controller",
-                           level="debug")
-                _gaps.append(f"controller_error:{type(_e_ctrl).__name__}")
-            else:
-                _ev2 = extract_evidence("controller", _raw2, self.query)
-                if _ev2:
-                    return self._result("ok", _ev2, "")
-                if isinstance(_raw2, dict) and _raw2.get("status") == "delegated":
-                    _gaps.append("controller_search_delegated")
-                elif isinstance(_raw2, dict) and _raw2.get("status") == "no_domestic_url":
-                    _gaps.append("no_domestic_search_url")
+            if not callable(_kar) and _use_default:
+                _kar = default_kar_acquire
+            if not callable(_ctrl) and _use_default:
+                _ctrl = default_controller_deep_search
+            # 1) KAR（既有 KnowledgeAcquisitionRouter.acquire）
+            if callable(_kar):
+                try:
+                    _raw = _call_provider(_kar, self.query)
+                except Exception as _e_kar:
+                    silent_exc(_e_kar, where="nucleus.search_action_adapter.kar",
+                               level="debug")
+                    _gaps.append(f"kar_error:{type(_e_kar).__name__}")
                 else:
-                    _gaps.append("controller_no_result")
-        else:
-            _gaps.append("controller_unavailable")
+                    _ev = extract_evidence("kar", _raw, self.query)
+                    if _ev:
+                        return self._result("ok", _ev, "")
+                    _gaps.append("kar_no_result")
+            else:
+                _gaps.append("kar_unavailable")
+            # 2) Controller 深搜（既有 CONTROLLER_OPEN_URL + domestic 队列）
+            if callable(_ctrl):
+                try:
+                    _raw2 = _call_controller(_ctrl, self.query,
+                                             self.context.get("emit_open_url"))
+                except Exception as _e_ctrl:
+                    silent_exc(_e_ctrl, where="nucleus.search_action_adapter.controller",
+                               level="debug")
+                    _gaps.append(f"controller_error:{type(_e_ctrl).__name__}")
+                else:
+                    _ev2 = extract_evidence("controller", _raw2, self.query)
+                    if _ev2:
+                        return self._result("ok", _ev2, "")
+                    if isinstance(_raw2, dict) and _raw2.get("status") == "delegated":
+                        _gaps.append("controller_search_delegated")
+                    elif isinstance(_raw2, dict) and _raw2.get("status") == "no_domestic_url":
+                        _gaps.append("no_domestic_search_url")
+                    else:
+                        _gaps.append("controller_no_result")
+            else:
+                _gaps.append("controller_unavailable")
+        if _m49444_deg:
+            _local = self._m49444_local_fallback()
+            if _local:
+                return self._result("ok", _local, "外搜暂不可用，已降级本地检索")
+            _gaps = ["外搜暂不可用，已降级本地检索", "local_no_result"] + _gaps
         return self._result("truthful_gap", [], ";".join(_gaps))
