@@ -1442,6 +1442,9 @@ class QICA(BasePulseOrgan):
                     "top_path": _fusion["top_path"],
                     "top_score": round(float(_fusion["top_score"]), 3),
                     "second_path": _fusion["second_path"],
+                    # ★493.446 A164 G1：低 margin 澄清帧标记透传（来自 fuse 直通）
+                    "low_margin": bool(_fusion.get("low_margin", False)),
+                    "second_intent": str(_fusion.get("second_intent") or ""),
                     "margin": round(float(_fusion["margin"]), 3),
                     "need_explore": bool(_fusion["need_explore"]),
                     # ★主线第6批 任务2：透传 8 通道原始分，供 analyze_qica_channels.py

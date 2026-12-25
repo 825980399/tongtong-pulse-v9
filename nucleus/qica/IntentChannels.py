@@ -996,6 +996,8 @@ def fuse(channel_scores: dict[str, dict[str, float]]) -> dict[str, Any]:
 
     margin_thr = float(getattr(config, "QICA_FUSION_MARGIN", 0.1))
     top_intent = path_intent.get(top_path, "一般对话")
+    # ★493.446 A164 G1：第二高分路径下的意图名（低 margin 澄清帧标记用；纯透传不另算）
+    second_intent = (path_intent.get(second_path) or "") if second_path else ""
     # ★优先用意图自身的 method 映射（保留 health_check / meta_cognitive_report 等特殊 method），
     #   路径 method 仅作为兜底
     _method = INTENT_TO_METHOD.get(top_intent) or PATH_TO_METHOD.get(top_path) or "knowledge_retrieve"
@@ -1060,6 +1062,7 @@ def fuse(channel_scores: dict[str, dict[str, float]]) -> dict[str, Any]:
         "top_score": top_score,
         "second_path": second_path,
         "second_score": second_score,
+        "second_intent": second_intent,
         "margin": margin,
         "need_explore": bool(second_path) and margin < margin_thr,
         "low_margin": _low_margin,

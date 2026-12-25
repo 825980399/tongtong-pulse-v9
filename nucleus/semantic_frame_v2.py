@@ -10,6 +10,8 @@ import re
 import time
 from typing import Any
 
+from nucleus._silent_except import silent_exc
+
 _LOG = logging.getLogger(__name__)
 SCHEMA_VERSION = "semantic_frame_v2"
 #: ★493.434 A164 WP-0：v2.1 版本化契约（additive，不静默塞进 v2；v2 旧帧规则保持）
@@ -462,6 +464,18 @@ def build_semantic_frame(*args, **kwargs) -> dict | None:
         risks.append("relative_time_may_hit_wrong_window")
     if len(goals) > 1:
         risks.append("multi_goal_may_trouble_dispatch")
+    # ★493.446 A164 G1：低 margin 澄清帧标记（开关默认关；关时 needs_clarification 恒 False）
+    _low_margin = bool(classification.get("low_margin"))
+    _second_intent = str(classification.get("second_intent") or "")
+    _clar_on = False
+    try:
+        import config as _c446
+        _clar_on = bool(getattr(_c446, "ENABLE_M49446_LOW_MARGIN_CLARIFY", False))
+    except Exception as _e446c:
+        silent_exc(_e446c, where="semantic_frame_v2.build_semantic_frame.clarify_cfg",
+                   level="debug")
+        _clar_on = False
+    _needs_clar = bool(_clar_on and _low_margin)
     frame = {
         "schema_version": SCHEMA_VERSION,
         "frame_id": _frame_id(cid, raw_text, _now),
@@ -473,10 +487,16 @@ def build_semantic_frame(*args, **kwargs) -> dict | None:
         "context_refs": context_refs,
         "evidence_needs": evidence_needs,
         "candidate_capabilities": candidate_caps,
-        "needs_clarification": False,
+        "needs_clarification": _needs_clar,
         "risk_flags": risks,
         "compat": compat,
     }
+    if _needs_clar:
+        if _second_intent and _second_intent != intent_type:
+            _clar_q = f"我不太确定你的意思，你是想问「{intent_type}」还是「{_second_intent}」？"
+        else:
+            _clar_q = f"我不太确定你的意思，你是想「{intent_type}」吗？"
+        frame["clarification_question"] = _clar_q[:200]
     if _v21_on:
         frame["schema_version"] = SCHEMA_VERSION_V21
         _ga_out = _v21_ga if _v21_ga is not None else "none"

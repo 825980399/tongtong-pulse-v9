@@ -450,7 +450,9 @@ class PulseSemanticComprehension(BasePulseOrgan):
     def _m49432_build_frame_single_source(self, content: str, correlation_id: str,
                                           local_intent: str, local_method: str,
                                           local_paths: list, confidence: float,
-                                          now: float | None = None) -> tuple[dict | None, str]:
+                                          now: float | None = None,
+                                          low_margin: bool = False,
+                                          second_intent: str = "") -> tuple[dict | None, str]:
         """★493.436 A164 WP-1：本地产出一份完整 SemanticFrame v2.1（纯结构，不改路由/答复）。
 
         local 结果优先；LLM 仅保留既有 llm_proposal 字段，绝不覆盖 intent/goal_action。
@@ -502,6 +504,9 @@ class PulseSemanticComprehension(BasePulseOrgan):
                     "knowledge_paths": _paths,
                     "confidence": _conf,
                     "semantic_mapping_version": "v2_1_20261224",
+                    # ★493.446 A164 G1：低 margin / 第二意图透传给纯函数帧构建
+                    "low_margin": bool(low_margin),
+                    "second_intent": str(second_intent or ""),
                 },
                 now=float(now if now is not None else time.time()),
                 schema_version=_sfw.SCHEMA_VERSION_V21,
@@ -600,6 +605,9 @@ class PulseSemanticComprehension(BasePulseOrgan):
             local_intent = self._m338_local_intent(local_result)
             local_method = local_result.get("suggested_method", "knowledge_retrieve")
             local_paths = local_result.get("knowledge_paths", ["/知识"])
+            # ★493.446 A164 G1：低 margin 澄清信号（来自 QICA fuse 直透传；缺字段按 False/空）
+            _m49446_low_margin = bool(local_result.get("low_margin")) if isinstance(local_result, dict) else False
+            _m49446_second_intent = str(local_result.get("second_intent") or "") if isinstance(local_result, dict) else ""
 
             # 2. 计算本地置信度
             confidence = self._calculate_confidence(local_result, content)
@@ -961,7 +969,9 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 _m49432_lconf = (_r0_before or {}).get("confidence", confidence)
                 _m49432_frame, _m49432_why = self._m49432_build_frame_single_source(
                     content, str(correlation_id or ""), _m49432_lint, _m49432_lmeth,
-                    list(_m49432_lpaths or ["/知识"]), _m49432_lconf, now=time.time())
+                    list(_m49432_lpaths or ["/知识"]), _m49432_lconf, now=time.time(),
+                    low_margin=_m49446_low_margin,
+                    second_intent=_m49446_second_intent)
                 if isinstance(_m49432_frame, dict):
                     _m49432_fid = str(_m49432_frame.get("frame_id") or "")
                     from nucleus.semantic_frame_v2 import (
@@ -1160,6 +1170,16 @@ class PulseSemanticComprehension(BasePulseOrgan):
             if isinstance(result, dict) and result.get("task_type") and not result.get("intent_type"):
                 result = dict(result)
                 result["intent_type"] = result["task_type"]
+            # ★493.446 A164 G1：QICA fusion 的 low_margin/second_intent 直透传到返回体
+            #   （不另算/不伪造；已有顶层字段则保持调用方/上游原值）
+            if isinstance(result, dict):
+                _fz446 = result.get("fusion") if isinstance(result.get("fusion"), dict) else {}
+                if "low_margin" not in result or "second_intent" not in result:
+                    result = dict(result)
+                    if "low_margin" not in result:
+                        result["low_margin"] = bool(_fz446.get("low_margin", False))
+                    if "second_intent" not in result:
+                        result["second_intent"] = str(_fz446.get("second_intent") or "")
             return result
         except Exception as e:
             self._log(LogLevel.WARNING, f"QICA分类异常: {e}")
