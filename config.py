@@ -10826,6 +10826,8 @@ ENABLE_M49432_ACTION_DISPATCH = False
 ENABLE_M49432_ACTION_DISPATCH_ENFORCE = False
 # ★493.440 A164 WP-3 搜索动作适配 SearchActionAdapter（默认 False；关=external_search 仍 blocked）
 ENABLE_M49432_SEARCH_ACTION = False
+# ★493.441 A164 WP-4 统一表切换（默认 False；关=旧 _M49391_INTENT_MAP 主映射零变化）
+ENABLE_M49432_TABLE_SWITCH = False
 
 # ===== ★493.438 A166 经验打分器语义修复 P0-A（默认 False；关=旧打分器逐字同基线）=====
 ENABLE_M49438_SCORER_SEMANTIC_FIX = False

@@ -4479,8 +4479,70 @@ class PulseCortex(BasePulseOrgan):
     _M49391_ROUTE_KEYS = frozenset(("身份", "关系", "知识", "代码", "状态", "创作", "规划", "分析"))
 
     def _map_qica_result_to_intent_detail(self, intent_type: str, channel: str = "fast") -> dict:
-        """★493.391：26/26 最终粗映射（严格落 8 键）；未知意图保持兜底知识并标记 fallback。"""
+        """★493.391：26/26 最终粗映射（严格落 8 键）；未知意图保持兜底知识并标记 fallback。
+
+        ★493.441 A164 WP-4：ENABLE_M49432_TABLE_SWITCH 开时改读统一表
+        `intent_capability_table.lookup`（route_key_8/primary_action 从表取）；旧 `_M49391_INTENT_MAP`
+        仅作 lookup 未命中兜底；status!=available/未映射 → `unsupported`（不静默回落知识）。
+        关时逐字走旧映射（零行为变化）。
+        """
         _raw = "" if intent_type is None else str(intent_type)
+        _m441_on = False
+        try:
+            import config as _cfg441
+            _m441_on = bool(getattr(_cfg441, "ENABLE_M49432_TABLE_SWITCH", False))
+        except Exception as _e441cfg:
+            self._log_ignored_exception(_e441cfg, "493.441 table switch cfg")
+            _m441_on = False
+        if _m441_on:
+            _row = None
+            try:
+                from nucleus import intent_capability_table as _ict441
+                _row = _ict441.lookup(_raw)
+            except Exception as _e441lk:
+                self._log_ignored_exception(_e441lk, "493.441 table lookup")
+                _row = None
+            _rkey = str((_row or {}).get("route_key_8") or "")
+            _lstat = str((_row or {}).get("status") or "unsupported")
+            if _rkey:
+                # 已登记意图：route_key_8 与 primary_action 来自统一表；
+                # 仅 status==available 才给出路由键，其余显式 unsupported（不得回落知识）
+                _mapped = _rkey if (_lstat == "available"
+                                    and _rkey in self._M49391_ROUTE_KEYS) else "unsupported"
+                return {
+                    "semantic_mapping_version": self.SEMANTIC_MAPPING_VERSION,
+                    "qica_intent_raw": _raw,
+                    "qica_intent_mapped": _mapped,
+                    "mapping_fallback": False,
+                    "route_key_8": _rkey,
+                    "primary_action": str((_row or {}).get("primary_action") or "none"),
+                    "capability_ids": list((_row or {}).get("capability_ids") or []),
+                    "status": _lstat,
+                }
+            # lookup 未命中：旧 map 仅在此兜底（旧 map 命中且落 8 键才用）
+            _legacy = self._M49391_INTENT_MAP.get(_raw)
+            if _legacy in self._M49391_ROUTE_KEYS:
+                return {
+                    "semantic_mapping_version": self.SEMANTIC_MAPPING_VERSION,
+                    "qica_intent_raw": _raw,
+                    "qica_intent_mapped": _legacy,
+                    "mapping_fallback": True,
+                    "route_key_8": _legacy,
+                    "primary_action": "",
+                    "capability_ids": [],
+                    "status": "legacy_fallback",
+                }
+            # 统一表与旧 map 均未命中 → 显式 unsupported（不得静默回落知识）
+            return {
+                "semantic_mapping_version": self.SEMANTIC_MAPPING_VERSION,
+                "qica_intent_raw": _raw,
+                "qica_intent_mapped": "unsupported",
+                "mapping_fallback": True,
+                "route_key_8": "",
+                "primary_action": "none",
+                "capability_ids": [],
+                "status": "unsupported",
+            }
         _mapped = self._M49391_INTENT_MAP.get(_raw)
         _fallback = _mapped is None
         _intent = _mapped if _mapped in self._M49391_ROUTE_KEYS else "知识"
