@@ -36,7 +36,7 @@ CORE_DIRS = ("organs", "nucleus", "functions")
 _SW_RE = re.compile(r"^(\s*)(ENABLE_[A-Z0-9_]+)\s*=\s*(True|False)", re.M)
 _EV_CLS_RE = re.compile(r"^class\s+(\w*Event)\s*[:\(]", re.M)
 _EV_CONST_RE = re.compile(r"^(\s{4})([A-Z][A-Z0-9_]*)\s*=", re.M)
-_EMIT_RE = re.compile(r"_emit\(\s*([A-Za-z]+Event\.[A-Za-z0-9_]+)")
+_EMIT_RE = re.compile(r"_emit\(\s*([A-Za-z]*Event\.[A-Za-z0-9_]+)")
 _CREATE_RE = re.compile(r"self\.(\w+)\s*=\s*self\._create_organ\(\s*(\w+)\s*,\s*[\"']([^\"']+)[\"']")
 _DIR_LOAD_RE = re.compile(r"load_organs_from_dir\(\s*[\"']([\w]+)[\"']\s*\)")
 
