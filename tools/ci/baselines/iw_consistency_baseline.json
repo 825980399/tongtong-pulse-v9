@@ -122,17 +122,17 @@
    "event_hist": {}
   }
  },
- "delta_reason": "493.351 刀2 A89 采纳即emit + 心跳 touch; 493.383 P0对话质量：QICA意图/损坏门+投诉纠错检测(emit priority7 +1)+最终净化标记; 493.422 A162 测试轮学习写入隔离(_m422_is_test_turn + 收口/沉思兜底/M271两处); 493.424 A163 测试轮学习旁路隔离(PulseInnerWorld symbolic/trace标记 + support trace拦截); 493.429 A164 刀1 直答目标动作守卫(pulse_inner_world_knowledge 新增 helper+guard); 493.435 A164 表达层诚实四元组只读埋点/检索证据(S1-S2，默认开关关); 493.436 A164 WP-1 帧唯一产出/消费(frame_id/frame_missing 记录，默认开关关); 493.437 A164 WP-2 动作分派 ActionDispatcher 只读观察(InnerWorld 新增 _m49437_action_observe + 调用点，默认开关关)",
+ "delta_reason": "493.351 刀2 A89 采纳即emit + 心跳 touch; 493.383 P0对话质量：QICA意图/损坏门+投诉纠错检测(emit priority7 +1)+最终净化标记; 493.422 A162 测试轮学习写入隔离(_m422_is_test_turn + 收口/沉思兜底/M271两处); 493.424 A163 测试轮学习旁路隔离(PulseInnerWorld symbolic/trace标记 + support trace拦截); 493.429 A164 刀1 直答目标动作守卫(pulse_inner_world_knowledge 新增 helper+guard); 493.435 A164 表达层诚实四元组只读埋点/检索证据(S1-S2，默认开关关); 493.436 A164 WP-1 帧唯一产出/消费(frame_id/frame_missing 记录，默认开关关); 493.437 A164 WP-2 动作分派 ActionDispatcher 只读观察(InnerWorld 新增 _m49437_action_observe + 调用点，默认开关关); 493.439 A166 经验 use_count 自动晋升修复 P0-B(_m49439_promote_fix_on + _m49439_quality_ok + 写入/读取两处晋升质量门，默认开关关)",
  "expected_delta": {
   "organs/brain/PulseInnerWorld.py": {
-   "try": 71,
-   "except": 70,
-   "if": 223,
+   "try": 73,
+   "except": 72,
+   "if": 226,
    "for": 29,
    "while": 1,
-   "return": 120,
+   "return": 125,
    "raise": 3,
-   "methods": 42,
+   "methods": 44,
    "emit_calls": 6
   },
   "organs/brain/pulse_inner_world_emotion_aug.py": {
