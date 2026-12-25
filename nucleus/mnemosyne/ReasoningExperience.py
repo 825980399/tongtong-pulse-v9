@@ -11,6 +11,7 @@ ReasoningExperience.py —— 推理经验
 定位: 记忆推理层
 """
 import json
+import math
 import os
 import re
 import threading
@@ -21,6 +22,36 @@ from nucleus._silent_except import silent_exc
 from nucleus.const import LogLevel
 from nucleus.data.DataAccessLayer import safe_write_json  # T-112a：复用硬化写通道
 from nucleus.logging.SilentLogMixin import SilentLogMixin  # ★P0-1: 幽灵_log兜底
+
+
+# ========== ★493.438 A166 P0-A：经验打分器语义修复（默认关；开关关时旧打分器逐字不变） ==========
+#: 记录置信作为最终分上限时的系数：effective = min(feature_score, record_confidence × 系数)
+M49438_RECORD_CONF_FACTOR = 1.0
+#: failure_mode / remediation 类经验仅作内部诊断参考，禁入正常问答候选（G7 双门）
+M49438_DIAGNOSTIC_TYPES = ("failure_mode",)
+M49438_DIAGNOSTIC_SOURCES = ("remediation",)
+
+
+def _m49438_is_diagnostic_only(exp: Any) -> bool:
+    """★493.438 G7：failure_mode 或 source=remediation 均判为仅诊断参考。"""
+    if not isinstance(exp, dict):
+        return False
+    if str(exp.get("derivation_type") or "") in M49438_DIAGNOSTIC_TYPES:
+        return True
+    return str(exp.get("source") or "") in M49438_DIAGNOSTIC_SOURCES
+
+
+def _m49438_record_conf(exp: Any) -> float | None:
+    """★493.438：读取记录时 confidence（非法/缺失返回 None，不截断为假值）。"""
+    if not isinstance(exp, dict):
+        return None
+    _v = exp.get("confidence")
+    if isinstance(_v, bool) or not isinstance(_v, (int, float)):
+        return None
+    _f = float(_v)
+    if not math.isfinite(_f) or _f < 0.0:
+        return None
+    return min(1.0, _f)
 
 
 # ========== ★407 刀1：代码学习 prompt 的入库闸门 ==========
@@ -200,6 +231,15 @@ class ReasoningExperience(SilentLogMixin):
             silent_exc(e, where="nucleus.mnemosyne.ReasoningExperience::_m407_polluted_gate_on", level="debug")
             return True
 
+    def _m49438_scorer_fix_on(self) -> bool:
+        """★493.438 A166：打分器语义修复总开关（默认 False；关=旧打分器逐字同基线）。"""
+        try:
+            import config as _c
+            return bool(getattr(_c, "ENABLE_M49438_SCORER_SEMANTIC_FIX", False))
+        except Exception as e:
+            silent_exc(e, where="nucleus.mnemosyne.ReasoningExperience::_m49438_scorer_fix_on", level="debug")
+            return False
+
     # ========== 持久化 ==========
     def _load(self):
         """从文件加载经验库"""
@@ -309,7 +349,8 @@ class ReasoningExperience(SilentLogMixin):
         return "general"
     # ========== 经验检索 ==========
     def search(self, question: str,
-               exclude_types: "tuple[str, ...] | None" = None) -> dict[str, Any] | None:
+               exclude_types: "tuple[str, ...] | None" = None,
+               include_diagnostic: bool = False) -> dict[str, Any] | None:
         """
         在经验库中搜索与当前问题结构最相似的历史经验。
 
@@ -327,6 +368,9 @@ class ReasoningExperience(SilentLogMixin):
                   命中后再判 = 先让错的赢、再宣布比赛作废 —— 打分阶段仍然被
                   这些条目污染（它们拿走 top1，真经验永远排第 2、3 名），
                   埋点里也只会看到 `hit=0`，看不出"是被类型闸挡的"。
+            include_diagnostic: ★493.438：仅当开关开时生效。True 允许 failure_mode/
+                remediation 类经验进入候选（内部诊断参考/库内自愈去重）；默认 False
+                禁入正常问答候选（G7 双门）。
 
         Returns:
             {"derivation_type": str, "confidence": float, "source": str, "matched_example": str}
@@ -357,12 +401,19 @@ class ReasoningExperience(SilentLogMixin):
         #   `exclude_types=None` ⇒ 不过滤，407 前的调用点零影响。
         _m407_ex_types = tuple(exclude_types or ())
         _m407_typed = 0
+        # ★493.438 A166：开关关时以下分支全部不生效（旧打分器逐字同基线）
+        _m49438_fix = self._m49438_scorer_fix_on()
+        _m49438_fm = 0
         for exp in self._experiences:
             if _m407_gate and not _m407_is_clean(exp):
                 _m407_polluted += 1
                 continue
             if _m407_ex_types and exp.get("derivation_type", "") in _m407_ex_types:
                 _m407_typed += 1
+                continue
+            # ★493.438 G7 双门：failure_mode / remediation 禁入正常问答候选（打分之前出局）
+            if _m49438_fix and not include_diagnostic and _m49438_is_diagnostic_only(exp):
+                _m49438_fm += 1
                 continue
             exp_features = exp.get("features", {})
             if not exp_features:
@@ -382,6 +433,15 @@ class ReasoningExperience(SilentLogMixin):
             if age_days > 0:
                 score *= max(0.7, 1.0 - age_days * 0.01)
 
+            # ★493.438：记录置信参与最终分（min(结构分, 记录置信×系数)），
+            #   消除检索置信与记录置信脱钩（低记录置信不再以 0.88 呈现）
+            if _m49438_fix:
+                _rc49438 = _m49438_record_conf(exp)
+                if _rc49438 is not None:
+                    _cap49438 = _rc49438 * M49438_RECORD_CONF_FACTOR
+                    if score > _cap49438:
+                        score = _cap49438
+
             if score > best_score:
                 best_score = score
                 best_match = exp
@@ -394,6 +454,9 @@ class ReasoningExperience(SilentLogMixin):
         #   否则"分数掉了"与"库里少了货"两种事实分不开。
         self.last_search_diagnostics["n_excluded_polluted"] = int(_m407_polluted)
         self.last_search_diagnostics["n_excluded_type"] = int(_m407_typed)
+        # ★493.438：仅开关开时登记 G7 诊断计数（关时诊断快照逐字不变）
+        if _m49438_fix:
+            self.last_search_diagnostics["n_excluded_failure_mode"] = int(_m49438_fm)
         # ★407刀2：候选集变化必须一行看全 —— 只报"排除类型 3 条"看不出
         #   是"库里只有 3 条这类"还是"总共 200 条里排掉 3 条"。
         _m407_left = len(self._experiences) - _m407_polluted - _m407_typed
@@ -421,6 +484,7 @@ class ReasoningExperience(SilentLogMixin):
 
         total_weight = 0.0
         matched_weight = 0.0
+        _m49438_fix = self._m49438_scorer_fix_on()
 
         # 各特征权重（使用类常量，支持统一校准）
         weights = self.FEATURE_WEIGHTS
@@ -431,6 +495,13 @@ class ReasoningExperience(SilentLogMixin):
             stored_val = stored.get(feature)
 
             if current_val is not None and stored_val is not None:
+                # ★493.438 A166：布尔特征仅 true==true 才得分（false==false 不得分）；
+                #   数值/字符串判等保持原有语义。开关关时不进此分支。
+                if _m49438_fix and (isinstance(current_val, bool)
+                                    or isinstance(stored_val, bool)):
+                    if current_val is True and stored_val is True:
+                        matched_weight += weight
+                    continue
                 if current_val == stored_val:
                     matched_weight += weight
                 # 部分匹配
@@ -447,9 +518,18 @@ class ReasoningExperience(SilentLogMixin):
 
     def _get_matched_features(self, current: dict[str, Any], stored: dict[str, Any]) -> list[str]:
         """获取匹配的特征名列表（用于日志）"""
+        _m49438_fix = self._m49438_scorer_fix_on()
         matched = []
         for key in current:
-            if key in stored and current[key] == stored[key]:
+            if key not in stored:
+                continue
+            _cv = current[key]
+            _sv = stored[key]
+            if _m49438_fix and (isinstance(_cv, bool) or isinstance(_sv, bool)):
+                if _cv is True and _sv is True:
+                    matched.append(key)
+                continue
+            if _cv == _sv:
                 matched.append(key)
         return matched[:5]
 
@@ -524,7 +604,9 @@ class ReasoningExperience(SilentLogMixin):
             #   去重是「库内自洽」判断：问的是"这条经验库里有没有同一条"，
             #   与"路由侧读不读远程条"无关。若跟着路由默认值排除远程类型，
             #   同一模板 prompt 会被重复记 N 条（因为每次去重都看不见同类）。
-            existing = self.search(question, exclude_types=())
+            # ★493.438：同理传 include_diagnostic=True —— 去重不是正常问答候选，
+            #   不能因 G7 双门看不见库中已有的 failure_mode/remediation 条。
+            existing = self.search(question, exclude_types=(), include_diagnostic=True)
             if existing and existing.get("confidence", 0) >= 0.85:
                 # 更新已有经验的来源和置信度
                 for exp in self._experiences:
