@@ -850,6 +850,11 @@ class PulseInnerWorld(
         return None
 
     def _ir_try_explicit_search(self, ctx: "PulseInnerWorld.InferenceContext") -> dict:
+        # ★493.440 A164 WP-3：帧 goal_action=external_search 时旧 explicit-search stopgap 让路
+        if self._m49440_search_frame_goal(ctx) == "external_search":
+            self._log(LogLevel.DEBUG,
+                      "[493.440][WP-3] 旧 explicit-search stopgap 让路 frame.goal_action=external_search")
+            return None
         # ★v26.0修复：用户明确要求搜索时，优先触发搜索（不经过内部推理）
         # ★主线第16批 T1/P2-104：三处前缀正则收敛为单一事实来源（见模块顶部常量）
         _prefix_alt = _search_prefix_pattern()
@@ -3320,14 +3325,39 @@ class PulseInnerWorld(
         while len(_tc) > 256:
             _tc.pop(next(iter(_tc)), None)
 
+    def _m49440_search_action_on(self) -> bool:
+        """★493.440 A164 WP-3：搜索动作适配开关（默认 False；关=WP-2 blocked 零行为变化）。"""
+        try:
+            import config as _c49440
+            return bool(getattr(_c49440, "ENABLE_M49432_SEARCH_ACTION", False))
+        except Exception as _e49440c:
+            silent_exc(_e49440c, "PulseInnerWorld.m49440.cfg", level="debug")
+            return False
+
+    def _m49440_search_frame_goal(self, ctx=None, payload=None) -> str:
+        """★493.440 WP-3：开关开且上游 semantic_frame.goal_action=external_search 时返回该动作。"""
+        if not self._m49440_search_action_on():
+            return ""
+        _pl = payload if isinstance(payload, dict) else None
+        if _pl is None and ctx is not None:
+            _cp = getattr(ctx, "payload", None)
+            _pl = _cp if isinstance(_cp, dict) else None
+        _f = _pl.get("semantic_frame") if isinstance(_pl, dict) else None
+        if not isinstance(_f, dict):
+            return ""
+        _ga = str(_f.get("goal_action") or "")
+        return _ga if _ga == "external_search" else ""
+
     def _m49437_action_observe(self, ctx, payload: dict) -> None:
         """★493.437 A164 WP-2：只读动作分派观察（默认关；开=产 ActionResult + trace 对账，不改终答）。"""
         try:
             import config as _c49437
-            if not bool(getattr(_c49437, "ENABLE_M49432_ACTION_DISPATCH", False)):
-                return
+            _m49437_ad_on = bool(getattr(_c49437, "ENABLE_M49432_ACTION_DISPATCH", False))
+            _m49440_search_on = bool(getattr(_c49437, "ENABLE_M49432_SEARCH_ACTION", False))
         except Exception as _e49437c:
             silent_exc(_e49437c, "PulseInnerWorld.m49437.cfg", level="debug")
+            return
+        if not _m49437_ad_on and not _m49440_search_on:
             return
         try:
             from nucleus import action_dispatcher as _ad437
@@ -3337,6 +3367,11 @@ class PulseInnerWorld(
             _cid437 = str(getattr(ctx, "correlation_id", "")
                           or _p437.get("correlation_id", "") or "")
             _f437 = _p437.get("semantic_frame")
+            # 仅 WP-3 搜索开关开时只处理 external_search 帧（其余动作零变化）
+            if (not _m49437_ad_on) and (
+                    not isinstance(_f437, dict)
+                    or str(_f437.get("goal_action") or "") != "external_search"):
+                return
             if not isinstance(_f437, dict):
                 self._log(LogLevel.DEBUG, f"[493.437][WP-2] frame_missing cid={_cid437[:24]}")
                 if _cid437:
@@ -3361,6 +3396,10 @@ class PulseInnerWorld(
                 "inference_trace": _cp437p.get("inference_trace"),
                 "self_inspector": _insp437,
                 "node_pool": getattr(self, "node_pool", None),
+                # ★493.440 WP-3：仅 external_search 分支使用（复用既有 KAR/Controller 事件）
+                "emit_open_url": (lambda _pl440: self._emit(
+                    Event.CONTROLLER_OPEN_URL, _pl440, priority=4, layer="L3")),
+                "use_default_search_deps": True,
             })
             _tf437 = _ad437.reconcile_trace_fields(_f437, _res437)
             self._log(LogLevel.DEBUG,
@@ -3371,6 +3410,11 @@ class PulseInnerWorld(
                       f"provider={_tf437.get('provider', '')} cid={_cid437[:24]}")
             if _cid437 and _tf437:
                 _tr437.stamp(_cid437, **_tf437)
+            if _m49440_search_on:
+                try:
+                    setattr(ctx, "_m49440_search_observed", True)
+                except Exception as _e440mk:
+                    silent_exc(_e440mk, "PulseInnerWorld.m49440.mark_observed", level="debug")
         except Exception as _e49437:
             silent_exc(_e49437, "PulseInnerWorld.m49437.action_observe", level="debug")
 
@@ -3472,6 +3516,33 @@ class PulseInnerWorld(
 
     def _m456_request_core(self, _ctx, payload: dict) -> dict[str, Any]:
         """★456刀1：``_on_inference_request`` 的**原样**主体（拆分只为统一收口）。"""
+        # ★493.440 A164 WP-3：goal_action=external_search 时直答/旧 stopgap 让路（只 shadow 不接终答）
+        _m49440_goal = self._m49440_search_frame_goal(_ctx, payload)
+        if _m49440_goal == "external_search":
+            if not getattr(_ctx, "_m49440_search_observed", False):
+                self._m49437_action_observe(_ctx, payload)
+                try:
+                    setattr(_ctx, "_m49440_search_observed", True)
+                except Exception as _e440mk2:
+                    silent_exc(_e440mk2, "PulseInnerWorld.m49440.mark_observed2",
+                               level="debug")
+            _m49440_q = str(getattr(_ctx, "question", "") or "").strip()
+            self._log(LogLevel.INFO,
+                      f"[493.440][WP-3] 搜索动作阴影(不接终答; 直答/旧stopgap让路) "
+                      f"q={_m49440_q[:30]}")
+            _m49440_ans = f"好的，我正在搜索「{_m49440_q[:30]}」相关信息，请稍候..."
+            _m49440_emit = getattr(self, "_emit", None)
+            if callable(_m49440_emit):
+                try:
+                    _m49440_emit(InferenceEvent.RESULT, {
+                        "question": _m49440_q, "answer": _m49440_ans,
+                        "method": "search_action_shadow", "confidence": 0.5,
+                        "user_name": str(getattr(_ctx, "user_name", "") or "用户"),
+                        "correlation_id": str(getattr(_ctx, "correlation_id", "") or ""),
+                    }, priority=6, layer="L2")
+                except Exception as _e440em:
+                    silent_exc(_e440em, "PulseInnerWorld.m49440.emit", level="debug")
+            return {"status": "search_action_shadow", "answer": _m49440_ans}
         # ★457 刀4：影子必须跑在**所有**早退分支之前 —— 实测它挂在
         #   `_ir_dispatch_qica_method` 里时，被 `_detect_experience_route`
         #   → `_fallback_to_lung_model` 短路掉，上线至今 0 条记录。
@@ -3581,7 +3652,10 @@ class PulseInnerWorld(
             }, priority=7, layer="L2")
             return {"status": "meta_dialog", "answer": _final}
         # ★493.267 A3：直答前置——时间/状态/身份/关系/相对时间题不再被 qica_knowledge 抢答
-        _direct = self._contemplative_reason(_ctx.question, direct_only=True)
+        # ★493.440 WP-3：goal_action=external_search 时直答让路（不得被日期硬编码抢答）
+        _m49440_direct_goal = self._m49440_search_frame_goal(_ctx, payload)
+        _direct = (None if _m49440_direct_goal == "external_search"
+                   else self._contemplative_reason(_ctx.question, direct_only=True))
         if _direct:
             self._log(LogLevel.INFO,
                       f"直答前置命中: '{_ctx.question[:40]}' method=direct_answer")

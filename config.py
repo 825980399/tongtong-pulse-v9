@@ -10824,6 +10824,8 @@ ENABLE_M49432_FRAME_SINGLE_SOURCE = False
 # ===== ★493.437 A164 WP-2 动作分派 ActionDispatcher 只读（默认 False；观察不改终答）=====
 ENABLE_M49432_ACTION_DISPATCH = False
 ENABLE_M49432_ACTION_DISPATCH_ENFORCE = False
+# ★493.440 A164 WP-3 搜索动作适配 SearchActionAdapter（默认 False；关=external_search 仍 blocked）
+ENABLE_M49432_SEARCH_ACTION = False
 
 # ===== ★493.438 A166 经验打分器语义修复 P0-A（默认 False；关=旧打分器逐字同基线）=====
 ENABLE_M49438_SCORER_SEMANTIC_FIX = False

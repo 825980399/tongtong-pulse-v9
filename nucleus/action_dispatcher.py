@@ -51,6 +51,17 @@ def _provider_alias(capability_id: str) -> str:
     return f"action_dispatch:{capability_id}" if capability_id else ""
 
 
+def _m49440_search_action_on() -> bool:
+    """★493.440 A164 WP-3：搜索动作适配总开关（默认 False；关=external_search 仍走 WP-2 blocked）。"""
+    try:
+        import config as _c49440
+        return bool(getattr(_c49440, "ENABLE_M49432_SEARCH_ACTION", False))
+    except Exception as _e49440:
+        silent_exc(_e49440, where="nucleus.action_dispatcher.search_action_cfg",
+                   level="debug")
+        return False
+
+
 def _normalize_evidence(capability_id: str, raw: Any) -> list[dict]:
     """把 provider 原始返回收敛为 evidence[]（仅 dict 项；统一 id/source/summary/unverified）。"""
     if not isinstance(raw, (list, tuple)):
@@ -272,6 +283,79 @@ def dispatch(frame: Any, plan: Any, cid: Any = "", *,
         if _cap not in CAPABILITY_IDS and _cap != "multi_step":
             return _finish(_t0, **_fields, provider=_exec_prov, status="unsupported",
                            gap="invalid_capability_id")
+        if _goal_action in BLOCKED_CAPABILITIES or _cap in BLOCKED_CAPABILITIES:
+            # ★493.440 A164 WP-3：开关开且 goal_action+capability 均为 external_search 时走搜索适配
+            _m49440_search_path = bool(
+                _m49440_search_action_on()
+                and _goal_action == "external_search"
+                and _cap == "external_search")
+        else:
+            _m49440_search_path = False
+        if _m49440_search_path:
+            if not isinstance(plan, dict) or not isinstance(plan.get("steps"), list) \
+                    or not plan["steps"]:
+                return _finish(_t0, **_fields, provider=_provider_alias(_cap),
+                               status="unsupported", gap="plan_missing")
+            _fields["plan_id"] = _clip(plan.get("plan_id"), 64)
+            _step = None
+            for _s in plan["steps"][:4]:
+                if not isinstance(_s, dict):
+                    continue
+                if str(_s.get("capability_id") or "") != _cap:
+                    continue
+                if _step is None:
+                    _step = _s
+                if _gid and str(_s.get("goal_id") or "") == _gid:
+                    _step = _s
+                    break
+            _fields["goal_id"] = _clip(
+                (_step or {}).get("goal_id") or _gid or "g1", 16)
+            _step_prov = resolve_provider_alias((_step or {}).get("provider") or "") \
+                or _exec_prov or _provider_alias(_cap)
+            _fields["provider"] = _step_prov
+            from nucleus import search_action_adapter as _sa440
+            _q440 = str((context.get("question") if isinstance(context, dict) else "")
+                        or _f.get("raw_text") or "")
+            if isinstance(providers, dict) and callable(providers.get(_cap)):
+                try:
+                    _raw440 = providers[_cap]()
+                except Exception as _e_prov440:
+                    silent_exc(_e_prov440,
+                               where="nucleus.action_dispatcher.search_provider",
+                               level="debug")
+                    return _finish(_t0, **_fields, status="truthful_gap",
+                                   gap=f"provider_error:{type(_e_prov440).__name__}")
+                if isinstance(_raw440, dict) and "status" in _raw440 \
+                        and isinstance(_raw440.get("evidence"), list):
+                    _ev440 = _sa440.mark_external_unverified(_raw440.get("evidence"))
+                    _st440 = _raw440.get("status")
+                    _gp440 = _raw440.get("gap") if isinstance(_raw440.get("gap"), str) else ""
+                    _prov440 = _sa440.PROVIDER_ALIAS
+                else:
+                    _ev440 = _sa440.extract_evidence("external_search", _raw440, _q440)
+                    _st440 = "ok" if _ev440 else "truthful_gap"
+                    _gp440 = "" if _ev440 else "empty_evidence"
+                    _prov440 = _sa440.PROVIDER_ALIAS
+                _fields["provider"] = _prov440 or _step_prov
+                _LOG.debug("[493.440][WP-3] search action provider status=%s ev=%d cid=%s",
+                           _st440, len(_ev440), _cid[:24])
+                return _finish(_t0, **_fields, status=_st440, evidence=_ev440,
+                               gap=_gp440, external_unverified=bool(_ev440))
+            _ctx440 = dict(context) if isinstance(context, dict) else {}
+            if _q440 and not _ctx440.get("question"):
+                _ctx440["question"] = _q440
+            _out440 = _sa440.SearchActionAdapter(_q440, context=_ctx440).run()
+            _ev440 = _out440.get("evidence") if isinstance(_out440, dict) else []
+            _ev440 = _ev440 if isinstance(_ev440, list) else []
+            _st440 = (_out440.get("status") if isinstance(_out440, dict) else "")
+            _st440 = _st440 if _st440 in STATUSES else "truthful_gap"
+            _gp440 = (_out440.get("gap") if isinstance(_out440, dict)
+                      and isinstance(_out440.get("gap"), str) else "")
+            _fields["provider"] = _sa440.PROVIDER_ALIAS or _step_prov
+            _LOG.debug("[493.440][WP-3] search action adapter status=%s ev=%d cid=%s",
+                       _st440, len(_ev440), _cid[:24])
+            return _finish(_t0, **_fields, status=_st440, evidence=_ev440,
+                           gap=_gp440, external_unverified=bool(_ev440))
         if _goal_action in BLOCKED_CAPABILITIES or _cap in BLOCKED_CAPABILITIES:
             _bprov = _provider_alias(_cap) if _cap in BLOCKED_CAPABILITIES else _exec_prov
             _LOG.debug("[493.437][WP-2] blocked cap=%s goal_action=%s cid=%s",
