@@ -4342,6 +4342,37 @@ class PulseInnerWorld(
     def _m269_set_exp_meta(self, node, state: str, use: int, origin: str) -> None:
         node.trigger_reason = f"应答经验|state={state};use={int(use)};origin={origin or ''}"
 
+    def _m49439_promote_fix_on(self) -> bool:
+        """★493.439 A166 P0-B：use_count 自动晋升修复开关（默认 False；关=旧晋升逐字同基线）。"""
+        try:
+            import config as _c49439
+            return bool(getattr(_c49439, "ENABLE_M49439_USE_COUNT_PROMOTE_FIX", False))
+        except Exception as _e49439c:
+            silent_exc(_e49439c, where="PulseInnerWorld._m49439_promote_fix_on", level="debug")
+            return False
+
+    def _m49439_quality_ok(self, node) -> bool:
+        """★493.439 A166 P0-B：晋升质量门（复用 P0-A M49438 口径，不新造）。
+
+        条件：record_confidence >= 0.5 且 derivation_type 非 failure_mode、source 非 remediation。
+        缺失/非法 record_confidence 视为不达标（fail-closed，不误晋升）。
+        """
+        try:
+            from nucleus.mnemosyne.ReasoningExperience import (
+                _m49438_is_diagnostic_only as _m49438_diag,
+                _m49438_record_conf as _m49438_conf,
+            )
+            _rc = _m49438_conf({"confidence": getattr(node, "record_confidence", None)})
+            if _rc is None or _rc < 0.5:
+                return False
+            return not _m49438_diag({
+                "derivation_type": str(getattr(node, "derivation_type", "") or ""),
+                "source": str(getattr(node, "source", "") or ""),
+            })
+        except Exception as _e49439q:
+            silent_exc(_e49439q, where="PulseInnerWorld._m49439_quality_ok", level="debug")
+            return False
+
     def _m269_should_write_experience(self, question, answer, method="") -> bool:
         _q = str(question or "")
         _a = str(answer or "")
@@ -4502,7 +4533,15 @@ class PulseInnerWorld(
                     or len(_kwset & _nk) >= 2):
                 _ep = self._m269_exp_meta(_n)
                 _ep["use_count"] = int(_ep.get("use_count", 0) or 0) + 1
-                _state = "verified" if _ep["use_count"] >= 2 else _ep.get("verify_state", "candidate")
+                _old_state = _ep.get("verify_state", "candidate")
+                # ★493.439 P0-B：开关开时仅质量门达标才晋升（低置信/污染保持 candidate，use_count 照常累加）
+                if self._m49439_promote_fix_on():
+                    _state = "verified" if (
+                        _old_state == "verified"
+                        or (_ep["use_count"] >= 2 and self._m49439_quality_ok(_n))
+                    ) else _old_state
+                else:
+                    _state = "verified" if _ep["use_count"] >= 2 else _old_state
                 self._m269_set_exp_meta(_n, _state, _ep["use_count"], _ep.get("origin_method", ""))
                 return getattr(_n, "node_id", "")
         try:
@@ -4554,7 +4593,15 @@ class PulseInnerWorld(
             if len(_kws & _nk) < 2:
                 continue
             _ep["use_count"] = _uc + 1
-            _state = "verified" if _ep["use_count"] >= 2 else _ep.get("verify_state", "candidate")
+            _old_state = _ep.get("verify_state", "candidate")
+            # ★493.439 P0-B：开关开时仅质量门达标才晋升（低置信/污染保持 candidate，use_count 照常累加）
+            if self._m49439_promote_fix_on():
+                _state = "verified" if (
+                    _old_state == "verified"
+                    or (_ep["use_count"] >= 2 and self._m49439_quality_ok(_n))
+                ) else _old_state
+            else:
+                _state = "verified" if _ep["use_count"] >= 2 else _old_state
             self._m269_set_exp_meta(_n, _state, _ep["use_count"], _ep.get("origin_method", ""))
             _ans = _v.split(" → ", 1)[1].strip() if " → " in _v else _v
             return self._sanitize_answer(_ans)

@@ -10827,3 +10827,6 @@ ENABLE_M49432_ACTION_DISPATCH_ENFORCE = False
 
 # ===== ★493.438 A166 经验打分器语义修复 P0-A（默认 False；关=旧打分器逐字同基线）=====
 ENABLE_M49438_SCORER_SEMANTIC_FIX = False
+
+# ===== ★493.439 A166 经验 use_count 自动晋升修复 P0-B（默认 False；关=旧晋升逐字同基线）=====
+ENABLE_M49439_USE_COUNT_PROMOTE_FIX = False
