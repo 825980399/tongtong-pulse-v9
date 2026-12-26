@@ -10843,3 +10843,6 @@ M49444_SEARCH_CIRCUIT_MAX_S = 600
 
 # ===== ★493.446 A164 G1 低 margin 澄清帧标记（默认 False；关=needs_clarification 恒 False）=====
 ENABLE_M49446_LOW_MARGIN_CLARIFY = False
+
+# ===== ★493.449 A164 G2-WP1 execution 置信度填值（默认 False；关=旧逻辑逐字同基线）=====
+ENABLE_M49448_EXECUTION_FILL = False

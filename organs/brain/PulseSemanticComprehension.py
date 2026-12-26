@@ -489,13 +489,44 @@ class PulseSemanticComprehension(BasePulseOrgan):
             _route = _sfw._INTENT_TO_ROUTE.get(_intent, "知识")
             _paths = [str(_x) for _x in (local_paths or ["/知识"])
                       if isinstance(_x, str)][:3] or ["/知识"]
+            # ★493.449 A164 G2-WP1：execution 置信度填值（开关默认关；关=旧逻辑逐字不变）
+            _m49448_fill = False
+            try:
+                import config as _c49448
+                _m49448_fill = bool(getattr(_c49448, "ENABLE_M49448_EXECUTION_FILL", False))
+            except Exception as _e49448c:
+                silent_exc(_e49448c, "PulseSemanticComprehension.m49448.cfg", level="debug")
+                _m49448_fill = False
             _unc = []
             if _conf < 0.5:
                 _unc.append("low_intent_conf")
-            if _act == "none" or not _caps:
-                _unc.append("executor_unavailable")
+            _exec_conf = 0.0
+            _prov_out = _prov
+            if _m49448_fill:
+                # 规则：能力行 available + action 非 none + 可解析 cap(非 multi_step) + provider 可用
+                _status_ok = (_row.get("status") == "available")
+                _action_ok = (_act in _sfw.GOAL_ACTIONS and _act != "none")
+                _cap_ok = bool(_caps) and (_cap != "multi_step")
+                _provider_ok = bool(_prov) and (".py:" not in str(_prov))
+                _exec_ok = _status_ok and _action_ok and _cap_ok and _provider_ok
+                _exec_conf = 1.0 if _exec_ok else 0.0
+                if not _exec_ok:
+                    _unc.append("executor_unavailable")
+                # provider 不可用（空/含 .py:）时帧仍需合法：executor.provider 沿用既有兜底别名
+                if not _provider_ok:
+                    _prov_out = ("multi_step:plan" if _cap == "multi_step"
+                                 else f"{_cap}:default")
+            else:
+                if _act == "none" or not _caps:
+                    _unc.append("executor_unavailable")
             if _intent not in _all_ints:
                 _unc.append("ambiguous_intent")
+            # 去重保序、保持 UNCERTAINTY_ENUMS 合法
+            _unc_dedup = []
+            for _u in _unc:
+                if _u not in _unc_dedup and _u in _sfw.UNCERTAINTY_ENUMS:
+                    _unc_dedup.append(_u)
+            _unc = _unc_dedup
             _sf = _sfw.build_semantic_frame(
                 raw_text=content, cid=str(correlation_id or ""),
                 classification={
@@ -514,10 +545,10 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 slots={_k: "" for _k in _sfw.SLOT_KEYS},
                 intent={"qica_raw": _intent, "mapped": _route,
                         "route_key_8": _route, "source": "local"},
-                executor={"capability_id": _cap, "provider": _prov,
+                executor={"capability_id": _cap, "provider": _prov_out,
                           "mode": _mode, "read_only": bool(_ro)},
                 confidences={"intent_confidence": _conf, "evidence_confidence": 0.0,
-                             "execution_confidence": 0.0},
+                             "execution_confidence": _exec_conf},
                 uncertainties=_unc,
             )
             if not isinstance(_sf, dict):
