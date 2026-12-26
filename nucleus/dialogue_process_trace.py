@@ -789,6 +789,11 @@ def _sanitize(rec: dict) -> dict:
             _out["intent_method_mismatch"] = True
         if isinstance(rec.get("action_anomaly"), str) and rec.get("action_anomaly").strip():
             _out["action_anomaly"] = _clip(rec.get("action_anomaly"), 80)
+    # ★493.451 A164 WP-2：证据置信度回填字段（仅回填 changed 时 stamp；关时零新增 key）
+    if "evidence_confidence" in rec and rec.get("evidence_confidence") is not None:
+        _out["evidence_confidence"] = rec.get("evidence_confidence")
+    if "execution_confidence" in rec and rec.get("execution_confidence") is not None:
+        _out["execution_confidence"] = rec.get("execution_confidence")
     # ★493.403 WP-A：四影子字段仅在有值时登记（全关/无值 trace 与现状一致，不出现 key）
     _m49401_errs = []
     for _k in ("semantic_frame_digest", "capability_plan_digest"):

@@ -3354,6 +3354,10 @@ class PulseInnerWorld(
             import config as _c49437
             _m49437_ad_on = bool(getattr(_c49437, "ENABLE_M49432_ACTION_DISPATCH", False))
             _m49440_search_on = bool(getattr(_c49437, "ENABLE_M49432_SEARCH_ACTION", False))
+            # ★493.451 A164 G2-WP2：证据置信度回填开关 + 两项权重占位（默认关）
+            _m49448_bf_on = bool(getattr(_c49437, "ENABLE_M49448_EVIDENCE_BACKFILL", False))
+            _m49448_vw = getattr(_c49437, "M49448_EVIDENCE_VERIFIED_WEIGHT", 1.0)
+            _m49448_uw = getattr(_c49437, "M49448_EVIDENCE_UNVERIFIED_WEIGHT", 0.0)
         except Exception as _e49437c:
             silent_exc(_e49437c, "PulseInnerWorld.m49437.cfg", level="debug")
             return
@@ -3401,7 +3405,63 @@ class PulseInnerWorld(
                     Event.CONTROLLER_OPEN_URL, _pl440, priority=4, layer="L3")),
                 "use_default_search_deps": True,
             })
+            # ★493.451 A164 G2-WP2：dispatch 之后、reconcile 之前同步回填证据置信度（默认关）
+            _m49451_changed = False
+            _m49451_meta = None
+            if _m49448_bf_on:
+                try:
+                    from nucleus.confidence_backfill import (
+                        backfill_frame_confidence as _bf49451,
+                    )
+                    _f2_49451, _meta_49451 = _bf49451(
+                        _f437, _res437,
+                        policy={"verified_weight": _m49448_vw,
+                                "unverified_weight": _m49448_uw},
+                        now=time.time())
+                    _m49451_meta = (_meta_49451 if isinstance(_meta_49451, dict)
+                                    else None)
+                    if isinstance(_f2_49451, dict) and _m49451_meta is not None:
+                        if bool(_m49451_meta.get("changed")):
+                            _m49451_changed = True
+                            _f437 = _f2_49451
+                            try:
+                                if isinstance(payload, dict):
+                                    payload["semantic_frame"] = _f2_49451
+                            except Exception as _e451p:
+                                silent_exc(_e451p, "PulseInnerWorld.m49451.payload",
+                                           level="debug")
+                            try:
+                                from nucleus.request_arbitrator import (
+                                    remember_shadow as _rem49451,
+                                )
+                                _rem49451(_cid437, frame=_f2_49451)
+                            except Exception as _e451r:
+                                silent_exc(_e451r, "PulseInnerWorld.m49451.remember",
+                                           level="debug")
+                except Exception as _e49451:
+                    silent_exc(_e49451, "PulseInnerWorld.m49451.backfill", level="debug")
+                    _m49451_meta = None
             _tf437 = _ad437.reconcile_trace_fields(_f437, _res437)
+            if _m49451_changed and isinstance(_tf437, dict) and _m49451_meta is not None:
+                _tf437["evidence_confidence"] = _m49451_meta.get("evidence_confidence", 0.0)
+                _tf437["execution_confidence"] = _m49451_meta.get("execution_confidence", 0.0)
+                _tf437["evidence_count"] = _m49451_meta.get("evidence_count", 0)
+            if _m49448_bf_on and _m49451_meta is not None:
+                if _m49451_changed:
+                    self._log(
+                        LogLevel.DEBUG,
+                        f"[493.451][G2-WP2] backfill "
+                        f"frame_id={_m49451_meta.get('frame_id', '')} "
+                        f"status={_m49451_meta.get('status', '')} "
+                        f"ev_conf={_m49451_meta.get('evidence_confidence', 0.0)} "
+                        f"exec_conf={_m49451_meta.get('execution_confidence', 0.0)} "
+                        f"n={_m49451_meta.get('evidence_count', 0)}")
+                else:
+                    self._log(
+                        LogLevel.DEBUG,
+                        f"[493.451][G2-WP2] skip backfill "
+                        f"gap={_m49451_meta.get('gap', '')} "
+                        f"frame_id={_m49451_meta.get('frame_id', '')}")
             self._log(LogLevel.DEBUG,
                       f"[493.437][WP-2] action_dispatch "
                       f"frame_id={_tf437.get('frame_id', '')} "
