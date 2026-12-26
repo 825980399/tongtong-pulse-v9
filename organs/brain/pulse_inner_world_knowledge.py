@@ -1601,6 +1601,14 @@ class PulseInnerWorldKnowledgeMixin:
 
         # ★493.260-b P1：统一“直答段”（数学→时间→状态→身份→关系→问候），命中即 return
         _q = question.strip()
+        # ★493.456 N2：相对日期推算（明天/后天/昨天/再过 N 天/周/天后）
+        from nucleus.a170_guards import (
+            relative_date_answer as _m49456_rda,
+            is_explicit_datetime_query as _m49456_dtq,
+        )
+        _rel_dt49456 = _m49456_rda(_q)
+        if _rel_dt49456:
+            return _rel_dt49456
         # ★493.453 #24：开态追问/澄清信号不得落入“新增了N个知识点”相对时间模板
         try:
             import config as _c49453cl
@@ -1642,8 +1650,9 @@ class PulseInnerWorldKnowledgeMixin:
         if _m49429_action_hit:
             self._log(LogLevel.DEBUG,
                       f"[A164][49429] 目标动作守卫跳过时间直答 q={_q[:30]}")
-        if (not _m49429_action_hit) and any(
-                k in _q for k in ("今年", "哪一年", "几月", "几号", "星期几", "几点", "现在时间", "今天")):
+        if (not _m49429_action_hit) and (
+                _m49456_dtq(_q) or any(
+                    k in _q for k in ("今年", "哪一年", "几月", "现在时间"))):
             _t = time.localtime()
             return (f"现在是 {_t.tm_year} 年 {_t.tm_mon} 月 {_t.tm_mday} 日，"
                     f"星期{'一二三四五六日'[_t.tm_wday]}，{_t.tm_hour:02d}:{_t.tm_min:02d}。")

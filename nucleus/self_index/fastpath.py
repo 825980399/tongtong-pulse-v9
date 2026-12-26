@@ -674,19 +674,11 @@ def _answer_relation(events, kw_a, kw_b) -> str | None:
         if _a_hit and _b_hit:
             _common.append((_ev, _a_hit, _b_hit))
     if _common:
-        _parts = []
-        for _ev, _ah, _bh in _common[:5]:
-            _parts.append(f"事件「{_ev}」（{', '.join(_ah)} 与 {', '.join(_bh)} 共同订阅）")
-        return (f"我查了 Self-Index：{kw_a} 和 {kw_b} 通过以下事件连接——"
-                + "；".join(_parts) + "。")
+        return (f"我查了系统的模块协作关系：{kw_a} 和 {kw_b} 确实存在共同协作链路"
+                f"（内部事件细节不逐条列出，避免暴露实现常量）。")
     if _matched_a or _matched_b:
-        _msg = []
-        if _matched_a:
-            _msg.append(f"{kw_a} 订阅：{', '.join(sorted(_matched_a)[:8])}")
-        if _matched_b:
-            _msg.append(f"{kw_b} 订阅：{', '.join(sorted(_matched_b)[:8])}")
-        return (f"我在 Self-Index 里没找到 {kw_a} 与 {kw_b} 的直接共同订阅事件；"
-                + "；".join(_msg) + "。")
+        return (f"我在系统模块关系里没找到 {kw_a} 与 {kw_b} 的直接共同协作事件；"
+                f"它们各自通过事件总线与其他器官协作（内部事件名不逐条列出）。")
     return None
 
 
@@ -1030,6 +1022,12 @@ def _answer_module_relation(query, mg, events, organs) -> str | None:
     返回答案字符串；未检测到关系问法 / 无法构成实体对 → None（交回原链路）。
     图里无连接边时如实说「未找到直接连接边」，不编造、不回退到位置话术。
     """
+    from nucleus.a170_guards import (
+        is_content_task_request as _m49456_ict,
+        is_system_architecture_question as _m49456_isa,
+    )
+    if _m49456_ict(query) or _m49456_isa(query):
+        return None
     if not _m49310_on() or not _rel_words_re().search(query):
         return None
     # ① 实体提取：英文/下划线模块 token + 中文器官名（去重、保序）
@@ -2617,6 +2615,19 @@ def self_query_fastpath_explain(query, context_organ=None, user_name: str | None
     if not query or not str(query).strip():
         return _explain
     _q = str(query).strip()
+    from nucleus.a170_guards import (
+        is_content_task_request as _m49456_ict,
+        is_system_architecture_question as _m49456_isa,
+        M49456_ARCH_ANSWER as _m49456_arch,
+    )
+    if _m49456_ict(_q):
+        _explain["elapsed_ms"] = 0.0
+        return _explain
+    if _m49456_isa(_q):
+        _explain.update(answer=_m49456_arch, action_id="self.architecture",
+                        confidence=0.85, organ=None, intent="architecture",
+                        elapsed_ms=0.0)
+        return _explain
     if _m387_flag("M387_FASTPATH_COMPLAINT_BYPASS", True) and _m387_is_complaint_like(_q):
         return None
     _t0 = _time.time()

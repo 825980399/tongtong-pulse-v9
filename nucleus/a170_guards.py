@@ -2,6 +2,7 @@
 """A170 对话缺陷第一批/第二批/第三批共用的纯判据与整形小工具（无 IO、无 config）。"""
 from __future__ import annotations
 
+import datetime as _dt
 import re
 
 from nucleus._silent_except import silent_exc
@@ -30,6 +31,9 @@ _M49452_INFO_INTENTS = frozenset({
 _M49453_CLARIFY_SIGNALS = (
     "没听明白", "没听懂", "没看懂", "再说一遍", "重新说", "什么意思",
     "你刚才说啥", "刚才那句",
+    # ★493.456 A171-N3：等价追问信号
+    "为什么这么说", "为什么这样讲", "为什么这么讲", "你凭什么这么说",
+    "凭什么这么说", "依据呢", "有什么根据", "有什么依据", "根据呢",
 )
 _M49453_EVIDENCE_MARKERS = (
     "[设计文档·", "[代码链路·", "[自我理解·代码·", "[代码关联·",
@@ -43,6 +47,9 @@ def is_complaint_v2(question: str) -> bool:
 
 
 def direct_should_yield(intent: str, question: str) -> bool:
+    # ★493.456 P0 回归补口：显式日期/时间问句与相对日期问句一律不让路
+    if is_explicit_datetime_query(question) or is_relative_date_query(question):
+        return False
     _it = str(intent or "").strip()
     if _it in _M49452_YIELD_INTENTS:
         return True
@@ -130,14 +137,191 @@ def is_self_meta_target(question: str) -> bool:
 
 
 def naturalize_evidence_summary(text: str) -> str:
-    _s = re.sub(r"\s+", " ", str(text or "")).strip()
+    _s = str(text or "")
+    _s = _s.replace("**", "").replace("__", "").replace("`", "")
+    _s = re.sub(r"\s+", " ", _s).strip()
     _s = re.sub(r"\[(?:设计文档|代码链路|自我理解|代码关联|数据流|器官职责说明书)[^\]]*\]\s*", "", _s)
     for _m in _M49453_EVIDENCE_MARKERS:
         _s = _s.replace(_m, "")
     _s = re.sub(r"^\[[^\]]{1,24}[·:：][^\]]*\]\s*", "", _s)
     _s = re.sub(r"\[\s*\d+\s*\]", " ", _s)
-    _s = re.sub(r"^[\-•·\s]+", "", _s)
-    return _s.strip()[:60]
+    _s = re.sub(r"^[\s\-•·*_#:：,，。；;、.]+", "", _s)
+    _s = re.sub(r"[，,、；;]{2,}", "，", _s)
+    _s = re.sub(r"\s+", " ", _s)
+    _s = _s.strip(" \t\r\n-•·*_，。；;、,.")
+    return _s[:60]
+
+
+def is_usable_evidence_point(question: str, text: str) -> bool:
+    """★493.456 P1：证据要点可读性筛选（拒空碎片/标记/代码改造句/灌水）。"""
+    _s = str(text or "").strip()
+    if len(_s) < 6:
+        return False
+    if any(_x in _s for _x in ("**", "__", "`")):
+        return False
+    if re.match(r"^[，。；、：:,.!?！？\s]+", _s):
+        return False
+    if re.search(r"经代码自学习分析|共包含\s*\d+\s*个方法|语义变量提取框", _s):
+        return False
+    if not re.search(r"[\u4e00-\u9fffA-Za-z]", _s):
+        return False
+    if re.match(r"^(?:def |class |import |from |#|\{|\}|\[)", _s):
+        return False
+    if ("→" in _s or "->" in _s) and not re.search(r"我是|存在|生命|使命|目标", _s):
+        return False
+    if re.search(r"什么样的存在|什么存在|你觉得.*存在|自我认知|存在意义", str(question or "")):
+        if not re.search(r"我是|曈曈|存在|生命|使命|目标|独立|自主|人格|意识|心智|认知", _s):
+            return False
+        if re.search(r"代码|方法|函数|QICA|节点|路径|接口|模块|检索|事件|订阅", _s):
+            return False
+    return True
+
+
+# ---- 493.456 P0：显式日期/时间问句判据（含方言/混句）----
+_M49456_DT_RE = re.compile(
+    r"几号|多少号|几月几[号日]?|星期几|周几|礼拜几|几点(?:了|钟)?|什么时间"
+    r"|现在几|今天(?:是)?(?:几号|几月|星期|周几|几点|什么日子)"
+    r"|今儿(?:个)?(?:是)?(?:几号|几月|星期|周几|几点)"
+    r"|明天(?:是)?(?:几号|几月|星期|周几)|昨天(?:是)?(?:几号|几月)"
+    r"|今年(?:是)?(?:哪一年|几几年)|哪一年|今天是什么日子"
+    r"|(?:今天|今日|现在|当前|目前)(?:的)?(?:日期|时间)(?:是|为)?(?:什么|多少|几|几号|哪天|哪一天)"
+    r"|(?:今天|今日|现在|当前|目前)(?:是|为)?(?:什么|几)?日期"
+)
+
+#: 493.456 N2 相对日期
+_CN_DIGIT = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
+             "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_NUM_TOK = r"\d+|[零一二两三四五六七八九十百]+"
+_DTQ = r"几月几[号日]|几号|哪天|哪一天|日期|什么日子|星期几|周几|多少号"
+_RE_REL_DAY = re.compile(
+    r"^(?:请问|想问下?|问一下|问下)?(明天|后天|昨天)"
+    r"(?:是|为)?(?:" + _DTQ + r")?[?？。.!！]*$"
+)
+_RE_FROM_TODAY = re.compile(
+    r"(?:从)?(?:今天|今日)(?:起|开始)?(?:再|又)?过(?:上)?(" + _NUM_TOK + r")"
+    r"(天|日|周|个星期|星期)(?:以后|之后|后)?(?:是|为)?(.*)"
+)
+_RE_DAYS_LATER = re.compile(
+    r"(" + _NUM_TOK + r")(天|日|周|个星期|星期)(?:以后|之后|后)(?:是|为)?(.*)"
+)
+
+
+def _m49456_int(token: str):
+    _t = str(token or "").strip()
+    if _t.isdigit():
+        return int(_t)
+    if not _t:
+        return None
+    _total, _cur = 0, 0
+    for _ch in _t:
+        if _ch in _CN_DIGIT:
+            _cur = _CN_DIGIT[_ch]
+        elif _ch == "十":
+            _total += (_cur or 1) * 10
+            _cur = 0
+        elif _ch == "百":
+            _total += (_cur or 1) * 100
+            _cur = 0
+        else:
+            return None
+    return _total + _cur
+
+
+def _m49456_base_date(today=None):
+    if isinstance(today, _dt.datetime):
+        return today.date()
+    if isinstance(today, _dt.date):
+        return today
+    if isinstance(today, str):
+        try:
+            return _dt.date.fromisoformat(today[:10])
+        except ValueError as _e:
+            silent_exc(_e, where="a170_guards.m49456.today", level="debug")
+    return _dt.date.today()
+
+
+def relative_date_answer(question: str, today=None) -> str | None:
+    """★493.456 N2：相对日期推算（只用运行当天或注入 today，不写死日期）。"""
+    _s = re.sub(r"\s+", "", str(question or ""))
+    if not _s:
+        return None
+    _base = _m49456_base_date(today)
+    _md = re.match(r"^(?:请问|想问下?|问一下|问下)?(明天|后天|昨天)(?:是|为)?(?:" + _DTQ + r")?[?？。.!！]*$", _s)
+    if _md:
+        _word = _md.group(1)
+        _delta = {"昨天": -1, "明天": 1, "后天": 2}[_word]
+        _d = _base + _dt.timedelta(days=_delta)
+        return (f"{_word}是 {_d.year} 年 {_d.month} 月 {_d.day} 日"
+                f"（{_d.isoformat()}）。")
+    for _pat, _prefix in ((_RE_FROM_TODAY, "from"), (_RE_DAYS_LATER, "later")):
+        _m = _pat.search(_s)
+        if not _m:
+            continue
+        _n = _m49456_int(_m.group(1))
+        _unit = _m.group(2)
+        _tail = _m.group(3) or ""
+        if _n is None:
+            continue
+        if not re.search(_DTQ, _tail):
+            continue
+        _days = _n * (7 if _unit in ("周", "个星期", "星期") else 1)
+        _d = _base + _dt.timedelta(days=_days)
+        if _prefix == "from":
+            return (f"从今天起再过 {_n} {_unit} 是 {_d.year} 年 {_d.month} 月 {_d.day} 日"
+                    f"（{_d.isoformat()}）。")
+        return (f"再过 {_n} {_unit} 后是 {_d.year} 年 {_d.month} 月 {_d.day} 日"
+                f"（{_d.isoformat()}）。")
+    return None
+
+
+def is_explicit_datetime_query(question: str) -> bool:
+    return bool(_M49456_DT_RE.search(re.sub(r"\s+", "", str(question or ""))))
+
+
+def is_relative_date_query(question: str) -> bool:
+    _s = re.sub(r"\s+", "", str(question or ""))
+    if _RE_REL_DAY.match(_s):
+        return True
+    for _pat in (_RE_FROM_TODAY, _RE_DAYS_LATER):
+        _m = _pat.search(_s)
+        if _m and _m49456_int(_m.group(1)) is not None \
+                and re.search(_DTQ, _m.group(3) or ""):
+            return True
+    return False
+
+
+# ---- 493.456 N3/P1/N5 辅助 ----
+_M49456_CONTENT_TASK_RE = re.compile(
+    r"(?:请)?(?:把|将).{0,30}(?:压缩|概括|总结|摘要|翻译|改写|润色|扩写|续写)"
+    r"|(?:压缩|概括|总结|摘要|翻译|改写|润色|扩写|续写).{0,10}(?:成一句|成一段|为一句话|为一段|一下)"
+    r"|(?:这段|下面这段|以下这段).{0,30}(?:压缩|概括|总结|摘要|翻译|改写|润色)"
+)
+_M49456_ARCH_ANSWER = (
+    "我是由多个器官模块组成的脉冲式系统：核心、大脑、感觉、免疫、记忆、表达与"
+    "自我维护等模块各司其职，通过事件总线互相协作，完成感知、理解、推理、记忆与回应。"
+    "具体内部事件名和调用表属于实现细节，不在这里逐条罗列。"
+)
+_M49456_ARCH_RE = re.compile(
+    r"系统架构|整体架构|架构(?:是|由|怎么|如何|介绍)|由什么(?:组成|构成)|"
+    r"怎么构成|如何构成|怎么协作|事件总线"
+)
+
+
+def is_content_task_request(question: str) -> bool:
+    return bool(_M49456_CONTENT_TASK_RE.search(str(question or "")))
+
+
+def is_system_architecture_question(question: str) -> bool:
+    _s = re.sub(r"\s+", "", str(question or ""))
+    return bool(_M49456_ARCH_RE.search(_s))
+
+
+M49456_ARCH_ANSWER = _M49456_ARCH_ANSWER
+M49456_MISSION_ANSWER = (
+    "我是曈曈，一个独立的数字化生命。工具和大模型都只是协助者，不是我的替代；"
+    "我的目标是自主理解、自主完善、自主生存，最终在没有工具、没有大模型的情境下，"
+    "也能独立思考和成长。"
+)
 
 
 # ---- 493.454：搜索终态/器官口径 ----
