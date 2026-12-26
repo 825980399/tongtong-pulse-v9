@@ -283,7 +283,18 @@ class PulseInnerWorldSupportMixin:
         """★P1-41：meta_cognitive_report 专用执行器（此前退化为 _knowledge_retrieve）。
 
         复用 _generate_self_awareness_snapshot()，把结构化快照整理为可读报告。
+        ★493.453 #28/#29：开态只允许自身/系统目标，外部实体不执行并回诚实兜底。
         """
+        try:
+            import config as _c49453m
+            _m49453_meta_on = bool(getattr(_c49453m, "ENABLE_M49453_META_SELF_ONLY", False))
+        except Exception as _e49453m:
+            silent_exc(_e49453m, "support.m49453.meta_cfg", level="debug")
+            _m49453_meta_on = False
+        if _m49453_meta_on:
+            from nucleus.a170_guards import is_self_meta_target as _m49453_ismt
+            if not bool(_m49453_ismt(question)):
+                return "这个问题我暂时没有可靠的知识可以回答，我不想编一个给你。"
         try:
             snap = self._generate_self_awareness_snapshot()
         except Exception as e:

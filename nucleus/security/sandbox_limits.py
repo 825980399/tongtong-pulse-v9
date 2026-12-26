@@ -570,6 +570,7 @@ def execute_code_in_subprocess(
     cwd: str | None = None,
     source_label: str = "<sandbox>",
     allow_full_builtins: bool = False,
+    utf8_mode: bool = False,
 ) -> SandboxRunResult:
     """在受限子进程中执行一段 Python 代码。
 
@@ -603,8 +604,11 @@ def execute_code_in_subprocess(
 
         timed_out = False
         # -I 隔离模式：忽略 PYTHONPATH 与用户 site-packages，不把框架路径带进去
+        _cmd_utf8 = ([sys.executable, "-I", "-X", "utf8", "-c", wrapper, code_file]
+                     if utf8_mode else
+                     [sys.executable, "-I", "-c", wrapper, code_file])
         proc = subprocess.Popen(
-            [sys.executable, "-I", "-c", wrapper, code_file],
+            _cmd_utf8,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,

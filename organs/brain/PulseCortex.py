@@ -1082,7 +1082,8 @@ class PulseCortex(BasePulseOrgan):
         if _pooled and self.inner_world is not None:
             self.inner_world._record_conversation(
                 _question, _answer, _user, _source or "cortex_exit", float(_conf),
-                correlation_id=_cid)
+                correlation_id=_cid,
+                session_id=str(_ctx.get("session_id") or "")[:80])
 
     def _on_chat_message(self, payload: dict) -> dict[str, Any]:
         """收到聊天消息，发射分类请求脉冲给QICA（L1实时交互层）"""

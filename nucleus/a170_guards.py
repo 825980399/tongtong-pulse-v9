@@ -1,0 +1,155 @@
+# -*- coding: utf-8 -*-
+"""A170 对话缺陷第一批/第二批/第三批共用的纯判据与整形小工具（无 IO、无 config）。"""
+from __future__ import annotations
+
+import re
+
+from nucleus._silent_except import silent_exc
+
+# ---- 493.452：投诉/纠错判据收紧（只认明确指向上一轮回答的短语）----
+_M49452_COMPLAINT_PHRASES = (
+    "跑题", "答非所问", "没回答我", "没有回答我", "没答到", "答偏", "说偏",
+    "不对题", "问的不是这个", "你答错了", "你刚才说错", "重新回答",
+    "你理解错了我的问题",
+)
+
+# ---- 493.452：直答前置让路意图（非信息查询层；含常见 QICA/任务书别名）----
+_M49452_YIELD_INTENTS = frozenset({
+    "情感表达", "情感问候", "请求帮助", "感谢", "告别", "投诉纠错", "闲聊",
+    "一般对话",
+})
+_M49452_INFO_INTENTS = frozenset({
+    "时间查询", "日期", "时间日程", "身份确认", "状态查询", "关系查询",
+    "知识查询", "概念解释", "规则查阅", "技术推理", "创造性思考", "深度分析",
+    "对比分析", "系统命令", "健康检查", "元认知报告", "任务执行", "记忆回想",
+    "学习成长", "搜索获取", "追问澄清", "否定质疑", "子代理任务", "自我查询",
+    "当前时间", "现在时间", "天气查询",
+})
+
+# ---- 493.453：澄清/追问信号 ----
+_M49453_CLARIFY_SIGNALS = (
+    "没听明白", "没听懂", "没看懂", "再说一遍", "重新说", "什么意思",
+    "你刚才说啥", "刚才那句",
+)
+_M49453_EVIDENCE_MARKERS = (
+    "[设计文档·", "[代码链路·", "[自我理解·代码·", "[代码关联·",
+    "[数据流·", "[器官职责说明书·",
+)
+
+
+def is_complaint_v2(question: str) -> bool:
+    _q = str(question or "")
+    return any(_p in _q for _p in _M49452_COMPLAINT_PHRASES)
+
+
+def direct_should_yield(intent: str, question: str) -> bool:
+    _it = str(intent or "").strip()
+    if _it in _M49452_YIELD_INTENTS:
+        return True
+    if _it in _M49452_INFO_INTENTS:
+        return False
+    # 意图取不到或未知：保守兜底（明显第一人称情绪/致谢且无时间疑问词才让路）
+    _q = str(question or "")
+    _emo = ("累", "疲惫", "谢谢", "感谢", "开心", "难过", "心情")
+    _timeq = ("几号", "几月", "星期", "周几", "几点", "日期", "时间")
+    return any(_w in _q for _w in _emo) and not any(_w in _q for _w in _timeq)
+
+
+def is_clarify_followup(question: str) -> bool:
+    _q = str(question or "")
+    return any(_s in _q for _s in _M49453_CLARIFY_SIGNALS)
+
+
+def clarify_followup_answer(prev_answer: str = "") -> str:
+    _p = re.sub(r"\s+", " ", str(prev_answer or "")).strip()
+    if _p:
+        _p = _p[:120].rstrip("，。；; ")
+        _ans = f"你刚才听到的是这段，我简要复述一下：{_p}。你具体是哪一句没听明白？"
+        return _ans[:200]
+    return "我没找到上一轮的内容，你再说一下想问哪一段？"
+
+
+def is_speaker_identity(question: str) -> bool:
+    _s = re.sub(r"\s+", "", str(question or ""))
+    if re.search(r"(?:现在)?(?:在)?(?:跟你|和你|跟我|与我)说话(?:的)?(?:是)?谁", _s):
+        return True
+    if re.search(r"(?:你|还)?(?:知道|记得)?我是谁", _s):
+        return True
+    return False
+
+
+def speaker_identity_answer(user_name: str) -> str:
+    _u = str(user_name or "").strip()
+    if _u and _u not in ("用户", "访客", "未知", "unknown", "guest", "user"):
+        return f"现在跟我说话的是{_u}。"
+    return "我这边没拿到你的名字，暂时不知道现在是谁在跟我说话。"
+
+
+def is_own_name_query(question: str) -> bool:
+    _s = re.sub(r"\s+", "", str(question or ""))
+    return bool(re.search(r"我叫(?:什么|啥)名字|我叫什么|还记得我叫什么|我叫啥", _s))
+
+
+def own_name_honest_answer() -> str:
+    return "这个名字我这边暂时没有可靠的记忆，不能确定。"
+
+
+def is_self_meta_target(question: str) -> bool:
+    _s = re.sub(r"\s+", "", str(question or ""))
+    _ext = ("公司", "老板", "同事", "项目经理", "客户", "别人", "他们", "她们",
+            "手机号", "电话", "工资", "利润", "营收", "价格", "报价", "住址",
+            "地址", "父亲", "爸爸", "妈妈", "家人")
+    if any(_w in _s for _w in _ext) or re.search(r"(?<!其)[他她]", _s):
+        return False
+    _self = ("你", "曈曈", "自己", "系统", "器官", "版本", "健康", "运行",
+             "状态", "熔断", "节点", "知识量", "统计", "架构", "模块")
+    return any(_w in _s for _w in _self)
+
+
+def naturalize_evidence_summary(text: str) -> str:
+    _s = re.sub(r"\s+", " ", str(text or "")).strip()
+    _s = re.sub(r"\[(?:设计文档|代码链路|自我理解|代码关联|数据流|器官职责说明书)[^\]]*\]\s*", "", _s)
+    for _m in _M49453_EVIDENCE_MARKERS:
+        _s = _s.replace(_m, "")
+    _s = re.sub(r"^\[[^\]]{1,24}[·:：][^\]]*\]\s*", "", _s)
+    _s = re.sub(r"\[\s*\d+\s*\]", " ", _s)
+    _s = re.sub(r"^[\-•·\s]+", "", _s)
+    return _s.strip()[:60]
+
+
+# ---- 493.454：搜索终态/器官口径 ----
+M49454_SEARCH_FAIL_NOTICE = (
+    "这次外部搜索没有成功（网络/搜索源不可用），我没拿到可靠结果；"
+    "你可以换个问法，或让我用本地知识回答。"
+)
+
+
+def search_success_notice(articles_found: int, total_chars: int = 0) -> str:
+    _n = max(int(articles_found or 0), 0)
+    if _n <= 0 and total_chars:
+        return "搜索完成：已从外部搜索获取到相关内容（未逐条验证；以上仅作参考）。"
+    return f"搜索完成：找到 {_n} 条外部搜索结果（未逐条验证；以上仅作参考）。"
+
+
+def runtime_registered_organ_count(fallback_organs=None) -> int:
+    """单一器官数来源：优先 organ_assembler.validate 登记的运行期 organ_count。"""
+    try:
+        from nucleus import organ_assembler as _oa
+        _rep = _oa.get_last_validate_report()
+        if isinstance(_rep, dict):
+            _n = _rep.get("organ_count")
+            if isinstance(_n, int) and not isinstance(_n, bool) and _n > 0:
+                return _n
+    except Exception as _e:
+        silent_exc(_e, where="a170_guards.runtime_registered_organ_count", level="debug")
+    if fallback_organs is not None:
+        try:
+            return len(fallback_organs)
+        except Exception as _e2:
+            silent_exc(_e2, where="a170_guards.runtime_registered_organ_count.fallback",
+                       level="debug")
+    return 0
+
+
+def organ_count_phrase(n: int) -> str:
+    return f"已注册器官 {int(n)} 个"

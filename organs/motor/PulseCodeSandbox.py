@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from base.BasePulseOrgan import BasePulseOrgan
 from nucleus.const import CodeEvent, DigestEvent, LogLevel, MotorEvent
+from nucleus._silent_except import silent_exc
 
 
 class PulseCodeSandbox(BasePulseOrgan):
@@ -156,8 +157,23 @@ class PulseCodeSandbox(BasePulseOrgan):
             language = payload.get("language", "python")
             user_name = payload.get("user_name", "unknown")
             task_id = payload.get("task_id", "unknown")
-
-            return self._execute_code(code, language, user_name, task_id)
+            _m49454_on = False
+            try:
+                import config as _c49454sb
+                _m49454_on = bool(getattr(_c49454sb, "ENABLE_M49454_SANDBOX_UTF8_REPLY", False))
+            except Exception as _e49454sb:
+                silent_exc(_e49454sb, where="PulseCodeSandbox.on_pulse.m49454", level="debug")
+                _m49454_on = False
+            _m49454_cid = str(payload.get("correlation_id") or "")
+            if _m49454_on and not _m49454_cid:
+                _tid49454 = str(task_id or "")
+                if _tid49454.startswith("ctx_code_"):
+                    _rest49454 = _tid49454[len("ctx_code_"):]
+                    _m49454_cid = _rest49454.rsplit("_", 1)[0] if "_" in _rest49454 else _rest49454
+                elif _tid49454.startswith("ctx_file_"):
+                    _m49454_cid = _tid49454[len("ctx_file_"):]
+            return self._execute_code(code, language, user_name, task_id,
+                                      correlation_id=(_m49454_cid if _m49454_on else ""))
 
         return None
 
@@ -172,7 +188,8 @@ class PulseCodeSandbox(BasePulseOrgan):
 
     # ========== 代码执行核心 ==========
 
-    def _execute_code(self, code: str, language: str, user_name: str, task_id: str) -> dict[str, Any]:
+    def _execute_code(self, code: str, language: str, user_name: str, task_id: str,
+                      correlation_id: str = "") -> dict[str, Any]:
         start_time = time.time()
 
         # ★493.122 刀2（P0）：**安全裁决接电**（开关默认 False ⇒ 关态零行为差异：
@@ -213,6 +230,7 @@ class PulseCodeSandbox(BasePulseOrgan):
                     "reason": f"伦理裁决拒绝: {_reason}",
                 }, priority=9, layer="L0")
                 self._record_execution(result)
+                self._m49454_attach_result(result, correlation_id)
                 self._emit_result(result)
                 self._emit_digest_pulse(code, language, user_name, result)
                 return result
@@ -251,6 +269,7 @@ class PulseCodeSandbox(BasePulseOrgan):
             }, priority=8, layer="L0")
 
             self._record_execution(result)
+            self._m49454_attach_result(result, correlation_id)
             self._emit_result(result)
             self._emit_digest_pulse(code, language, user_name, result)
             return result
@@ -339,6 +358,7 @@ class PulseCodeSandbox(BasePulseOrgan):
             }, priority=7, layer="L0")
 
         self._record_execution(result)
+        self._m49454_attach_result(result, correlation_id)
         self._emit_result(result)
         self._emit_digest_pulse(code, language, user_name, result)
         return result
@@ -385,6 +405,19 @@ class PulseCodeSandbox(BasePulseOrgan):
     # ========== 沙箱执行 ==========
 
 
+    def _m49454_attach_result(self, result: dict, correlation_id: str) -> None:
+        """★493.454 P7：开态时把发起请求的 cid 带进沙箱结果（同 cid 回执）。"""
+        if not correlation_id or not isinstance(result, dict):
+            return
+        try:
+            import config as _c49454r
+            _on = bool(getattr(_c49454r, "ENABLE_M49454_SANDBOX_UTF8_REPLY", False))
+        except Exception as _e49454r:
+            silent_exc(_e49454r, where="PulseCodeSandbox.m49454.cfg", level="debug")
+            _on = False
+        if _on:
+            result["correlation_id"] = str(correlation_id)[:64]
+
     def _run_in_sandbox(self, code: str, language: str) -> str:
         if language.lower() != "python":
             return f"[代码沙箱] 暂不支持 {language} 语言的直接执行。"
@@ -424,11 +457,26 @@ class PulseCodeSandbox(BasePulseOrgan):
             if _k in os.environ:
                 _child_env[_k] = os.environ[_k]
 
-        _res = execute_code_in_subprocess(
-            code,
-            timeout_seconds=self._timeout_seconds,
-            child_env=_child_env,
-        )
+        _m49454_utf8 = False
+        try:
+            import config as _c49454u
+            _m49454_utf8 = bool(getattr(_c49454u, "ENABLE_M49454_SANDBOX_UTF8_REPLY", False))
+        except Exception as _e49454u:
+            silent_exc(_e49454u, where="PulseCodeSandbox.m49454.utf8_cfg", level="debug")
+            _m49454_utf8 = False
+        if _m49454_utf8:
+            _res = execute_code_in_subprocess(
+                code,
+                timeout_seconds=self._timeout_seconds,
+                child_env=_child_env,
+                utf8_mode=True,
+            )
+        else:
+            _res = execute_code_in_subprocess(
+                code,
+                timeout_seconds=self._timeout_seconds,
+                child_env=_child_env,
+            )
 
         # 把"资源超限"这一结果翻译成沙箱既有语义的异常，交给 _execute_code
         # 的分类计数分支（TimeoutError → _timeout_count；Exception → _error_count）

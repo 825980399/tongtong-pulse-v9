@@ -249,6 +249,27 @@ def _m383_is_complaint(question: str) -> bool:
     return any(_k in _q for _k in _kws)
 
 
+def _m49452_is_complaint(question: str) -> bool:
+    """★493.452 A170-P1：收紧后的投诉/纠错判据（只认明确指向上一轮回答的短语）。"""
+    from nucleus.a170_guards import is_complaint_v2 as _icv2
+    return _icv2(question)
+
+
+def _m49453_self_only_gate(question: str) -> str | None:
+    """★493.453 #28/#29：元认知报告只答曈曈自身；外部实体返回诚实兜底文本。"""
+    try:
+        import config as _c49453g
+        if not bool(getattr(_c49453g, "ENABLE_M49453_META_SELF_ONLY", False)):
+            return None
+    except Exception as _e49453g:
+        silent_exc(_e49453g, where="PulseInnerWorld.m49453.meta_cfg", level="debug")
+        return None
+    from nucleus.a170_guards import is_self_meta_target as _ismt
+    if bool(_ismt(question)):
+        return None
+    return "这个问题我暂时没有可靠的知识可以回答，我不想编一个给你。"
+
+
 class PulseInnerWorld(
     PulseInnerWorldSupportMixin,
     PulseInnerWorldKnowledgeMixin,
@@ -781,6 +802,21 @@ class PulseInnerWorld(
         _ctx.tool_hint = tool_hint
         _ctx.contemplative_answer = contemplative_answer
         _ctx._meta_state = _meta_state
+        # ★493.452：记录本轮 cid→session_id（供对话记忆落账带会话标识）
+        try:
+            _sid_map49452 = getattr(self, "_m49452_cid_sessions", None)
+            if not isinstance(_sid_map49452, dict):
+                _sid_map49452 = {}
+                self._m49452_cid_sessions = _sid_map49452
+            _sid49452 = str((payload or {}).get("session_id")
+                            or (payload or {}).get("user_id") or "") if isinstance(payload, dict) else ""
+            if _sid49452 and correlation_id:
+                _sid_map49452[str(correlation_id)] = _sid49452[:80]
+                if len(_sid_map49452) > 256:
+                    for _k in list(_sid_map49452)[:len(_sid_map49452) - 256]:
+                        _sid_map49452.pop(_k, None)
+        except Exception as _e49452sid:
+            silent_exc(_e49452sid, "PulseInnerWorld.m49452.cid_session", level="debug")
         return _ctx
 
     # ========== ★493.36 刀3：guidance 渠道 LLM 异步化（移出 on_pulse 同步路径） ==========
@@ -850,6 +886,13 @@ class PulseInnerWorld(
         return None
 
     def _ir_try_explicit_search(self, ctx: "PulseInnerWorld.InferenceContext") -> dict:
+        _m49454_final_on = False
+        try:
+            import config as _c49454e
+            _m49454_final_on = bool(getattr(_c49454e, "ENABLE_M49454_SEARCH_FINAL_NOTICE", False))
+        except Exception as _e49454e:
+            silent_exc(_e49454e, "PulseInnerWorld.m49454.explicit_cfg", level="debug")
+            _m49454_final_on = False
         # ★493.440 A164 WP-3：帧 goal_action=external_search 时旧 explicit-search stopgap 让路
         if self._m49440_search_frame_goal(ctx) == "external_search":
             self._log(LogLevel.DEBUG,
@@ -873,13 +916,19 @@ class PulseInnerWorld(
                               f"(topic={_search_topic[:30]!r})，保留原样不剥离")
             if _search_topic and len(_search_topic) >= 2:
                 self._log(LogLevel.INFO, f"检测到明确搜索请求: '{_search_topic[:40]}'，直接触发深度搜索")
-                self._emit(Event.CONTROLLER_OPEN_URL, {
+                _open_payload49454 = {
                     "url": f"https://lite.duckduckgo.com/lite/?q={_search_topic[:80]}",
                     "reason": f"用户明确要求搜索: {_search_topic[:40]}",
                     "search_topic": _search_topic[:80],
                     "deep_search": True,
                     "search_intent": "user_explicit",
-                }, priority=5, layer="L3")
+                }
+                if _m49454_final_on:
+                    _open_payload49454["search_correlation_id"] = str(ctx.correlation_id or "")
+                    _open_payload49454["user_name"] = str(ctx.user_name or "用户")
+                    _open_payload49454["_m49454_search_final"] = True
+                self._emit(Event.CONTROLLER_OPEN_URL, _open_payload49454,
+                           priority=5, layer="L3")
                 # 同时返回一个占位回答，告诉用户正在搜索
                 _search_placeholder = f"好的，我正在搜索「{_search_topic[:30]}」相关信息，请稍候..."
                 self._emit(InferenceEvent.RESULT, {
@@ -1439,6 +1488,37 @@ class PulseInnerWorld(
         return None
 
     def _ir_assemble_knowledge_answer(self, ctx: "PulseInnerWorld.InferenceContext") -> dict:
+        # ★493.453 #2：问话人身份 / 自名问句优先（默认关；开态不再误答“谁是我的父亲”）
+        try:
+            import config as _c49453s
+            _m49453_id_on = bool(getattr(_c49453s, "ENABLE_M49453_IDENTITY_SPEAKER", False))
+        except Exception as _e49453s:
+            silent_exc(_e49453s, "PulseInnerWorld.m49453.identity_cfg", level="debug")
+            _m49453_id_on = False
+        if _m49453_id_on:
+            from nucleus.a170_guards import (
+                is_speaker_identity as _m49453_spk,
+                speaker_identity_answer as _m49453_spka,
+                is_own_name_query as _m49453_own,
+                own_name_honest_answer as _m49453_owna,
+            )
+            _ans49453 = ""
+            _st49453 = ""
+            if bool(_m49453_spk(ctx.question)):
+                _ans49453 = _m49453_spka(ctx.user_name)
+                _st49453 = "identity_speaker"
+            elif bool(_m49453_own(ctx.question)):
+                _ans49453 = _m49453_owna()
+                _st49453 = "own_name_honest"
+            if _ans49453:
+                self._inference_count += 1
+                self._emit(InferenceEvent.RESULT, {
+                    "question": ctx.question, "answer": _ans49453,
+                    "method": _st49453, "confidence": 0.95, "user_name": ctx.user_name,
+                    "correlation_id": ctx.correlation_id,
+                    "strategy_applied": ctx.payload.get("strategy_context", {}),
+                }, priority=7, layer="L2")
+                return {"status": _st49453, "answer": _ans49453}
         # 知识检索
         # ★v22.0重构：如果大脑皮层给出了建议路径，优先在建议路径下检索
         _qica_paths = ctx.payload.get("strategy_context", {}).get("knowledge_paths", [])  # type: ignore[possibly-unbound]
@@ -3603,6 +3683,41 @@ class PulseInnerWorld(
                 except Exception as _e440em:
                     silent_exc(_e440em, "PulseInnerWorld.m49440.emit", level="debug")
             return {"status": "search_action_shadow", "answer": _m49440_ans}
+        # ★493.453 #24：追问/澄清信号入口分流（默认关；开态不落入“新增了N个知识点”模板）
+        try:
+            import config as _c49453c
+            _m49453_clar_on = bool(getattr(_c49453c, "ENABLE_M49453_CLARIFY_FOLLOWUP", False))
+        except Exception as _e49453c:
+            silent_exc(_e49453c, "PulseInnerWorld.m49453.clarify_cfg", level="debug")
+            _m49453_clar_on = False
+        if _m49453_clar_on:
+            from nucleus.a170_guards import (
+                is_clarify_followup as _m49453_iscf,
+                clarify_followup_answer as _m49453_cfa,
+            )
+            if bool(_m49453_iscf(_ctx.question)):
+                _prev49453 = ""
+                for _me49453 in reversed(getattr(self, "_conversation_memory", None) or []):
+                    if isinstance(_me49453, dict):
+                        _a49453 = str(_me49453.get("answer")
+                                      or _me49453.get("answer_preview") or "")
+                        if _a49453:
+                            _prev49453 = _a49453
+                            break
+                if not _prev49453:
+                    _lt49453 = getattr(self, "_m383_last_turn", None)
+                    if isinstance(_lt49453, dict):
+                        _prev49453 = str(_lt49453.get("answer") or "")
+                _ans49453 = _m49453_cfa(_prev49453)
+                self._inference_count += 1
+                self._emit(InferenceEvent.RESULT, {
+                    "question": _ctx.question, "answer": _ans49453,
+                    "method": "clarify_followup", "confidence": 0.8,
+                    "user_name": _ctx.user_name,
+                    "correlation_id": _ctx.correlation_id,
+                    "strategy_applied": _ctx.payload.get("strategy_context", {}),
+                }, priority=7, layer="L2")
+                return {"status": "clarify_followup", "answer": _ans49453}
         # ★457 刀4：影子必须跑在**所有**早退分支之前 —— 实测它挂在
         #   `_ir_dispatch_qica_method` 里时，被 `_detect_experience_route`
         #   → `_fallback_to_lung_model` 短路掉，上线至今 0 条记录。
@@ -3714,7 +3829,25 @@ class PulseInnerWorld(
         # ★493.267 A3：直答前置——时间/状态/身份/关系/相对时间题不再被 qica_knowledge 抢答
         # ★493.440 WP-3：goal_action=external_search 时直答让路（不得被日期硬编码抢答）
         _m49440_direct_goal = self._m49440_search_frame_goal(_ctx, payload)
-        _direct = (None if _m49440_direct_goal == "external_search"
+        _m49452_yield = False
+        if _m49440_direct_goal != "external_search":
+            try:
+                import config as _c49452d
+                _m49452_yield_on = bool(getattr(_c49452d, "ENABLE_M49452_DIRECT_ANSWER_YIELD", False))
+            except Exception as _e49452d:
+                silent_exc(_e49452d, "PulseInnerWorld.m49452.direct_cfg", level="debug")
+                _m49452_yield_on = False
+            if _m49452_yield_on:
+                from nucleus.a170_guards import direct_should_yield as _m49452_dsy
+                _p49452d = _ctx.payload if isinstance(_ctx.payload, dict) else {}
+                _sc49452 = _p49452d.get("strategy_context", {})
+                _intent49452 = str((_sc49452 or {}).get("qica_intent_type")
+                                   if isinstance(_sc49452, dict) else "")
+                if not _intent49452:
+                    _intent49452 = str(_p49452d.get("qica_intent_type")
+                                       or _p49452d.get("intent_type") or "")
+                _m49452_yield = bool(_m49452_dsy(_intent49452, _ctx.question))
+        _direct = (None if (_m49440_direct_goal == "external_search" or _m49452_yield)
                    else self._contemplative_reason(_ctx.question, direct_only=True))
         if _direct:
             self._log(LogLevel.INFO,
@@ -5486,12 +5619,29 @@ class PulseInnerWorld(
             return True
         return False
 
-    def _m383_get_last_turn(self, exclude_correlation_id: str = "", exclude_question: str = ""):
-        """取最近一轮用户问题与曈曈回答（★493.387退补：排除当前投诉/占位/低质占位条目）。"""
+    def _m383_get_last_turn(self, exclude_correlation_id: str = "", exclude_question: str = "",
+                            session_id: str = "", is_test: bool = False):
+        """取最近一轮用户问题与曈曈回答（★493.387退补：排除当前投诉/占位/低质占位条目）。
+
+        ★493.452：session_id 非空且 strict 开启（调用方传 session_id 即启用）时，只认
+        带相同 session_id 的条目；测试轮/无会话条目标记一律视为取不到。
+        """
+        _fix49452 = False
+        try:
+            import config as _c49452lt
+            _fix49452 = bool(getattr(_c49452lt, "ENABLE_M49452_COMPLAINT_ROUTE_FIX", False))
+        except Exception as _e49452lt:
+            silent_exc(_e49452lt, "PulseInnerWorld.m49452.last_turn_cfg", level="debug")
+            _fix49452 = False
+        _strict = bool(session_id) or _fix49452
+        if _strict and (is_test or not session_id):
+            return "", ""
         try:
             _mem = getattr(self, "_conversation_memory", None) or []
             for _m in reversed(_mem):
                 if not isinstance(_m, dict):
+                    continue
+                if _strict and (not _m.get("session_id") or str(_m.get("session_id")) != session_id):
                     continue
                 if self._m387_entry_excluded(_m, exclude_question, exclude_correlation_id):
                     continue
@@ -5501,6 +5651,8 @@ class PulseInnerWorld(
                     return _q, _a
             _lt = getattr(self, "_m383_last_turn", None)
             if isinstance(_lt, dict) and _lt.get("question"):
+                if _strict and (not _lt.get("session_id") or str(_lt.get("session_id")) != session_id):
+                    return "", ""
                 if self._m387_entry_excluded(_lt, exclude_question, exclude_correlation_id):
                     return "", ""
                 return str(_lt.get("question")), str(_lt.get("answer") or "")
@@ -5510,9 +5662,20 @@ class PulseInnerWorld(
 
     _m387_extract_complaint_topic = staticmethod(_m387_extract_complaint_topic)
 
-    def _m387_get_complaint_turn(self, question: str, correlation_id: str = ""):
-        """★493.387 刀2 + 退补A154：有主题按主题回溯、无主题最近真实一轮；两条分支均排除当前/占位条目。"""
+    def _m387_get_complaint_turn(self, question: str, correlation_id: str = "",
+                                 session_id: str = "", is_test: bool = False):
+        """★493.387 刀2 + 退补A154 + ★493.452 会话隔离：仅同会话可回溯上一轮。"""
         _topic = _m387_extract_complaint_topic(question)
+        _fix49452t = False
+        try:
+            import config as _c49452ct
+            _fix49452t = bool(getattr(_c49452ct, "ENABLE_M49452_COMPLAINT_ROUTE_FIX", False))
+        except Exception as _e49452ct:
+            silent_exc(_e49452ct, "PulseInnerWorld.m49452.complaint_turn_cfg", level="debug")
+            _fix49452t = False
+        _strict = bool(session_id) or _fix49452t
+        if _strict and (is_test or not session_id):
+            return "", "", _topic
         try:
             import config as _c387
             _bt = bool(getattr(_c387, "M387_COMPLAINT_TOPIC_BACKTRACK", True))
@@ -5524,6 +5687,9 @@ class PulseInnerWorld(
             for _m in reversed(_mem):
                 if not isinstance(_m, dict):
                     continue
+                if _strict and (not _m.get("session_id")
+                                or str(_m.get("session_id")) != session_id):
+                    continue
                 if self._m387_entry_excluded(_m, question, correlation_id):
                     continue
                 _q = str(_m.get("question") or "")
@@ -5531,16 +5697,34 @@ class PulseInnerWorld(
                 if _q and _a and _topic in _q:
                     return _q, _a, _topic
             return "", "", _topic
-        _pq, _pa = self._m383_get_last_turn(exclude_correlation_id=correlation_id,
-                                           exclude_question=question)
+        _pq, _pa = self._m383_get_last_turn(
+            exclude_correlation_id=correlation_id, exclude_question=question,
+            session_id=session_id, is_test=is_test)
         return _pq, _pa, _topic
 
     def _detect_complaint_correction(self, ctx: "PulseInnerWorld.InferenceContext"):
         """★493.383 刀2 + ★493.387 刀2/3：投诉/纠错按主题回溯 + 分支生成一次短退避重试 + 中性兜底。"""
-        if not _m383_is_complaint(ctx.question):
+        _m49452_fix = False
+        try:
+            import config as _c49452
+            _m49452_fix = bool(getattr(_c49452, "ENABLE_M49452_COMPLAINT_ROUTE_FIX", False))
+        except Exception as _e49452c:
+            silent_exc(_e49452c, "PulseInnerWorld.m49452.complaint_cfg", level="debug")
+            _m49452_fix = False
+        _is_cp = (_m49452_is_complaint(ctx.question) if _m49452_fix
+                  else _m383_is_complaint(ctx.question))
+        if not _is_cp:
             return None
+        _m49452_sid = ""
+        _m49452_is_test = False
+        if _m49452_fix:
+            _p49452 = ctx.payload if isinstance(getattr(ctx, "payload", None), dict) else {}
+            _m49452_sid = str(_p49452.get("session_id") or _p49452.get("user_id") or "")
+            _m49452_is_test = bool(_p49452.get("is_test") is True
+                                   or _p49452.get("is_synthetic") is True)
         _prev_q, _prev_a, _topic = self._m387_get_complaint_turn(
-            ctx.question, str(getattr(ctx, "correlation_id", "") or ""))
+            ctx.question, str(getattr(ctx, "correlation_id", "") or ""),
+            session_id=_m49452_sid, is_test=_m49452_is_test)
         _prompt = (
             "用户在指出你上一轮回答偏离了问题。不要重复自我介绍、不要用固定身份模板回避。\n"
             f"上一轮用户问题：{_prev_q or '未定位到明确上一轮问题'}\n"
@@ -6750,6 +6934,55 @@ class PulseInnerWorld(
         except Exception as e:
             self._log(LogLevel.ERROR, f'异常: {e}')
 
+    def _m49454_handle_search_final(self, payload: dict) -> dict[str, Any]:
+        """★493.454 P5：搜索终态回告（仅开态；成功给结果摘要、失败给固定诚实回告，同 cid 仅一条）。"""
+        _on = False
+        try:
+            import config as _c49454f
+            _on = bool(getattr(_c49454f, "ENABLE_M49454_SEARCH_FINAL_NOTICE", False))
+        except Exception as _e49454f:
+            silent_exc(_e49454f, "PulseInnerWorld.m49454.final_cfg", level="debug")
+            _on = False
+        if not _on:
+            return {"status": "search_final_ignored", "action": "none"}
+        _cid49454 = str(payload.get("search_correlation_id") or "").strip()
+        if not _cid49454:
+            return {"status": "search_final_no_cid", "action": "none"}
+        _done49454 = getattr(self, "_m49454_search_done", None)
+        if not isinstance(_done49454, set):
+            _done49454 = set()
+            self._m49454_search_done = _done49454
+        if _cid49454 in _done49454:
+            return {"status": "search_final_dup", "correlation_id": _cid49454}
+        _done49454.add(_cid49454)
+        if len(_done49454) > 256:
+            for _k in list(_done49454)[:len(_done49454) - 256]:
+                _done49454.discard(_k)
+        from nucleus.a170_guards import (
+            M49454_SEARCH_FAIL_NOTICE as _m49454_fail,
+            search_success_notice as _m49454_succ,
+        )
+        _rst = str(payload.get("result_status") or "")
+        _n49454 = int(payload.get("articles_found") or payload.get("articles_digested") or 0)
+        _chars49454 = int(payload.get("total_chars") or 0)
+        _ok49454 = (_rst in ("deep_search_completed", "fallback_search_completed",
+                             "success", "headless_completed", "completed")
+                    and (_n49454 > 0 or _chars49454 > 0))
+        _ans49454 = _m49454_succ(_n49454, _chars49454) if _ok49454 else _m49454_fail
+        self._emit(InferenceEvent.RESULT, {
+            "question": str(payload.get("search_topic") or ""),
+            "answer": _ans49454, "method": "search_final_notice",
+            "confidence": 0.8 if _ok49454 else 0.5,
+            "user_name": str(payload.get("user_name") or "用户"),
+            "correlation_id": _cid49454,
+            "search_final_status": "success" if _ok49454 else "failed",
+        }, priority=7, layer="L2")
+        self._log(LogLevel.INFO,
+                  f"[493.454][P5] search_final cid={_cid49454[:16]} ok={_ok49454} "
+                  f"status={_rst or '-'} n={_n49454}")
+        return {"status": "search_final_emitted", "ok": _ok49454,
+                "correlation_id": _cid49454}
+
     def _handle_search_terminated(self, payload: dict) -> dict[str, Any]:
         """★第86批 T-86b：搜索终止信号（SearchEvent.TERMINATED）独立处理通路。
 
@@ -6785,6 +7018,9 @@ class PulseInnerWorld(
         """
         接收控制器的搜索阶段完成反馈脉冲，分析阶段结果质量。
         """
+        # ★493.454 P5：搜索终态回告（开态；同一 cid 只回一条）
+        if str(payload.get("status") or "") == "final":
+            return self._m49454_handle_search_final(payload)
         # ★第86批 T-86b：旧格式终止信号（status="terminate"）防御性分层——
         #   不得按结果信号进入审查/兜底判断。
         if payload.get("status") == "terminate":
@@ -7267,6 +7503,16 @@ class PulseInnerWorld(
         生成六维度（知识/推理/学习/资源/代码健康/推理精度）结构化报告。
         ★v23.0：如果QICA已识别为元认知报告意图，跳过此检测器。
         """
+        # ★493.453 #28/#29：开态仅自身/系统目标可执行，外部实体走诚实兜底
+        _gate49453 = _m49453_self_only_gate(ctx.question)
+        if _gate49453 is not None:
+            self._emit(InferenceEvent.RESULT, {
+                "question": ctx.question, "answer": _gate49453,
+                "method": "meta_self_only_blocked", "confidence": 0.5,
+                "user_name": ctx.user_name, "correlation_id": ctx.correlation_id,
+                "strategy_applied": ctx.payload.get("strategy_context", {}),
+            }, priority=7, layer="L2")
+            return {"status": "meta_self_only_blocked", "answer": _gate49453}
         # ★FIX(推理闭环): QICA 建议 meta_cognitive_report 时不再跳过检测器
         _meta_patterns = [
             "你的系统运行状态", "你的运行状态", "你的知识状态",
@@ -13969,7 +14215,7 @@ class PulseInnerWorld(
                               organ: str = None, organ_confidence: float = None,
                               entities: list = None, correlation_id: str = "",
                               source: str = "", skip_snapshot: bool = False,
-                              is_test: bool = False):
+                              is_test: bool = False, session_id: str = ""):
         """
         记录一次对话到记忆库。
 
@@ -14097,6 +14343,7 @@ class PulseInnerWorld(
             "organ_confidence": _organ_conf,
             "entities": _entities,
             "correlation_id": str(correlation_id or ""),
+            "session_id": (str(session_id or "")[:80] or str(getattr(self, "_m49452_cid_sessions", {}).get(str(correlation_id or ""), "") or "")[:80]),
             "source": str(source or method or "cortex"),
             "low_quality": bool(_m383_low),
             "is_low_quality": bool(_m383_low),
@@ -14116,8 +14363,12 @@ class PulseInnerWorld(
                         break
             if not _replaced:
                 self._conversation_memory.append(memory_entry)
+        _sid_rec49452 = str(session_id or "")[:80] or str(
+            (getattr(self, "_m49452_cid_sessions", None) or {}).get(str(correlation_id or ""), "") or "")[:80]
         self._m383_last_turn = {"question": question, "answer": answer,
-                                "correlation_id": str(correlation_id or "")}
+                                "correlation_id": str(correlation_id or ""),
+                                "session_id": _sid_rec49452,
+                                "is_test": bool(is_test)}
 
         # ★v17.0新增：对话记忆淡化机制
         # 每次记录新记忆时，对旧记忆做重要性衰减
@@ -16990,6 +17241,25 @@ class PulseInnerWorld(
         except Exception as _m428_e:
             silent_exc(_m428_e, where="organs/brain/PulseInnerWorld.py::_generate_self_awareness_snapshot L13349", level="debug")
             snapshot["identity"] = {"name": "曈曈", "version": "v9.5", "organ_count": 50}
+
+        # ★493.454 P6：开态器官数单一来源（运行期已注册口径）并统一表述
+        try:
+            import config as _c49454o
+            _m49454_org_on = bool(getattr(_c49454o, "ENABLE_M49454_ORGAN_COUNT_UNIFY", False))
+        except Exception as _e49454o:
+            silent_exc(_e49454o, "PulseInnerWorld.m49454.organ_cfg", level="debug")
+            _m49454_org_on = False
+        if _m49454_org_on:
+            from nucleus.a170_guards import (
+                runtime_registered_organ_count as _m49454_roc,
+                organ_count_phrase as _m49454_ocp,
+            )
+            _n49454 = _m49454_roc()
+            if _n49454 <= 0:
+                _n49454 = int((snapshot.get("identity") or {}).get("organ_count") or 0)
+            if _n49454 > 0:
+                snapshot["identity"]["organ_count"] = int(_n49454)
+                snapshot["registered_organs"] = _m49454_ocp(_n49454)
 
         # 2. 动态诊断
         try:
@@ -20780,6 +21050,13 @@ class PulseInnerWorld(
         无证据 → 固定诚实句；禁止模板/启发式句冒充推理步骤。
         """
         _start = time.time() if _t0 is None else _t0
+        _m49453_ev_guard = False
+        try:
+            import config as _c49453ev
+            _m49453_ev_guard = bool(getattr(_c49453ev, "ENABLE_M49453_EVIDENCE_FORMAT_GUARD", False))
+        except Exception as _e49453ev:
+            silent_exc(_e49453ev, "PulseInnerWorld.m49453.evidence_cfg", level="debug")
+            _m49453_ev_guard = False
         _banned = ("最深层追问", "深层假设追问", "递进式", "广度思考", "前提追问",
                    "第一层", "第二层", "第三层")
         _fallback = ("我在本地知识库中没有检索到与该问题直接相关的证据，"
@@ -20881,13 +21158,29 @@ class PulseInnerWorld(
                 "evidence_count": len(thinking_rounds),
                 "uncertainty": "",
             }
-            _lines = ["[局部证据整理]"]
-            for _r in thinking_rounds:
-                _lines.append(
-                    f"- 路径：{_r['path'] or '未标注'}；节点：{_r['node_id'] or '未标注'}；"
-                    f"摘要：{_r['summary']}")
-            _lines.append("说明：仅基于以上本地知识库检索证据整理，未检索到的部分我不确定。")
-            deep_answer = "\n".join(_lines)
+            if _m49453_ev_guard:
+                from nucleus.a170_guards import naturalize_evidence_summary as _m49453_nes
+                _pts49453 = []
+                for _r in thinking_rounds[:3]:
+                    _t49453 = _m49453_nes(_r.get("summary", ""))
+                    if _t49453 and _t49453 not in _pts49453:
+                        _pts49453.append(_t49453)
+                if _pts49453:
+                    _body49453 = "；".join(
+                        f"{_i}. {_t}" for _i, _t in enumerate(_pts49453, 1))
+                    deep_answer = (
+                        "从我的知识里找到的要点：" + _body49453
+                        + "。以上只基于本地知识库，没检索到的我不确定。")
+                else:
+                    deep_answer = _fallback
+            else:
+                _lines = ["[局部证据整理]"]
+                for _r in thinking_rounds:
+                    _lines.append(
+                        f"- 路径：{_r['path'] or '未标注'}；节点：{_r['node_id'] or '未标注'}；"
+                        f"摘要：{_r['summary']}")
+                _lines.append("说明：仅基于以上本地知识库检索证据整理，未检索到的部分我不确定。")
+                deep_answer = "\n".join(_lines)
         else:
             thinking_rounds.append({
                 "round": 1, "type": "honest_fallback",

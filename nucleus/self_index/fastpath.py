@@ -624,10 +624,27 @@ def _describe_organ(organ) -> str:
 
 
 def _answer_organ_count(organs) -> str:
-    _n = len(organs)
     _core = sum(1 for o in organs if o.get("is_core"))
     _brain = sum(1 for o in organs if o.get("is_brain_organ"))
     _sample = "、".join(str(o.get("name") or "?") for o in organs[:8])
+    _unify = False
+    try:
+        import config as _c49454f
+        _unify = bool(getattr(_c49454f, "ENABLE_M49454_ORGAN_COUNT_UNIFY", False))
+    except Exception as _e49454f:
+        silent_exc(_e49454f, where="fastpath._answer_organ_count.m49454", level="debug")
+        _unify = False
+    if _unify:
+        from nucleus.a170_guards import (
+            runtime_registered_organ_count as _roc,
+            organ_count_phrase as _ocp,
+        )
+        _n = _roc(organs)
+        if _n <= 0:
+            _n = len(organs)
+        return (f"{_ocp(_n)}（核心 {_core} 个、大脑 {_brain} 个）。"
+                f"例如：{_sample}。")
+    _n = len(organs)
     return (f"我目前有 {_n} 个已注册器官（核心 {_core} 个、大脑 {_brain} 个）。"
             f"例如：{_sample}。")
 
@@ -1823,7 +1840,28 @@ def _organ_status_text(snap: dict) -> str:
         return ""
     _parts = []
     _declared = _org.get("declared")
-    if _declared is not None:
+    _unify = False
+    try:
+        import config as _c49454s
+        _unify = bool(getattr(_c49454s, "ENABLE_M49454_ORGAN_COUNT_UNIFY", False))
+    except Exception as _e49454s:
+        silent_exc(_e49454s, where="fastpath._organ_status_text.m49454", level="debug")
+        _unify = False
+    if _unify:
+        from nucleus.a170_guards import (
+            runtime_registered_organ_count as _roc2,
+            organ_count_phrase as _ocp2,
+        )
+        _n_u = _roc2()
+        if _n_u <= 0 and _declared is not None:
+            try:
+                _n_u = int(_declared)
+            except (TypeError, ValueError) as _e_nu:
+                silent_exc(_e_nu, where="fastpath._organ_status_text.n", level="debug")
+                _n_u = 0
+        if _n_u > 0:
+            _parts.append(_ocp2(_n_u))
+    elif _declared is not None:
         _parts.append(f"器官数 {_declared}")
     _parts.append(f"运行 {_org.get('running', '?')}")
     _parts.append(f"熔断 {_org.get('fused', '?')}")

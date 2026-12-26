@@ -701,11 +701,21 @@ class PulseMouth(BasePulseOrgan):
                 reply = f"代码运行出错了：{error_msg}"
             else:
                 reply = f"代码执行失败：{error_msg}"
-        self._emit(MouthEvent.REPLY, {
+        _m49454_reply = {
             "content": reply,
             "user_name": user_name,
             "source": "code_sandbox",
-        }, priority=8, layer="L1")
+        }
+        try:
+            import config as _c49454m
+            _m49454_on = bool(getattr(_c49454m, "ENABLE_M49454_SANDBOX_UTF8_REPLY", False))
+        except Exception as _e49454m:
+            silent_exc(_e49454m, where="PulseMouth.m49454.cfg", level="debug")
+            _m49454_on = False
+        _m49454_cid = str(payload.get("correlation_id") or "")
+        if _m49454_on and _m49454_cid:
+            _m49454_reply["correlation_id"] = _m49454_cid[:64]
+        self._emit(MouthEvent.REPLY, _m49454_reply, priority=8, layer="L1")
 
         # 代码执行结果也是实践经验，发射消化脉冲
         self._emit(DigestEvent.KNOWLEDGE, {

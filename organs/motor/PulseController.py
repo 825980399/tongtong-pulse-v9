@@ -2831,7 +2831,26 @@ class PulseController(BasePulseOrgan):
             if pulse_intent:
                 payload = dict(payload)
                 payload["_pulse_intent"] = pulse_intent
-            return self._on_open_url(payload)
+            _m49454_res = self._on_open_url(payload)
+            if payload.get("_m49454_search_final") is True:
+                try:
+                    _m49454_cid = str(payload.get("search_correlation_id") or "")
+                    _m49454_r = _m49454_res if isinstance(_m49454_res, dict) else {}
+                    self._emit(ControllerEvent.SEARCH_STAGE_COMPLETED, {
+                        "stage": 99, "status": "final",
+                        "search_correlation_id": _m49454_cid,
+                        "search_topic": str(payload.get("search_topic") or ""),
+                        "result_status": str(_m49454_r.get("status") or ""),
+                        "articles_found": int(_m49454_r.get("articles_found") or 0),
+                        "articles_digested": int(_m49454_r.get("articles_digested") or 0),
+                        "total_chars": int(_m49454_r.get("total_chars") or 0),
+                        "user_name": str(payload.get("user_name") or "用户"),
+                        "note": str(_m49454_r.get("reason") or "")[:120],
+                    }, priority=4, layer="L3")
+                except Exception as _e49454c:
+                    silent_exc(_e49454c, where="PulseController.m49454.search_final",
+                               level="debug")
+            return _m49454_res
         elif event_type == ControllerEvent.READ_FILE:
             return self._on_read_file(payload)
         elif event_type == ControllerEvent.LIST_DIRECTORY:
