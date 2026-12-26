@@ -66,7 +66,30 @@ def clarify_followup_answer(prev_answer: str = "") -> str:
         _p = _p[:120].rstrip("，。；; ")
         _ans = f"你刚才听到的是这段，我简要复述一下：{_p}。你具体是哪一句没听明白？"
         return _ans[:200]
-    return "我没找到上一轮的内容，你再说一下想问哪一段？"
+    return "当前会话里我没找到上一轮的内容，没有可引用的上一轮回答；你再说一下想问哪一段？"
+
+
+def select_clarify_previous(memory=None, last_turn=None, *, session_id: str = "",
+                           is_test: bool = False) -> str:
+    """★493.455：追问澄清只取同会话上一轮回答；空会话/测试轮不取任何历史。"""
+    _sid = str(session_id or "").strip()
+    if is_test or not _sid:
+        return ""
+    for _m in reversed(list(memory or [])):
+        if not isinstance(_m, dict):
+            continue
+        _es = str(_m.get("session_id") or _m.get("session") or _m.get("cid") or "").strip()
+        if not _es or _es != _sid:
+            continue
+        _a = str(_m.get("answer") or _m.get("answer_preview") or "").strip()
+        if _a:
+            return _a
+    if isinstance(last_turn, dict):
+        _ls = str(last_turn.get("session_id") or last_turn.get("session")
+                  or last_turn.get("cid") or "").strip()
+        if _ls and _ls == _sid:
+            return str(last_turn.get("answer") or "").strip()
+    return ""
 
 
 def is_speaker_identity(question: str) -> bool:

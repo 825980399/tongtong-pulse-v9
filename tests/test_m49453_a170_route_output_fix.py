@@ -50,7 +50,7 @@ def _base_iw():
 def test_t01_switch_defaults_and_pure_predicates():
     for _s in ("ENABLE_M49453_IDENTITY_SPEAKER", "ENABLE_M49453_META_SELF_ONLY",
                "ENABLE_M49453_CLARIFY_FOLLOWUP", "ENABLE_M49453_EVIDENCE_FORMAT_GUARD"):
-        assert getattr(config, _s) is False
+        assert getattr(config, _s) is True
     assert is_speaker_identity("你知道现在在跟你说话的是谁吗？") is True
     assert is_speaker_identity("你知道我是谁吗") is True
     assert is_speaker_identity("谁是我的父亲") is False
@@ -93,10 +93,10 @@ def test_t04_identity_own_name_on_honest_and_off_not_special():
     try:
         r = iw._ir_assemble_knowledge_answer(_Ctx("我叫什么名字"))
     finally:
-        config.ENABLE_M49453_IDENTITY_SPEAKER = False
+        config.ENABLE_M49453_IDENTITY_SPEAKER = True
     assert r["status"] == "own_name_honest"
     assert "父亲" not in r["answer"]
-    # 关态：不进入新分支；用哨兵 _identity_lookup 证明仍走旧检索路径
+    # 关态：显式关开关后不进入新分支，仍走旧检索链路
     iw2 = _base_iw()
     iw2._identity_lookup = lambda q: ""
     iw2._knowledge_retrieve = lambda q: ""
@@ -108,8 +108,11 @@ def test_t04_identity_own_name_on_honest_and_off_not_special():
     iw2._enhance_answer = lambda answer, **k: answer
     iw2._detect_knowledge_boundary_and_inquire = lambda **k: None
     iw2._fallback_answer = lambda q: "旧兜底"
-    # 旧路会进入后续检索组装；这里仅断言不走 identity_speaker
-    r2 = iw2._ir_assemble_knowledge_answer(_Ctx("你知道现在在跟你说话的是谁吗？", user_name="星轨"))
+    config.ENABLE_M49453_IDENTITY_SPEAKER = False
+    try:
+        r2 = iw2._ir_assemble_knowledge_answer(_Ctx("你知道现在在跟你说话的是谁吗？", user_name="星轨"))
+    finally:
+        config.ENABLE_M49453_IDENTITY_SPEAKER = True
     assert not (isinstance(r2, dict) and r2.get("status") == "identity_speaker")
 
 
@@ -138,7 +141,10 @@ def test_t06_meta_self_only_off_old_stats_output():
         "knowledge": {"total_nodes": 10},
     }
     config.ENABLE_M49453_META_SELF_ONLY = False
-    ans = iw._execute_meta_cognitive_report("我们公司去年利润是多少？")
+    try:
+        ans = iw._execute_meta_cognitive_report("我们公司去年利润是多少？")
+    finally:
+        config.ENABLE_M49453_META_SELF_ONLY = True
     assert "identity:" in ans and "organ_count=71" in ans
 
 
@@ -160,18 +166,21 @@ def test_t08_clarify_followup_on_core_with_and_without_prev():
     iw._m49440_search_frame_goal = lambda *a, **k: ""
     config.ENABLE_M49453_CLARIFY_FOLLOWUP = True
     try:
-        iw._conversation_memory = [{"question": "上一问", "answer": "上一轮的完整回答要点内容"}]
-        r = iw._m456_request_core(_Ctx("你刚才说的我没听明白，能再说一遍吗？"), {})
+        iw._conversation_memory = [{"question": "上一问", "answer": "上一轮的完整回答要点内容",
+                                    "session_id": "sess-8"}]
+        _ctx8 = _Ctx("你刚才说的我没听明白，能再说一遍吗？", payload={"session_id": "sess-8"})
+        r = iw._m456_request_core(_ctx8, {})
         assert r["status"] == "clarify_followup"
         assert "上一轮的完整回答要点内容" in r["answer"]
         assert "新增了" not in r["answer"] and len(r["answer"]) <= 200
         iw._conversation_memory = []
         iw._m383_last_turn = None
-        r2 = iw._m456_request_core(_Ctx("你刚才说的我没听明白，能再说一遍吗？"), {})
+        r2 = iw._m456_request_core(_ctx8, {})
         assert r2["status"] == "clarify_followup"
         assert "我没找到上一轮的内容" in r2["answer"]
+        assert "当前会话" in r2["answer"]
     finally:
-        config.ENABLE_M49453_CLARIFY_FOLLOWUP = False
+        config.ENABLE_M49453_CLARIFY_FOLLOWUP = True
 
 
 def test_t09_clarify_contemplative_guard_on_and_off_old_template():
@@ -197,12 +206,17 @@ def test_t09_clarify_contemplative_guard_on_and_off_old_template():
     iw._knowledge_retrieve = lambda q: None
     config.ENABLE_M49453_CLARIFY_FOLLOWUP = True
     try:
-        iw._conversation_memory = [{"answer": "上一轮要点内容"}]
+        iw._m49453_current_session = "sess-9"
+        iw._conversation_memory = [{"answer": "上一轮要点内容", "session_id": "sess-9"}]
         ans_on = iw._contemplative_reason("你刚才说的我没听明白，能再说一遍吗？")
         assert "上一轮要点内容" in ans_on and "新增了" not in ans_on
     finally:
-        config.ENABLE_M49453_CLARIFY_FOLLOWUP = False
-    ans_off = iw._contemplative_reason("你刚才说的我没听明白，能再说一遍吗？")
+        config.ENABLE_M49453_CLARIFY_FOLLOWUP = True
+    config.ENABLE_M49453_CLARIFY_FOLLOWUP = False
+    try:
+        ans_off = iw._contemplative_reason("你刚才说的我没听明白，能再说一遍吗？")
+    finally:
+        config.ENABLE_M49453_CLARIFY_FOLLOWUP = True
     assert "新增了" in ans_off and "知识点" in ans_off
 
 
@@ -261,5 +275,59 @@ def test_t12_evidence_guard_off_keeps_old_internal_format():
     nodes = [_ev_node("node-9", "/自我/架构/规则9", "旧格式证据内容用于回归验证")]
     iw = _mk_ev_iw(nodes)
     config.ENABLE_M49453_EVIDENCE_FORMAT_GUARD = False
-    ans = iw._deep_think_evidence_path("旧格式问题")
+    try:
+        ans = iw._deep_think_evidence_path("旧格式问题")
+    finally:
+        config.ENABLE_M49453_EVIDENCE_FORMAT_GUARD = True
     assert "[局部证据整理]" in ans and "/自我/架构/规则9" in ans and "node-9" in ans
+
+
+def test_t13_clarify_core_session_isolation_cross_and_same():
+    iw = _base_iw()
+    iw._m49440_search_frame_goal = lambda *a, **k: ""
+    iw._conversation_memory = [
+        {"question": "A 问", "answer": "A 会话的秘密回答", "session_id": "A"},
+        {"question": "B 问", "answer": "B 会话自己的回答", "session_id": "B"},
+    ]
+    iw._m383_last_turn = {"question": "A 问", "answer": "A 会话的秘密回答", "session_id": "A"}
+    config.ENABLE_M49453_CLARIFY_FOLLOWUP = True
+    try:
+        r_b = iw._m456_request_core(
+            _Ctx("你刚才说的我没听明白，能再说一遍吗？", payload={"session_id": "B"}), {})
+        r_empty = iw._m456_request_core(
+            _Ctx("你刚才说的我没听明白，能再说一遍吗？", payload={}), {})
+        r_a = iw._m456_request_core(
+            _Ctx("你刚才说的我没听明白，能再说一遍吗？", payload={"session_id": "A"}), {})
+    finally:
+        config.ENABLE_M49453_CLARIFY_FOLLOWUP = True
+    assert r_b["status"] == "clarify_followup"
+    assert "B 会话自己的回答" in r_b["answer"]
+    assert "A 会话的秘密回答" not in r_b["answer"]
+    assert "A 会话的秘密回答" not in r_empty["answer"]
+    assert "当前会话" in r_empty["answer"]
+    assert "session_id" not in r_empty["answer"]
+    assert "A 会话的秘密回答" in r_a["answer"]
+
+
+def test_t14_clarify_contemplative_session_isolation_and_empty_honest():
+    class _Pool:
+        def query(self, **kw):
+            return []
+    iw = _base_iw()
+    iw.node_pool = _Pool()
+    iw._is_answerable_value = lambda v: True
+    iw._conversation_memory = [{"answer": "A 会话秘密", "session_id": "A"}]
+    iw._m383_last_turn = {"answer": "A 会话秘密", "session_id": "A"}
+    config.ENABLE_M49453_CLARIFY_FOLLOWUP = True
+    try:
+        iw._m49453_current_session = "B"
+        ans_b = iw._contemplative_reason("你刚才说的我没听明白，能再说一遍吗？")
+        iw._m49453_current_session = ""
+        ans_empty = iw._contemplative_reason("你刚才说的我没听明白，能再说一遍吗？")
+        iw._m49453_current_session = "A"
+        ans_a = iw._contemplative_reason("你刚才说的我没听明白，能再说一遍吗？")
+    finally:
+        config.ENABLE_M49453_CLARIFY_FOLLOWUP = True
+    assert "A 会话秘密" not in ans_b and "当前会话" in ans_b
+    assert "A 会话秘密" not in ans_empty and "当前会话" in ans_empty
+    assert "A 会话秘密" in ans_a

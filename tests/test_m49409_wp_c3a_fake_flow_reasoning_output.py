@@ -16,6 +16,12 @@ if ROOT not in sys.path:
 
 import config
 from nucleus.const import Event, InferenceEvent, LungEvent, MouthEvent
+
+
+@pytest.fixture(autouse=True)
+def _m49409_pin_switch_off(monkeypatch):
+    """★493.455：本旧测断言开态前的 [局部证据整理] 旧格式，显式固定开关关态。"""
+    monkeypatch.setattr(config, "ENABLE_M49453_EVIDENCE_FORMAT_GUARD", False, raising=False)
 from organs.brain.PulseCortex import PulseCortex
 from organs.brain.PulseInnerWorld import PulseInnerWorld
 from organs.body.PulseLung import PulseLung

@@ -3555,8 +3555,10 @@ class PulseInnerWorld(
                     setattr(ctx, "_m49440_search_observed", True)
                 except Exception as _e440mk:
                     silent_exc(_e440mk, "PulseInnerWorld.m49440.mark_observed", level="debug")
+            return _res437
         except Exception as _e49437:
             silent_exc(_e49437, "PulseInnerWorld.m49437.action_observe", level="debug")
+            return None
 
     def _on_inference_request(self, payload: dict) -> dict[str, Any]:
         """推理入口外壳（★456刀1 拆分）：构造上下文 → 跑原主体 → 统一收口假设。
@@ -3656,17 +3658,27 @@ class PulseInnerWorld(
 
     def _m456_request_core(self, _ctx, payload: dict) -> dict[str, Any]:
         """★456刀1：``_on_inference_request`` 的**原样**主体（拆分只为统一收口）。"""
-        # ★493.440 A164 WP-3：goal_action=external_search 时直答/旧 stopgap 让路（只 shadow 不接终答）
+        # ★493.440 A164 WP-3：goal_action=external_search 时直答/旧 stopgap 让路（只 shadow 不接终答；493.455 灰度开启后开态在影子后补发终态回告，关态仍只 shadow）
         _m49440_goal = self._m49440_search_frame_goal(_ctx, payload)
         if _m49440_goal == "external_search":
+            _m49454_shadow_on = False
+            try:
+                import config as _c49454sh
+                _m49454_shadow_on = bool(getattr(
+                    _c49454sh, "ENABLE_M49454_SEARCH_FINAL_NOTICE", False))
+            except Exception as _e49454sh:
+                silent_exc(_e49454sh, "PulseInnerWorld.m49454.shadow_cfg", level="debug")
+                _m49454_shadow_on = False
+            _m49454_shadow_res = None
             if not getattr(_ctx, "_m49440_search_observed", False):
-                self._m49437_action_observe(_ctx, payload)
+                _m49454_shadow_res = self._m49437_action_observe(_ctx, payload)
                 try:
                     setattr(_ctx, "_m49440_search_observed", True)
                 except Exception as _e440mk2:
                     silent_exc(_e440mk2, "PulseInnerWorld.m49440.mark_observed2",
                                level="debug")
             _m49440_q = str(getattr(_ctx, "question", "") or "").strip()
+            _m49454_shadow_cid = str(getattr(_ctx, "correlation_id", "") or "")
             self._log(LogLevel.INFO,
                       f"[493.440][WP-3] 搜索动作阴影(不接终答; 直答/旧stopgap让路) "
                       f"q={_m49440_q[:30]}")
@@ -3678,10 +3690,28 @@ class PulseInnerWorld(
                         "question": _m49440_q, "answer": _m49440_ans,
                         "method": "search_action_shadow", "confidence": 0.5,
                         "user_name": str(getattr(_ctx, "user_name", "") or "用户"),
-                        "correlation_id": str(getattr(_ctx, "correlation_id", "") or ""),
+                        "correlation_id": _m49454_shadow_cid,
                     }, priority=6, layer="L2")
                 except Exception as _e440em:
                     silent_exc(_e440em, "PulseInnerWorld.m49440.emit", level="debug")
+            if _m49454_shadow_on and _m49454_shadow_cid:
+                _sr = (_m49454_shadow_res if isinstance(_m49454_shadow_res, dict)
+                       else getattr(_ctx, "_m49437_last_result", None))
+                _sr = _sr if isinstance(_sr, dict) else {}
+                _sr_st = str(_sr.get("status") or "")
+                _sr_ev = _sr.get("evidence") if isinstance(_sr.get("evidence"), list) else []
+                _sr_ok = (_sr_st == "ok" and len(_sr_ev) > 0)
+                _sr_chars = sum(len(str(_e.get("summary") or ""))
+                                for _e in _sr_ev if isinstance(_e, dict)) if _sr_ok else 0
+                self._m49454_handle_search_final({
+                    "status": "final",
+                    "search_correlation_id": _m49454_shadow_cid,
+                    "search_topic": _m49440_q,
+                    "result_status": "completed" if _sr_ok else (_sr_st or "failed"),
+                    "articles_found": len(_sr_ev) if _sr_ok else 0,
+                    "total_chars": _sr_chars,
+                    "user_name": str(getattr(_ctx, "user_name", "") or "用户"),
+                })
             return {"status": "search_action_shadow", "answer": _m49440_ans}
         # ★493.453 #24：追问/澄清信号入口分流（默认关；开态不落入“新增了N个知识点”模板）
         try:
@@ -3694,20 +3724,27 @@ class PulseInnerWorld(
             from nucleus.a170_guards import (
                 is_clarify_followup as _m49453_iscf,
                 clarify_followup_answer as _m49453_cfa,
+                select_clarify_previous as _m49453_scp,
             )
             if bool(_m49453_iscf(_ctx.question)):
-                _prev49453 = ""
-                for _me49453 in reversed(getattr(self, "_conversation_memory", None) or []):
-                    if isinstance(_me49453, dict):
-                        _a49453 = str(_me49453.get("answer")
-                                      or _me49453.get("answer_preview") or "")
-                        if _a49453:
-                            _prev49453 = _a49453
-                            break
-                if not _prev49453:
-                    _lt49453 = getattr(self, "_m383_last_turn", None)
-                    if isinstance(_lt49453, dict):
-                        _prev49453 = str(_lt49453.get("answer") or "")
+                _p49453 = _ctx.payload if isinstance(_ctx.payload, dict) else {}
+                _cid49453 = str(getattr(_ctx, "correlation_id", "") or "")
+                _sid49453 = str((getattr(self, "_m49452_cid_sessions", None) or {})
+                                .get(_cid49453, "") or "")
+                if not _sid49453:
+                    _sid49453 = str(_p49453.get("session_id")
+                                    or _p49453.get("user_id") or "")
+                _is_test49453 = bool(_p49453.get("is_test") is True
+                                     or _p49453.get("is_synthetic") is True)
+                try:
+                    setattr(self, "_m49453_current_session", _sid49453)
+                except Exception as _e49453cs:
+                    silent_exc(_e49453cs, "PulseInnerWorld.m49453.cur_session",
+                               level="debug")
+                _prev49453 = _m49453_scp(
+                    getattr(self, "_conversation_memory", None),
+                    getattr(self, "_m383_last_turn", None),
+                    session_id=_sid49453, is_test=_is_test49453)
                 _ans49453 = _m49453_cfa(_prev49453)
                 self._inference_count += 1
                 self._emit(InferenceEvent.RESULT, {

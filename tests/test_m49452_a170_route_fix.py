@@ -80,8 +80,8 @@ def _mk_direct_iw():
 
 
 def test_t01_switch_defaults_and_v2_predicate_matrix():
-    assert config.ENABLE_M49452_COMPLAINT_ROUTE_FIX is False
-    assert config.ENABLE_M49452_DIRECT_ANSWER_YIELD is False
+    assert config.ENABLE_M49452_COMPLAINT_ROUTE_FIX is True
+    assert config.ENABLE_M49452_DIRECT_ANSWER_YIELD is True
     positives = (
         "你答错了，我问的是配网定额",
         "你跑题了",

@@ -18,6 +18,13 @@ from types import SimpleNamespace
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _a170_493455_pin_legacy_off(monkeypatch):
+    """★493.455 补正：本旧测文件断言 A170 灰度开启前的旧行为，显式 pin 对应开关关态。"""
+    import config as _cfg493455
+    monkeypatch.setattr(_cfg493455, "ENABLE_M49454_SEARCH_FINAL_NOTICE", False, raising=False)
+
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)

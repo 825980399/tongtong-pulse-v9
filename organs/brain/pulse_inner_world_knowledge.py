@@ -1612,20 +1612,14 @@ class PulseInnerWorldKnowledgeMixin:
             from nucleus.a170_guards import (
                 is_clarify_followup as _m49453_icf,
                 clarify_followup_answer as _m49453_caf,
+                select_clarify_previous as _m49453_scp,
             )
             if _m49453_icf(_q):
-                _m49453_prev = ""
-                for _m49453_m in reversed(getattr(self, "_conversation_memory", None) or []):
-                    if isinstance(_m49453_m, dict):
-                        _m49453_a = str(_m49453_m.get("answer")
-                                        or _m49453_m.get("answer_preview") or "")
-                        if _m49453_a:
-                            _m49453_prev = _m49453_a
-                            break
-                if not _m49453_prev:
-                    _m49453_lt = getattr(self, "_m383_last_turn", None)
-                    if isinstance(_m49453_lt, dict):
-                        _m49453_prev = str(_m49453_lt.get("answer") or "")
+                _m49453_sid = str(getattr(self, "_m49453_current_session", "") or "")
+                _m49453_prev = _m49453_scp(
+                    getattr(self, "_conversation_memory", None),
+                    getattr(self, "_m383_last_turn", None),
+                    session_id=_m49453_sid, is_test=False)
                 return _m49453_caf(_m49453_prev)
         _q_math = re.sub(r'^(曈曈|你|我)\s*', '', _q)
         _math_match = re.match(r'^(\d+)\s*([+\-*/])\s*(\d+)\s*等于?几?[?？]?$', _q_math)

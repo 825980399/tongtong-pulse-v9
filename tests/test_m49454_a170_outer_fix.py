@@ -50,7 +50,7 @@ def _set_report(n):
 def test_t01_switches_defaults():
     for _s in ("ENABLE_M49454_SEARCH_FINAL_NOTICE", "ENABLE_M49454_ORGAN_COUNT_UNIFY",
                "ENABLE_M49454_SANDBOX_UTF8_REPLY"):
-        assert getattr(config, _s) is False
+        assert getattr(config, _s) is True
 
 
 def test_t02_explicit_search_payload_off_and_on():
@@ -114,9 +114,12 @@ def test_t04_search_final_notice_success_no_duplicate_fail():
 def test_t05_search_final_notice_switch_off_ignored():
     iw = _iw()
     config.ENABLE_M49454_SEARCH_FINAL_NOTICE = False
-    r = iw._handle_search_stage_feedback({
-        "status": "final", "search_correlation_id": "cid-x",
-        "result_status": "blocked", "articles_found": 0})
+    try:
+        r = iw._handle_search_stage_feedback({
+            "status": "final", "search_correlation_id": "cid-x",
+            "result_status": "blocked", "articles_found": 0})
+    finally:
+        config.ENABLE_M49454_SEARCH_FINAL_NOTICE = True
     assert r["status"] == "search_final_ignored"
     assert not iw.emits
 
@@ -179,6 +182,7 @@ def test_t08_organ_count_off_keeps_old_values():
             "declared": 56, "running": 67, "fused": 0, "recovering": 0, "stopped": 0}})
     finally:
         OA._LAST_VALIDATE_REPORT = old
+        config.ENABLE_M49454_ORGAN_COUNT_UNIFY = True
     assert "我目前有 57 个已注册器官" in fast
     assert "器官数 56" in status and "已注册器官 56 个" not in status
 
@@ -205,10 +209,13 @@ def test_t10_sandbox_off_no_cid_and_utf8_flag_absent():
     sb.is_running = True
     sb._log = lambda *a, **k: None
     config.ENABLE_M49454_SANDBOX_UTF8_REPLY = False
-    res = sb.on_pulse({"event_type": "motor.execute", "payload": {
-        "code": "print(1+1)", "language": "python",
-        "user_name": "小林", "task_id": "ctx_code_cid-off_0",
-    }})
+    try:
+        res = sb.on_pulse({"event_type": "motor.execute", "payload": {
+            "code": "print(1+1)", "language": "python",
+            "user_name": "小林", "task_id": "ctx_code_cid-off_0",
+        }})
+    finally:
+        config.ENABLE_M49454_SANDBOX_UTF8_REPLY = True
     assert res["success"] is True and "2" in res["output"]
     assert "correlation_id" not in res
 
@@ -230,6 +237,65 @@ def test_t11_mouth_code_result_reply_cid_on_and_off():
     assert "你好" in repl0["content"] and repl0.get("correlation_id") == "cid-454-reply"
     m.emits.clear()
     config.ENABLE_M49454_SANDBOX_UTF8_REPLY = False
-    m._on_code_result(payload)
+    try:
+        m._on_code_result(payload)
+    finally:
+        config.ENABLE_M49454_SANDBOX_UTF8_REPLY = True
     repl1 = [pl for et, pl, _ in m.emits if et == MouthEvent.REPLY][-1]
     assert "correlation_id" not in repl1
+
+
+def test_t12_search_shadow_branch_final_success_and_dup():
+    iw = _iw()
+    iw._m49440_search_frame_goal = lambda *a, **k: "external_search"
+    iw._m49437_action_observe = lambda ctx, payload: {
+        "status": "ok", "evidence": [{"id": "e1", "summary": "郑州天气晴"}]}
+    config.ENABLE_M49454_SEARCH_FINAL_NOTICE = True
+    try:
+        ctx = _Ctx("帮我查一下郑州天气", "cid-shadow-ok")
+        r = iw._m456_request_core(ctx, {})
+        # 同 cid 重复 final 只回一次
+        iw._m49454_handle_search_final({
+            "status": "final", "search_correlation_id": "cid-shadow-ok",
+            "result_status": "completed", "articles_found": 1})
+    finally:
+        config.ENABLE_M49454_SEARCH_FINAL_NOTICE = True
+    assert r["status"] == "search_action_shadow"
+    results = [pl for et, pl, _ in iw.emits if et == InferenceEvent.RESULT]
+    methods = [x.get("method") for x in results]
+    assert "search_action_shadow" in methods and "search_final_notice" in methods
+    finals = [x for x in results if x.get("method") == "search_final_notice"]
+    assert len(finals) == 1
+    assert finals[0]["correlation_id"] == "cid-shadow-ok"
+    assert "找到 1 条" in finals[0]["answer"]
+
+
+def test_t13_search_shadow_branch_final_failure_and_off_old():
+    iw = _iw()
+    iw._m49440_search_frame_goal = lambda *a, **k: "external_search"
+    iw._m49437_action_observe = lambda ctx, payload: {
+        "status": "truthful_gap", "evidence": []}
+    config.ENABLE_M49454_SEARCH_FINAL_NOTICE = True
+    try:
+        ctx = _Ctx("帮我查一下郑州天气", "cid-shadow-fail")
+        r = iw._m456_request_core(ctx, {})
+    finally:
+        config.ENABLE_M49454_SEARCH_FINAL_NOTICE = True
+    assert r["status"] == "search_action_shadow"
+    finals = [pl for et, pl, _ in iw.emits
+              if et == InferenceEvent.RESULT and pl.get("method") == "search_final_notice"]
+    assert len(finals) == 1
+    assert finals[0]["answer"] == M49454_SEARCH_FAIL_NOTICE
+    assert finals[0]["correlation_id"] == "cid-shadow-fail"
+    # 关态：只回旧占位，无 final 追加
+    iw2 = _iw()
+    iw2._m49440_search_frame_goal = lambda *a, **k: "external_search"
+    iw2._m49437_action_observe = lambda ctx, payload: {"status": "ok", "evidence": [{"id": "e"}]}
+    config.ENABLE_M49454_SEARCH_FINAL_NOTICE = False
+    try:
+        r2 = iw2._m456_request_core(_Ctx("帮我查一下郑州天气", "cid-shadow-off"), {})
+    finally:
+        config.ENABLE_M49454_SEARCH_FINAL_NOTICE = True
+    assert r2["status"] == "search_action_shadow"
+    methods2 = [pl.get("method") for et, pl, _ in iw2.emits if et == InferenceEvent.RESULT]
+    assert methods2 == ["search_action_shadow"]
