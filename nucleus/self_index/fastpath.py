@@ -195,6 +195,47 @@ def _has_module_ref(content) -> bool:
     return False
 
 
+_M49461_CONTENT_WORDS = ("概括", "总结", "改写", "翻译", "解释", "说明",
+                        "一句话", "评价", "怎么看待", "描述")
+_M49461_CONTENT_CUES = ("请", "帮我", "麻烦", "一句话", "这段", "这句", "这段话",
+                        "这句话", "这段文字", "下面", "以上", "这段内容", "这个内容",
+                        "这篇文章", "这段文本", "这篇文字")
+_M49461_ENUM_ORGAN_RE = re.compile(
+    r"(?:哪些|有哪些|有什么|列举|列出|全部|所有|清单|列表|多少|几个|几只|数量|数目).{0,6}器官"
+    r"|器官.{0,6}(?:有哪些|哪些|清单|列表|数量|多少|几个|几只|全部|所有)")
+
+
+def _m49461_is_content_or_desc_q(q: str) -> bool:
+    """★493.461 补正 A177/A186：内容加工/表述类问句不得进 fastpath（交回 composer）。"""
+    _s = str(q or "")
+    if any(_p in _s for _p in ("多器官", "由多器官组成", "多个器官组成", "多器官组成")):
+        return True
+    if any(_w in _s for _w in _M49461_CONTENT_WORDS):
+        return any(_c in _s for _c in _M49461_CONTENT_CUES)
+    return False
+
+
+def _m49461_unknown_organ_allowed(q: str) -> bool:
+    """★493.461 补正 A177/A186：未知器官建议只对真匿名/未知器官模块问句生效。"""
+    _s = str(q or "")
+    if _m49461_is_content_or_desc_q(_s):
+        return False
+    if _M49461_ENUM_ORGAN_RE.search(_s):
+        return False
+    if _has_organ_ref(_s) or _has_module_ref(_s):
+        return False
+    if re.search(r"(?:未知|某个|不存在的|查无的)(?:的)?(?:器官|模块)", _s):
+        return True
+    if re.search(r"(?:这个|那个|某个|某种|一个|未知|假|虚构)(?:的)?(?:器官|模块)", _s):
+        return bool(re.search(r"叫什么|什么名字|名字|在哪|哪里|负责|功能|作用|是什么|什么|哪个|干什么|状态|瞎编|不存在|查无|未收录", _s))
+    if re.search(r"(?:不存在|查无|未收录|瞎编|虚构)(?:的|此|这个|那个)?(?:器官|模块)"
+                 r"|(?:器官|模块).{0,6}(?:不存在|查无|未收录|瞎编|虚构)", _s):
+        return True
+    if re.search(r"FakeModule|Unknown|Nothing", _s):
+        return True
+    return False
+
+
 def _m49459_ambiguous_scope(q: str) -> bool:
     """★493.459补正 A177：歧义/指代分支仅对真自我索引对象（器官/模块）生效。"""
     _q = str(q or "")
@@ -1667,7 +1708,9 @@ def _m49345_deep(q, organs, mg, events, context_organ=None):
     # 18 未知器官模块 → 给候选
     #   ★493.47：排除器官计数问法（「你有多少个器官」），避免被误判成「未知器官」；
     #     计数应由下方 organ.count 分支作答。
-    if (re.search(r"\.py|器官|瞎编|不存在|查无|未收录", _q)
+    _m49461_legacy_unknown = not _m387_flag("M387_FASTPATH_GENERIC_ORGAN_EXEMPT", True)
+    if ((_m49461_unknown_organ_allowed(_q) or _m49461_legacy_unknown)
+            and re.search(r"\.py|器官|瞎编|不存在|查无|未收录", _q)
             and not _has_organ_ref(_q) and not _has_module_ref(_q)
             and not re.search(r"多少|几个|几只|数量|数目|有多少", _q)
             and not (_m387_flag("M387_FASTPATH_GENERIC_ORGAN_EXEMPT")
@@ -1998,7 +2041,8 @@ def _m49347_deep(q, organs, mg, events, context_organ=None):
             return {"answer": f"你指代不明确。候选：{_cand}——你要问其中哪一个？",
                     "action_id": "ambiguous.candidates", "confidence": 0.6, "intent": "ambiguous"}
         # 18 未知器官模块补漏（特定未知名，但无已知器官/模块指称）
-        if re.search(r"Nothing|FakeModule|Unknown|不存在|查无|瞎编|\.py", _q) \
+        if _m49461_unknown_organ_allowed(_q) \
+                and re.search(r"Nothing|FakeModule|Unknown|不存在|查无|瞎编|\.py", _q) \
                 and not _has_organ_ref(_q) and not _has_module_ref(_q):
             # ★493.64 刀4：用户没给名称时不得说「你给的名称未收录」（错误话术）；
             #   开关打开后改成纯澄清，且不再暗示「未收录」。
@@ -2270,7 +2314,9 @@ def _m49364_d2_route(q, organs, mg):
     _q = str(q or "")
     # #25 器官清单
     if re.search(r"你有哪些器官|你的器官(有|清单|列表)?|有多少个器官|器官有多少|"
-                 r"所有器官|列出器官|器官列表|全部器官|"
+                 r"所有器官|列出器官|列举器官|器官列表|全部器官|"
+                 r"系统(?:里|中)?(?:有)?(?:哪些|什么)器官|框架(?:里|中)?(?:有)?(?:哪些|什么)器官|"
+                 r"(?:有哪些|哪些)器官[?？]?$|器官有哪些|"
                  # ★493.72 刀3：补全「数一下器官 / 报一下器官清单 / 几个器官」等口语问法
                  r"数一下器官|数数器官|几个器官|器官清单|报一下器官|器官数量|"
                  r"器官有多少个", _q):
@@ -2637,6 +2683,8 @@ def self_query_fastpath_explain(query, context_organ=None, user_name: str | None
     if _m49456_ict(_q):
         _explain["elapsed_ms"] = 0.0
         return _explain
+    if _m49461_is_content_or_desc_q(_q):
+        return None
     if _m49456_isa(_q):
         _explain.update(answer=_m49456_arch, action_id="self.architecture",
                         confidence=0.85, organ=None, intent="architecture",

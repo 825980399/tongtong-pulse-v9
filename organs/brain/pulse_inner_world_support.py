@@ -376,6 +376,18 @@ class PulseInnerWorldSupportMixin:
 
     def _rule_reason(self, question: str, user_name: str = "", guidance: dict | None = None,
                      intent: str = "") -> str | None:
+        # ★493.461 补正 A182：真身份关系问句先查身份知识，避免被 /身份/家庭 泛称节点截胡
+        try:
+            from nucleus.a170_guards import is_identity_relation_question as _m49461_iq
+            if _m49461_iq(question):
+                _m49461_id_ans = self._identity_lookup(question)
+                if _m49461_id_ans:
+                    self._log(
+                        LogLevel.INFO,
+                        f"[493.461][A182补] rule_reason入口身份知识命中: {str(_m49461_id_ans)[:60]}")
+                    return str(_m49461_id_ans)
+        except Exception as _e49461id:
+            silent_exc(_e49461id, "support.m49461.rule_reason.identity_entry", level="debug")
         # ★493.344 验收补（星轨）：刀1 插入 intent 早分支时把本行删了，而函数体内有 14 处
         #   引用 q（L303/323/337/340/342/344/345/387/390-395/398）⇒ 一旦早分支"放行"
         #   （或 intent 为空走正常链）就必然 L303 抛 NameError: name 'q' is not defined，
