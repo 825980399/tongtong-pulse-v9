@@ -244,6 +244,27 @@ def _m49459_ambiguous_scope(q: str) -> bool:
     return ("器官" in _q) or ("模块" in _q)
 
 
+# ★493.463 ①：模块清单/列表/数量类自我查询的意图正则（锚定组合，不放裸“模块”进 _SELF_KW）
+_M49463_MODULE_QUERY_RE = re.compile(
+    r"(?:系统(?:里|中)?(?:有|都有|一共有)?(?:哪些|什么|几个|多少|多少个)?模块"
+    r"(?:清单|列表|目录|数量)?\s*[?？]?\s*$)"
+    r"|^(?:请问\s*)?(?:请|帮我|麻烦)?(?:能|可以)?(?:列出|列举|列一下|报一下|数一下|数数)"
+    r"(?:所有|全部)?(?:的)?模块(?:清单|列表|目录|数量|个数)?\s*[?？]?\s*$"
+    r"|^(?:(?:当前|现在|目前)(?:的)?)?(?:系统(?:里|中)?)?模块(?:清单|列表|目录|数量)\s*[?？]?\s*$"
+    r"|模块(?:清单|列表|目录)\s*[?？]?\s*$"
+    r"|^(?:(?:当前|现在|目前)(?:的)?)?(?:系统(?:里|中)?|框架(?:里|中)?)?"
+    r"(?:一共|总共|都)?(?:有)?(?:哪些|几个|多少|多少个)模块\s*[?？]?\s*$"
+)
+
+
+def _m49463_is_module_query(q: str) -> bool:
+    """★493.463：模块清单/列表/数量意图识别（只放行明确意图词组合，不认裸“模块”）。"""
+    _s = str(q or "").strip()
+    if not _s:
+        return False
+    return bool(_M49463_MODULE_QUERY_RE.search(_s))
+
+
 def fastpath_should_skip(content) -> bool:
     """493.7-1 误答前置排除闸门：命中任一条 → 跳过 fast path（走原链路）。
 
@@ -286,7 +307,8 @@ def fastpath_should_skip(content) -> bool:
     # 4) 没有自我指称关键词、也不涉及已知器官/模块 → 不是自我查询
     if (not any(_k in _s for _k in _SELF_KW)
             and not _has_organ_ref(_s)
-            and not (_guard_layered_on() and _has_module_ref(_s))):
+            and not (_guard_layered_on() and _has_module_ref(_s))
+            and not _m49463_is_module_query(_s)):
         return True
     return False
 
@@ -358,7 +380,8 @@ def _guard_reason(content) -> str | None:
         return "code_or_url_or_timestamp"
     if (not any(_k in _s for _k in _SELF_KW)
             and not _has_organ_ref(_s)
-            and not (_guard_layered_on() and _has_module_ref(_s))):
+            and not (_guard_layered_on() and _has_module_ref(_s))
+            and not _m49463_is_module_query(_s)):
         return "no_self_reference"
     return None
 
@@ -2832,6 +2855,7 @@ def self_query_fastpath_explain(query, context_organ=None, user_name: str | None
     if re.search(r"(?:在哪|哪里|哪个文件|什么文件|哪个位置|什么位置|什么地方|文件|代码路径|路径|位置|地方|何处)", _q) \
             and _m385_location_query_ok(_q):
         _r385_loc = None
+        _r385_aid = "organ.location"
         _o385_loc = None
         # 模块 token 优先
         for _w385 in re.findall(rf"{_TOKEN}", _q):
@@ -2839,6 +2863,7 @@ def self_query_fastpath_explain(query, context_organ=None, user_name: str | None
                 _mo385 = _find_module(_mg, _w385)
                 if _mo385:
                     _r385_loc = f"{_w385} 模块在代码路径 {_mo385.get('file')}（模块 {_mo385.get('module')}）。"
+                    _r385_aid = "module.location"
                     break
         if _r385_loc is None:
             for _o385 in _organs:
@@ -2861,8 +2886,10 @@ def self_query_fastpath_explain(query, context_organ=None, user_name: str | None
                         _r385_loc = _answer_organ_location(_o385)
                         break
         if _r385_loc:
-            _set(_r385_loc, "organ.location", 0.9,
-                 organ=(_o385_loc.get("name") if _o385_loc else None), intent="location")
+            _set(_r385_loc, _r385_aid, 0.9,
+                 organ=((_o385_loc.get("name") if _o385_loc else None)
+                        if _r385_aid != "module.location" else None),
+                 intent="location")
             return _explain
 
     # ★493.64 刀2：器官清单 / 模块位置（同样必须早于深水区）

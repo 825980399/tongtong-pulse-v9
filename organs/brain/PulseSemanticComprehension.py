@@ -765,6 +765,7 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 _r0_applied = False
                 _r0_reject_reason = ""
             if need_llm and not _m416_shadow_async:
+                self._m49463_set_call_reason("no_llm_result")
                 llm_result = self._call_llm_for_semantics(content, user_name)
                 if llm_result:
                     # 记录比对差异（★493.424 A163：测试轮不调用 _record_lesson）
@@ -897,7 +898,10 @@ class PulseSemanticComprehension(BasePulseOrgan):
                             elif _llm_intent == local_intent and _llm_conf > confidence:
                                 confidence = _llm_conf
                 else:
-                    _m49391_gate_reason = "no_llm_result"
+                    _rr463 = self._m49463_get_call_reason("no_llm_result")
+                    _m49391_gate_reason = (
+                        _rr463 if _rr463 in ("quota_exhausted", "non_dict_response")
+                        else "no_llm_result")
                     if _consume_flag and _consume_gate406 is None:
                         _consume_gate406 = "no_llm"
             # ★493.416补正 B1：llm_done_ms（同步=LLM处理/比对块结束；异步=主线程派发结束，不等 worker）
@@ -1440,6 +1444,76 @@ class PulseSemanticComprehension(BasePulseOrgan):
                  "相关", "怎么样", "如何", "感受")
         return any(w in _c for w in _self) and any(w in _c for w in _eval)
 
+    def _m49463_call_tls(self):
+        """★493.463 A183：本次 LLM 调用拒因的线程局部槽（不泄漏到其它线程/其它调用）。"""
+        _st = getattr(self, "_m416_llm_call_tls", None)
+        if _st is None:
+            _st = threading.local()
+            self._m416_llm_call_tls = _st
+        return _st
+
+    def _m49463_set_call_reason(self, reason: str) -> None:
+        try:
+            self._m49463_call_tls().reason = str(reason or "")
+        except Exception as _e:
+            silent_exc(_e, where="PulseSemanticComprehension.m49463.set_reason",
+                       level="debug")
+
+    def _m49463_get_call_reason(self, default: str = "no_llm_result") -> str:
+        try:
+            _reason = getattr(self._m49463_call_tls(), "reason", None)
+            return default if _reason is None else str(_reason)
+        except Exception as _e:
+            silent_exc(_e, where="PulseSemanticComprehension.m49463.get_reason",
+                       level="debug")
+            return default
+
+    def _m49463_quota_peek(self):
+        """★493.463 A183：不递增计数的配额可用性预检（在构建提示词前挡掉配额耗尽）。"""
+        now = time.time()
+        _lk = getattr(self, "_api_lock", None)
+        if _lk is None:
+            _lk = threading.Lock()
+            self._api_lock = _lk
+        with _lk:
+            _ws = float(getattr(self, "_api_call_window_start", 0.0) or 0.0)
+            if now - _ws >= 3600:
+                _ws = now
+                self._api_call_window_start = now
+                self._api_call_count = 0
+            _used = int(getattr(self, "_api_call_count", 0) or 0)
+            _limit = int(getattr(self, "_api_call_limit_per_hour", 30) or 0)
+            if _used >= _limit:
+                _reset_in = max(0, int(round(3600 - (now - _ws))))
+                return False, _used, _limit, _reset_in
+            return True, _used, _limit, 0
+
+    def _m49463_reserve_quota(self):
+        """★493.463 A183：预约一次 LLM 调用配额（先肺后配额；只在真正调用时计数）。
+
+        返回 (allowed, used, limit, reset_in_s)；窗口超 3600s 先复位再判。
+        配额不足时不递增任何计数，供调用方记结构化 WARNING。
+        """
+        now = time.time()
+        _lk = getattr(self, "_api_lock", None)
+        if _lk is None:
+            _lk = threading.Lock()
+            self._api_lock = _lk
+        with _lk:
+            _ws = float(getattr(self, "_api_call_window_start", 0.0) or 0.0)
+            if now - _ws >= 3600:
+                _ws = now
+                self._api_call_window_start = now
+                self._api_call_count = 0
+            _used = int(getattr(self, "_api_call_count", 0) or 0)
+            _limit = int(getattr(self, "_api_call_limit_per_hour", 30) or 0)
+            if _used >= _limit:
+                _reset_in = max(0, int(round(3600 - (now - _ws))))
+                return False, _used, _limit, _reset_in
+            self._api_call_count = _used + 1
+            self._llm_call_count = int(getattr(self, "_llm_call_count", 0) or 0) + 1
+            return True, _used, _limit, 0
+
     def _call_llm_for_semantics(self, content: str, user_name: str) -> dict | None:
         """
         调用大模型进行深度语义理解。
@@ -1453,38 +1527,64 @@ class PulseSemanticComprehension(BasePulseOrgan):
             }
             如果调用失败或超限，返回 None。
         """
-        record_llm_call(SCENE_OTHER)
-        # 检查每小时调用上限
-        now = time.time()
-        with self._api_lock:
-            if now - self._api_call_window_start >= 3600:
-                self._api_call_window_start = now
-                self._api_call_count = 0
-            if self._api_call_count >= self._api_call_limit_per_hour:
-                self._log(LogLevel.WARNING, "语义理解大模型调用已达每小时上限，跳过")
-                return None
-            self._api_call_count += 1
-            self._llm_call_count += 1
-
-        if not self.lung:
+        # ★493.463 A183：先查肺是否可用（缺肺不耗配额/指标），再查小时配额；
+        #   只有真正发起 analyze_semantics 调用时才递增计数并记指标。
+        self._m49463_set_call_reason("no_llm_result")
+        _lung = getattr(self, "lung", None)
+        if not _lung or not hasattr(_lung, "analyze_semantics"):
+            self._log(LogLevel.DEBUG, "肺未注入或不支持 analyze_semantics 接口")
             return None
-
-        # 构建提示词
-        prompt = self._build_semantic_prompt(content, self._get_intent_enum())
-
-        # ★v25.0修复：通过肺的公开接口调用，替代直调私有方法 _call_remote_api
+        _okp, _usedp, _limitp, _resetp = self._m49463_quota_peek()
+        if not _okp:
+            self._m49463_set_call_reason("quota_exhausted")
+            self._log(LogLevel.WARNING,
+                      f"语义理解大模型调用已达每小时上限，跳过 "
+                      f"used={_usedp} limit={_limitp} reset_in_s={_resetp}")
+            return None
         try:
-            if not self.lung or not hasattr(self.lung, 'analyze_semantics'):
-                self._log(LogLevel.DEBUG, "肺未注入或不支持 analyze_semantics 接口")
+            prompt = self._build_semantic_prompt(content, self._get_intent_enum())
+        except Exception as e:
+            self._log(LogLevel.DEBUG, f"大模型语义理解提示词构建失败: {e}")
+            return None
+        for _attempt in (1, 2):
+            _okq, _used, _limit, _reset_in = self._m49463_reserve_quota()
+            if not _okq:
+                if _attempt == 1:
+                    self._m49463_set_call_reason("quota_exhausted")
+                    self._log(LogLevel.WARNING,
+                              f"语义理解大模型调用已达每小时上限，跳过 "
+                              f"used={_used} limit={_limit} reset_in_s={_reset_in}")
+                else:
+                    self._log(LogLevel.WARNING,
+                              f"语义理解大模型调用重试配额不足，放弃 "
+                              f"used={_used} limit={_limit} reset_in_s={_reset_in}")
                 return None
-            parsed = self.lung.analyze_semantics(prompt)
+            record_llm_call(SCENE_OTHER)
+            # ★v25.0修复：通过肺的公开接口调用，替代直调私有方法 _call_remote_api
+            try:
+                parsed = _lung.analyze_semantics(prompt)
+            except Exception as e:
+                self._m49463_set_call_reason("no_llm_result")
+                self._log(LogLevel.DEBUG, f"大模型语义理解调用失败: {e}")
+                return None
             # ★493.355 刀3：raw 落盘留证（解析前 DEBUG）
             self._log(LogLevel.DEBUG,
                       f"[493.355][A79] LLM raw={str(parsed)[:600]}")
-            return parsed
-        except Exception as e:
-            self._log(LogLevel.DEBUG, f"大模型语义理解调用失败: {e}")
+            if isinstance(parsed, dict):
+                self._m49463_set_call_reason("")
+                return parsed
+            if parsed is None:
+                self._m49463_set_call_reason("no_llm_result")
+                return None
+            # ★493.463 A183：非字典返回合同守卫 —— 最多 1 次有界重试（重试同样占配额）
+            self._m49463_set_call_reason("non_dict_response")
+            self._log(LogLevel.DEBUG,
+                      f"[493.463][A183] analyze_semantics 返回非字典 "
+                      f"({type(parsed).__name__}) attempt={_attempt}/2")
+            if _attempt == 1:
+                continue
             return None
+        return None
 
     #: ★493.337：json 缺失时的内置兜底（与旧硬编码 10 个逐字一致）
     _INTENT_FALLBACK = ["身份确认", "关系查询", "知识查询", "概念解释", "规则查阅",
@@ -2130,6 +2230,7 @@ class PulseSemanticComprehension(BasePulseOrgan):
             _prev_shadow = _m416_sg() if _m416_sg is not None else False
             if _m416_ss is not None:
                 _m416_ss(True)
+            self._m49463_set_call_reason("no_llm_result")
             try:
                 llm_result = self._call_llm_for_semantics(_content, _user_name)
             finally:
@@ -2137,9 +2238,12 @@ class PulseSemanticComprehension(BasePulseOrgan):
                     _m416_ss(_prev_shadow)
             _elapsed_ms = (time.monotonic() - _t0) * 1000.0
             if not isinstance(llm_result, dict):
+                _rr463 = self._m49463_get_call_reason("no_llm_result")
+                if _rr463 not in ("quota_exhausted", "non_dict_response"):
+                    _rr463 = "no_llm_result"
                 return self._m416_shadow_row(
                     ctx, elapsed_ms=_elapsed_ms, state="rejected",
-                    reject_reason="no_llm_result", gate_ok=None)
+                    reject_reason=_rr463, gate_ok=None)
             if self._m424_is_test_payload(ctx):
                 # ★493.424 A163：测试轮影子对照保留审计行，但不写学习库/成长对比
                 self._log(LogLevel.DEBUG,
