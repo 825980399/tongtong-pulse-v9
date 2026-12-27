@@ -1283,47 +1283,61 @@ class PulseCortex(BasePulseOrgan):
                             is_synthetic=_m49333_is_synthetic)
                 else:
                     _explain = self_query_fastpath_explain(content, user_name=user_name)
-                    # ★493.49 刀4：fastpath 灰度接线（pct=0 纯影子不变；pct=100 全量；
-                    #   pct=1 约 1%）。_fp_on 是「无灰度全量」旧总开关；灰度命中时即使
-                    #   _fp_on=False 也只对命中部分正式回答，未命中继续原 LLM/器官链路。
-                    _pct = int(getattr(_c493, "M49345_FASTPATH_GRAY_PERCENT", 0) or 0)
-                    # ★493.53 刀4（E14）：请求级分桶——correlation_id 每次对话不同，
-                    #   同一 query 重复请求可进不同桶（pair 级默认参数仍保留）。
-                    _hit = fastpath_gray_hit(session_id, content, _pct,
-                                             request_id=correlation_id)
-                    # ★493.53 刀4（E13）：S4 全量也要有标记（旧实现 _fp_on=True 时丢标）
-                    _gray_src = None
-                    if _fp_on:
-                        _gray_src = "local_full"
-                    elif _hit:
-                        _gray_src = "local_full" if _pct >= 100 else "local_gray"
-                    if _shadow_on:
-                        record_self_query_shadow(
-                            content, _explain, session_id=session_id,
-                            source_path="cortex",
-                            is_synthetic=_m49333_is_synthetic,
-                            answer_source=_gray_src)
-                    _m268_fp_ans = str(_explain.get("answer") or "")
-                    _m268_fp_ok = True
-                    if _m268_fp_ans:
-                        try:
-                            # ★493.268 A3：代码型/内部型 value 禁作知识答案
-                            from organs.brain.PulseInnerWorld import PulseInnerWorld as _PIW268
-                            _m268_fp_ok = _PIW268._is_answerable_value(_m268_fp_ans)
-                        except Exception as _e268:
-                            self._log_ignored_exception(_e268, "493.268 fastpath answerable")
-                    if (_fp_on or _hit) and _m268_fp_ans and _m268_fp_ok:
-                        self._emit(MouthEvent.SPEAK, {
-                            "content": _explain["answer"],
-                            "source": "cortex",
-                            "user_name": user_name,
-                            "reasoning_path": "self_query_fastpath",
-                            # ★493.346 刀5(A88)：补 cid/conf，否则出口不记账
-                            "correlation_id": correlation_id,
-                            "confidence": _explain.get("confidence"),
-                        }, priority=8, layer="L1")
-                        self._decision_count = getattr(self, "_decision_count", 0) + 1
-                        return {"status": "self_index_fastpath", "answered": True}
+                    if not isinstance(_explain, dict):
+                        _m49459_msg = (f"[493.459][A175] self_query_fastpath_explain "
+                                       f"返回非 dict（{type(_explain).__name__}），跳过 fastpath")
+                        _m49459_log = getattr(self, "_log", None)
+                        if callable(_m49459_log):
+                            _m49459_log(LogLevel.DEBUG, _m49459_msg)
+                        elif hasattr(self, "_log_ignored_exception"):
+                            self._log_ignored_exception(
+                                TypeError(_m49459_msg), "493.459 A175 fastpath explain non-dict")
+                        _explain = {}
+                        _m49459_fp_skip = True
+                    else:
+                        _m49459_fp_skip = False
+                    if not _m49459_fp_skip:
+                        # ★493.49 刀4：fastpath 灰度接线（pct=0 纯影子不变；pct=100 全量；
+                        #   pct=1 约 1%）。_fp_on 是「无灰度全量」旧总开关；灰度命中时即使
+                        #   _fp_on=False 也只对命中部分正式回答，未命中继续原 LLM/器官链路。
+                        _pct = int(getattr(_c493, "M49345_FASTPATH_GRAY_PERCENT", 0) or 0)
+                        # ★493.53 刀4（E14）：请求级分桶——correlation_id 每次对话不同，
+                        #   同一 query 重复请求可进不同桶（pair 级默认参数仍保留）。
+                        _hit = fastpath_gray_hit(session_id, content, _pct,
+                                                 request_id=correlation_id)
+                        # ★493.53 刀4（E13）：S4 全量也要有标记（旧实现 _fp_on=True 时丢标）
+                        _gray_src = None
+                        if _fp_on:
+                            _gray_src = "local_full"
+                        elif _hit:
+                            _gray_src = "local_full" if _pct >= 100 else "local_gray"
+                        if _shadow_on:
+                            record_self_query_shadow(
+                                content, _explain, session_id=session_id,
+                                source_path="cortex",
+                                is_synthetic=_m49333_is_synthetic,
+                                answer_source=_gray_src)
+                        _m268_fp_ans = str(_explain.get("answer") or "")
+                        _m268_fp_ok = True
+                        if _m268_fp_ans:
+                            try:
+                                # ★493.268 A3：代码型/内部型 value 禁作知识答案
+                                from organs.brain.PulseInnerWorld import PulseInnerWorld as _PIW268
+                                _m268_fp_ok = _PIW268._is_answerable_value(_m268_fp_ans)
+                            except Exception as _e268:
+                                self._log_ignored_exception(_e268, "493.268 fastpath answerable")
+                        if (_fp_on or _hit) and _m268_fp_ans and _m268_fp_ok:
+                            self._emit(MouthEvent.SPEAK, {
+                                "content": _explain["answer"],
+                                "source": "cortex",
+                                "user_name": user_name,
+                                "reasoning_path": "self_query_fastpath",
+                                # ★493.346 刀5(A88)：补 cid/conf，否则出口不记账
+                                "correlation_id": correlation_id,
+                                "confidence": _explain.get("confidence"),
+                            }, priority=8, layer="L1")
+                            self._decision_count = getattr(self, "_decision_count", 0) + 1
+                            return {"status": "self_index_fastpath", "answered": True}
         except Exception as _e493:
             self._log_ignored_exception(_e493, "493-5/493.7 self_query_fastpath")
 

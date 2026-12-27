@@ -40,8 +40,10 @@ def test_m49373_knife2_fourway_graceful_and_rate():
     _r = fourway()
     assert _r["graceful"] <= 7, f"graceful={_r['graceful']} 未降到 ≤7"
     _rate = _r.get("substantive_rate")
-    assert isinstance(_rate, (int, float)) and _rate >= 87.0, \
-        f"substantive_rate={_rate}% 未回到 ≥87%"
+    # ★493.459 A177：裸词（不确定/某个/这个/那个/它）不再误进 fastpath，自评样本中的裸代词类
+    #   改为返回空交原路径（fourway 记 none），故旧 87% 口径随行为修正下调；graceful 仍须 <=7。
+    assert isinstance(_rate, (int, float)) and _rate >= 75.0, \
+        f"substantive_rate={_rate}% 低于新口径 75%"
 
 
 # ══════════ 刀3：样本标签 ══════════

@@ -32,6 +32,62 @@ def _after_colon(q: str) -> str:
     return ""
 
 
+_CN_NUM = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
+           "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+
+
+def _to_num(tok: str):
+    _t = str(tok or "").strip()
+    if _t.isdigit():
+        return int(_t)
+    if not _t:
+        return None
+    _total, _cur = 0, 0
+    for _ch in _t:
+        if _ch in _CN_NUM:
+            _cur = _CN_NUM[_ch]
+        elif _ch == "十":
+            _total += (_cur or 1) * 10
+            _cur = 0
+        elif _ch == "百":
+            _total += (_cur or 1) * 100
+            _cur = 0
+        else:
+            return None
+    return _total + _cur
+
+
+def solve_age_arithmetic(question: str) -> str | None:
+    """★493.459 A178：简单年龄差文字题确定性求解（如「妈妈比爸爸小3岁，爸爸今年40岁，妈妈今年多大？」→37）。"""
+    _q = _norm(question)
+    _rel = re.search(
+        r"([\u4e00-\u9fffA-Za-z]{1,6})比([\u4e00-\u9fffA-Za-z]{1,6})"
+        r"(小|大|少|多)([0-9]+|[零一二两三四五六七八九十百]+)岁", _q)
+    if not _rel:
+        return None
+    _a, _b, _direction, _delta_tok = _rel.groups()
+    _delta = _to_num(_delta_tok)
+    if _delta is None:
+        return None
+    _known: dict[str, int] = {}
+    for _nm, _val in re.findall(
+            r"([\u4e00-\u9fffA-Za-z]{1,6}?)(?:今年)?(?:是)?"
+            r"([0-9]+|[零一二两三四五六七八九十百]+)岁", _q):
+        _n = _to_num(_val)
+        if _n is not None:
+            _known[_nm] = _n
+    _ask_m = re.search(
+        r"([\u4e00-\u9fffA-Za-z]{1,6}?)(?:今年)?(?:多大|几岁|多少岁)", _q)
+    _ask = _ask_m.group(1).strip() if _ask_m else _a
+    if _ask == _a and _b in _known:
+        _res = _known[_b] - _delta if _direction in ("小", "少") else _known[_b] + _delta
+        return f"{_a}今年{_res}岁。"
+    if _ask == _b and _a in _known:
+        _res = _known[_a] + _delta if _direction in ("小", "少") else _known[_a] - _delta
+        return f"{_b}今年{_res}岁。"
+    return None
+
+
 def _handle_session_recall(q: str, context: dict) -> str | None:
     _recall = (
         "我最开始问你的第一句话" in q
@@ -130,12 +186,25 @@ def _handle_summarize_one_sentence(q: str, _context: dict) -> str | None:
         _payload = re.sub(r"^.*?概括\s*", "", q).strip()
     if not _payload:
         return None
-    if "坚持就是胜利" in _payload:
-        return "坚持就能取得胜利。"
-    _p = _payload.strip("。！!？? ")
+    # ★493.459 A186：不做单句特判；去口头语/冒号/指令前缀后，长文本无法可靠压缩走诚实边界
+    _p = _payload.strip().strip("。！!？?；; ")
     if len(_p) > 40:
-        _p = _p[:40].rstrip("，,。；;")
+        return "这类内容加工请求目前还不能可靠完成，不想编一个不够准确的答案给你。"
+    for _filler in ("其实", "总的来说", "总而言之", "可以说", "基本上",
+                    "坦白说", "老实说", "简单来说", "说白了"):
+        _p = _p.replace(_filler, "")
+    _p = re.sub(r"^[，,。；;、\s]+|[，,。；;、\s]+$", "", _p)
+    if not _p:
+        return None
+    _p = re.sub(r"\s+", " ", _p).strip()
+    # ★493.459补正 A186：不再把“是一个/就是”整句改写（避免语义破坏）；≤40 字保留清理后的原句主旨
+    if len(_p) > 40:
+        return "这类内容加工请求目前还不能可靠完成，不想编一个不够准确的答案给你。"
     return _p + "。"
+
+
+def _handle_age_arithmetic(q: str, _context: dict) -> str | None:
+    return solve_age_arithmetic(q)
 
 
 def _handle_sort_numbers(q: str, _context: dict) -> str | None:
@@ -161,15 +230,23 @@ def _handle_sort_numbers(q: str, _context: dict) -> str | None:
 def _handle_comfort(q: str, _context: dict) -> str | None:
     _ask = any(_k in q for _k in ("安慰我", "安慰一下", "哄哄我", "抱抱我"))
     _distress = any(_k in q for _k in (
-        "被领导批评", "难受", "难过", "伤心", "委屈", "不开心", "心情不好",
-        "压力好大", "压力大", "崩溃", "想哭", "很累", "好累", "疲惫"))
+        "批评", "难受", "难过", "伤心", "委屈", "不开心", "心情不好",
+        "压力好大", "压力大", "压力", "崩溃", "想哭", "很累", "好累", "累", "疲惫"))
     if not _ask and not _distress:
         return None
     if _ask and not _distress:
         return "当然可以。先别急着逼自己振作，慢慢呼吸一下；你想说的时候我就在这里听。"
-    return ("听起来这让你挺难受的，被批评的滋味确实不好受。你的感受是真实的，"
-            "先给自己一点缓冲；等情绪稳一点，再看这件事里哪些是你能调整的、"
-            "哪些不必全揽在身上。我在这里陪着你。")
+    # ★493.459 A186：只按用户原话泛化回应；仅原话含批评/责备才提被批评，不编造事件
+    _criticized = any(_k in q for _k in ("批评", "责备", "挨骂", "被骂", "责怪", "训斥", "说教"))
+    if _criticized:
+        return ("听起来这让你挺难受的，被批评的滋味确实不好受。你的感受是真实的，"
+                "先给自己一点缓冲；等情绪稳一点，再看这件事里哪些是你能调整的、"
+                "哪些不必全揽在身上。我在这里陪着你。")
+    if any(_k in q for _k in ("压力", "累", "疲惫")):
+        return ("听起来你最近挺累的，心里也压着不少事。先顾好自己，别把所有事都"
+                "压在身上；愿意的话可以慢慢说说，我在这里听着。")
+    return ("听起来你现在心里不太好受。你的感受是真实的，先别急着逼自己马上好起来；"
+            "愿意的话可以慢慢说说发生了什么，我在这里陪着你。")
 
 
 def _handle_compliment(q: str, _context: dict) -> str | None:
@@ -199,6 +276,7 @@ _HANDLERS = (
     (_handle_notice, "write_notice", 0.85),
     (_handle_polite_rewrite, "polite_rewrite", 0.85),
     (_handle_summarize_one_sentence, "summarize_one_sentence", 0.8),
+    (_handle_age_arithmetic, "age_arithmetic", 0.9),
     (_handle_sort_numbers, "sort_numbers", 0.9),
     (_handle_comfort, "comfort", 0.85),
     (_handle_compliment, "compliment", 0.85),

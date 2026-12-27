@@ -1655,14 +1655,31 @@ class PulseInnerWorldKnowledgeMixin:
                 _result = round(_a / _b, 1) if _b else 0
             _op_name = {'+': '加法', '-': '减法', '*': '乘法', '/': '除法'}.get(_op, '运算')
             return f"{_a}{_op}{_b}等于{_result}。这是基础的{_op_name}运算，在十进制算术体系下结果是确定的。"
+        # ★493.459 A178：含“今年”的年龄/算式应用题不得被日期直答劫持；可确定性求解就直接作答
+        try:
+            from nucleus.local_response_composer import (
+                solve_age_arithmetic as _m49459_age,
+            )
+            _m49459_age_ans = _m49459_age(_q)
+        except Exception as _e49459age:
+            silent_exc(_e49459age, "knowledge.m49459.age_arithmetic", level="debug")
+            _m49459_age_ans = None
+        if _m49459_age_ans:
+            return _m49459_age_ans
         _m49429_guard = bool(getattr(_cfg, "ENABLE_M49429_DIRECT_GUARD", False))
         _m49429_action_hit = bool(_m49429_guard and _m49429_is_action_query(_q))
         if _m49429_action_hit:
             self._log(LogLevel.DEBUG,
                       f"[A164][49429] 目标动作守卫跳过时间直答 q={_q[:30]}")
-        if (not _m49429_action_hit) and (
-                _m49456_dtq(_q) or any(
-                    k in _q for k in ("今年", "哪一年", "几月", "现在时间"))):
+        # ★493.459 A178：日期直答只认显式时间查询（去裸“今年/几月/现在时间”；保留方言/混句/N2/显式今年问句）
+        _m49459_explicit_time = bool(_m49456_dtq(_q)) or bool(re.search(
+            r"今年(?:是)?(?:哪一年|哪年|几几年)|哪一年|现在时间|当前时间|"
+            r"(?:现在|今年|当前)(?:是)?几月", _q))
+        if (not _m49429_guard) and not _m49459_explicit_time:
+            # ★493.459 A178 兼容：仅目标动作守卫关闭的旧回滚态保留“见裸词回当前时间”
+            _m49459_explicit_time = any(
+                k in _q for k in ("今年", "哪一年", "几月", "现在时间", "今天"))
+        if (not _m49429_action_hit) and _m49459_explicit_time:
             _t = time.localtime()
             return (f"现在是 {_t.tm_year} 年 {_t.tm_mon} 月 {_t.tm_mday} 日，"
                     f"星期{'一二三四五六日'[_t.tm_wday]}，{_t.tm_hour:02d}:{_t.tm_min:02d}。")
@@ -1686,7 +1703,25 @@ class PulseInnerWorldKnowledgeMixin:
 
         # C2：相对时间窗口（created_at 真实统计，不许答“现在是 2026 年”）
         # ★493.337 刀3：「最近」单独出现不算时间指向，必须与时间量词/动作短语共现。
+        # ★493.459 A173：指代对话上一轮的句子（刚才说/回答/问/纠错/你答错了/刚才那句）不走学习更新模板
+        _m49459_dialog_ref = any(k in _q for k in (
+            "刚才说", "刚才讲", "刚才回答", "刚才问", "刚才那句", "刚才的话",
+            "刚才的回答", "你刚才说", "你刚才讲", "你刚才回答", "你刚才问",
+            "你刚才的回答", "你刚才的回复", "答错", "纠错", "说错", "回答错",
+            "上一轮", "上一个回答", "上面说", "你刚说"))
+        _m49459_learning_q = any(k in _q for k in (
+            "新增", "学习", "学了", "学到", "学什么", "新学", "更新", "掌握",
+            "收获", "进步", "知识点", "记住", "记了"))
         _is_rel = _m337_is_relative_time(_q)
+        if _is_rel and (_m49459_dialog_ref or not _m49459_learning_q):
+            try:
+                import config as _c49459cl
+                _m49459_cl_on = bool(getattr(_c49459cl, "ENABLE_M49453_CLARIFY_FOLLOWUP", True))
+            except Exception as _e49459cl:
+                silent_exc(_e49459cl, "knowledge.m49459.dialog_ref_cfg", level="debug")
+                _m49459_cl_on = False
+            if _m49459_cl_on:
+                _is_rel = False
         if _is_rel:
             _all = (self.node_pool.query(evol_level="L1", limit=5000)
                     + self.node_pool.query(evol_level="L2", limit=20000)
@@ -2040,22 +2075,31 @@ class PulseInnerWorldKnowledgeMixin:
 
     def _meta_dialog_answer(self, q: str) -> str | None:
         """★493.263-c：元对话词表收窄（知识题优先；自指∧状态∧疑问 才触发）。"""
+        # ★493.459补正 A180：先去意见前缀，问的是“我/我的状态”一律不抢答自身稳定性自评
+        _q = str(q or "").strip()
+        _q_self = re.sub(
+            r"^(?:(?:我|你|您)?(?:觉得|认为|看|说)[，,\s]*)+", "", _q).strip()
+        if "我" in _q_self:
+            return None
         _know = ("代码", "函数", "类", "注释", "向量", "索引", "数据库", "架构",
                  "框架", "模块", "配置", "参数", "接口", "协议", "算法", "模型",
                  "缓存", "日志", "版本", "部署", "测试", "性能", "内存", "磁盘")
-        if any(k in q for k in _know):
+        # ★493.459 A180：知识整理/去重方法类对象必须排除，不得误当自身稳定性自评
+        _object = ("知识", "去重", "两条", "判断", "标准", "方法", "规则", "原理",
+                   "题目", "考试", "重复的")
+        if any(k in _q_self for k in _know) or any(k in _q_self for k in _object):
             return None
-        _self = ("你", "曈曈", "你的回复", "你的回答", "你自己", "刚才", "之前")
+        _self = ("你", "曈曈", "你自己", "你的回复", "你的回答")
         _state = ("稳定", "不稳定", "正常", "卡", "慢", "变慢", "延迟", "超时",
                   "抽风", "重复", "乱", "忘", "傻", "呆", "胡言", "出错",
-                  "不对劲", "有问题", "累")
-        _ask = ("是不是", "有些不太", "是不是有")
-        if not (any(k in q for k in _self)
-                and any(k in q for k in _state)
-                and any(k in q for k in _ask)):
+                  "不对劲", "有问题", "累", "健康", "负载", "状态")
+        _ask = ("是不是", "是否", "有些不太", "会不会", "有没有", "吗", "嘛")
+        if not (any(k in _q_self for k in _self)
+                and any(k in _q_self for k in _state)
+                and any(k in _q_self for k in _ask)):
             return None
         _ls = self._read_life_state_for_answer()
-        _state_txt = _ls if _ls else "当下状态数据读不到"
+        _state_txt = _ls if _ls else "暂时拿不到自身的运行状态，不能编一个"
         return f"我没法自评自己的稳定性，只能报当下状态：{_state_txt}"
 
     def _is_question_fragment(self, k: str) -> bool:

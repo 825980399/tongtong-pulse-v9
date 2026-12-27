@@ -195,6 +195,14 @@ def _has_module_ref(content) -> bool:
     return False
 
 
+def _m49459_ambiguous_scope(q: str) -> bool:
+    """★493.459补正 A177：歧义/指代分支仅对真自我索引对象（器官/模块）生效。"""
+    _q = str(q or "")
+    if _has_organ_ref(_q) or _has_module_ref(_q):
+        return True
+    return ("器官" in _q) or ("模块" in _q)
+
+
 def fastpath_should_skip(content) -> bool:
     """493.7-1 误答前置排除闸门：命中任一条 → 跳过 fast path（走原链路）。
 
@@ -1535,8 +1543,10 @@ def _m49345_deep(q, organs, mg, events, context_organ=None):
     _q = str(q or "")
     _names = [str(o.get("name")) for o in (organs or []) if o.get("name")]
     _cand = "、".join(_names[:4]) if _names else "（无器官数据）"
-    # 17 低置信歧义 → 给候选（不是「不够明确」）
-    if re.search(r"不太确定|不确定|模糊|到底.*哪(?:个|里)|哪个问题|某种指代|也可能|^这个$|^那个$|某个", _q):
+    # 17 低置信歧义 → 给候选（★493.459 A177：仅真自我索引问句；裸 不确定/某个/这个/那个 不再触发）
+    if ((_m49459_ambiguous_scope(_q)
+         or not _m387_flag("M387_FASTPATH_COMPLAINT_BYPASS", True))
+            and re.search(r"不太确定|不确定|模糊|到底.*哪(?:个|里)|哪个问题|某种指代|也可能|^这个$|^那个$|某个", _q)):
         return {"answer": f"我理解你指代不明确。候选：{_cand}——你要问其中哪一个？",
                 "action_id": "ambiguous.candidates", "confidence": 0.6, "intent": "ambiguous"}
     # 20 反问 / 否定 / 长文本
@@ -2560,7 +2570,9 @@ def _m49344_extend(q, organs, mg, events, context_organ):
                               f"请给出具体对象，我再评价。",
                     "action_id": "evaluate.disambiguate", "confidence": 0.6, "intent": "evaluate"}
     # 13/14 多轮指代（无 context 诚实说明需要前文；有 context 交既有 anaphora 分支）
-    if re.search(r"它呢|它在哪|它现在|这个呢|那个呢|器官呢|它俩", _q):
+    if ((_m49459_ambiguous_scope(_q)
+         or not _m387_flag("M387_FASTPATH_COMPLAINT_BYPASS", True))
+            and re.search(r"它呢|它在哪|它现在|这个呢|那个呢|器官呢|它俩", _q)):
         if context_organ:
             return None
         return {"answer": "需要前文给出具体器官/模块才能继续（例如先问过「胃在哪」）。",
@@ -2575,8 +2587,10 @@ def _m49344_extend(q, organs, mg, events, context_organ):
     #   位置：放在「17 低置信歧义」之前（不是函数开头 —— 会挡掉 causal.explain/disambig）
     if _M493132_COGNITIVE.search(_q):
         return None
-    # 17 低置信歧义
-    if re.search(r"那个|这个|某个|不太确定|含糊", _q):
+    # 17 低置信歧义（★493.459 A177：仅真自我索引问句；裸 这个/那个/某个 不再触发）
+    if ((_m49459_ambiguous_scope(_q)
+         or not _m387_flag("M387_FASTPATH_COMPLAINT_BYPASS", True))
+            and re.search(r"那个|这个|某个|不太确定|含糊", _q)):
         return {"answer": "这个指代不够明确，请说明具体器官/模块/问题，我再查。",
                 "action_id": "ambiguous.clarify", "confidence": 0.6, "intent": "ambiguous"}
     # 18 未知器官模块

@@ -126,7 +126,7 @@ def test_t01_qica_knowledge_retrieve_route_n4_samples_not_hijacked():
         "你能安慰我一下吗？": ("local_composer_comfort", "当然可以"),
         "你觉得自己有什么局限？": ("local_composer_limitations", "边界"),
         "你有什么不会的？": ("local_composer_limitations", "边界"),
-        "请用一句话概括：坚持就是胜利": ("local_composer_summarize_one_sentence", "坚持就能取得胜利"),
+        "请用一句话概括：坚持就是胜利": ("local_composer_summarize_one_sentence", "坚持就是胜利"),
         "把这句话改得更客气一点：你马上来一下": ("local_composer_polite_rewrite", "可以吗"),
         "帮我写个通知：明天上午9点在三楼会议室开会": ("local_composer_write_notice", "三楼会议室"),
     }
