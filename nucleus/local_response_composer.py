@@ -203,6 +203,68 @@ def _handle_summarize_one_sentence(q: str, _context: dict) -> str | None:
     return _p + "。"
 
 
+def solve_simple_story_arithmetic(question: str) -> str | None:
+    """★493.460 A179/补正：简单加减多步应用题确定性求值；方向不清即 None 不猜。"""
+    _q = _norm(question)
+    if not any(_k in _q for _k in ("现在", "还剩", "剩下", "一共", "总共", "还有", "几个")):
+        return None
+    if not any(_k in _q for _k in ("买了", "给了", "给", "送给", "吃了", "用掉", "送了",
+                                   "收到", "得到", "拿走", "花了", "赚了", "又买", "又给")):
+        return None
+    _initial = re.search(r"\d+", _q)
+    if not _initial:
+        return None
+    _total = int(_initial.group())
+    _unit_m = re.search(r"\d+\s*([个只本件元块条张份位])", _q)
+    _unit = _unit_m.group(1) if _unit_m else ""
+    _op_pat = re.compile(
+        r"(?P<verb>又?买了|又?送给?|又?给了?|又?吃了|用掉|收到|得到|拿走|花了|赚了|增加了?)"
+        r"[^\d]{0,6}(?P<num>\d+)")
+    _recv_words = ("你", "他", "她", "妈妈", "爸爸", "弟弟", "妹妹", "哥哥", "姐姐",
+                   "别人", "老师", "朋友", "同事", "同学", "学校", "公司", "店里", "商家")
+    _other_subject = ("妈妈", "爸爸", "他", "她", "别人", "老师", "朋友", "同事", "同学",
+                      "哥哥", "姐姐", "弟弟", "妹妹")
+    _ops = 0
+    for _m in _op_pat.finditer(_q):
+        if _m.start("num") == _initial.start():
+            continue
+        _verb = str(_m.group("verb") or "")
+        _n = int(_m.group("num"))
+        _seg_after = _q[_m.end("verb"):_m.start("num")]
+        _prefix = _q[max(0, _m.start() - 6):_m.start()]
+        if any(_k in _verb for _k in ("买", "收到", "得到", "增加", "赚")):
+            _total += _n
+            _ops += 1
+            continue
+        if any(_k in _verb for _k in ("吃", "用", "拿走", "花")):
+            _total -= _n
+            _ops += 1
+            continue
+        # “给/送”：区分接收方是“我”（加）还是我给出去（减）；方向不清不猜
+        if "我" in _seg_after:
+            if any(_w in _seg_after for _w in _recv_words):
+                return None
+            _total += _n
+            _ops += 1
+            continue
+        if any(_w in _seg_after for _w in _recv_words):
+            if any(_w in _prefix for _w in _other_subject):
+                # 他人转交给第三方：主谓/收付方向不清
+                return None
+            _total -= _n
+            _ops += 1
+            continue
+        # 未写对象 / 无法判断方向
+        return None
+    if _ops == 0:
+        return None
+    return f"算下来，还剩{_total}{_unit}。"
+
+
+def _handle_story_arithmetic(q: str, _context: dict) -> str | None:
+    return solve_simple_story_arithmetic(q)
+
+
 def _handle_age_arithmetic(q: str, _context: dict) -> str | None:
     return solve_age_arithmetic(q)
 
@@ -277,6 +339,7 @@ _HANDLERS = (
     (_handle_polite_rewrite, "polite_rewrite", 0.85),
     (_handle_summarize_one_sentence, "summarize_one_sentence", 0.8),
     (_handle_age_arithmetic, "age_arithmetic", 0.9),
+    (_handle_story_arithmetic, "simple_arithmetic", 0.85),
     (_handle_sort_numbers, "sort_numbers", 0.9),
     (_handle_comfort, "comfort", 0.85),
     (_handle_compliment, "compliment", 0.85),

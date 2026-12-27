@@ -1555,6 +1555,18 @@ class PulseInnerWorld(
         #   此前知识树里没有这些路径，检索必然落空，于是「小林是谁」每次都重新瞎猜。
         _identity_hit = self._identity_lookup(ctx.question)  # type: ignore[possibly-unbound]
         if _identity_hit:
+            # ★493.460 A182：二次语义门槛——非身份/亲属/关系主题不得采用身份命中
+            try:
+                from nucleus.a170_guards import (
+                    is_identity_relation_question as _m49460_iq2,
+                )
+                if not _m49460_iq2(ctx.question):
+                    self._log(LogLevel.INFO,
+                              f"[493.460][A182] 身份知识命中但问句非身份主题 ⇒ 不采用 q={str(ctx.question)[:30]}")
+                    _identity_hit = ""
+            except Exception as _e49460iq2:
+                silent_exc(_e49460iq2, "PulseInnerWorld.m49460.identity_gate2", level="debug")
+        if _identity_hit:
             self._log(LogLevel.INFO,  # type: ignore[possibly-undefined]
                      f"身份知识命中: {_identity_hit[:40]}")
         if _identity_hit:
@@ -2029,6 +2041,15 @@ class PulseInnerWorld(
                                  duration=time.time() - ctx._reasoning_start_time,
                                  complexity=ctx._question_complexity,
                                  tuning_hint="QICA建议知识检索", correlation_id=ctx.correlation_id)
+            # ★493.460 A174：节点/模板文本若为内部碎片/截断残片，不作为答案
+            try:
+                from nucleus.a170_guards import is_safe_knowledge_excerpt as _m49460_ok_ex2
+                if _knowledge_result and not _m49460_ok_ex2(str(_knowledge_result)):
+                    self._log(LogLevel.INFO,
+                              f"QICA知识检索: 节点文本不完整/内部残片 ⇒ 丢弃 q={ctx.question[:30]}")
+                    _knowledge_result = None
+            except Exception as _e49460ex2:
+                silent_exc(_e49460ex2, "PulseInnerWorld.m49460.excerpt_gate", level="debug")
             # ★493.267 A2：qica_knowledge 统一走 263-c 概念模板（与 _contemplative_reason 同文案）。
             #   概念优先取本次真正命中问题文本的 keyword（跨层扫描），不足再补 keywords[:3]。
             _bad = ("曈曈", "领域", "双腿", "你的回复")
@@ -2058,11 +2079,32 @@ class PulseInnerWorld(
                         and not any(b in _k for b in _bad)):
                     _kws.append(_k)
             if _breadth or not _knowledge_result:
-                _concepts = _kws[:5] or ["相关知识"]
-                _knowledge_result = (f"我掌握的相关内容有：{'、'.join(_concepts)}。"
-                                     f"更深入的结论我还没有，不想编。")
-                self._log(LogLevel.INFO,
-                          f"QICA知识模板: 概念={'、'.join(_concepts)} 来源=命中词")
+                # ★493.460 A174：概念/节点完整性门禁；无效碎片不拼模板，改自然诚实兜底
+                try:
+                    from nucleus.a170_guards import (
+                        is_complete_concept_text as _m49460_cc,
+                        is_safe_knowledge_excerpt as _m49460_ok_ex,
+                    )
+                except Exception as _e49460imp:
+                    silent_exc(_e49460imp, "PulseInnerWorld.m49460.excerpt_import", level="debug")
+                    _m49460_cc = None
+                    _m49460_ok_ex = None
+                if _m49460_cc is not None:
+                    _concepts = [c for c in _kws[:5] if _m49460_cc(c, ctx.question)]
+                else:
+                    _concepts = list(_kws[:5])
+                if _concepts and (_m49460_ok_ex is None or _m49460_ok_ex(
+                        f"我掌握的相关内容有：{'、'.join(_concepts)}。")):
+                    _knowledge_result = (f"我掌握的相关内容有：{'、'.join(_concepts)}。"
+                                         f"更深入的结论我还没有，不想编。")
+                    self._log(LogLevel.INFO,
+                              f"QICA知识模板: 概念={'、'.join(_concepts)} 来源=命中词")
+                else:
+                    _fb = getattr(self, "_fallback_answer", None)
+                    _knowledge_result = (_fb(ctx.question) if callable(_fb)
+                                         else "这个问题我暂时没有可靠的知识可以回答，我不想编一个给你。")
+                    self._log(LogLevel.INFO,
+                              "QICA知识模板: 概念无完整可读项 ⇒ 自然诚实兜底")
             self._log(LogLevel.INFO,
                       f"QICA知识检索: 命中={'是' if _knowledge_result else '否'} "
                       f"模板={'是' if (_breadth or not _knowledge_result) else '否'}")
@@ -5949,6 +5991,31 @@ class PulseInnerWorld(
                   else _m383_is_complaint(ctx.question))
         if not _is_cp:
             return None
+        # ★493.460 A187：明确的自省/纠错方法论问句走确定性规则自然回答，不调 LLM、不持锁等网络
+        _q49460 = str(getattr(ctx, "question", "") or "")
+        if (re.search(r"(?:怎么|如何|怎样).{0,12}(?:发现|察觉|知道|判断).{0,12}"
+                      r"(?:说错|答错|答偏|说偏|跑题|偏了|错了)", _q49460)
+                or "发现自己说错了" in _q49460):
+            _ans49460 = ("我会先对照你的反馈和上一轮的问题，检查我的回答有没有偏离你真正想问的点；"
+                         "如果发现理解偏了或表述不准确，就承认偏差，再围绕你的问题重新组织回答。")
+            _san49460 = getattr(self, "_sanitize_answer", None)
+            _final49460 = _san49460(_ans49460) if callable(_san49460) else _ans49460
+            try:
+                self._emit(InferenceEvent.RESULT, {
+                    "question": ctx.question, "answer": _final49460,
+                    "method": "meta_dialog", "confidence": 0.85,
+                    "user_name": ctx.user_name, "correlation_id": ctx.correlation_id,
+                    "strategy_applied": ctx.payload.get("strategy_context", {}),
+                    "complaint_correction": True,
+                    "fast_rule": "m49460_reflection_method",
+                }, priority=7, layer="L2")
+            except Exception as _e49460em:
+                silent_exc(_e49460em, "PulseInnerWorld.m49460.complaint_emit", level="debug")
+            self._log(LogLevel.INFO,
+                      f"[493.460][A187] 自省/纠错方法论规则快速应答 q={_q49460[:30]}")
+            return {"status": "complaint_correction", "method": "meta_dialog",
+                    "answer": _final49460, "prev_question": "", "prev_answer": "",
+                    "complaint_topic": "", "fast_rule": "m49460_reflection_method"}
         _m49452_sid = ""
         _m49452_is_test = False
         if _m49452_fix:
@@ -5987,8 +6054,33 @@ class PulseInnerWorld(
                 self._log(LogLevel.DEBUG, f"[493.383] 投诉纠错LLM调用异常: {_e383cmp}")
                 return None
 
-        _ans = _call_branch()
-        if not _ans and _retry_on:
+        def _call_branch_timed(_timeout: float = 1.0):
+            """★493.460 A187：限制等待上限；超时即降级返回，不让请求/器官锁无限等网络。"""
+            import threading as _th49460
+            _box49460: dict = {}
+
+            def _runner49460():
+                try:
+                    _box49460["ans"] = _call_branch()
+                except Exception as _e49460r:
+                    silent_exc(_e49460r, "PulseInnerWorld.m49460.complaint_branch_timed",
+                               level="debug")
+                    _box49460["err"] = _e49460r
+
+            _thr49460 = _th49460.Thread(target=_runner49460, daemon=True)
+            _t49460 = time.perf_counter()
+            _thr49460.start()
+            _thr49460.join(_timeout)
+            _el49460 = time.perf_counter() - _t49460
+            if _thr49460.is_alive():
+                return None, _el49460, True
+            return _box49460.get("ans"), _el49460, False
+
+        _ans, _elapsed1, _timed_out1 = _call_branch_timed()
+        if _timed_out1:
+            self._log(LogLevel.WARNING,
+                      f"[493.460][A187] 投诉纠错分支生成超时(>{_elapsed1:.2f}s)，不重试直接降级兜底")
+        elif not _ans and _retry_on and _elapsed1 < 0.8:
             try:
                 time.sleep(_backoff)
             except Exception as _e387sl:
@@ -5996,7 +6088,14 @@ class PulseInnerWorld(
             self._log(LogLevel.INFO,
                       f"[493.387] 投诉纠错分支生成重试 attempt=1 reason=empty_or_error "
                       f"backoff={_backoff:.2f}s")
-            _ans = _call_branch()
+            _ans2, _elapsed2, _timed_out2 = _call_branch_timed()
+            if _timed_out2:
+                self._log(LogLevel.WARNING,
+                          f"[493.460][A187] 投诉纠错重试超时(>{_elapsed2:.2f}s)，直接降级兜底")
+            _ans = _ans2
+        elif not _ans and _retry_on:
+            self._log(LogLevel.WARNING,
+                      f"[493.460][A187] 首次调用耗时 {_elapsed1:.2f}s，不重试直接降级兜底")
         _bad_avoid = (str(_ans or "").strip() and (
             ("我是曈曈" in _ans or "我是任宥曈" in _ans)
             and any(x in _ans for x in ("女儿", "爸爸", "爸", "你想和我聊什么"))
@@ -14479,16 +14578,48 @@ class PulseInnerWorld(
             import config as _cfg
             if not getattr(_cfg, "ENABLE_IDENTITY_KNOWLEDGE", False):
                 return ""
+            # ★493.460 A182：问句主题须真涉及身份/亲属/关系对象，避免日常句被身份知识误配
+            from nucleus.a170_guards import is_identity_relation_question as _m49460_iq
+            if not _m49460_iq(question):
+                return ""
             from nucleus.mnemosyne.IdentityKnowledgeManager import get_identity_manager
             _mgr = get_identity_manager()
             _stats = _mgr.get_stats()
             if not _stats.get("people"):
                 return ""
+            _bad_names = ("谁", "我", "你", "他", "她", "它", "用户", "大家",
+                          "这个", "那个", "父亲", "母亲", "爸爸", "妈妈", "老师", "朋友")
             for _name in _stats.get("names", []):
-                if _name and _name in question:
-                    _desc = _mgr.describe(_name)
+                _nm = str(_name or "").strip()
+                if len(_nm) < 2 or _nm in _bad_names:
+                    continue
+                if _nm in question:
+                    _desc = _mgr.describe(_nm)
                     if _desc:
                         return _desc
+            # 没带人名但明确问亲属/关系对象时，按已知关系表给出自然回答（仍只认真身份问句）
+            try:
+                from nucleus.mnemosyne.IdentityKnowledgeManager import RELATION_WORDS as _m49460_rel
+                _hits = [_w for _w in _m49460_rel if _w in question]
+            except Exception as _e49460rel:
+                silent_exc(_e49460rel, "PulseInnerWorld.m49460.identity_rel_words", level="debug")
+                _hits = []
+            if _hits:
+                for _name in _stats.get("names", []):
+                    _nm = str(_name or "").strip()
+                    if len(_nm) < 2 or _nm in _bad_names:
+                        continue
+                    _person = _mgr.get_person(_nm) if hasattr(_mgr, "get_person") else None
+                    _rels = (_person or {}).get("relations") or []
+                    for _r in _rels:
+                        if not isinstance(_r, dict):
+                            continue
+                        _rt = str(_r.get("relation") or "")
+                        _tg = str(_r.get("target") or "")
+                        if _rt in _hits and _tg in ("自己", "我", "你", ""):
+                            _desc = _mgr.describe(_nm)
+                            if _desc:
+                                return _desc
             return ""
         except Exception as e:
             silent_exc(e, where="organs.brain.PulseInnerWorld::_identity_lookup L10225", level="debug")

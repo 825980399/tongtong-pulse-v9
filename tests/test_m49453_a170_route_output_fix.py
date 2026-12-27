@@ -132,7 +132,7 @@ def test_t05_meta_self_only_on_external_blocked_honest_and_self_allowed():
         config.ENABLE_M49453_META_SELF_ONLY = True
     assert ans == "这个问题我暂时没有可靠的知识可以回答，我不想编一个给你。"
     assert ans2 == ans
-    assert "identity:" in ok and "organ_count" in ok
+    assert "我是曈曈" in ok and "71" in ok and "identity:" not in ok and "organ_count" not in ok
 
 
 def test_t06_meta_self_only_off_old_stats_output():
@@ -146,7 +146,7 @@ def test_t06_meta_self_only_off_old_stats_output():
         ans = iw._execute_meta_cognitive_report("我们公司去年利润是多少？")
     finally:
         config.ENABLE_M49453_META_SELF_ONLY = True
-    assert "identity:" in ans and "organ_count=71" in ans
+    assert "我是曈曈" in ans and "71" in ans and "identity:" not in ans and "organ_count=" not in ans
 
 
 def test_t07_meta_detector_on_external_blocks_and_emits():

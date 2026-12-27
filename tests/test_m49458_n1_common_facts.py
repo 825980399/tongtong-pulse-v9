@@ -81,9 +81,11 @@ def test_t02_execute_meta_gate_non_self_returns_none_and_self_external_ok():
     assert iw._execute_meta_cognitive_report("光速是多少？") is None
     assert iw._execute_meta_cognitive_report("今天几号？") is None
     self_ans = iw._execute_meta_cognitive_report("你的运行状态怎么样？")
-    assert self_ans and "identity:" in self_ans and "organ_count" in self_ans, self_ans
+    assert self_ans and "我是畈畈" in self_ans and "71" in self_ans, self_ans
+    for _bad in ("identity:", "knowledge:", "health:", "name=", "total_nodes="):
+        assert _bad not in self_ans, (self_ans, _bad)
     health_ans = iw._execute_meta_cognitive_report("你的健康状态怎么样？")
-    assert health_ans and "identity:" in health_ans, health_ans
+    assert health_ans and "我是畈畈" in health_ans, health_ans
     ext = iw._execute_meta_cognitive_report("我们公司的运行报告怎么样？")
     assert ext == "这个问题我暂时没有可靠的知识可以回答，我不想编一个给你。", ext
     assert "identity:" not in str(ext)

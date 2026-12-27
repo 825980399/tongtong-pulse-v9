@@ -167,7 +167,9 @@ def test_t07_organ_count_unify_three_paths_same_source():
     assert "已注册器官 56 个" in status and "器官数 56" not in status
     assert snap["identity"]["organ_count"] == 56
     assert "已注册器官 56 个" in str(snap.get("registered_organs"))
-    assert "organ_count=56" in meta_text and "organ_count=71" not in meta_text
+    assert "已注册器官 56 个" in meta_text and "56" in meta_text
+    assert "organ_count=" not in meta_text and "identity:" not in meta_text
+    assert "71" not in meta_text
 
 
 def test_t08_organ_count_off_keeps_old_values():

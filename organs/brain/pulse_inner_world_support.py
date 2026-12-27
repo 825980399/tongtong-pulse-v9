@@ -308,22 +308,71 @@ class PulseInnerWorldSupportMixin:
                       f"[B2策略] 元认知报告执行失败: {type(e).__name__}: {e}")
             return None
         if not snap or not isinstance(snap, dict):
-            return None
+            return "我暂时读不到自己的运行状态数据，不能编一个。"
+        # ★493.460 A181：中文自然语言输出，禁止 identity:/knowledge:/health:/name=/total_nodes= 英文键值直出
+        _zh_map = {
+            "unknown": "未知", "healthy": "良好", "good": "良好", "ok": "正常",
+            "normal": "正常", "light": "轻盈", "heavy": "偏高", "high": "偏高",
+            "critical": "告急", "warning": "需关注", "low": "较低",
+            "public": "公开", "private": "私密",
+        }
+
+        def _zh(_val) -> str:
+            _txt = str(_val if _val is not None else "未知").strip() or "未知"
+            return _zh_map.get(_txt.lower(), _txt)
+
         _parts: list[str] = []
         for _k, _v in snap.items():
-            if _k in ("timestamp",):      # 时间戳对阅读无意义
+            if _k in ("timestamp",):
                 continue
-            if isinstance(_v, list):
-                _s = "；".join(str(_x) for _x in _v if _x)
-            elif isinstance(_v, dict):
-                _s = "，".join(f"{_a}={_b}" for _a, _b in _v.items())
-            else:
-                _s = str(_v)
-            if _s:
-                _parts.append(f"{_k}: {_s}")
+            if _k == "identity":
+                if isinstance(_v, dict):
+                    _name = str(_v.get("name") or "曈曈")
+                    _ver = str(_v.get("version") or "").strip()
+                    _seg = f"我是{_name}"
+                    if _ver:
+                        _seg += f"（版本 {_ver}）"
+                    _oc = _v.get("organ_count")
+                    if _oc is not None:
+                        _seg += f"，当前已注册器官 {_oc} 个"
+                    _parts.append(_seg + "。")
+                elif _v:
+                    _parts.append(f"身份：{_v}。")
+            elif _k in ("registered_organs",):
+                if _v:
+                    _parts.append(str(_v).rstrip("。") + "。")
+            elif _k in ("knowledge",):
+                if isinstance(_v, dict):
+                    _tot = _v.get("total_nodes", _v.get("total", 0))
+                    _n1 = _v.get("L1_count", _v.get("L1", 0))
+                    _n2 = _v.get("L2_count", _v.get("L2", 0))
+                    _n3 = _v.get("L3_count", _v.get("L3", 0))
+                    _n4 = _v.get("instinct_count", _v.get("instinct", 0))
+                    _parts.append(
+                        f"知识体系目前共有 {_tot} 个节点，其中 L1 感知 {_n1} 个、"
+                        f"L2 认知 {_n2} 个、L3 智慧 {_n3} 个、L4 本能 {_n4} 个。")
+                elif _v:
+                    _parts.append(f"知识体系状态：{_v}。")
+            elif _k in ("health",):
+                if isinstance(_v, dict):
+                    _seg = (f"当前总体健康状态：{_zh(_v.get('overall', '未知'))}，"
+                            f"系统负载：{_zh(_v.get('load_level', '未知'))}，"
+                            f"已融合器官 {_v.get('fused_organs', 0)} 个")
+                    _warns = _v.get("warnings") or []
+                    if isinstance(_warns, (list, tuple)) and _warns:
+                        _seg += "，提醒：" + "；".join(str(_x) for _x in _warns[:3] if _x)
+                    _parts.append(_seg + "。")
+                elif _v:
+                    _parts.append(f"健康状态：{_v}。")
+            elif _k == "changes":
+                if isinstance(_v, (list, tuple)) and _v:
+                    _parts.append("近期变化：" + "；".join(str(_x) for _x in _v if _x) + "。")
+            elif _k == "weaknesses":
+                if isinstance(_v, (list, tuple)) and _v:
+                    _parts.append("还需要注意：" + "；".join(str(_x) for _x in _v if _x) + "。")
         if not _parts:
-            return None
-        return " | ".join(_parts)
+            return "我暂时读不到自己的运行状态数据，不能编一个。"
+        return "\n".join(_parts)
 
     def _rule_reason(self, question: str, user_name: str = "", guidance: dict | None = None,
                      intent: str = "") -> str | None:

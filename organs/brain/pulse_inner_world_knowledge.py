@@ -1856,6 +1856,12 @@ class PulseInnerWorldKnowledgeMixin:
             if len(related_concepts) >= 8:
                 break
         related_concepts = related_concepts[:8]
+        # ★493.460 A174：概念完整性门禁（拒“核心结论/数字化生/相关知识”类碎片/内部标签）
+        try:
+            from nucleus.a170_guards import is_complete_concept_text as _m49460_cc
+            related_concepts = [c for c in related_concepts if _m49460_cc(c, question)]
+        except Exception as _e49460cc:
+            silent_exc(_e49460cc, "knowledge.m49460.concept_gate", level="debug")
 
         if not related_concepts:
             return self._fallback_answer(_q)
@@ -1889,16 +1895,29 @@ class PulseInnerWorldKnowledgeMixin:
             node_a = top_nodes[0][0]
             node_b = top_nodes[1][0]
 
+            try:
+                from nucleus.a170_guards import is_complete_concept_text as _m49460_cc_h
+            except Exception as _e49460cch:
+                silent_exc(_e49460cch, "knowledge.m49460.hyp_concept_import", level="debug")
+                _m49460_cc_h = None
+
+            def _m49460_kw_ok(_kw) -> bool:
+                if not isinstance(_kw, str) or len(_kw) < 2:
+                    return False
+                if _m49460_cc_h is not None and not _m49460_cc_h(_kw, question):
+                    return False
+                return True
+
             kw_a = set()
             if hasattr(node_a, 'keywords') and node_a.keywords:
                 for kw in node_a.keywords:
-                    if isinstance(kw, str) and len(kw) >= 2:
+                    if _m49460_kw_ok(kw):
                         kw_a.add(kw)
 
             kw_b = set()
             if hasattr(node_b, 'keywords') and node_b.keywords:
                 for kw in node_b.keywords:
-                    if isinstance(kw, str) and len(kw) >= 2:
+                    if _m49460_kw_ok(kw):
                         kw_b.add(kw)
 
             # 找出两个节点共有的关键词（概念交集）
@@ -2001,11 +2020,20 @@ class PulseInnerWorldKnowledgeMixin:
         # 如果回答过短，用相关节点的内容补充
         if template and len(template) < 50 and top_nodes:
             _extra_info = []
+            try:
+                from nucleus.a170_guards import is_safe_knowledge_excerpt as _m49460_ok_ex
+            except Exception as _e49460ok:
+                silent_exc(_e49460ok, "knowledge.m49460.excerpt_import", level="debug")
+                _m49460_ok_ex = None
             for _node, _score in top_nodes[:2]:
                 _node_val = _node.value if isinstance(_node.value, str) else str(_node.value)
                 if _node_val and len(_node_val) > 20:
                     _clean_val = _node_val[:120].replace("\n", " ").strip()
+                    if _m49460_ok_ex is not None and not _m49460_ok_ex(_node_val):
+                        continue
                     if (_clean_val and not _clean_val.startswith("[")
+                            and "待自己" not in _clean_val and "深度探索" not in _clean_val
+                            and "核心结论" not in _clean_val
                             and "双腿" not in _clean_val and "己的代码" not in _clean_val):
                         _extra_info.append(_clean_val)
             if _extra_info:
@@ -2224,6 +2252,13 @@ class PulseInnerWorldKnowledgeMixin:
         if not _is_logic_question:
             return None
 
+        # ★493.460 A179：多步算术/应用题不走自我逻辑模板；避免空 _item 任取自身节点数字
+        _q179 = str(question or "")
+        if (any(_k in _q179 for _k in ("几个", "多少", "算一下", "一共", "现在有", "还剩", "又买了", "给了", "吃了"))
+                and (re.search(r"\d", _q179)
+                     or any(_k in _q179 for _k in ("现在有", "还剩", "又买了", "给了", "吃了", "一共")))):
+            return None
+
         # 判断是否为自我相关问题
         _self_indicators = [
             "你", "你的", "框架", "架构", "器官", "知识体系",
@@ -2245,6 +2280,9 @@ class PulseInnerWorldKnowledgeMixin:
         if _contains_match:
             _target = _contains_match.group(1).strip()
             _check_item = _contains_match.group(2).strip().rstrip("？?")
+            if (not _target or not _check_item
+                    or _target in ("你", "我", "自己", "我们", "你们")):
+                return None
 
             # 从自我知识中检索目标
             _self_nodes = self.node_pool.query(
@@ -2269,7 +2307,7 @@ class PulseInnerWorldKnowledgeMixin:
                 else:
                     return f"根据我目前的了解，{_target}不包含{_check_item}。"
             else:
-                return f"我暂时没有在自我知识中找到关于'{_target}'的具体信息，无法判断是否包含'{_check_item}'。"
+                return f"我暂时没有在自我知识里找到与「{_target}」相关的具体信息，无法判断是否包含「{_check_item}」。"
 
         # 2. "有多少"类型
         _count_match = re.search(r'(.+?)有多少(.+)', question)
@@ -2283,6 +2321,10 @@ class PulseInnerWorldKnowledgeMixin:
         if _count_match:
             _target = _count_match.group(1).strip()
             _item = _count_match.group(2).strip().rstrip("？?")
+            if (not _item or not _target
+                    or _item in ("你", "我", "自己", "我们", "你们")
+                    or _target in ("你", "我", "自己", "我们", "你们")):
+                return None
 
             _self_nodes = self.node_pool.query(
                 evol_level="L3", space_path_prefix="/自我", limit=30  # type: ignore[possibly-unbound]
@@ -2300,7 +2342,7 @@ class PulseInnerWorldKnowledgeMixin:
                         return f"根据我的了解，{_target}有{_count}{_item}。"
                     return f"我确认{_target}包含{_item}，但无法提取具体数量。"
 
-            return f"我暂时没有找到关于'{_target}'中'{_item}'数量的具体信息。"
+            return f"我暂时没有在自我知识里找到与「{_target}」中「{_item}」数量相关的具体信息。"
 
         return None
     def _route_to_deriver(self, question: str, user_name: str,

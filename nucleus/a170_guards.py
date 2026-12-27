@@ -343,19 +343,82 @@ M49458_META_PATTERNS = (
     "你最近运行得怎么样", "你运行得怎么样", "你状态怎么样",
 )
 _M49458_SELF_REPORT_RE = re.compile(
-    r"(?:你现在|你当前|你目前|你的|你系统).{0,12}"
-    r"(?:状态|运行|健康|负载|资源|推理|学习|知识|报告|版本|器官|架构|使命|目标|能力|局限|自我)"
+    r"(?:你的|你现在|你当前|你目前|你系统|系统|当前系统)[^。？?]{0,8}"
+    r"(?:综合)?(?:运行状态|运行情况|运行|健康状态|健康|负载|状态|资源使用|推理质量|学习进展|知识状态|版本|自检)"
 )
 
 
 def is_meta_cognitive_report_question(question: str) -> bool:
-    """★493.458 N1：是否为元认知/自述/状态类问句（非此类必须返回 False 让路由继续）。"""
+    """★493.458 N1 / ★493.460 A181：只认明确自述运行/健康/负载/状态类问句。"""
     _s = re.sub(r"\s+", "", str(question or ""))
     if not _s:
         return False
     if any(_p in _s for _p in M49458_META_PATTERNS):
         return True
     return bool(_M49458_SELF_REPORT_RE.search(_s))
+
+
+# ---- 493.460 A174/A182：概念/证据完整性与身份问答判据 ----
+_M49460_BAD_CONCEPTS = (
+    "核心结论", "相关知识", "设计文档", "语义变量", "代码链路", "深度探索",
+    "相关内容", "更多内容", "知识检索", "结论如下", "答案如下", "总结如下",
+    "待自己", "待自己现", "相关内容有",
+)
+
+
+def is_complete_concept_text(text: str, question: str = "") -> bool:
+    """★493.460 A174：概念/关键词完整性门禁（拒碎片/内部标签/明显半词）。"""
+    _s = re.sub(r"\s+", "", str(text or ""))
+    if len(_s) < 3:
+        return False
+    if _s in _M49460_BAD_CONCEPTS or any(_b in _s for _b in _M49460_BAD_CONCEPTS):
+        return False
+    if any(_c in _s for _c in ("：", ":", "…", "...", "。", "！", "？", "；", "，")):
+        return False
+    if _s[-1] in "的和与及或在是了待现生":
+        return False
+    if _s.startswith(("待", "相关")) and len(_s) <= 4:
+        return False
+    return True
+
+
+def is_safe_knowledge_excerpt(text: str) -> bool:
+    """★493.460 A174：节点长文能否直拼进兜底（拒内部前缀/截断残片/半句）。"""
+    _s = str(text or "").strip()
+    if len(_s) < 8 or len(_s) > 120:
+        return False
+    if any(_b in _s for _b in ("待自己", "待自己现", "深度探索", "核心结论", "语义变量",
+                               "代码链路", "[设计文档", "[代码链路", "[自我理解",
+                               "[数据流", "[器官职责", "…", "...")):
+        return False
+    if re.match(r"^[\-•·*_#:：,，。；;\s]+", _s):
+        return False
+    if _s[-1] in "的和与及或，,：:；;":
+        return False
+    return True
+
+
+def is_identity_relation_question(question: str) -> bool:
+    """★493.460 A182：问句是否真涉及身份/亲属/关系对象。"""
+    _q = str(question or "")
+    _terms = ("父亲", "母亲", "爸爸", "妈妈", "儿子", "女儿", "孩子",
+              "祖父", "祖母", "爷爷", "奶奶", "外婆", "外公", "孙子", "孙女",
+              "哥哥", "姐姐", "弟弟", "妹妹", "丈夫", "妻子", "老师", "学生",
+              "朋友", "同事", "创造者", "家人", "亲属", "身份", "名字",
+              "叫什么", "是谁", "认识我", "记得我", "我是谁", "你是谁")
+    return any(_t in _q for _t in _terms)
+
+
+def is_identity_tail_suppressed(question: str, method: str = "") -> bool:
+    """★493.460 A182：身份问答/身份命中失败或记忆不一致题不得拼情绪尾巴。"""
+    if str(method or "") in ("identity_speaker", "own_name_honest", "identity_knowledge"):
+        return True
+    _q = str(question or "")
+    if is_identity_relation_question(_q):
+        return True
+    if "记忆" in _q and any(_k in _q for _k in ("不一致", "信谁", "冲突", "该信", "信哪", "矛盾", "用户说")):
+        return True
+    return False
 
 
 # ---- 493.454：搜索终态/器官口径 ----

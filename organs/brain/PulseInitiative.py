@@ -12,6 +12,7 @@ PulseInitiative —— 主动交互器官
 """
 
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -39,6 +40,30 @@ def _m292_is_answerable_value(value: Any) -> bool:
     except Exception as _e:
         silent_exc(_e, where="organs.brain.PulseInitiative::_m292_is_answerable_value", level="debug")
         return True
+
+
+def _m49460_clean_goal_description(raw_desc) -> tuple[str | None, bool]:
+    """★493.460 A176：把内部动机描述转成自然主动消息片段。
+
+    返回 (文本, 是否内部标签转换)；命中内部标签但无法安全自然化时返回 (None, False)。
+    """
+    _d = str(raw_desc or "").strip()
+    if not _d:
+        return None, False
+    _m = re.match(r"^\s*([\u4e00-\u9fffA-Za-z_][^:：]{0,20})\s*[:：]\s*(.*)$", _d)
+    if _m:
+        _key = _m.group(1).strip()
+        _val = _m.group(2).strip().strip("。！!；;，, ")
+        if not _val:
+            return None, False
+        if any(_k in _key for _k in ("情绪体验", "情绪", "心情", "感受", "心境")):
+            return f"最近心里挺{_val}的，想和你聊聊～", True
+        if any(_k in _key for _k in ("好奇", "兴趣", "探索", "驱动", "动机")):
+            return "最近心里有些新的想法，想和你聊聊～", True
+        return None, False
+    if any(_b in _d for _b in ("情绪体验", "驱动力", "动机值", "标签", "字段", "器官", "_level")):
+        return None, False
+    return _d, False
 
 
 class PulseInitiative(BasePulseOrgan):
@@ -622,10 +647,16 @@ class PulseInitiative(BasePulseOrgan):
                 return None
             # 取最高优先级的动机
             _top = max(_motivations, key=lambda m: m.get("priority", 0) or 0)
-            _desc = _top.get("description", "")
+            _desc_raw = _top.get("description", "")
             _type = _top.get("type", "approach")
+            # ★493.460 A176：主动消息自然化——禁止把内部“标签: 值”/字段/器官名直接拼进正文
+            _desc, _is_internal_label = _m49460_clean_goal_description(_desc_raw)
             if not _desc:
                 return None
+            if _is_internal_label:
+                if intimacy >= 7:
+                    return f"爸，{_desc}"
+                return _desc
 
             if intimacy >= 7:
                 if _type == "avoidance":

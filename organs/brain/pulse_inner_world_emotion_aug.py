@@ -50,8 +50,16 @@ class PulseInnerWorldEmotionAugMixin:
         answer = self._verify_persona_output(answer, method)
         # ===== 【P0修复+P2-4增强】推理输出纯净性保护 =====
         _is_inference_output = self._is_pure_inference_output(method)
+        # ★493.460 A182：身份问答/身份知识命中失败或不相关时不得拼情绪尾巴
+        _m49460_suppress_tail = False
+        try:
+            from nucleus.a170_guards import is_identity_tail_suppressed as _m49460_its
+            _m49460_suppress_tail = bool(_m49460_its(question, method))
+        except Exception as _e49460its:
+            silent_exc(_e49460its, "PulseInnerWorldEmotionAug.m49460.tail_gate", level="debug")
         # ===== ★v23.0新增：调用独立表达增强模块 =====
-        if not _is_inference_output and len(answer) > 15:
+        if (not _is_inference_output and len(answer) > 15
+                and not _m49460_suppress_tail):
             try:
                 if self._expression_enhancer is None:
                     from organs.brain.PulseExpression import PulseExpression
@@ -104,8 +112,9 @@ class PulseInnerWorldEmotionAugMixin:
         answer = self._ea_narrative_memory(answer, _is_inference_output, memory_context, question)
         answer = self._ea_length_smooth(answer, _is_inference_output)
         answer = self._ea_discipline_trace(answer, method, _is_inference_output)
-        answer = self._ea_spiritual_touch(answer, _is_inference_output, memory_context)
-        answer = self._ea_first_person_exp(answer, _is_inference_output, memory_context, question)
+        if not _m49460_suppress_tail:
+            answer = self._ea_spiritual_touch(answer, _is_inference_output, memory_context)
+            answer = self._ea_first_person_exp(answer, _is_inference_output, memory_context, question)
         return answer
 
     def _ea_late_night(self, answer, _is_inference_output):
