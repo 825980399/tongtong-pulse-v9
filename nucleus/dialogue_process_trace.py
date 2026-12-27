@@ -771,6 +771,9 @@ def _sanitize(rec: dict) -> dict:
     if "honest_reason" in rec and isinstance(rec.get("honest_reason"), str) \
             and rec.get("honest_reason").strip():
         _out["honest_reason"] = _clip(rec.get("honest_reason"), 80)
+    # ★493.462 A164 G2-WP3：低证据影子标记（仅 True 时登记；旧记录零新增 key）
+    if rec.get("would_evidence_gap") is True:
+        _out["would_evidence_gap"] = True
     # ★493.436 A164 WP-1：frame_id/frame_missing 仅在有值时登记（关/无值零新增 key）
     if "frame_id" in rec and isinstance(rec.get("frame_id"), str) and rec.get("frame_id").strip():
         _out["frame_id"] = _clip(rec.get("frame_id"), 64)

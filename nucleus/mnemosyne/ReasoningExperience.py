@@ -31,6 +31,21 @@ M49438_RECORD_CONF_FACTOR = 1.0
 M49438_DIAGNOSTIC_TYPES = ("failure_mode",)
 M49438_DIAGNOSTIC_SOURCES = ("remediation",)
 
+# ========== ★493.462 A185 经验检索相关性门禁（默认开；False=旧检索结果） ==========
+#: 判别性结构信号：只有候选经验与当前问题在这些结构位上都为 True 才算真结构匹配；
+#: 不靠 length / semicolon_count / question_type_hint 或全 False 的布尔默认凑分。
+A185_DISCRIMINATIVE_SIGNAL_KEYS = (
+    "has_arrow_symbol",
+    "has_sequence_numbering",
+    "has_conflict_signal",
+    "has_sample_list",
+    "has_analogy_signal",
+    "has_time_evolution",
+    "has_meta_request",
+    "has_comparison_request",
+    "has_state_description",
+)
+
 
 def _m49438_is_diagnostic_only(exp: Any) -> bool:
     """★493.438 G7：failure_mode 或 source=remediation 均判为仅诊断参考。"""
@@ -240,6 +255,36 @@ class ReasoningExperience(SilentLogMixin):
             silent_exc(e, where="nucleus.mnemosyne.ReasoningExperience::_m49438_scorer_fix_on", level="debug")
             return False
 
+    def _a185_relevance_gate_on(self) -> bool:
+        """★493.462 A185：经验检索相关性门禁总开关（默认 True；关=旧检索结果）。"""
+        try:
+            import config as _c
+            return bool(getattr(_c, "ENABLE_A185_EXPERIENCE_RELEVANCE_GATE", True))
+        except Exception as e:
+            silent_exc(e, where="nucleus.mnemosyne.ReasoningExperience::_a185_relevance_gate_on", level="debug")
+            return True
+
+    @staticmethod
+    def _a185_candidate_relevant(question: str, current: dict[str, Any], exp: Any,
+                                 stored: Any) -> bool:
+        """候选经验是否与当前问题具有真正相关性（纯函数，可单测）。
+
+        判据（任一成立即相关；★493.462 补正：删全量“特征向量逐键完全同构”豁免，
+        全 False 同向量一律不相关，不得靠 length/semicolon/类型提示凑分）：
+          1. 至少一个判别性结构信号在双方都为 True（真结构匹配）；
+          2. 题干与 example_question 精确一致（同题复现命中）。
+        """
+        _cur = current if isinstance(current, dict) else {}
+        _sto = stored if isinstance(stored, dict) else {}
+        for _k in A185_DISCRIMINATIVE_SIGNAL_KEYS:
+            if _cur.get(_k) is True and _sto.get(_k) is True:
+                return True
+        _q = str(question or "").strip()
+        _eq = str(exp.get("example_question") or "").strip() if isinstance(exp, dict) else ""
+        if _q and _eq and (_q == _eq or _q[:200] == _eq):
+            return True
+        return False
+
     # ========== 持久化 ==========
     def _load(self):
         """从文件加载经验库"""
@@ -391,6 +436,10 @@ class ReasoningExperience(SilentLogMixin):
 
         best_match = None
         best_score = 0.0
+        # ★493.462 A185：相关性门禁用（raw_best 保留真实分数供诊断）
+        _a185_gate = self._a185_relevance_gate_on()
+        _a185_irrelevant = 0
+        _a185_raw_best = 0.0
 
         # ★407刀1：污染条在**打分之前**就出局 —— 不是"命中后再砍"。
         #   实测（407 T0）：污染条恒定拿 0.88，把真经验挤到第 2、3 名；
@@ -442,14 +491,28 @@ class ReasoningExperience(SilentLogMixin):
                     if score > _cap49438:
                         score = _cap49438
 
+            # ★493.462 A185：相关性门禁 —— 无判别性结构信号匹配的候选不得判命中
+            #   （raw_best 仍记真实最高分供诊断；旧行为由开关 False 恢复）
+            if score > _a185_raw_best:
+                _a185_raw_best = score
+            if _a185_gate and not self._a185_candidate_relevant(
+                    question, current_features, exp, exp_features):
+                _a185_irrelevant += 1
+                continue
+
             if score > best_score:
                 best_score = score
                 best_match = exp
 
         # ★406 刀3：把**未截断**的 best_score 落进诊断快照（命中与否都记）
         _is_hit = bool(best_match and best_score >= self._min_confidence)
-        self.last_search_diagnostics["best_score"] = round(float(best_score), 4)
+        _diag_best = _a185_raw_best if _a185_gate else best_score
+        self.last_search_diagnostics["best_score"] = round(float(_diag_best), 4)
         self.last_search_diagnostics["hit"] = _is_hit
+        if _a185_gate and _a185_irrelevant:
+            self._log(LogLevel.DEBUG,
+                      f"[A185] relevance_gate blocked={_a185_irrelevant} "
+                      f"n={len(self._experiences)} best_score={round(float(_diag_best), 4)}")
         # ★407刀1：污染闸的读数（排除多少条）必须与统计口径一起落盘，
         #   否则"分数掉了"与"库里少了货"两种事实分不开。
         self.last_search_diagnostics["n_excluded_polluted"] = int(_m407_polluted)

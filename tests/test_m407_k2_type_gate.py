@@ -108,7 +108,9 @@ class TestA_ExcludeTypesSemantics(_Base):
 
     def test_04_other_types_untouched(self):
         """只排给定类型：同池里的 `unknown` 条不受影响。"""
-        q = "什么是量子纠缠"
+        # ★493.462 补正：A185 收紧后全 False 同向量不同题干不再命中，
+        #   本桩改用带真实判别信号（规则箭头/序号）的问题，测试目标不变。
+        q = "规则1→规则2 推演一下"
         a = _mk(q)
         a["derivation_type"] = "remote_api_confirmed"
         b = _mk(q)
@@ -120,7 +122,9 @@ class TestA_ExcludeTypesSemantics(_Base):
 
     def test_05_missing_type_treated_as_empty(self):
         """没有 `derivation_type` 字段的旧记录不会被误排（取默认空串）。"""
-        q = "什么是量子纠缠"
+        # ★493.462 补正：A185 收紧后全 False 同向量不同题干不再命中，
+        #   本桩改用带真实判别信号（规则箭头/序号）的问题，测试目标不变。
+        q = "规则1→规则2 推演一下"
         e = _mk(q)
         e.pop("derivation_type")
         e["example_question"] = "无类型旧记录"

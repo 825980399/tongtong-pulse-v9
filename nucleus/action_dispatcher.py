@@ -62,6 +62,28 @@ def _m49440_search_action_on() -> bool:
         return False
 
 
+def _m49462_confidence_decision_on() -> bool:
+    """★493.462 A164 G2-WP3：置信度影子决策总开关（默认 False；关=逐字同基线）。"""
+    try:
+        import config as _c49462
+        return bool(getattr(_c49462, "ENABLE_M49448_CONFIDENCE_DECISION", False))
+    except Exception as _e49462:
+        silent_exc(_e49462, where="nucleus.action_dispatcher.confidence_decision_cfg",
+                   level="debug")
+        return False
+
+
+def _m49462_execution_fill_on() -> bool:
+    """★493.462 A164 G2-WP3：WP1 execution 置信度填值开关（默认 False）。"""
+    try:
+        import config as _c49462f
+        return bool(getattr(_c49462f, "ENABLE_M49448_EXECUTION_FILL", False))
+    except Exception as _e49462f:
+        silent_exc(_e49462f, where="nucleus.action_dispatcher.execution_fill_cfg",
+                   level="debug")
+        return False
+
+
 def _normalize_evidence(capability_id: str, raw: Any) -> list[dict]:
     """把 provider 原始返回收敛为 evidence[]（仅 dict 项；统一 id/source/summary/unverified）。"""
     if not isinstance(raw, (list, tuple)):
@@ -283,6 +305,25 @@ def dispatch(frame: Any, plan: Any, cid: Any = "", *,
         if _cap not in CAPABILITY_IDS and _cap != "multi_step":
             return _finish(_t0, **_fields, provider=_exec_prov, status="unsupported",
                            gap="invalid_capability_id")
+        # ★493.462 A164 G2-WP3：execution=0 影子门控（仅开关开；G1 澄清优先、none/非法能力之后）
+        #   且须（WP1 填值开 或 帧显式 executor_unavailable），避免 EXECUTION_FILL=False 的默认真 0
+        #   被误判为不可执行（开关组合误杀）。命中时不调用任何 provider。
+        if _m49462_confidence_decision_on():
+            _cd_confs = _f.get("confidences")
+            _cd_exec = 0.0
+            if isinstance(_cd_confs, dict):
+                _cd_raw = _cd_confs.get("execution_confidence")
+                if isinstance(_cd_raw, (int, float)) and not isinstance(_cd_raw, bool):
+                    _cd_exec = float(_cd_raw) if math.isfinite(float(_cd_raw)) else 0.0
+            _cd_uncs = _f.get("uncertainties")
+            _cd_has_unc = (isinstance(_cd_uncs, (list, tuple))
+                           and "executor_unavailable" in _cd_uncs)
+            if ((_cd_exec <= 0.0) or _cd_has_unc) and (
+                    _m49462_execution_fill_on() or _cd_has_unc):
+                _LOG.debug("[493.462][G2-WP3] execution_gate cap=%s exec=%.2f unc=%s cid=%s",
+                           _cap, _cd_exec, _cd_has_unc, _cid[:24])
+                return _finish(_t0, **_fields, provider=_exec_prov,
+                               status="unsupported", gap="executor_unavailable")
         if _goal_action in BLOCKED_CAPABILITIES or _cap in BLOCKED_CAPABILITIES:
             # ★493.440 A164 WP-3：开关开且 goal_action+capability 均为 external_search 时走搜索适配
             _m49440_search_path = bool(

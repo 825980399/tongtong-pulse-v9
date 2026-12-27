@@ -81,7 +81,7 @@ def test_t01_switches_defaults_and_module_purity():
     assert config.ENABLE_M49448_EVIDENCE_BACKFILL is False
     assert config.M49448_EVIDENCE_VERIFIED_WEIGHT == 1.0
     assert config.M49448_EVIDENCE_UNVERIFIED_WEIGHT == 0.0
-    assert not hasattr(config, "M49448_EVIDENCE_MIN")
+    assert config.M49448_EVIDENCE_MIN == 0.5
     assert CB.DEFAULT_VERIFIED_WEIGHT == 1.0
     assert CB.DEFAULT_UNVERIFIED_WEIGHT == 0.0
     src = open(_MODULE, encoding="utf-8").read()

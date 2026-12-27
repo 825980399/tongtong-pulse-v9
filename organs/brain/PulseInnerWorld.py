@@ -3542,6 +3542,9 @@ class PulseInnerWorld(
             _m49448_bf_on = bool(getattr(_c49437, "ENABLE_M49448_EVIDENCE_BACKFILL", False))
             _m49448_vw = getattr(_c49437, "M49448_EVIDENCE_VERIFIED_WEIGHT", 1.0)
             _m49448_uw = getattr(_c49437, "M49448_EVIDENCE_UNVERIFIED_WEIGHT", 0.0)
+            # ★493.462 A164 G2-WP3：影子决策开关 + 证据阈值占位（默认关）
+            _m49462_cd_on = bool(getattr(_c49437, "ENABLE_M49448_CONFIDENCE_DECISION", False))
+            _m49462_ev_min = getattr(_c49437, "M49448_EVIDENCE_MIN", 0.5)
         except Exception as _e49437c:
             silent_exc(_e49437c, "PulseInnerWorld.m49437.cfg", level="debug")
             return
@@ -3630,6 +3633,19 @@ class PulseInnerWorld(
                 _tf437["evidence_confidence"] = _m49451_meta.get("evidence_confidence", 0.0)
                 _tf437["execution_confidence"] = _m49451_meta.get("execution_confidence", 0.0)
                 _tf437["evidence_count"] = _m49451_meta.get("evidence_count", 0)
+            # ★493.462 A164 G2-WP3：低证据影子 trace（仅 decision 开 + 已回填有效；不改终答）
+            if (_m49462_cd_on and _m49448_bf_on and isinstance(_tf437, dict)
+                    and isinstance(_m49451_meta, dict)
+                    and _m49451_meta.get("gap") != "frame_mismatch"):
+                _evc462 = _m49451_meta.get("evidence_confidence")
+                if isinstance(_evc462, (int, float)) and not isinstance(_evc462, bool):
+                    try:
+                        _evmin462 = float(_m49462_ev_min)
+                    except (TypeError, ValueError) as _e462m:
+                        silent_exc(_e462m, "PulseInnerWorld.m49462.evidence_min", level="debug")
+                        _evmin462 = 0.5
+                    if _evc462 < _evmin462:
+                        _tf437["would_evidence_gap"] = True
             if _m49448_bf_on and _m49451_meta is not None:
                 if _m49451_changed:
                     self._log(
