@@ -831,6 +831,15 @@ class WebChatHandler(BaseHTTPRequestHandler):
             if message:
                 _m420_print_input(_user_name, _role, _session_id, message_id,
                                   _is_test, message)
+                # ★493.458补正：最早 Web 入口记录用户原话（含皮层直答/快速路径轮次）
+                try:
+                    from nucleus.session_user_history import record_user_message as _m49458_rec
+                    _m49458_rec(_session_id, message, correlation_id=message_id,
+                                source="web_chat")
+                except Exception as _e49458rec:
+                    silent_exc(_e49458rec,
+                               where="functions.web_chat::_handle_send session_history",
+                               level="debug")
             if _is_test:
                 try:
                     from nucleus.dialogue_process_trace import mark_test_cid as _m420_mark

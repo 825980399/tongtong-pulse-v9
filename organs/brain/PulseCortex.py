@@ -1201,6 +1201,14 @@ class PulseCortex(BasePulseOrgan):
         except Exception as _e420tb:
             self._log_ignored_exception(_e420tb, "493.420 trace begin")
 
+        # ★493.458补正：在皮层所有直答/快速路径之前记录用户原话（供 N4 会话首句回溯）
+        try:
+            from nucleus.session_user_history import record_user_message as _m49458_rec
+            _m49458_rec(_m420_session_id, content,
+                        correlation_id=str(correlation_id or ""), source=_m420_source)
+        except Exception as _e49458rec:
+            silent_exc(_e49458rec, "PulseCortex._on_chat_message.session_user_history", level="debug")
+
         # 暂存消息上下文（含文件和代码信息）
         # ★493.345 刀3(A88)：在 fastpath 块之前登记问题（快路也要能被出口记账取到）
         try:

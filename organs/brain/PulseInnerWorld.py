@@ -1629,32 +1629,9 @@ class PulseInnerWorld(
                 }, priority=7, layer="L2")
                 return {"status": "local_common_fact", "answer": _f_ans}
             # ★493.458 N4：纯本地通用对话与文本任务最小闭环（既有路径之后、通用兜底之前）
-            try:
-                from nucleus.local_response_composer import compose as _m49458_compose
-                _comp_ctx = self._m49458_build_composer_context(ctx)
-                _comp = _m49458_compose(ctx.question, _comp_ctx)
-            except Exception as _e49458cmp:
-                silent_exc(_e49458cmp, "PulseInnerWorld.m49458.composer", level="debug")
-                _comp = None
-            if isinstance(_comp, dict) and _comp.get("handled") and _comp.get("answer"):
-                _c_ans = str(_comp["answer"])
-                _c_cap = str(_comp.get("capability") or "local")
-                self._inference_count += 1
-                self._cache_inference(ctx.question, _c_ans, ctx.user_name)
-                _c_final = self._enhance_answer(
-                    answer=_c_ans, question=ctx.question, method="local_composer",
-                    complexity=ctx._question_complexity, empathetic_note=ctx.empathetic_note,
-                    memory_context=ctx._memory_context)
-                self._emit(InferenceEvent.RESULT, {
-                    "question": ctx.question, "answer": _c_final,
-                    "method": f"local_composer_{_c_cap}",
-                    "confidence": float(_comp.get("confidence") or 0.8),
-                    "user_name": ctx.user_name,
-                    "correlation_id": ctx.payload.get("correlation_id", ""),
-                    "confidence_hint": "moderate",
-                    "strategy_applied": ctx.payload.get("strategy_context", {}),
-                }, priority=7, layer="L2")
-                return {"status": f"local_composer_{_c_cap}", "answer": _c_ans}
+            _m49458_comp = self._m49458_try_composer_answer(ctx)
+            if _m49458_comp is not None:
+                return _m49458_comp
         if knowledge_answer:
             # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
             self._inference_count += 1
@@ -1839,6 +1816,10 @@ class PulseInnerWorld(
         return None
 
     def _ir_qica_knowledge_retrieve(self, ctx: "PulseInnerWorld.InferenceContext", _qica_paths):
+        # ★493.458补正：N4 composer 前置到 QICA 知识分支入口（与 _ir_assemble_knowledge_answer 共用同一前置函数）
+        _m49458_comp = self._m49458_try_composer_answer(ctx)
+        if _m49458_comp is not None:
+            return _m49458_comp
         _knowledge_result = None
         _knowledge_node = None
         _qica_hit_path = None
@@ -3772,6 +3753,13 @@ class PulseInnerWorld(
         if len(_store) > 128:
             for _old_k in list(_store.keys())[:len(_store) - 128]:
                 _store.pop(_old_k, None)
+        # ★493.458补正：同步写入全进程会话历史（cortex/web_chat 常用入口同源，按 cid 去重）
+        try:
+            from nucleus.session_user_history import record_user_message as _m49458_rec
+            _m49458_rec(_sid, _q, correlation_id=str(getattr(ctx, "correlation_id", "") or ""),
+                        source="inner_world")
+        except Exception as _e49458rec:
+            silent_exc(_e49458rec, "PulseInnerWorld.m49458.session_history.record", level="debug")
 
     def _m49458_build_composer_context(self, ctx) -> dict:
         """★493.458 N4：构造 composer context（当前 session 最近用户消息，排除本轮）。"""
@@ -3791,10 +3779,67 @@ class PulseInnerWorld(
         _store_msgs = []
         if _sid and isinstance(_store, dict) and isinstance(_store.get(_sid), list):
             _store_msgs = [str(x).strip() for x in _store[_sid] if str(x or "").strip()]
-        _msgs = [q for q in _mem_msgs if q not in _store_msgs] + _store_msgs
+        _shared_msgs = []
+        if _sid:
+            try:
+                from nucleus.session_user_history import get_user_messages as _m49458_get
+                _shared_msgs = list(_m49458_get(_sid))
+            except Exception as _e49458get:
+                silent_exc(_e49458get, "PulseInnerWorld.m49458.session_history.get", level="debug")
+                _shared_msgs = []
+        if _shared_msgs:
+            _msgs = list(_shared_msgs)
+        elif _store_msgs:
+            _msgs = [q for q in _mem_msgs if q not in _store_msgs] + _store_msgs
+        else:
+            _msgs = list(_mem_msgs)
         if _msgs and _cur and _msgs[-1] == _cur:
             _msgs = _msgs[:-1]
         return {"session_id": _sid, "recent_user_messages": _msgs[-50:]}
+
+    def _m49458_try_composer_answer(self, ctx):
+        """★493.458补正：N4 composer 共用前置函数（QICA 知识分支 / 组装分支 / 请求路由前统一调用）。"""
+        try:
+            from nucleus.local_response_composer import compose as _m49458_compose
+            _comp_ctx = self._m49458_build_composer_context(ctx)
+            _comp = _m49458_compose(ctx.question, _comp_ctx)
+        except Exception as _e49458cmp:
+            silent_exc(_e49458cmp, "PulseInnerWorld.m49458.composer", level="debug")
+            return None
+        if not (isinstance(_comp, dict) and _comp.get("handled") and _comp.get("answer")):
+            return None
+        _c_ans = str(_comp["answer"])
+        _c_cap = str(_comp.get("capability") or "local")
+        _payload = getattr(ctx, "payload", None)
+        if not isinstance(_payload, dict):
+            _payload = {}
+        _user = str(getattr(ctx, "user_name", "") or "")
+        _cid = str(getattr(ctx, "correlation_id", "") or _payload.get("correlation_id", "") or "")
+        self._inference_count = int(getattr(self, "_inference_count", 0) or 0) + 1
+        _cache_fn = getattr(self, "_cache_inference", None)
+        if callable(_cache_fn):
+            _cache_fn(ctx.question, _c_ans, _user)
+        _enhance_fn = getattr(self, "_enhance_answer", None)
+        if callable(_enhance_fn):
+            _c_final = _enhance_fn(
+                answer=_c_ans, question=ctx.question, method="local_composer",
+                complexity=getattr(ctx, "_question_complexity", 0.5),
+                empathetic_note=getattr(ctx, "empathetic_note", ""),
+                memory_context=getattr(ctx, "_memory_context", {}))
+        else:
+            _c_final = _c_ans
+        _emit_fn = getattr(self, "_emit", None)
+        if callable(_emit_fn):
+            _emit_fn(InferenceEvent.RESULT, {
+                "question": ctx.question, "answer": _c_final,
+                "method": f"local_composer_{_c_cap}",
+                "confidence": float(_comp.get("confidence") or 0.8),
+                "user_name": _user,
+                "correlation_id": _cid,
+                "confidence_hint": "moderate",
+                "strategy_applied": _payload.get("strategy_context", {}),
+            }, priority=7, layer="L2")
+        return {"status": f"local_composer_{_c_cap}", "answer": _c_ans}
 
     def _m456_request_core(self, _ctx, payload: dict) -> dict[str, Any]:
         """★456刀1：``_on_inference_request`` 的**原样**主体（拆分只为统一收口）。"""
@@ -4052,6 +4097,13 @@ class PulseInnerWorld(
                 "strategy_applied": _ctx.payload.get("strategy_context", {}),
             }, priority=7, layer="L2")
             return {"status": "direct_answer", "answer": _final}
+        # ★493.458补正：N4 composer 在路由分派前统一前置（覆盖 method=knowledge_retrieve 等全部后续分支）
+        _m49458_core_comp = self._m49458_try_composer_answer(_ctx)
+        if _m49458_core_comp is not None:
+            self._log(LogLevel.INFO,
+                      f"直答前置命中(N4 composer): '{_ctx.question[:40]}' "
+                      f"method={_m49458_core_comp.get('status')}")
+            return _m49458_core_comp
         _qica = self._ir_dispatch_qica_method(_ctx)
         if _qica is not None:
             return _qica
