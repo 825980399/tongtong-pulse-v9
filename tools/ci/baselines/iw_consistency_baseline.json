@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "ba404b9c2b684eca7409a3f2e4fea2f9df129564",
- "observed_at": "2026-12-27T17:05:21",
+ "anchor_sha": "80818661f56bc27fc96779f0a080ffbeb93d0041",
+ "observed_at": "2026-12-27T20:35:27",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -101,19 +101,19 @@
   },
   "organs/brain/pulse_inner_world_support.py": {
    "metrics": {
-    "try": 46,
-    "except": 45,
+    "try": 47,
+    "except": 46,
     "except_pass": 0,
-    "if": 316,
+    "if": 318,
     "for": 27,
     "while": 0,
-    "return": 159,
+    "return": 160,
     "raise": 0,
     "await": 0,
     "emit_calls": 2,
     "methods": 49,
-    "lines": 2454,
-    "ast_sha256_12": "25a98556d7f6"
+    "lines": 2466,
+    "ast_sha256_12": "c58804b0ade6"
    },
    "priority_hist": {
     "2": 1,
@@ -122,7 +122,7 @@
    "event_hist": {}
   }
  },
- "delta_reason": "493.351 刀2 A89 采纳即emit + 心跳 touch; 493.383 P0对话质量：QICA意图/损坏门+投诉纠错检测(emit priority7 +1)+最终净化标记; 493.422 A162 测试轮学习写入隔离(_m422_is_test_turn + 收口/沉思兜底/M271两处); 493.424 A163 测试轮学习旁路隔离(PulseInnerWorld symbolic/trace标记 + support trace拦截); 493.429 A164 刀1 直答目标动作守卫(pulse_inner_world_knowledge 新增 helper+guard); 493.435 A164 表达层诚实四元组只读埋点/检索证据(S1-S2，默认开关关); 493.436 A164 WP-1 帧唯一产出/消费(frame_id/frame_missing 记录，默认开关关); 493.437 A164 WP-2 动作分派 ActionDispatcher 只读观察(InnerWorld 新增 _m49437_action_observe + 调用点，默认开关关); 493.439 A166 经验 use_count 自动晋升修复 P0-B(_m49439_promote_fix_on + _m49439_quality_ok + 写入/读取两处晋升质量门，默认开关关); 493.440 A164 WP-3 搜索动作适配 SearchActionAdapter(InnerWorld 新增搜索帧让路/阴影分支 + emit priority4/6，默认开关关); 493.451 A164 G2-WP2 证据置信度回填(InnerWorld _m49437_action_observe dispatch 后同步调用 backfill_frame_confidence + payload/remember_shadow/trace 三键/DEBUG log，默认开关关；try+3/except+3/if+7)",
+ "delta_reason": "493.351 刀2 A89 采纳即emit + 心跳 touch; 493.383 P0对话质量：QICA意图/损坏门+投诉纠错检测(emit priority7 +1)+最终净化标记; 493.422 A162 测试轮学习写入隔离(_m422_is_test_turn + 收口/沉思兜底/M271两处); 493.424 A163 测试轮学习旁路隔离(PulseInnerWorld symbolic/trace标记 + support trace拦截); 493.429 A164 刀1 直答目标动作守卫(pulse_inner_world_knowledge 新增 helper+guard); 493.435 A164 表达层诚实四元组只读埋点/检索证据(S1-S2，默认开关关); 493.436 A164 WP-1 帧唯一产出/消费(frame_id/frame_missing 记录，默认开关关); 493.437 A164 WP-2 动作分派 ActionDispatcher 只读观察(InnerWorld 新增 _m49437_action_observe + 调用点，默认开关关); 493.439 A166 经验 use_count 自动晋升修复 P0-B(_m49439_promote_fix_on + _m49439_quality_ok + 写入/读取两处晋升质量门，默认开关关); 493.440 A164 WP-3 搜索动作适配 SearchActionAdapter(InnerWorld 新增搜索帧让路/阴影分支 + emit priority4/6，默认开关关); 493.451 A164 G2-WP2 证据置信度回填(InnerWorld _m49437_action_observe dispatch 后同步调用 backfill_frame_confidence + payload/remember_shadow/trace 三键/DEBUG log，默认开关关；try+3/except+3/if+7); 493.461 补正A182 rule_reason入口真身份先查identity_lookup(support try/except+1, if+2, return+1)",
  "expected_delta": {
   "organs/brain/PulseInnerWorld.py": {
    "try": 80,
@@ -140,12 +140,10 @@
    "except": 1
   },
   "organs/brain/pulse_inner_world_support.py": {
-   "try": 10,
-   "except": 10,
-   "if": 17,
-   "return": 18,
-   "methods": 6,
-   "emit_calls": 1
+   "try": 1,
+   "except": 1,
+   "if": 2,
+   "return": 1
   },
   "organs/brain/pulse_inner_world_knowledge.py": {
    "if": 1,
