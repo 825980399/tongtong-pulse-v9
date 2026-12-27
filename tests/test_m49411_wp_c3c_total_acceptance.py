@@ -34,6 +34,12 @@ from organs.brain import PulseSemanticComprehension as PSM
 from organs.brain.PulseInnerWorld import PulseInnerWorld as IW
 
 
+@pytest.fixture(autouse=True)
+def _m49411_pin_old_evidence_fallback(monkeypatch):
+    """★493.457：本文件 D1 断言旧版含“无真实检索结果”的兜底文案，显式固定证据整形开关关态。"""
+    monkeypatch.setattr(config, "ENABLE_M49453_EVIDENCE_FORMAT_GUARD", False, raising=False)
+
+
 def _step(cap, sid="s1", goal_id="g1", **over):
     s = {"step_id": sid, "goal_id": goal_id, "capability_id": cap,
          "read_only": True, "on_failure": "skip_step"}

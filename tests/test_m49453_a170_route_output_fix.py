@@ -152,7 +152,8 @@ def test_t07_meta_detector_on_external_blocks_and_emits():
     iw = _base_iw()
     config.ENABLE_M49453_META_SELF_ONLY = True
     try:
-        r = iw._detect_meta_cognitive_report(_Ctx("我们公司去年利润是多少？"))
+        # ★493.457：外部实体元认知题须先命中 _meta_patterns（“运行报告”）才走自述门禁兜底
+        r = iw._detect_meta_cognitive_report(_Ctx("我们公司的运行报告怎么样？"))
     finally:
         config.ENABLE_M49453_META_SELF_ONLY = False
     assert r and r["status"] == "meta_self_only_blocked"
@@ -266,8 +267,7 @@ def test_t11_evidence_guard_on_no_evidence_honest_fallback():
         ans = iw._deep_think_evidence_path("没有证据的问题")
     finally:
         config.ENABLE_M49453_EVIDENCE_FORMAT_GUARD = False
-    assert ans == ("我在本地知识库中没有检索到与该问题直接相关的证据，"
-                   "当前无法给出有依据的结论（无真实检索结果）。")
+    assert ans == "这个问题我目前还没有足够可靠的依据来回答，不想编一个给你。"
     assert "[局部证据整理]" not in ans
 
 

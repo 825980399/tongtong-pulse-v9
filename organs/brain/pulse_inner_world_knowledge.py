@@ -1605,7 +1605,17 @@ class PulseInnerWorldKnowledgeMixin:
         from nucleus.a170_guards import (
             relative_date_answer as _m49456_rda,
             is_explicit_datetime_query as _m49456_dtq,
+            is_content_task_request as _m49457_ict,
+            is_system_architecture_question as _m49457_isa,
+            M49456_ARCH_ANSWER as _m49457_arch,
+            M49457_CONTENT_TASK_HONEST as _m49457_cth,
         )
+        # ★493.457 P1/N3：内容加工请求走诚实兜底；系统架构题走自然语言说明
+        #   （都不得落到 QICA 知识节点原文/旧口号拼接）
+        if _m49457_ict(_q):
+            return _m49457_cth
+        if _m49457_isa(_q):
+            return _m49457_arch
         _rel_dt49456 = _m49456_rda(_q)
         if _rel_dt49456:
             return _rel_dt49456
@@ -1816,8 +1826,9 @@ class PulseInnerWorldKnowledgeMixin:
             return self._fallback_answer(_q)
 
         # ===== 新增: 价值冲突可见化——检测本能冲突并生成透明化表述 =====
+        # ★493.457：普通回答不再拼接“底层原则/旧口号”括号声明
         instinct_conflict = None
-        instinct_guidance = self._check_instinct_veto(question)
+        instinct_guidance = None
         # ===== 原有: 规律发现分析 =====
         # 分析相关节点之间的结构关系，发现隐藏的规律
         pattern_insight = self._detect_pattern_in_nodes(top_nodes)

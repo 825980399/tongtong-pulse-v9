@@ -238,7 +238,7 @@ def test_t09_p1_evidence_format_no_markdown_empty_fragments():
     if "从我的知识里找到的要点" in ans:
         assert "。经" not in ans and "；。" not in ans and "语义变量" not in ans
     else:
-        assert "没有检索到与该问题直接相关的证据" in ans
+        assert "足够可靠的依据" in ans and "无真实检索结果" not in ans
 
 
 def test_t10_p1_evidence_format_good_readable_self_point_kept():

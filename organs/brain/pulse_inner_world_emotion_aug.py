@@ -173,9 +173,7 @@ class PulseInnerWorldEmotionAugMixin:
 
     def _ea_value_conflict(self, answer, question):
         # 3. 价值冲突可见化
-        instinct_guidance = self._check_instinct_veto(question)
-        if instinct_guidance:
-            answer = answer + "\n" + instinct_guidance
+        # ★493.457：普通回答不拼接“底层原则/旧口号”括号声明（使命/自我问题走新口径）
         return answer
 
     def _ea_relation_warmth(self, answer, _is_inference_output, memory_context):

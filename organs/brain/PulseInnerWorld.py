@@ -1488,6 +1488,34 @@ class PulseInnerWorld(
         return None
 
     def _ir_assemble_knowledge_answer(self, ctx: "PulseInnerWorld.InferenceContext") -> dict:
+        # ★493.457 P1：内容任务/系统架构题不得走知识节点原文（防内部方法名/事件名/旧口号泄露）
+        try:
+            from nucleus.a170_guards import (
+                is_content_task_request as _m49457_ict,
+                is_system_architecture_question as _m49457_isa,
+                M49456_ARCH_ANSWER as _m49457_arch,
+                M49457_CONTENT_TASK_HONEST as _m49457_cth,
+            )
+            if _m49457_ict(ctx.question):
+                self._inference_count += 1
+                self._emit(InferenceEvent.RESULT, {
+                    "question": ctx.question, "answer": _m49457_cth,
+                    "method": "content_task_honest", "confidence": 0.6,
+                    "user_name": ctx.user_name, "correlation_id": ctx.correlation_id,
+                    "strategy_applied": ctx.payload.get("strategy_context", {}),
+                }, priority=7, layer="L2")
+                return {"status": "content_task_honest", "answer": _m49457_cth}
+            if _m49457_isa(ctx.question):
+                self._inference_count += 1
+                self._emit(InferenceEvent.RESULT, {
+                    "question": ctx.question, "answer": _m49457_arch,
+                    "method": "architecture_answer", "confidence": 0.85,
+                    "user_name": ctx.user_name, "correlation_id": ctx.correlation_id,
+                    "strategy_applied": ctx.payload.get("strategy_context", {}),
+                }, priority=7, layer="L2")
+                return {"status": "architecture_answer", "answer": _m49457_arch}
+        except Exception as _e49457as:
+            silent_exc(_e49457as, "PulseInnerWorld.m49457.assemble_guard", level="debug")
         # ★493.453 #2：问话人身份 / 自名问句优先（默认关；开态不再误答“谁是我的父亲”）
         try:
             import config as _c49453s
@@ -7540,16 +7568,6 @@ class PulseInnerWorld(
         生成六维度（知识/推理/学习/资源/代码健康/推理精度）结构化报告。
         ★v23.0：如果QICA已识别为元认知报告意图，跳过此检测器。
         """
-        # ★493.453 #28/#29：开态仅自身/系统目标可执行，外部实体走诚实兜底
-        _gate49453 = _m49453_self_only_gate(ctx.question)
-        if _gate49453 is not None:
-            self._emit(InferenceEvent.RESULT, {
-                "question": ctx.question, "answer": _gate49453,
-                "method": "meta_self_only_blocked", "confidence": 0.5,
-                "user_name": ctx.user_name, "correlation_id": ctx.correlation_id,
-                "strategy_applied": ctx.payload.get("strategy_context", {}),
-            }, priority=7, layer="L2")
-            return {"status": "meta_self_only_blocked", "answer": _gate49453}
         # ★FIX(推理闭环): QICA 建议 meta_cognitive_report 时不再跳过检测器
         _meta_patterns = [
             "你的系统运行状态", "你的运行状态", "你的知识状态",
@@ -7575,6 +7593,18 @@ class PulseInnerWorld(
 
         if not _is_meta_question:
             return None
+
+        # ★493.457 P0-1：自述目标门禁只作用于真正的元认知问题（先判 _meta_patterns，
+        #   未命中已提前 return None；从根上纠正门禁越界，不吞普通问句/日期/内容任务）
+        _gate49453 = _m49453_self_only_gate(ctx.question)
+        if _gate49453 is not None:
+            self._emit(InferenceEvent.RESULT, {
+                "question": ctx.question, "answer": _gate49453,
+                "method": "meta_self_only_blocked", "confidence": 0.5,
+                "user_name": ctx.user_name, "correlation_id": ctx.correlation_id,
+                "strategy_applied": ctx.payload.get("strategy_context", {}),
+            }, priority=7, layer="L2")
+            return {"status": "meta_self_only_blocked", "answer": _gate49453}
 
         self._log(LogLevel.INFO, "元认知结构化报告: 检测到元认知问题")
 
@@ -21099,6 +21129,14 @@ class PulseInnerWorld(
                    "第一层", "第二层", "第三层")
         _fallback = ("我在本地知识库中没有检索到与该问题直接相关的证据，"
                      "当前无法给出有依据的结论（无真实检索结果）。")
+        # ★493.457 P1：开态兜底改自然诚实表述，不暴露内部检索机制（关态保持旧文案）
+        _fallback_493457 = "这个问题我目前还没有足够可靠的依据来回答，不想编一个给你。"
+        try:
+            from nucleus.a170_guards import M49457_HONEST_FALLBACK as _fb49457
+            _fallback_493457 = str(_fb49457)
+        except Exception as _e49457fb:
+            silent_exc(_e49457fb, "PulseInnerWorld.m49457.fallback_const", level="debug")
+        _fallback_out = _fallback_493457 if _m49453_ev_guard else _fallback
         self._last_deep_think_meta = {
             "status": "local_template_fallback",
             "evidence_count": 0,
@@ -21215,7 +21253,7 @@ class PulseInnerWorld(
                         "从我的知识里找到的要点：" + _body49453
                         + "。以上只基于本地知识库，没检索到的我不确定。")
                 else:
-                    deep_answer = _fallback
+                    deep_answer = _fallback_out
             else:
                 _lines = ["[局部证据整理]"]
                 for _r in thinking_rounds:
@@ -21229,13 +21267,13 @@ class PulseInnerWorld(
                 "round": 1, "type": "honest_fallback",
                 "node_id": "", "path": "", "summary": "无真实检索结果",
             })
-            deep_answer = _fallback
+            deep_answer = _fallback_out
         deep_answer = self._clean_inference_output(deep_answer, method="deep_think")
         for _bw in _banned:
             deep_answer = deep_answer.replace(_bw, "")
         deep_answer = deep_answer.strip()
         if not deep_answer:
-            deep_answer = _fallback
+            deep_answer = _fallback_out
         if _m27_on:
             self._log(LogLevel.INFO,
                       f"多轮深度思考: 问题长度={len(question or '')} 证据{len(thinking_rounds)}步 "
