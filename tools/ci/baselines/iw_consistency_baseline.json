@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "fefa483c1e3a94f9af5a4165ab158474a428e934",
- "observed_at": "2026-12-27T15:12:28",
+ "anchor_sha": "ba404b9c2b684eca7409a3f2e4fea2f9df129564",
+ "observed_at": "2026-12-27T17:05:21",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -10,19 +10,19 @@
  "files": {
   "organs/brain/PulseInnerWorld.py": {
    "metrics": {
-    "try": 399,
-    "except": 398,
+    "try": 405,
+    "except": 404,
     "except_pass": 0,
-    "if": 2381,
-    "for": 368,
+    "if": 2398,
+    "for": 370,
     "while": 3,
-    "return": 1169,
+    "return": 1174,
     "raise": 3,
     "await": 0,
-    "emit_calls": 125,
-    "methods": 489,
-    "lines": 23157,
-    "ast_sha256_12": "71a379eac6a7"
+    "emit_calls": 126,
+    "methods": 491,
+    "lines": 23288,
+    "ast_sha256_12": "b4d15d8e3a94"
    },
    "priority_hist": {
     "2": 4,
@@ -30,7 +30,7 @@
     "4": 11,
     "5": 23,
     "6": 7,
-    "7": 43,
+    "7": 44,
     "8": 6
    },
    "event_hist": {}
@@ -60,10 +60,10 @@
   },
   "organs/brain/pulse_inner_world_emotion_aug.py": {
    "metrics": {
-    "try": 8,
-    "except": 8,
+    "try": 9,
+    "except": 9,
     "except_pass": 0,
-    "if": 96,
+    "if": 97,
     "for": 1,
     "while": 0,
     "return": 49,
@@ -71,27 +71,27 @@
     "await": 0,
     "emit_calls": 0,
     "methods": 28,
-    "lines": 669,
-    "ast_sha256_12": "06cb7e6e6c9c"
+    "lines": 678,
+    "ast_sha256_12": "e366e6ee2f69"
    },
    "priority_hist": {},
    "event_hist": {}
   },
   "organs/brain/pulse_inner_world_knowledge.py": {
    "metrics": {
-    "try": 31,
-    "except": 31,
+    "try": 34,
+    "except": 34,
     "except_pass": 0,
-    "if": 384,
+    "if": 390,
     "for": 68,
     "while": 0,
-    "return": 164,
+    "return": 170,
     "raise": 0,
     "await": 0,
     "emit_calls": 2,
-    "methods": 38,
-    "lines": 3003,
-    "ast_sha256_12": "3ab27f5d7853"
+    "methods": 39,
+    "lines": 3045,
+    "ast_sha256_12": "d667bed64b92"
    },
    "priority_hist": {
     "4": 1,
@@ -104,16 +104,16 @@
     "try": 46,
     "except": 45,
     "except_pass": 0,
-    "if": 301,
+    "if": 316,
     "for": 27,
     "while": 0,
-    "return": 158,
+    "return": 159,
     "raise": 0,
     "await": 0,
     "emit_calls": 2,
-    "methods": 48,
-    "lines": 2405,
-    "ast_sha256_12": "67fb5d1d3677"
+    "methods": 49,
+    "lines": 2454,
+    "ast_sha256_12": "25a98556d7f6"
    },
    "priority_hist": {
     "2": 1,
