@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "95f2bbd4c212d50744ff369a8418baf70df985e4",
- "observed_at": "2026-12-26T22:48:57",
+ "anchor_sha": "3428318ff2be01875910dccd8949e5ffa36f2b79",
+ "observed_at": "2026-12-27T10:06:06",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -10,19 +10,19 @@
  "files": {
   "organs/brain/PulseInnerWorld.py": {
    "metrics": {
-    "try": 391,
-    "except": 390,
+    "try": 393,
+    "except": 392,
     "except_pass": 0,
-    "if": 2345,
+    "if": 2347,
     "for": 366,
     "while": 3,
-    "return": 1156,
+    "return": 1158,
     "raise": 3,
     "await": 0,
-    "emit_calls": 121,
+    "emit_calls": 123,
     "methods": 485,
-    "lines": 22903,
-    "ast_sha256_12": "527604fd37fc"
+    "lines": 22941,
+    "ast_sha256_12": "246a1fd88afb"
    },
    "priority_hist": {
     "2": 4,
@@ -30,7 +30,7 @@
     "4": 11,
     "5": 23,
     "6": 7,
-    "7": 39,
+    "7": 41,
     "8": 6
    },
    "event_hist": {}
@@ -63,7 +63,7 @@
     "try": 8,
     "except": 8,
     "except_pass": 0,
-    "if": 97,
+    "if": 96,
     "for": 1,
     "while": 0,
     "return": 49,
@@ -71,8 +71,8 @@
     "await": 0,
     "emit_calls": 0,
     "methods": 28,
-    "lines": 671,
-    "ast_sha256_12": "5cf8c2c51ca9"
+    "lines": 669,
+    "ast_sha256_12": "2c9f58af7fcc"
    },
    "priority_hist": {},
    "event_hist": {}
@@ -82,16 +82,16 @@
     "try": 29,
     "except": 29,
     "except_pass": 0,
-    "if": 377,
+    "if": 379,
     "for": 68,
     "while": 0,
-    "return": 160,
+    "return": 162,
     "raise": 0,
     "await": 0,
     "emit_calls": 2,
     "methods": 38,
-    "lines": 2950,
-    "ast_sha256_12": "1a893ed25c78"
+    "lines": 2959,
+    "ast_sha256_12": "d7939e30cb5e"
    },
    "priority_hist": {
     "4": 1,
