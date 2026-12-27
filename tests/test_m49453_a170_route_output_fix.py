@@ -124,11 +124,12 @@ def test_t05_meta_self_only_on_external_blocked_honest_and_self_allowed():
     }
     config.ENABLE_M49453_META_SELF_ONLY = True
     try:
-        ans = iw._execute_meta_cognitive_report("我们公司去年利润是多少？")
-        ans2 = iw._execute_meta_cognitive_report("你知道我们公司项目经理的手机号吗？")
+        # ★493.458 N1：非元认知问句返回 None（不再走外部实体兜底）；此处用命中 _meta_patterns 的外部实体题验证原意
+        ans = iw._execute_meta_cognitive_report("我们公司的运行报告怎么样？")
+        ans2 = iw._execute_meta_cognitive_report("我们公司的自检结果怎么样？")
         ok = iw._execute_meta_cognitive_report("你现在系统状态怎么样？")
     finally:
-        config.ENABLE_M49453_META_SELF_ONLY = False
+        config.ENABLE_M49453_META_SELF_ONLY = True
     assert ans == "这个问题我暂时没有可靠的知识可以回答，我不想编一个给你。"
     assert ans2 == ans
     assert "identity:" in ok and "organ_count" in ok
@@ -155,7 +156,7 @@ def test_t07_meta_detector_on_external_blocks_and_emits():
         # ★493.457：外部实体元认知题须先命中 _meta_patterns（“运行报告”）才走自述门禁兜底
         r = iw._detect_meta_cognitive_report(_Ctx("我们公司的运行报告怎么样？"))
     finally:
-        config.ENABLE_M49453_META_SELF_ONLY = False
+        config.ENABLE_M49453_META_SELF_ONLY = True
     assert r and r["status"] == "meta_self_only_blocked"
     assert "没有可靠的知识" in r["answer"]
     assert iw.emits and iw.emits[-1][1].get("method") == "meta_self_only_blocked"
@@ -253,7 +254,7 @@ def test_t10_evidence_guard_on_natural_points_no_internal_markers():
     try:
         ans = iw._deep_think_evidence_path("如何做逻辑推理？")
     finally:
-        config.ENABLE_M49453_EVIDENCE_FORMAT_GUARD = False
+        config.ENABLE_M49453_EVIDENCE_FORMAT_GUARD = True
     assert "从我的知识里找到的要点" in ans
     assert "以上只基于本地知识库，没检索到的我不确定" in ans
     for bad in ("[局部证据整理]", "路径：/", "节点：node:", "摘要：[设计文档·"):
@@ -266,7 +267,7 @@ def test_t11_evidence_guard_on_no_evidence_honest_fallback():
     try:
         ans = iw._deep_think_evidence_path("没有证据的问题")
     finally:
-        config.ENABLE_M49453_EVIDENCE_FORMAT_GUARD = False
+        config.ENABLE_M49453_EVIDENCE_FORMAT_GUARD = True
     assert ans == "这个问题我目前还没有足够可靠的依据来回答，不想编一个给你。"
     assert "[局部证据整理]" not in ans
 

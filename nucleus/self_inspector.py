@@ -793,6 +793,9 @@ class SelfInspector(SilentLogMixin):
         self._scan_cache_l2_hits = 0
         self._scan_cache_l2_misses = 0
         self._scan_stats_last_log = 0.0
+        # ★493.458 A172：交互式元认知报告只读的代码健康快照缓存（全量巡检成功时写入）
+        self._code_health_cache = None
+        self._code_health_cache_ttl = 300.0
         # _m64_t2_l2_cache_done
         self._allowed_extensions = [".py", ".md", ".json"]
         self._excluded_dirs = ["__pycache__", ".git", "logs", "data", "models",
@@ -4847,6 +4850,12 @@ class SelfInspector(SilentLogMixin):
             self.report_issues_to_hub(all_issues)
         except Exception as _rpt_e:
             silent_exc(_rpt_e, where="nucleus.self_inspector::detect_code_issues 回灌hub", level="debug")
+        # ★493.458 A172：全量巡检完成后刷新代码健康快照（供交互式元认知报告只读，不改变本函数语义）
+        if target_organs is None:
+            try:
+                self.record_code_health_snapshot(len(_safe_issues))
+            except Exception as _snap_e:
+                silent_exc(_snap_e, where="nucleus.self_inspector::detect_code_issues 快照缓存", level="debug")
         return _safe_issues
 
     def _apply_code_learning_memory(self, issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -6165,6 +6174,83 @@ class SelfInspector(SilentLogMixin):
         return None
 
     # ========== 动态状态审视 ==========
+    def record_code_health_snapshot(self, issues_count: int, *, source: str = "full_scan",
+                                   ts: float | None = None) -> dict[str, Any]:
+        """★493.458 A172：写入代码健康快照缓存（供交互式元认知报告只读）。"""
+        _n = max(int(issues_count or 0), 0)
+        _status = ("健康" if _n == 0
+                   else f"发现{_n}个潜在问题" if _n <= 5
+                   else f"需关注({_n}个问题)")
+        _snap = {
+            "ts": float(ts if ts is not None else time.time()),
+            "issues_found": _n,
+            "status": _status,
+            "source": str(source or "full_scan"),
+        }
+        self._code_health_cache = dict(_snap)
+        return dict(_snap)
+
+    def get_code_health_snapshot(self, max_age: float | None = None) -> dict[str, Any]:
+        """★493.458 A172：交互式元认知报告只读快照（TTL 默认 300s，不触发全量扫描）。
+
+        返回 available=True 时带缓存值/时间戳/年龄；缺失或过期返回 available=False、
+        issues_found=None（诚实数据暂缺），调用方不得编造代码问题数。
+        """
+        _ttl = getattr(self, "_code_health_cache_ttl", 300.0)
+        if max_age is not None:
+            try:
+                _ttl = float(max_age)
+            except (TypeError, ValueError) as _e49458ttl:
+                silent_exc(_e49458ttl, where="self_inspector.get_code_health_snapshot.ttl",
+                           level="debug")
+        _c = getattr(self, "_code_health_cache", None)
+        _now = time.time()
+        if isinstance(_c, dict):
+            _has_ts = ("ts" in _c) or ("timestamp" in _c)
+            _ts = _now
+            if _has_ts:
+                try:
+                    _ts = float(_c.get("ts", _c.get("timestamp", 0)) or 0)
+                except (TypeError, ValueError) as _e49458ts:
+                    silent_exc(_e49458ts, where="self_inspector.get_code_health_snapshot.ts",
+                               level="debug")
+                    _ts = 0.0
+            if _ts > 0:
+                _age = max(_now - _ts, 0.0)
+                if _age <= float(_ttl):
+                    _raw_n = _c.get("issues_found", _c.get("count"))
+                    if _raw_n is None:
+                        _raw_n = 0
+                    try:
+                        _n = max(int(_raw_n), 0)
+                    except (TypeError, ValueError) as _e49458n:
+                        silent_exc(_e49458n, where="self_inspector.get_code_health_snapshot.count",
+                                   level="debug")
+                        _n = 0
+                    _status = str(_c.get("status") or (
+                        "健康" if _n == 0 else f"发现{_n}个潜在问题" if _n <= 5
+                        else f"需关注({_n}个问题)"))
+                    return {
+                        "available": True,
+                        "cached": True,
+                        "stale": False,
+                        "issues_found": _n,
+                        "status": _status,
+                        "source": str(_c.get("source") or "full_scan"),
+                        "ts": _ts,
+                        "age_seconds": round(_age, 2),
+                    }
+        return {
+            "available": False,
+            "cached": False,
+            "stale": bool(isinstance(_c, dict)),
+            "issues_found": None,
+            "status": "",
+            "source": "none",
+            "ts": 0.0,
+            "age_seconds": None,
+        }
+
     def get_dynamic_state_report(self, node_pool=None, info_field=None,
                                   inference_trace=None, active_learning_goal=None,
                                   goal_lock_window=None, code_issues_count=0) -> dict[str, Any]:

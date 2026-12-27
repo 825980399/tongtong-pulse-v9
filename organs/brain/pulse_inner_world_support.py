@@ -292,7 +292,13 @@ class PulseInnerWorldSupportMixin:
             silent_exc(_e49453m, "support.m49453.meta_cfg", level="debug")
             _m49453_meta_on = False
         if _m49453_meta_on:
-            from nucleus.a170_guards import is_self_meta_target as _m49453_ismt
+            from nucleus.a170_guards import (
+                is_self_meta_target as _m49453_ismt,
+                is_meta_cognitive_report_question as _m49458_imcrq,
+            )
+            # ★493.458 N1：入口先判元认知/自述/状态问句；非此类返回 None 让路由继续检索
+            if not bool(_m49458_imcrq(question)):
+                return None
             if not bool(_m49453_ismt(question)):
                 return "这个问题我暂时没有可靠的知识可以回答，我不想编一个给你。"
         try:

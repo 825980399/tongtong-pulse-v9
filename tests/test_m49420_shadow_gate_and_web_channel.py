@@ -343,11 +343,15 @@ def test_t06_chat_service_reply_to_and_initiative(monkeypatch):
         "payload": {"content": "主动消息内容", "source": "initiative_growth_sharing",
                     "correlation_id": "cid_init06"},
     })
-    assert calls[-1][2].get("correlation_id") == "cid_init06"
+    # ★493.458 N6：主动消息永不获得 reply_to/关联 cid，带 channel=proactive
+    assert calls[-1][2].get("correlation_id") is None
+    assert calls[-1][2].get("channel") == "proactive"
     _rows2 = WC.pop_replies(since_id=0)
     _last = _rows2[-1]
     assert _last.get("role") == "assistant", _last
     assert str(_last.get("source") or "").startswith("initiative_"), _last
+    assert _last.get("reply_to") is None, _last
+    assert _last.get("channel") == "proactive", _last
     assert all(x.get("role") != "user" for x in _rows2)
 
 

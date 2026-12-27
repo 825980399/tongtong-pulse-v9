@@ -1602,6 +1602,59 @@ class PulseInnerWorld(
         if knowledge_answer and not self._is_answerable_value(knowledge_answer):
             self._log(LogLevel.INFO, "知识答案命中代码型 value，拒答降级")
             knowledge_answer = None
+        if not knowledge_answer:
+            # ★493.458 N1：本地最小静态常识事实（在知识检索未命中后、N4/最终兜底前）
+            try:
+                from nucleus.local_common_facts import lookup as _m49458_lcf
+                _fact49458 = _m49458_lcf(ctx.question)
+            except Exception as _e49458lcf:
+                silent_exc(_e49458lcf, "PulseInnerWorld.m49458.common_facts", level="debug")
+                _fact49458 = None
+            if isinstance(_fact49458, dict) and _fact49458.get("answer"):
+                _f_ans = str(_fact49458["answer"])
+                self._inference_count += 1
+                self._cache_inference(ctx.question, _f_ans, ctx.user_name)
+                _f_final = self._enhance_answer(
+                    answer=_f_ans, question=ctx.question, method="local_common_fact",
+                    complexity=ctx._question_complexity, empathetic_note=ctx.empathetic_note,
+                    memory_context=ctx._memory_context)
+                self._emit(InferenceEvent.RESULT, {
+                    "question": ctx.question, "answer": _f_final,
+                    "method": "local_common_fact",
+                    "confidence": float(_fact49458.get("confidence", 0.95)),
+                    "user_name": ctx.user_name,
+                    "correlation_id": ctx.payload.get("correlation_id", ""),
+                    "confidence_hint": "high",
+                    "strategy_applied": ctx.payload.get("strategy_context", {}),
+                }, priority=7, layer="L2")
+                return {"status": "local_common_fact", "answer": _f_ans}
+            # ★493.458 N4：纯本地通用对话与文本任务最小闭环（既有路径之后、通用兜底之前）
+            try:
+                from nucleus.local_response_composer import compose as _m49458_compose
+                _comp_ctx = self._m49458_build_composer_context(ctx)
+                _comp = _m49458_compose(ctx.question, _comp_ctx)
+            except Exception as _e49458cmp:
+                silent_exc(_e49458cmp, "PulseInnerWorld.m49458.composer", level="debug")
+                _comp = None
+            if isinstance(_comp, dict) and _comp.get("handled") and _comp.get("answer"):
+                _c_ans = str(_comp["answer"])
+                _c_cap = str(_comp.get("capability") or "local")
+                self._inference_count += 1
+                self._cache_inference(ctx.question, _c_ans, ctx.user_name)
+                _c_final = self._enhance_answer(
+                    answer=_c_ans, question=ctx.question, method="local_composer",
+                    complexity=ctx._question_complexity, empathetic_note=ctx.empathetic_note,
+                    memory_context=ctx._memory_context)
+                self._emit(InferenceEvent.RESULT, {
+                    "question": ctx.question, "answer": _c_final,
+                    "method": f"local_composer_{_c_cap}",
+                    "confidence": float(_comp.get("confidence") or 0.8),
+                    "user_name": ctx.user_name,
+                    "correlation_id": ctx.payload.get("correlation_id", ""),
+                    "confidence_hint": "moderate",
+                    "strategy_applied": ctx.payload.get("strategy_context", {}),
+                }, priority=7, layer="L2")
+                return {"status": f"local_composer_{_c_cap}", "answer": _c_ans}
         if knowledge_answer:
             # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
             self._inference_count += 1
@@ -3684,8 +3737,72 @@ class PulseInnerWorld(
                         method=str(_result.get("status") or _result.get("method") or ""))
         return _result
 
+    def _m49458_session_key(self, ctx, payload=None) -> str:
+        """★493.458 N4：按 session_id 隔离会话键（不跨会话、不借用全局记忆）。"""
+        _p = payload if isinstance(payload, dict) else {}
+        if not (_p.get("session_id") or _p.get("user_id")):
+            _cp = getattr(ctx, "payload", None)
+            if isinstance(_cp, dict):
+                _p = _cp
+        _sid = str(_p.get("session_id") or _p.get("user_id") or "").strip()
+        if not _sid:
+            _cid = str(getattr(ctx, "correlation_id", "") or "")
+            _sid = str((getattr(self, "_m49452_cid_sessions", None) or {}).get(_cid, "") or "").strip()
+        return _sid[:80]
+
+    def _m49458_note_user_message(self, ctx, payload=None) -> None:
+        """★493.458 N4：记录本会话用户消息（供会话内第一句话回溯）。"""
+        _sid = self._m49458_session_key(ctx, payload)
+        if not _sid:
+            return
+        _q = str(getattr(ctx, "question", "") or "").strip()
+        if not _q:
+            return
+        _store = getattr(self, "_m49458_session_msgs", None)
+        if not isinstance(_store, dict):
+            _store = {}
+            self._m49458_session_msgs = _store
+        _lst = _store.get(_sid)
+        if not isinstance(_lst, list):
+            _lst = []
+            _store[_sid] = _lst
+        _lst.append(_q[:200])
+        if len(_lst) > 50:
+            del _lst[:-50]
+        if len(_store) > 128:
+            for _old_k in list(_store.keys())[:len(_store) - 128]:
+                _store.pop(_old_k, None)
+
+    def _m49458_build_composer_context(self, ctx) -> dict:
+        """★493.458 N4：构造 composer context（当前 session 最近用户消息，排除本轮）。"""
+        _sid = self._m49458_session_key(ctx, getattr(ctx, "payload", None))
+        _cur = str(getattr(ctx, "question", "") or "").strip()
+        _mem_msgs = []
+        if _sid:
+            for _m in (getattr(self, "_conversation_memory", None) or []):
+                if not isinstance(_m, dict):
+                    continue
+                if str(_m.get("session_id") or "") != _sid:
+                    continue
+                _q = str(_m.get("question") or "").strip()
+                if _q:
+                    _mem_msgs.append(_q)
+        _store = getattr(self, "_m49458_session_msgs", None)
+        _store_msgs = []
+        if _sid and isinstance(_store, dict) and isinstance(_store.get(_sid), list):
+            _store_msgs = [str(x).strip() for x in _store[_sid] if str(x or "").strip()]
+        _msgs = [q for q in _mem_msgs if q not in _store_msgs] + _store_msgs
+        if _msgs and _cur and _msgs[-1] == _cur:
+            _msgs = _msgs[:-1]
+        return {"session_id": _sid, "recent_user_messages": _msgs[-50:]}
+
     def _m456_request_core(self, _ctx, payload: dict) -> dict[str, Any]:
         """★456刀1：``_on_inference_request`` 的**原样**主体（拆分只为统一收口）。"""
+        # ★493.458 N4：记录本会话用户消息（按 session_id 隔离）
+        try:
+            self._m49458_note_user_message(_ctx, payload)
+        except Exception as _e49458n:
+            silent_exc(_e49458n, "PulseInnerWorld.m49458.note_user", level="debug")
         # ★493.440 A164 WP-3：goal_action=external_search 时直答/旧 stopgap 让路（只 shadow 不接终答；493.455 灰度开启后开态在影子后补发终态回告，关态仍只 shadow）
         _m49440_goal = self._m49440_search_frame_goal(_ctx, payload)
         if _m49440_goal == "external_search":
@@ -7619,23 +7736,61 @@ class PulseInnerWorld(
             elif _closeness >= 0.4 and _trust >= 0.6:
                 _privacy_level = "restricted"
 
+        _t_meta_prof0 = time.perf_counter()
         try:
             _inspector = self._get_self_inspector()
+            _t0 = time.perf_counter()
             _code_issues_count = 0  # type: ignore[possibly-unbound]
+            _code_health_available = False
+            _code_health_note = ""
+            # ★493.458 A172：交互式元认知报告不跑全库 GLOBAL_DETECTORS；只读代码健康快照缓存
             try:
-                _issues = _inspector.detect_code_issues()  # type: ignore[possibly-unbound]
-                _code_issues_count = len(_issues) if _issues else 0  # type: ignore[possibly-unbound]
+                _snap_fn = getattr(_inspector, "get_code_health_snapshot", None)
+                if callable(_snap_fn):
+                    _snap = _snap_fn()
+                else:
+                    # 兼容旧桩 inspector：不触发 detect_code_issues 全量扫描，按数据暂缺诚实处理
+                    _snap = {"available": False, "issues_found": None}
+                if isinstance(_snap, dict):
+                    _avail = _snap.get("available")
+                    _cnt = _snap.get("issues_found", _snap.get("count"))
+                    if (_avail is True or (_avail is None and _cnt is not None)) and _cnt is not None:
+                        _code_issues_count = max(int(_cnt), 0)
+                        _code_health_available = True
+                        _age_s = _snap.get("age_seconds")
+                        if _age_s is not None:
+                            try:
+                                _age_int = int(float(_age_s))
+                            except (TypeError, ValueError) as _e49458age:
+                                silent_exc(_e49458age, "PulseInnerWorld.m49458.meta_age",
+                                           level="debug")
+                                _age_int = None
+                            if _age_int is not None:
+                                _code_health_note = f"（最近一次巡检缓存，{_age_int}秒前）"
+                            else:
+                                _code_health_note = "（最近一次巡检缓存）"
+                        else:
+                            _code_health_note = "（最近一次巡检缓存）"
+                    else:
+                        _code_health_note = "（最近一次全量巡检数据暂缺）"
+                else:
+                    _code_health_note = "（最近一次全量巡检数据暂缺）"
             except Exception as e:
-                self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
-
+                self._log(LogLevel.DEBUG,
+                          f"元认知代码健康快照读取异常（不阻塞）: {type(e).__name__}: {e}")
+                _code_health_note = "（最近一次全量巡检数据暂缺）"
+            _t_snap = time.perf_counter() - _t0
+            _t0 = time.perf_counter()
             _report = _inspector.get_dynamic_state_report(
                 node_pool=self.node_pool,
                 info_field=self.info_field,
                 inference_trace=getattr(self, '_inference_trace', None),
                 active_learning_goal=getattr(self, '_active_learning_goal', None),
                 goal_lock_window=getattr(self, '_goal_lock_window', 7200),
-                code_issues_count=_code_issues_count,  # type: ignore[possibly-unbound]
+                code_issues_count=_code_issues_count if _code_health_available else 0,  # type: ignore[possibly-unbound]
             )
+            _t_dyn = time.perf_counter() - _t0
+            _t0 = time.perf_counter()
 
             _report_parts = ["[元认知六维度评估报告]"]
             _report_parts.append(f"生成时间: {time.strftime('%Y-%m-%d %H:%M:%S')}")
@@ -7661,12 +7816,21 @@ class PulseInnerWorld(
 
             _ch = _report.get("code_health", {})
             _report_parts.append("五、代码健康")
-            _report_parts.append(f"  · 代码问题: {_ch.get('issues_found', 'N/A')}个")
+            if _code_health_available:
+                _report_parts.append(
+                    f"  · 代码问题: {_ch.get('issues_found', _code_issues_count)}个{_code_health_note}")
+            else:
+                _report_parts.append("  · 代码问题: 最近一次全量巡检数据暂缺（不阻塞本次状态回复）")
 
             _report_parts.append("六、综合健康评估")
             _report_parts.append(f"  · {_report.get('health', 'N/A')}")
 
             _structured_report = "\n".join(_report_parts)
+            _t_asm = time.perf_counter() - _t0
+            self._log(LogLevel.DEBUG,
+                      f"[493.458][A172] meta segments: code_health_snapshot={_t_snap*1000:.1f}ms "
+                      f"dynamic_state_report={_t_dyn*1000:.1f}ms report_assemble={_t_asm*1000:.1f}ms "
+                      f"total={(time.perf_counter()-_t_meta_prof0)*1000:.1f}ms")
 
             self._inference_count += 1
             self._log(LogLevel.INFO, f"元认知结构化报告生成完成 ({len(_structured_report)}字)")

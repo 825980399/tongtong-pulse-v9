@@ -92,13 +92,19 @@ def _m420_print_input(user_name: str, actor_role: str, session_id: str,
 
 
 def push_reply(content: str, source: str = "", correlation_id: str | None = None,
-               is_test: bool = False, session_id: str = ""):
+               is_test: bool = False, session_id: str = "", channel: str = "reply"):
     global _reply_seq
     with _reply_lock:
         _reply_seq += 1
         _reply_to = None
         if correlation_id is not None and str(correlation_id).strip():
             _reply_to = str(correlation_id).strip()[:64]
+        # ★493.458 N6：队列项带 channel（默认 reply；主动消息 proactive），旧调用/旧前端兼容
+        _channel = str(channel or "reply").strip()[:20] or "reply"
+        if _channel == "reply" and str(source or "").startswith("initiative_"):
+            _channel = "proactive"
+        if _channel == "proactive":
+            _reply_to = None
         _reply_queue.append({
             "content": content,
             "source": source,
@@ -108,6 +114,7 @@ def push_reply(content: str, source: str = "", correlation_id: str | None = None
             "reply_to": _reply_to,
             "session_id": str(session_id or "")[:80],
             "is_test": bool(is_test),
+            "channel": _channel,
         })
 
 

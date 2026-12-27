@@ -118,6 +118,9 @@ class ChatService:
         self._silence_timer = None
         self._silence_level = 0  # 当前沉默次数（0表示还没触发过主动交互）
         self._silence_intervals = [120, 600, 1800, 3600, 7200]  # 5次递进间隔
+        # ★493.458 N6：主动消息与主答队列隔离（有界待发缓冲，默认容量 5）
+        self._m49458_proactive_pending = deque(maxlen=5)
+        self._m49458_proactive_lock = threading.Lock()
         # 当前活跃用户（视觉皮层检测到人脸时会更新）
         self._current_user_name = "访客"
         # ★373刀1：控制台对话循环的线程句柄（start() 起线程后立即返回，stop() 可观测）
@@ -223,6 +226,108 @@ class ChatService:
         if self.info_field and self._global_listener_id:
             self.info_field.unregister_condition(self._global_listener_id)
             self._global_listener_id = None
+    def _m49458_push_reply(self, content: str, source: str = "", *,
+                           correlation_id: str | None = None, is_test: bool = False,
+                           session_id: str = "", channel: str = "reply") -> None:
+        """★493.458 N6：统一推 Web 回复（带 channel；兼容旧 2 参桩）。"""
+        try:
+            _push_reply(content, source, correlation_id=correlation_id,
+                        is_test=bool(is_test), session_id=str(session_id or ""),
+                        channel=str(channel or "reply"))
+        except TypeError as _e49458sig:
+            silent_exc(_e49458sig, "chat_service.m49458.push_reply.compat", level="debug")
+            try:
+                _push_reply(content, source)
+            except Exception as _e49458sig2:
+                silent_exc(_e49458sig2, "chat_service.m49458.push_reply.compat2", level="debug")
+
+    def _m49458_proactive_buf(self):
+        _buf = getattr(self, "_m49458_proactive_pending", None)
+        if _buf is None:
+            _buf = deque(maxlen=5)
+            self._m49458_proactive_pending = _buf
+        return _buf
+
+    def _m49458_dbg(self, msg: str) -> None:
+        _lg = getattr(self, "_log", None)
+        if callable(_lg):
+            try:
+                _lg(LogLevel.DEBUG, msg)
+            except Exception as _e49458lg:
+                silent_exc(_e49458lg, "chat_service.m49458.dbg", level="debug")
+
+    def _m49458_active_turn_cid(self) -> str:
+        """★493.458 N6：当前是否存在活跃待答回合（活跃 cid 或 pending）。"""
+        _cortex = None
+        try:
+            _fw = getattr(self, "framework", None)
+            _organs = getattr(_fw, "organs", None) if _fw is not None else None
+            if _organs is not None and hasattr(_organs, "get"):
+                _cortex = _organs.get("大脑皮层")
+        except Exception as _e49458ac:
+            silent_exc(_e49458ac, "chat_service.m49458.active_cortex", level="debug")
+            _cortex = None
+        if _cortex is None:
+            return ""
+        _active = str(getattr(_cortex, "_active_correlation_id", "") or "").strip()
+        if _active:
+            return _active
+        for _attr in ("_pending_messages", "_pending_inner_world"):
+            _pend = getattr(_cortex, _attr, None)
+            if isinstance(_pend, dict) and _pend:
+                return str(next(iter(_pend.keys()), "") or "")
+        return ""
+
+    def _m49458_buffer_proactive(self, content: str, source: str, payload: dict) -> None:
+        _buf = self._m49458_proactive_buf()
+        _item = {
+            "content": content, "source": source, "ts": time.time(),
+            "is_test": bool(payload.get("is_test") is True),
+            "session_id": str(payload.get("session_id") or "")[:80],
+        }
+        _lock = getattr(self, "_m49458_proactive_lock", None)
+        if _lock is not None:
+            try:
+                with _lock:
+                    _buf.append(_item)
+            except Exception as _e49458lk:
+                silent_exc(_e49458lk, "chat_service.m49458.buffer_lock", level="debug")
+                _buf.append(_item)
+        else:
+            _buf.append(_item)
+        self._m49458_dbg(f"[493.458][N6] 主动消息进入待发缓冲 len={len(_buf)}")
+
+    def _m49458_flush_proactive(self) -> int:
+        """★493.458 N6：主答推送完成后按 FIFO 推送缓存的主动消息（过期丢弃）。"""
+        _buf = self._m49458_proactive_buf()
+        _now = time.time()
+        _sent = 0
+        while _buf:
+            try:
+                _lock = getattr(self, "_m49458_proactive_lock", None)
+                if _lock is not None:
+                    with _lock:
+                        _item = _buf.popleft() if _buf else None
+                else:
+                    _item = _buf.popleft() if _buf else None
+            except Exception as _e49458pop:
+                silent_exc(_e49458pop, "chat_service.m49458.flush_pop", level="debug")
+                break
+            if not isinstance(_item, dict):
+                continue
+            _age = _now - float(_item.get("ts", 0) or 0)
+            if _age > 60.0:
+                self._m49458_dbg(f"[493.458][N6] 丢弃过期主动消息 age={_age:.1f}s")
+                continue
+            self._m49458_push_reply(
+                _item.get("content", ""), _item.get("source", ""),
+                correlation_id=None,
+                is_test=bool(_item.get("is_test")),
+                session_id=str(_item.get("session_id") or ""),
+                channel="proactive")
+            _sent += 1
+        return _sent
+
     def _on_global_event(self, pulse: dict[str, Any]):
         """全局事件回调：处理回复和人脸检测"""
         event_type = pulse.get("event_type", "")
@@ -352,6 +457,23 @@ class ChatService:
         if not content:
             return
 
+        # ★493.458 N6：主动消息（initiative_* / is_proactive）与主答隔离
+        _m49458_source = str(source or "")
+        _m49458_is_proactive = bool(
+            payload.get("is_proactive") is True
+            or _m49458_source.startswith("initiative_")
+            or str(payload.get("channel") or "") == "proactive")
+        if _m49458_is_proactive:
+            if self._m49458_active_turn_cid():
+                self._m49458_buffer_proactive(content, source, payload)
+                return
+            self._m49458_push_reply(
+                content, source, correlation_id=None,
+                is_test=bool(payload.get("is_test") is True),
+                session_id=str(payload.get("session_id") or "")[:80],
+                channel="proactive")
+            return
+
         # ★T-对话-2（157批）：correlation_id 1:1 绑定保护（展示层显式来源前缀防抢占）。
         #   回复携带非空 correlation_id 且不与 cortex 当前活跃会话匹配时，视为未命中
         #   「等待中的提问」的异步/自主回复，显示时加 [异步] 前缀避免与 1:1 答复混淆。
@@ -398,14 +520,19 @@ class ChatService:
                 _m420_is_test = False
         _m420_sid = str(payload.get("session_id") or "")[:80]
         try:
-            _push_reply(content, source,
-                        correlation_id=(_reply_cid or None),
-                        is_test=bool(_m420_is_test),
-                        session_id=_m420_sid)
-        except TypeError as _e420sig:
+            self._m49458_push_reply(content, source,
+                                    correlation_id=(_reply_cid or None),
+                                    is_test=bool(_m420_is_test),
+                                    session_id=_m420_sid,
+                                    channel="reply")
+        except Exception as _e420push:
             # 兼容既有 2 参桩（如测试 monkeypatch lambda c, s=""）
-            _push_reply(content, source)
-            silent_exc(_e420sig, "chat_service.py:493.420 push_reply compat", level="debug")
+            silent_exc(_e420push, "chat_service.py:493.420 push_reply compat", level="debug")
+        # ★493.458 N6：主答推送完成后，再按 FIFO 推送缓冲的主动消息（永不带 reply_to）
+        try:
+            self._m49458_flush_proactive()
+        except Exception as _e49458flush:
+            silent_exc(_e49458flush, "chat_service.m49458.flush_proactive", level="debug")
 
         # 显示回复（包 try-except，GBK 场景降级 ASCII 占位，不中断 handler）
         _head = (f"{'[异步]' if _is_unbound else ''}{_icon}{_prefix}").strip()
