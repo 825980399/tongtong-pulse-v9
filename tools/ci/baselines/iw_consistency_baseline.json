@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "3428318ff2be01875910dccd8949e5ffa36f2b79",
- "observed_at": "2026-12-27T10:06:06",
+ "anchor_sha": "a43eb4b00d16a65204af96a7f9ae6a4080b6f2a6",
+ "observed_at": "2026-12-27T12:19:03",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
@@ -10,19 +10,19 @@
  "files": {
   "organs/brain/PulseInnerWorld.py": {
    "metrics": {
-    "try": 393,
-    "except": 392,
+    "try": 397,
+    "except": 396,
     "except_pass": 0,
-    "if": 2347,
-    "for": 366,
+    "if": 2371,
+    "for": 368,
     "while": 3,
-    "return": 1158,
+    "return": 1164,
     "raise": 3,
     "await": 0,
-    "emit_calls": 123,
-    "methods": 485,
-    "lines": 22941,
-    "ast_sha256_12": "246a1fd88afb"
+    "emit_calls": 125,
+    "methods": 488,
+    "lines": 23105,
+    "ast_sha256_12": "889dd45757c7"
    },
    "priority_hist": {
     "2": 4,
@@ -30,7 +30,7 @@
     "4": 11,
     "5": 23,
     "6": 7,
-    "7": 41,
+    "7": 43,
     "8": 6
    },
    "event_hist": {}
@@ -49,7 +49,7 @@
     "emit_calls": 5,
     "methods": 14,
     "lines": 1160,
-    "ast_sha256_12": "5e677b84f461"
+    "ast_sha256_12": "0763188277c7"
    },
    "priority_hist": {
     "2": 1,
@@ -72,7 +72,7 @@
     "emit_calls": 0,
     "methods": 28,
     "lines": 669,
-    "ast_sha256_12": "2c9f58af7fcc"
+    "ast_sha256_12": "06cb7e6e6c9c"
    },
    "priority_hist": {},
    "event_hist": {}
@@ -91,7 +91,7 @@
     "emit_calls": 2,
     "methods": 38,
     "lines": 2959,
-    "ast_sha256_12": "d7939e30cb5e"
+    "ast_sha256_12": "46a469333e5a"
    },
    "priority_hist": {
     "4": 1,
@@ -104,16 +104,16 @@
     "try": 46,
     "except": 45,
     "except_pass": 0,
-    "if": 300,
+    "if": 301,
     "for": 27,
     "while": 0,
-    "return": 157,
+    "return": 158,
     "raise": 0,
     "await": 0,
     "emit_calls": 2,
     "methods": 48,
-    "lines": 2399,
-    "ast_sha256_12": "2d1a0758b873"
+    "lines": 2405,
+    "ast_sha256_12": "67fb5d1d3677"
    },
    "priority_hist": {
     "2": 1,
