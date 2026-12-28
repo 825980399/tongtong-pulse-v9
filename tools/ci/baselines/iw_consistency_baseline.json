@@ -1,8 +1,8 @@
 {
  "schema": "cw3-consistency/1",
  "anchor_rev": "HEAD",
- "anchor_sha": "07e84d270cc37bfae4e2e9d628fb4cdbd9d870b0",
- "observed_at": "2026-12-27T23:32:54",
+ "anchor_sha": "957c5298459efc65cfdbcc3936a6d28fdb0f5684",
+ "observed_at": "2026-12-28T09:12:47",
  "watch": [
   "organs/brain/PulseInnerWorld.py",
   "organs/brain/pulse_inner_world_*"
