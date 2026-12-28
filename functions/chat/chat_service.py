@@ -868,6 +868,17 @@ class ChatService:
         本口**不替人工做四项判断**，也不改普通口对 O3 的 fail-closed 语义。
         """
         import os
+        # ★493.470 A200 WP5b：审批入口必须本地交互式 TTY（非 TTY/管道/重定向/测试非交互拒绝）
+        if not self._m49466_local_interactive():
+            _m188_safe_print("\n❌ 拒绝：approve_o3 仅允许本地交互式 TTY 会话执行（非 TTY/管道/重定向/测试非交互不允许审批）\n")
+            _l_fn = getattr(self, "_log", None)
+            if callable(_l_fn):
+                try:
+                    _l_fn(LogLevel.WARNING,
+                          "[493.470][WP5b][审批入口] 拒绝 reason=non_interactive_or_no_tty cmd=approve_o3")
+                except Exception as _e_l:
+                    silent_exc(_e_l, where="chat_service.m49470.approve_o3_log", level="debug")
+            return None
         try:
             from nucleus.reasoning.PatchManager import PatchManager
             _project_root = os.path.dirname(
@@ -916,6 +927,17 @@ class ChatService:
     def _approve_patch(self, cmd: str):
         """批准补丁（★FIX: 人工审批入口，verified→approved）"""
         import os
+        # ★493.470 A200 WP5b：审批入口必须本地交互式 TTY（非 TTY/管道/重定向/测试非交互拒绝）
+        if not self._m49466_local_interactive():
+            _m188_safe_print("\n❌ 拒绝：approve 仅允许本地交互式 TTY 会话执行（非 TTY/管道/重定向/测试非交互不允许审批）\n")
+            _l_fn = getattr(self, "_log", None)
+            if callable(_l_fn):
+                try:
+                    _l_fn(LogLevel.WARNING,
+                          "[493.470][WP5b][审批入口] 拒绝 reason=non_interactive_or_no_tty cmd=approve")
+                except Exception as _e_l:
+                    silent_exc(_e_l, where="chat_service.m49470.approve_log", level="debug")
+            return None
         try:
             from nucleus.reasoning.PatchManager import PatchManager
             _project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

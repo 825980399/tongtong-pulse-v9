@@ -31,6 +31,51 @@ _module_logger = get_module_logger("EvolutionBudget")
 _M335_BUDGET_REL = os.path.join("data", "evolution", "evolution_budget.json")
 _M335_BUDGET_VERSION = "335.1"
 
+# ★493.470 A200 WP1：未定价占比告警（>80%，总调用>0）+ 同内容限频/聚合
+_M49470_UNPRICED_RATIO_ALERT = 0.8
+_M49470_UNPRICED_WARN_INTERVAL_S = 60.0
+_M49470_UNPRICED_WARN_STATE: dict = {}
+
+
+def _m49470_warn_unpriced(day_key: str, calls: int, calls_unpriced: int,
+                          unpriced_models, path_key: str = "") -> bool:
+    """★493.470 WP1：某日 calls_unpriced/calls > 80% 打 WARNING（同内容限频/聚合）。"""
+    try:
+        _ratio = (float(calls_unpriced) / float(calls)) if calls > 0 else 0.0
+        if calls <= 0 or _ratio <= _M49470_UNPRICED_RATIO_ALERT:
+            return False
+        _key = f"{path_key}|{day_key}"
+        _now = time.time()
+        _st = _M49470_UNPRICED_WARN_STATE.get(_key)
+        if _st is not None and (_now - float(_st.get("last_ts") or 0.0)) < _M49470_UNPRICED_WARN_INTERVAL_S:
+            _st["suppressed"] = int(_st.get("suppressed") or 0) + 1
+            return False
+        _sup = int((_st or {}).get("suppressed") or 0)
+        _models = unpriced_models if isinstance(unpriced_models, dict) else {}
+        _top = sorted(_models.items(), key=lambda kv: (-int(kv[1] or 0), str(kv[0])))[:5]
+        _top_txt = ",".join(f"{k}:{v}" for k, v in _top) if _top else "-"
+        _module_logger.warning(
+            "[493.470][WP1][UNPRICED] 未定价占比 %.1f%%（%d/%d > %.0f%%）"
+            " day=%s models_top5=%s suppressed=%d proc_gen=%s",
+            _ratio * 100.0, calls_unpriced, calls, _M49470_UNPRICED_RATIO_ALERT * 100.0,
+            day_key, _top_txt, _sup, _m335_pg())
+        _M49470_UNPRICED_WARN_STATE[_key] = {"last_ts": _now, "suppressed": 0,
+                                             "last_ratio": round(_ratio, 4),
+                                             "last_models": sorted(_models.keys())}
+        return True
+    except Exception as _e:
+        silent_exc(_e, where="evolution_budget::_m49470_warn_unpriced", level="debug")
+        return False
+
+
+def m49470_unpriced_alert_stats() -> dict:
+    """★493.470 WP1：未定价告警限频状态（只读拷贝，供测试/健康观测）。"""
+    return {
+        "threshold": _M49470_UNPRICED_RATIO_ALERT,
+        "interval_s": _M49470_UNPRICED_WARN_INTERVAL_S,
+        "states": {k: dict(v) for k, v in _M49470_UNPRICED_WARN_STATE.items()},
+    }
+
 
 def _m335_budget_path(path: str | None = None,
                       project_root: str | None = None) -> str:
@@ -175,7 +220,9 @@ def _m343_blank_coverage(day_key: str = "") -> dict:
     """
     return {"day_key": day_key, "calls": 0, "priced": 0, "free_zero": 0,
             "unpriced": 0, "no_model": 0, "no_tokens": 0, "table_missing": 0,
-            "calls_unpriced": 0, "unpriced_models": {}}
+            "calls_unpriced": 0, "unpriced_models": {},
+            "calls_unpriced_ratio": None, "calls_unpriced_alert": False,
+            "unpriced_model_list": []}
 
 
 def _m343_touch_books(d: dict, day_key: str, origin: str, amount) -> tuple:
@@ -255,6 +302,18 @@ def _m343_touch_coverage(d: dict, day_key: str, cost, basis: str, model: str,
         4) if _n else None
     # 兼容旧键（342/343 早版报表读 `rate`）：语义 = 有金额覆盖率
     _cov["rate"] = _cov["rate_paid"]
+    # ★493.470 WP1：未定价占比/告警以 additive 字段暴露（不改 calls_unpriced 口径）
+    _m49470_um = _cov.get("unpriced_models")
+    if not isinstance(_m49470_um, dict):
+        _m49470_um = {}
+    _m49470_unp = int(_cov.get("calls_unpriced") or 0)
+    _m49470_ratio = round(_m49470_unp / _n, 4) if _n > 0 else None
+    _m49470_alert = bool(_n > 0 and (_m49470_unp / _n) > _M49470_UNPRICED_RATIO_ALERT)
+    _cov["calls_unpriced_ratio"] = _m49470_ratio
+    _cov["calls_unpriced_alert"] = _m49470_alert
+    _cov["unpriced_model_list"] = sorted(_m49470_um.keys())
+    if _m49470_alert:
+        _m49470_warn_unpriced(day_key, _n, _m49470_unp, _m49470_um, str(path or ""))
     d["coverage"] = _cov
     return _cov
 
@@ -373,6 +432,9 @@ def budget_state(now: float | None = None, path: str | None = None,
           "tripped": False, "tripped_paid": False, "tripped_all": None,
           "tripped_basis": "", "calls_paid": 0, "calls_all": 0,
           "calls_unpriced": 0,
+          # ★493.470 WP1：未定价占比/告警/模型清单 additive 健康字段
+          "calls_unpriced_ratio": None, "calls_unpriced_alert": False,
+          "unpriced_models": {}, "unpriced_model_list": [],
           "reason": "", "state": "ok",
           "note": "额度未配置 ⇒ 不熔断（阈值由小林/星轨裁，本模块不代定）"}
     # ---- 量口径读数（全量：含免费/未定价调用；金额口径看不到这些）----
@@ -401,6 +463,18 @@ def budget_state(now: float | None = None, path: str | None = None,
     _r.update({"tripped_paid": _tripped_paid, "tripped_all": _tripped_all,
                "calls_paid": _calls_paid, "calls_all": _calls_all,
                "calls_unpriced": _calls_unp})
+    # ★493.470 WP1：占比/未定价模型列表以 additive 字段供健康指标/快照读取
+    _m49470_ratio = (round(_calls_unp / _calls_all, 4)
+                     if _calls_all > 0 else None)
+    _m49470_alert = bool(_calls_all > 0
+                         and (_calls_unp / _calls_all) > _M49470_UNPRICED_RATIO_ALERT)
+    _m49470_um = (_cov_d.get("unpriced_models")
+                  if (_cov_ok and isinstance(_cov_d.get("unpriced_models"), dict))
+                  else {})
+    _r.update({"calls_unpriced_ratio": _m49470_ratio,
+               "calls_unpriced_alert": _m49470_alert,
+               "unpriced_models": dict(_m49470_um),
+               "unpriced_model_list": sorted(_m49470_um.keys())})
     _basis = []
     if _tripped_paid:
         _basis.append("paid")

@@ -844,6 +844,13 @@ class HealthHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         try:
+            # ★493.470 A200 WP5：GET 同源/Host 白名单校验（复用 do_POST 的 _is_same_origin）
+            if not self._is_same_origin():
+                self.send_response(403)
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
+                self.end_headers()
+                self.wfile.write(json.dumps({"success": False, "message": "CSRF: origin not allowed"}, ensure_ascii=False).encode('utf-8'))
+                return
             # 日志类 JSON 端点 → 统一走 _serve_json_file（★FIX: 消除 8 个重复方法）
             _log_routes = {
                 '/data/monitor/pulse_trace_events.json': ('monitor', 'pulse_trace_events.json'),

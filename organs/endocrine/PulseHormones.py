@@ -210,6 +210,17 @@ class PulseHormones(BasePulseOrgan):
                 silent_exc(_e424i, where="PulseHormones._m424_is_test_payload", level="debug")
         return False
 
+    def _m49470_is_negative_context(self, content: str) -> bool:
+        """★493.470 L06：质疑/批评/否定上下文识别（仅关键词命中不得判感谢）。"""
+        import re as _re49470
+        _c = str(content or "")
+        if len(_c) < 2:
+            return False
+        return bool(_re49470.search(
+            r"错了|答错|回答错|又错|不对|不是这个|答非所问|跑题|没回答|没有回答|"
+            r"重新回答|重答|胡说|瞎说|乱说|骗人|不满意|不好|不行|批评|质疑|反驳|"
+            r"解释清楚|辛[苦苦]你(?:解释|说明|讲)|错得", _c))
+
     def _on_detect(self, payload: dict) -> dict[str, Any]:
         """检测情绪（情感深度升级版）"""
         # ★493.424 A163：测试轮跳过情绪状态/时间线/社会记忆写入（真实轮不变）
@@ -227,6 +238,9 @@ class PulseHormones(BasePulseOrgan):
         if not content:
             return {"status": "skipped", "reason": "空内容"}
 
+        # ★493.470 L06：质疑/批评/否定上下文（不得判感谢/喜悦增强/羁绊记录）
+        _m49470_negative = self._m49470_is_negative_context(content)
+
         # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
         self._detect_count += 1
         # ===== 新增: 情绪提示处理——允许内部触发指定情绪类型 =====
@@ -234,12 +248,18 @@ class PulseHormones(BasePulseOrgan):
         intensity_hint = payload.get("intensity_hint", 0.0)
         # 步骤1: 基础情绪检测（保留原有多情绪并存检测，不再只取最高分）
         emotion_scores = self._detect_emotion_all(content)
+        if _m49470_negative and isinstance(emotion_scores, dict):
+            for _neg_pt in ("喜悦", "感激", "自豪", "满足", "怀念", "期待"):
+                emotion_scores.pop(_neg_pt, None)
 
         # 步骤2+3: 社会性情感检测与记忆（线程安全：所有字典操作在同一个锁内）
         social_emotions_snapshot = {}
         with self._social_memory_lock:
             self._apply_social_decay()
             social_detected = self._detect_social_emotions(content, user_name)
+            if _m49470_negative and isinstance(social_detected, dict):
+                for _neg_pt in ("感激", "自豪"):
+                    social_detected.pop(_neg_pt, None)
             for social_type, social_intensity in social_detected.items():
                 if social_intensity > 0:
                     current = self._social_emotions.get(social_type, 0.0)
@@ -278,6 +298,13 @@ class PulseHormones(BasePulseOrgan):
         if emotional_resonance:
             effective_emotion = emotional_resonance.get("emotion", effective_emotion)
             effective_intensity = emotional_resonance.get("intensity", effective_intensity)
+        if (_m49470_negative
+                and effective_emotion in ("喜悦", "感激", "自豪", "满足", "怀念", "期待")):
+            # ★493.470 L06：质疑/批评/否定句不得出现正向情绪增强
+            effective_emotion = "中性"
+            effective_intensity = 0.0
+            self._current_emotion = effective_emotion
+            self._emotion_intensity = effective_intensity
         # 步骤7: 更新情绪时间线
         timeline_entry = {
             "emotion": effective_emotion,
@@ -341,12 +368,31 @@ class PulseHormones(BasePulseOrgan):
 
         # ===== v22.0 M2新增：情绪归因——理解情绪产生的原因 =====
         _attribution = self._attribute_emotion_cause(content, effective_emotion, user_name)
+        # ★493.470 L06：可定位 DEBUG 日志（实际情绪/归因类型/命中词/文本长度摘要，不落原文）
+        try:
+            _l06_hit = list(_attribution.get("keywords") or [])
+            for _tw in ("谢谢", "感谢", "多亏", "幸亏", "感激", "辛苦",
+                        "真棒", "厉害", "对不起", "抱歉"):
+                if _tw in str(content or "") and _tw not in _l06_hit:
+                    _l06_hit.append(_tw)
+            self._log(LogLevel.DEBUG,
+                      f"[493.470][L06][情绪归因] emotion={effective_emotion} "
+                      f"intensity={round(float(effective_intensity), 2)} "
+                      f"raw_emotion={best_emotion} "
+                      f"cause_type={_attribution.get('cause_type')} "
+                      f"cause_detail={str(_attribution.get('cause_detail') or '')[:60]} "
+                      f"hit_words={_l06_hit[:5]} "
+                      f"negative_context={bool(_m49470_negative)} "
+                      f"text_len={len(str(content or ''))}")
+        except Exception as _e_l06:
+            silent_exc(_e_l06, where="organs.endocrine.PulseHormones::_on_detect L06 log", level="debug")
         # ===== v22.0 M2新增结束 =====
 
         # ★P3-5补发射：正向社交情感 → 记录情感羁绊（此前 bonding.record 有订阅无发射）
         if (_attribution.get("cause_type") == "社交情感"
                 and effective_emotion in ("喜悦", "感激", "自豪", "满足", "怀念")
-                and user_name):
+                and user_name
+                and not _m49470_negative):
             self._emit(BondingEvent.RECORD, {
                 "target": user_name,
                 "event": _attribution.get("cause_detail", f"与{user_name}的温暖互动"),
@@ -947,12 +993,18 @@ class PulseHormones(BasePulseOrgan):
             "被理解": ["我懂", "理解", "明白你", "同感", "我也是"],
         }
 
-        for _cause, _keywords in _relational_triggers.items():
-            if any(_kw in content for _kw in _keywords):
-                _result["cause_type"] = "社交情感"
-                _result["cause_detail"] = f"因为被{user_name}{_cause}"
-                _result["keywords"] = [_kw for _kw in _keywords if _kw in content][:3]
-                return _result
+        # ★493.470 L06：质疑/批评/否定句不得仅凭关键词判为“被感谢/社交情感”
+        if not self._m49470_is_negative_context(content):
+            for _cause, _keywords in _relational_triggers.items():
+                if any(_kw in content for _kw in _keywords):
+                    _result["cause_type"] = "社交情感"
+                    _cause_txt = str(_cause or "")
+                    if _cause_txt.startswith("被"):
+                        _result["cause_detail"] = f"因为被{user_name}{_cause_txt[1:]}"
+                    else:
+                        _result["cause_detail"] = f"因为被{user_name}{_cause_txt}"
+                    _result["keywords"] = [_kw for _kw in _keywords if _kw in content][:3]
+                    return _result
 
         # ===== 归因维度2：知识成就——因为学到了新东西 =====
         _achievement_triggers = {

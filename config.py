@@ -6501,6 +6501,32 @@ EVOLUTION_LLM_PRICE_TABLE = {
     "Doubao-Seed-Evolving": None,
     "Doubao-Seed-Character": None,
     "Doubao-Seed-2.0-pro": None,
+    # ---- ★493.470 A200 WP1：当前在用模型价格键补全（UNPRICED/未定价）----
+    #   纪律：以下模型均无已核验官方单价 ⇒ 值一律 None（严禁猜测/编造价格），
+    #   走 unpriced 分支（cost=None + coverage.unpriced + calls_unpriced），
+    #   并在 calls_unpriced 占比告警与健康指标中可见。已有价格键数值未改。
+    "glm-4.7-flash": None,                 # UNPRICED：智谱闪速档（官方免费额度未核验，不猜 0）
+    "glm-z1-flash": None,                  # UNPRICED：智谱 Z1 闪速档
+    "qwen-flash": None,                    # UNPRICED：百炼 qwen-flash 档
+    "qwen-plus-latest": None,              # UNPRICED：百炼 qwen-plus-latest 档
+    "glm-5.4": None,                       # UNPRICED：智谱 GLM-5.4
+    "kimi-k2.7-code": None,                # UNPRICED：月之暗面 Kimi K2.7 Code
+    "qwen3.8-max-0902": None,              # UNPRICED：百炼 Qwen3.8-Max 带日期别名
+    "qwen3.6-flash-2026-04-16": None,      # UNPRICED：百炼 Qwen3.6-Flash 带日期别名
+    "qwen4-35b-a3b": None,                 # UNPRICED：百炼 Qwen4-35B-A3B
+    "kimi-k3.1-pro": None,                 # UNPRICED：Kimi K3.1 Pro
+    "hy4-flash": None,                     # UNPRICED：混元 HY4 Flash
+    "hy4": None,                           # UNPRICED：混元 HY4
+    "minimax-m4": None,                    # UNPRICED：MiniMax M4
+    "minimax-m3.1-flash": None,            # UNPRICED：MiniMax M3.1 Flash
+    "minimax-m3": None,                    # UNPRICED：MiniMax M3
+    "mimo-v2.6-pro": None,                 # UNPRICED：Mimo V2.6 Pro
+    "mimo-v2.6-flash": None,               # UNPRICED：Mimo V2.6 Flash
+    "deepseek/deepseek-flash": None,       # UNPRICED：TokenHub 路由名
+    "step-5": None,                        # UNPRICED：Step-5
+    "Xing4.1-Preview": None,               # UNPRICED：TeleAI Xing4.1 Preview
+    "glm-5.3-flash": None,                 # UNPRICED：小写别名（与 GLM-5.3-Flash 同义）
+    "glm-5.3-flashx": None,                # UNPRICED：智谱 GLM-5.3-FlashX
 }
 
 # ★第170批 C10（冷池分位动态化 / L-7）：冷池驱逐策略切换
@@ -10876,3 +10902,15 @@ ENABLE_M49454_SANDBOX_UTF8_REPLY = True
 A184_WHITE_CELL_TAIL_SCAN = True
 A184_WARM_GUARD_OUT_OF_LOCK = True
 A184_LOCK_STAGE_OBSERVE = True
+
+# ===== ★493.470 对话 P0 止血 + A200 边界 + A196 原子写基础层（新开关；不改任何既有开关默认）=====
+# L03：已知器官/模块 + 职责问法直答（默认关；关=逐字同现状）
+M49470_SELF_INDEX_RESPONSIBILITY = False
+# L04：fastpath 回避/低相关输出补救策略（默认 shadow=只记录拟补救不改外发；"on"=确定性澄清；"main_chain"=回主链）
+M49470_RELEVANCE_REMEDIATION = "shadow"
+# A196 WP0：DataAccessLayer 原子写薄封装总开关（关=逐字旧路径）
+ENABLE_M49470_ATOMIC_IO = True
+# A196 WP0：atomic_io 落盘前 fsync 开关（测试可关）
+M49470_ATOMIC_FSYNC = True
+# A196 WP0：跨进程文件锁超时（毫秒；超时 fail-closed 返回 lock_timeout）
+M49470_LOCK_TIMEOUT_MS = 3000

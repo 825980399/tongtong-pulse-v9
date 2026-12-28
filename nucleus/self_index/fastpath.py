@@ -602,11 +602,39 @@ def _find_organ(organs, kw):
     # ★493.385 刀2：复合动词（查看/检查/查询/排查/观察/调查/审查/复查）不得进入器官位置匹配
     if any(_v in _kw for _v in ("查看", "检查", "查询", "排查", "观察", "调查", "审查", "复查")):
         return None
-    # 第一路：name / file 子串
+    # 第一路：中文名子串 / ASCII 精确名与精确文件 stem、模块名（★493.470 L02：禁止 ASCII token 对 file 路径做任意子串 in）
+    _is_ascii_kw = all(ord(_ch) < 128 for _ch in _kw)
+    if _is_ascii_kw:
+        _kl = _kw.lower()
+        for _o in organs:
+            _n = str(_o.get("name") or "")
+            _f = str(_o.get("file") or "")
+            _bn = os.path.basename(_f)
+            _stem = _bn[:-3] if _bn.endswith(".py") else _bn
+            _mod = _f[:-3].replace("/", ".") if _f.endswith(".py") else ""
+            if ((_n and _kl == _n.lower())
+                    or (_stem and _kl == _stem.lower())
+                    or (_bn and _kl == _bn.lower())
+                    or (_mod and _kl == _mod.lower())):
+                return _o
+        # 明确登记的已知 ASCII token（ORGAN_ALIAS_TABLE 精确别名；禁止子串/路径片段）
+        try:
+            for _name, _L in ORGAN_ALIAS_TABLE.items():
+                if not isinstance(_L, dict):
+                    continue
+                for _layer in ("name", "func", "sys"):
+                    for _a in (_L.get(_layer) or []):
+                        if str(_a or "").lower() == _kl:
+                            for _o in organs:
+                                if str(_o.get("name") or "") == _name:
+                                    return _o
+                            return None
+        except Exception as _e:
+            silent_exc(_e, where="_find_organ.ascii_alias", level="debug")
+        return None
     for _o in organs:
         _n = str(_o.get("name") or "")
-        _f = str(_o.get("file") or "")
-        if _kw in _n or _kw.lower() in _f.lower():
+        if _n and _kw in _n:
             return _o
     if len(_kw) < 2:
         # ★493.385 刀2：单字不得靠别名子串（「看」命中「看东西的」→ 眼睛）；仅允许精确器官名（上面第一路）
@@ -1658,9 +1686,17 @@ def _m49345_deep(q, organs, mg, events, context_organ=None):
         return {"answer": "模块图记录结构调用关系（不记录运行副作用）；可查「A 和 B 怎么连」看结构影响。",
                 "action_id": "module.effect", "confidence": 0.6, "intent": "effect"}
     # 03/04 状态 / 队列（无实时埋点 → 诚实标未就绪，但给出器官名，不给 None）
-    _o = next((o for o in (organs or [])
-               if str(o.get("name") or "")
-               and (str(o.get("name")) in _q or str(o.get("name"))[:1] in _q)), None)
+    # ★493.470 L01：删除“器官名首字出现在问句”的误匹配（原 `name[:1] in _q` 让「能不能」命中
+    #   「能量代谢」）；只接受完整器官名或 `_extract_organ_name` 认可的别名/全称。
+    _m49470_hit_name = _extract_organ_name(_q, organs)
+    _o = None
+    if _m49470_hit_name:
+        _o = next((_oo for _oo in (organs or [])
+                   if str(_oo.get("name") or "") == _m49470_hit_name), None)
+    if _o is None:
+        _o = next((_oo for _oo in (organs or [])
+                   if str(_oo.get("name") or "")
+                   and str(_oo.get("name")) in _q), None)
     if _o and re.search(r"状态|健康|工作|正常|异常|负荷|活跃", _q):
         # ★493.47 刀2：状态接真实运行态（锁等待 + 四层背压）；关开关回旧「未就绪」
         # ★493.48 刀4：加温层 organs 精确汇总（read_merged 读 WARM_KEYS organs）
@@ -2684,6 +2720,250 @@ def _m49344_extend(q, organs, mg, events, context_organ):
     return None
 
 
+# ========== ★493.470 L03：器官/模块职责问法直答（新开关默认关） ==========
+_M49470_RESP_RE = re.compile(
+    r"职责|负责什么|负责哪些|负责哪|负责的?是什么|主要负责|主要做什么|主要干什么|"
+    r"主要功能|功能是什么|作用是?什么|主要作用|干什么用|干什么的|做什么的|"
+    r"是做什么|用来做什么|有什么用")
+_M49470_RESP_STATS = {"checked": 0, "answered": 0}
+
+
+def _m49470_responsibility_on() -> bool:
+    """★493.470 L03：职责直答开关（默认 False；关 ⇒ 行为逐字同现状）。"""
+    try:
+        import config as _cfg
+        return bool(getattr(_cfg, "M49470_SELF_INDEX_RESPONSIBILITY", False))
+    except Exception as _e:
+        silent_exc(_e, where="fastpath._m49470_responsibility_on", level="debug")
+        return False
+
+
+def _m49470_read_doc_summary(file_rel: str) -> str:
+    """从真实源文件 docstring 取职责/描述摘要；读不到或空返回空串（不编造）。"""
+    _rel = str(file_rel or "").strip().replace("\\", "/")
+    if not _rel:
+        return ""
+    _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    _path = _rel if os.path.isabs(_rel) else os.path.join(_root, _rel)
+    try:
+        if not os.path.isfile(_path):
+            return ""
+        import ast as _ast
+        with open(_path, encoding="utf-8", errors="replace") as _f:
+            _src = _f.read()
+        _tree = _ast.parse(_src)
+        _doc = (_ast.get_docstring(_tree) or "").strip()
+        if not _doc:
+            for _n in _tree.body:
+                if isinstance(_n, _ast.ClassDef):
+                    _doc = (_ast.get_docstring(_n) or "").strip()
+                    if _doc:
+                        break
+    except Exception as _e:
+        silent_exc(_e, where="fastpath._m49470_read_doc_summary", level="debug")
+        return ""
+    if not _doc:
+        return ""
+    _lines = [ln.strip() for ln in _doc.splitlines() if ln.strip()]
+    for _ln in _lines:
+        if _ln.startswith("职责:") or _ln.startswith("职责："):
+            _v = _ln.split(":", 1)[-1].split("：", 1)[-1].strip()
+            if _v:
+                return _v[:160]
+    _first = _lines[0] if _lines else ""
+    if "——" in _first:
+        _first = _first.split("——", 1)[-1].strip()
+    return _first[:160] if _first else ""
+
+
+def _m49470_answer_responsibility(q, organs, mg):
+    """已知器官/模块 + 职责问法 → 真实 file + 真实描述摘要；未知/空描述返回 None。"""
+    try:
+        _q = str(q or "")
+        if not _M49470_RESP_RE.search(_q):
+            return None
+        _hit_organ = None
+        _hit_name = _extract_organ_name(_q, organs)
+        if _hit_name:
+            _hit_organ = next((_o for _o in (organs or [])
+                               if str(_o.get("name") or "") == _hit_name), None)
+        if _hit_organ is None:
+            _hit_organ = next((_o for _o in (organs or [])
+                               if str(_o.get("name") or "")
+                               and str(_o.get("name")) in _q), None)
+        if _hit_organ is None and re.search(r"管[一-龥]{1,6}的|负责[一-龥]{1,6}的", _q):
+            _hit_organ = _find_organ(organs, _q)
+        if _hit_organ is not None:
+            _name = str(_hit_organ.get("name") or "")
+            _file = str(_hit_organ.get("file") or "")
+            _desc = str(_hit_organ.get("desc") or _hit_organ.get("description") or "").strip()
+            if not _desc:
+                _desc = _m49470_read_doc_summary(_file)
+            if not _desc:
+                return None
+            _M49470_RESP_STATS["answered"] += 1
+            _ft = f"（代码路径 {_file}）" if _file else ""
+            return {"answer": f"{_name} 的主要职责：{_desc}{_ft}。",
+                    "action_id": "organ.responsibility", "confidence": 0.85,
+                    "organ": _name, "intent": "responsibility"}
+        for _w in re.findall(rf"{_TOKEN}", _q):
+            if len(_w) < 3:
+                continue
+            _mo = _find_module(mg, _w)
+            if _mo:
+                _file = str(_mo.get("file") or "")
+                _desc = _m49470_read_doc_summary(_file)
+                if not _desc:
+                    continue
+                _M49470_RESP_STATS["answered"] += 1
+                return {"answer": f"{_w} 模块的主要职责：{_desc}（代码路径 {_file}）。",
+                        "action_id": "module.responsibility", "confidence": 0.85,
+                        "organ": None, "intent": "responsibility"}
+        return None
+    except Exception as _e:
+        silent_exc(_e, where="fastpath._m49470_answer_responsibility", level="debug")
+        return None
+
+
+# ========== ★493.470 L04：fastpath 输出验证/相关性补救闸（默认 shadow） ==========
+_M49470_REMEDIATION_MAX_EVENTS = 50
+_M49470_REMEDIATION_STATE = {
+    "counts": {"shadow": 0, "active": 0, "main_chain": 0, "off": 0},
+    "shadow_events": [],
+}
+_M49470_AVOID_PHRASES = (
+    "没有可靠的知识", "暂时没有可靠", "这个问题我暂时没有", "我不想编", "不想编一个",
+    "不太确定", "不太了解", "不太清楚", "无法回答", "无法确定", "无法判断",
+    "找不到", "没找到", "没有找到", "没有足够信息", "缺乏足够", "能力有限",
+    "暂时无法", "不能回答", "没法回答", "知识储备不足", "我走神了", "没能拿到结果",
+)
+_M49470_TEMPLATE_PHRASES = (
+    "[综合]", "[身份]", "[知识]", "我叫任宥曈", "我的使命是", "擅长unknown",
+    "继续刚才的话题——", "我一直在你身边。", "更深入的结论我还没有",
+)
+_M49470_PUNCT_RE = re.compile(
+    r"[\s，。！？、,.!?:：;；\"'“”‘’（）()\[\]【】<>《》～~…—\-_/\\|=+*&^%$#@`]+")
+
+
+def m49470_remediation_mode() -> str:
+    """L04 策略模式：shadow（默认）/ active（确定性澄清）/ main_chain（回主链）/ off。"""
+    try:
+        import config as _cfg
+        _v = getattr(_cfg, "M49470_RELEVANCE_REMEDIATION", "shadow")
+    except Exception as _e:
+        silent_exc(_e, where="fastpath.m49470_remediation_mode", level="debug")
+        _v = "shadow"
+    if _v is True:
+        return "active"
+    if _v is False or _v is None:
+        return "off"
+    _s = str(_v).strip().lower()
+    if _s in ("on", "active", "enforce", "clarify", "1", "true", "yes"):
+        return "active"
+    if _s in ("main_chain", "fallback", "main"):
+        return "main_chain"
+    if _s in ("off", "0", "false", "no", "none"):
+        return "off"
+    return "shadow"
+
+
+def _m49470_meaningful_chars(text) -> list:
+    _s = _M49470_PUNCT_RE.sub("", str(text or ""))
+    return [ch for ch in _s if ch not in "的了吗呢吧啊呀哦"]
+
+
+def m49470_fastpath_remediation_answer(question: str) -> str:
+    """确定性澄清（零 LLM 调用）：不重述原回避话术，只追问具体对象。"""
+    _q = str(question or "").strip()
+    _ex = _q[:18] + ("…" if len(_q) > 18 else "")
+    if _ex:
+        return (f"我想把这个问题答准，但需要你再说明白一点：关于「{_ex}」，"
+                f"你具体想了解哪个器官或模块的哪方面信息？")
+    return "我想把这个问题答准，但需要你再说明白一点：你具体想了解哪个器官或模块的哪方面信息？"
+
+
+def m49470_fastpath_output_gate(question, answer, verify=None) -> dict:
+    """★493.470 L04：fastpath 外发前统一输出验证/相关性闸（不调 LLM）。
+
+    - 回避型/模板硬拼/关键词零覆盖/输出验证判定低分 → low=True；
+    - 默认 shadow：只记录拟补救策略，不改外发；
+    - active：返回确定性澄清替换文本（block_original=True）；
+    - main_chain：block_original=True 且无 replacement（调用方不 emit，回主链）；
+    - off：只判定不补救。
+    """
+    _q = str(question or "")
+    _a = str(answer or "")
+    _mode = m49470_remediation_mode()
+    _res = {"low": False, "avoidance": False, "reasons": [], "mode": _mode,
+            "planned": "none", "block_original": False, "replacement": None,
+            "overlap": 0}
+    if not _a.strip():
+        return _res
+    _reasons = []
+    if any(_p in _a for _p in _M49470_AVOID_PHRASES):
+        _reasons.append("avoidance")
+        _res["avoidance"] = True
+    if any(_p in _a for _p in _M49470_TEMPLATE_PHRASES):
+        _reasons.append("template")
+    _qchars = _m49470_meaningful_chars(_q)
+    _overlap = sum(1 for _c in set(_qchars) if _c in _a)
+    _res["overlap"] = _overlap
+    if _qchars and _overlap == 0:
+        _reasons.append("low_overlap")
+    if isinstance(verify, dict):
+        try:
+            _score = verify.get("relevance_score")
+            if _score is not None and float(_score) < 0.2:
+                _reasons.append("verify_score_low")
+            elif (verify.get("needs_verification") is True
+                  and _qchars and _overlap == 0
+                  and "low_overlap" not in _reasons):
+                _reasons.append("verify_needs")
+        except Exception as _e:
+            silent_exc(_e, where="fastpath.m49470_output_gate.verify", level="debug")
+    _res["reasons"] = _reasons
+    _res["low"] = bool(_reasons)
+    if not _reasons:
+        return _res
+    if _mode == "active":
+        _res["planned"] = "clarify"
+        _res["replacement"] = m49470_fastpath_remediation_answer(_q)
+        _res["block_original"] = bool(_res["replacement"])
+        _M49470_REMEDIATION_STATE["counts"]["active"] += 1
+    elif _mode == "main_chain":
+        _res["planned"] = "main_chain"
+        _res["block_original"] = True
+        _M49470_REMEDIATION_STATE["counts"]["main_chain"] += 1
+    elif _mode == "off":
+        _res["planned"] = "none"
+        _M49470_REMEDIATION_STATE["counts"]["off"] += 1
+    else:
+        _res["planned"] = "clarify_or_main_chain"
+        _M49470_REMEDIATION_STATE["counts"]["shadow"] += 1
+        _ev = {"q_len": len(_q), "a_len": len(_a),
+               "reasons": list(_reasons), "planned": "clarify_or_main_chain",
+               "llm_side_proposal": False}
+        _evs = _M49470_REMEDIATION_STATE["shadow_events"]
+        _evs.append(_ev)
+        if len(_evs) > _M49470_REMEDIATION_MAX_EVENTS:
+            del _evs[: len(_evs) - _M49470_REMEDIATION_MAX_EVENTS]
+        try:
+            from nucleus.logger import get_module_logger as _m49470_gml
+            _m49470_gml("Fastpath").debug(
+                "[493.470][L04][shadow] planned=%s reasons=%s q_len=%d a_len=%d",
+                _res["planned"], ",".join(_reasons), len(_q), len(_a))
+        except Exception as _e:
+            silent_exc(_e, where="fastpath.m49470_output_gate.shadow_log", level="debug")
+    return _res
+
+
+def m49470_remediation_stats() -> dict:
+    """L04 影子/补救统计（只读拷贝，供测试与观测）。"""
+    return {"mode": m49470_remediation_mode(),
+            "counts": dict(_M49470_REMEDIATION_STATE["counts"]),
+            "shadow_events": list(_M49470_REMEDIATION_STATE["shadow_events"])}
+
+
 def self_query_fastpath_explain(query, context_organ=None, user_name: str | None = None) -> dict:
     """自我查询 fast path（解释版）：返回 dict，含 answer/action_id/organ/confidence/intent/elapsed_ms。
 
@@ -2834,6 +3114,16 @@ def self_query_fastpath_explain(query, context_organ=None, user_name: str | None
         _ans = _answer_code_reference(_mc_ref.group(1).strip())
         if _ans:
             _set(_ans, "code.reference", 0.85, intent="code_reference")
+            return _explain
+
+    # ★493.470 L03：已知器官/模块 + 职责问法直答（默认关；关=逐字现状）
+    if _m49470_responsibility_on():
+        _M49470_RESP_STATS["checked"] += 1
+        _r_resp = _m49470_answer_responsibility(_q, _organs, _mg)
+        if _r_resp:
+            _set(_r_resp["answer"], _r_resp["action_id"],
+                 _r_resp.get("confidence"), organ=_r_resp.get("organ"),
+                 intent=_r_resp.get("intent"))
             return _explain
 
     # ★493.73 刀1：泛指关系/指代——必须在 `_m49345_deep`/`_m49347_deep`（unknown.suggest）之前

@@ -1356,3 +1356,48 @@ def _m480_get_opener():
     if _M480_OPENER is None:
         _M480_OPENER = urllib.request.build_opener(_M480NoRedirect)
     return _M480_OPENER
+
+
+# ============ ★493.470 A200 WP5b：urllib strict 出站（PulseLung 两处 urlopen 收口） ============
+_M49470_ORIG_URLOPEN = urllib.request.urlopen
+
+
+def m49470_strict_urlopen(req, timeout=None):
+    """★493.470 WP5b：strict 重定向/SSRF 守卫版 urlopen。
+
+    - 入口重新过 `validate_outbound_url`（静态）+ `is_safe_http_url`（DNS）；
+    - `m49395_fetch_redirect_strict()` 为 True（默认）⇒ 永不自动跟随重定向：
+      任何 30x 直接拒绝（含 Location 指向私网/链路本地/云元数据）；
+    - 开关显式关闭时才退回裸 urlopen（旧行为，便于回滚）。
+    """
+    _url = str(getattr(req, "full_url", "") or req or "")
+    _ok1, _why1 = validate_outbound_url(_url, enforce_whitelist=False)
+    if not _ok1:
+        raise ValueError(f"[SSRF] strict reject: {_url} -> {_why1}")
+    _ok2, _why2 = is_safe_http_url(_url)
+    if not _ok2:
+        raise ValueError(f"[SSRF] strict dns reject: {_url} -> {_why2}")
+    if not m49395_fetch_redirect_strict():
+        return urllib.request.urlopen(req, timeout=timeout)
+    if urllib.request.urlopen is not _M49470_ORIG_URLOPEN:
+        # 测试/替身替换了 urlopen：仍检查返回 30x，禁止跟随（含危险 Location）
+        _resp = urllib.request.urlopen(req, timeout=timeout)
+        _code = int(getattr(_resp, "status", None)
+                    or getattr(_resp, "code", 0) or 0)
+        if _code in _REDIRECT_CODES:
+            from urllib.parse import urljoin as _m49470_urljoin
+            _loc = str((getattr(_resp, "headers", {}) or {}).get("Location") or "")
+            _nxt = _m49470_urljoin(_url, _loc) if _loc else ""
+            _ok3, _why3 = ((False, "missing_location") if not _nxt
+                           else validate_outbound_url(_nxt, enforce_whitelist=False))
+            raise ValueError(
+                f"[SSRF] strict redirect blocked: {_url} -> {_nxt or '(none)'} ({_why3})")
+        return _resp
+    _opener = urllib.request.build_opener(_M480NoRedirect)
+    try:
+        return _opener.open(req, timeout=timeout)
+    except urllib.error.HTTPError as _he:
+        if int(getattr(_he, "code", 0) or 0) in _REDIRECT_CODES:
+            raise ValueError(
+                f"[SSRF] strict redirect blocked: {_url} -> {getattr(_he, 'reason', '')}") from _he
+        raise

@@ -417,6 +417,18 @@ class PulseReflection(BasePulseOrgan):
             _ov = len(_qt & _rt) / max(1, len(_qt))
             if _m383_reasons or _ov < 0.15:
                 _m383_reasons.append("知识直答与问题相关性不足（qica_knowledge 弱相关）")
+        # ★493.470 L05：结果制评分——回避/答非所问/模板硬拼/用户否定不得写成功经验
+        _m49470_out = self._m49470_classify_outcome(_q_txt, _resp_txt, _m383_reasons)
+        _m49470_reason_text = {
+            "avoidance": "回避型回答（结果制判失败）",
+            "template": "模板硬拼（结果制判失败）",
+            "off_topic": "答非所问（回答未覆盖问题关键词）",
+            "user_negative": "用户明确否定/质疑（结果制判失败）",
+        }
+        for _fr in (_m49470_out.get("failure_reasons") or []):
+            _fr_txt = _m49470_reason_text.get(_fr)
+            if _fr_txt and _fr_txt not in _m383_reasons:
+                _m383_reasons.append(_fr_txt)
         issues.extend(_m383_reasons)
 
         # ===== 新增: 社交反馈感知——检查对方是否回应了主动表达 =====
@@ -512,9 +524,14 @@ class PulseReflection(BasePulseOrgan):
         if not optimization_hints:
             optimization_hints.append(f"回顾{domain}领域的回复质量，寻找可以进一步提升的细节")
 
-        _m383_quality = self._calculate_quality_score(issues)
-        if _m383_reasons:
+        _m383_quality = self._calculate_quality_score(
+            issues, user_input=_q_txt, response=_resp_txt,
+            failure_reasons=_m49470_out.get("failure_reasons"),
+            low_quality=_m49470_out.get("low_quality"))
+        if _m383_reasons or _m49470_out.get("failure_reasons"):
             _m383_quality = min(float(_m383_quality), 0.3)
+        _m49470_low = bool(_m383_reasons or _m49470_out.get("failure_reasons")
+                           or _m49470_out.get("low_quality") or _m383_quality < 0.5)
         reflection_result = {
             "timestamp": time.time(),
             "user_input": user_input[:100],
@@ -528,7 +545,11 @@ class PulseReflection(BasePulseOrgan):
             "quality_score": _m383_quality,
             "quality": _m383_quality,
             "problem": len(issues),
-            "low_quality": bool(_m383_reasons),
+            "low_quality": _m49470_low,
+            # ★493.470 L05：additive 失败原因/结果制字段（不改既有键）
+            "outcome": _m49470_out.get("outcome"),
+            "failure_reasons": list(_m49470_out.get("failure_reasons") or []),
+            "user_confirmed": bool(_m49470_out.get("user_confirmed")),
         }
 
         with self._lock:
@@ -716,20 +737,24 @@ class PulseReflection(BasePulseOrgan):
                 _success_imp, _issue_imp = "B", "B"
             _imp_map = {"A": PulseNode.IMPORTANCE_A, "B": PulseNode.IMPORTANCE_B, "C": PulseNode.IMPORTANCE_C}
 
-            if quality >= 0.8 and not has_issues and not result.get("low_quality") and int(result.get("problem", 0) or 0) == 0:
+            if (quality >= 0.8 and not has_issues and not result.get("low_quality")
+                    and int(result.get("problem", 0) or 0) == 0
+                    and result.get("outcome") != "failure"):
                 # 高质量无问题：成功经验，L2级别
                 evol_level = PulseNode.EVOL_L2
                 importance = _imp_map.get(_success_imp, PulseNode.IMPORTANCE_B)
                 abstraction = 0.4
                 summary = f"复盘成功经验({domain}): 质量{quality:.1f}, " + "; ".join(insights[:3]) if insights else f"高质量对话(质量{quality:.1f})"
                 keywords = insights[:5] if insights else [domain, "成功经验"]
-            elif has_issues:
-                # 有问题：问题反思，L2级别（需要改进）
+            elif has_issues or result.get("low_quality") or result.get("outcome") == "failure":
+                # 有问题/结果制失败：问题反思，L2级别（需要改进）
                 evol_level = PulseNode.EVOL_L2
                 importance = _imp_map.get(_issue_imp, PulseNode.IMPORTANCE_B)
                 abstraction = 0.3
-                summary = f"复盘发现问题({domain}): " + "; ".join(issues[:3])
-                keywords = issues[:5]
+                _fb = list(result.get("failure_reasons") or [])
+                _issue_lines = issues[:3] if issues else ([f"失败原因:{','.join(_fb)}"] if _fb else [])
+                summary = f"复盘发现问题({domain}): " + "; ".join(_issue_lines)
+                keywords = issues[:5] if issues else (_fb[:5] or [domain])
             else:
                 # 一般反思：L1级别
                 evol_level = PulseNode.EVOL_L1
@@ -741,7 +766,7 @@ class PulseReflection(BasePulseOrgan):
             node = PulseNode(
                 value=summary,
                 keywords=keywords,
-                source_organ=self.organ_name,
+                source_organ=(getattr(self, "organ_name", "前额叶") or "前额叶"),
                 evol_level=evol_level,
                 importance=importance,
                 abstraction=abstraction,
@@ -755,7 +780,14 @@ class PulseReflection(BasePulseOrgan):
                 "has_issues": has_issues,
                 "issue_count": len(issues),
                 "insight_count": len(insights),
-                "reflection_type": "success" if not has_issues and quality >= 0.8 else "improvement" if has_issues else "normal",
+                "reflection_type": ("success" if (not has_issues and quality >= 0.8
+                                                  and not result.get("low_quality")
+                                                  and result.get("outcome") != "failure")
+                                    else "improvement" if (has_issues or result.get("low_quality")
+                                                           or result.get("outcome") == "failure")
+                                    else "normal"),
+                "outcome": result.get("outcome"),
+                "failure_reasons": list(result.get("failure_reasons") or []),
             }
             self.node_pool.add(node)
             self._log(LogLevel.DEBUG,
@@ -909,9 +941,95 @@ class PulseReflection(BasePulseOrgan):
 
         return result
     # ========== 质量评分 ==========
-    def _calculate_quality_score(self, issues: list[str]) -> float:
+    def _m49470_classify_outcome(self, user_input: str, response: str,
+                                 issues: list | None = None) -> dict[str, Any]:
+        """★493.470 L05：结果制结果判定（回避/模板硬拼/答非所问/用户否定/用户确认）。"""
+        import re as _re49470
+        _q = str(user_input or "")
+        _a = str(response or "")
+        _fail: list[str] = []
+        _avoid = (
+            "没有可靠的知识", "暂时没有可靠", "这个问题我暂时没有", "我不想编",
+            "不想编一个", "没法回答", "无法回答", "不能回答", "回答不了", "答不了",
+            "不太确定", "不太了解", "不太清楚", "无法判断", "无法确定", "找不到",
+            "没找到", "没有找到", "没有足够信息", "缺乏足够", "知识储备不足",
+            "能力有限", "暂时无法", "知识不够", "无可奉告",
+        )
+        if any(_p in _a for _p in _avoid):
+            _fail.append("avoidance")
+        _tmpl = (
+            "[综合]", "[身份]", "[知识]", "我叫任宥曈", "我的使命是", "擅长unknown",
+            "我刚刚经历了一次重启", "继续刚才的话题——", "我一直在你身边。",
+            "我掌握的相关内容有", "更深入的结论我还没有", "节点池",
+        )
+        if any(_p in _a for _p in _tmpl):
+            _fail.append("template")
+        if _q and _a:
+            _qchars = [c for c in _q
+                       if ("\u4e00" <= c <= "\u9fff") or c.isalnum()]
+            _qchars = [c for c in _qchars
+                       if c not in "的了吗呢吧啊呀哦这那什么怎么如何为什么一个"]
+            _a_norm = "".join(c for c in _a
+                              if ("\u4e00" <= c <= "\u9fff") or c.isalnum())
+            if _qchars:
+                _ov = 0
+                if len(_qchars) <= 4:
+                    _ov = sum(1 for c in set(_qchars) if c in _a_norm)
+                else:
+                    _q_joined = "".join(_qchars)
+                    _bigrams = {_q_joined[i:i + 2]
+                                for i in range(len(_q_joined) - 1)}
+                    _ov = sum(1 for _bg in _bigrams if _bg in _a_norm)
+                    if _ov == 0:
+                        _common_chars = sum(1 for c in set(_qchars) if c in _a_norm)
+                        if _common_chars >= 2:
+                            _ov = _common_chars - 1
+                _has_digit = any(ch.isdigit() for ch in _a_norm)
+                if _ov == 0 and len(_a_norm) >= 6 and not _has_digit:
+                    _fail.append("off_topic")
+        _neg = bool(_re49470.search(
+            r"回答错了|答错了|又答错了|又错了|答错|回答错|这个不对|你说的不对|"
+            r"不对吧|不是这个|答非所问|跑题|没回答我|没有回答我|重新回答|重答|"
+            r"胡说|瞎说|乱说|骗人|不满意|质疑|批评|反驳|不对(?!不起)", _q))
+        if _neg:
+            _fail.append("user_negative")
+        for _it in (issues or []):
+            _s = str(_it or "")
+            if ("回避" in _s or "答非所问" in _s or "模板" in _s
+                    or "相关性不足" in _s or "固定模板" in _s or "低质量" in _s):
+                _fail.append("reflection_issue")
+                break
+        _confirm = bool(_q) and bool(_re49470.search(
+            r"谢谢|感谢|多亏|谢了|明白了|懂了|学到了|原来如此|有道理|"
+            r"你说得对|不错|很好|可以|对了|是的|确实", _q)) and not _neg
+        return {
+            "failure_reasons": _fail,
+            "low_quality": bool(_fail),
+            "outcome": "failure" if _fail else "success",
+            "user_confirmed": _confirm,
+            "avoidance": "avoidance" in _fail,
+            "off_topic": "off_topic" in _fail,
+            "template": "template" in _fail,
+            "user_negative": "user_negative" in _fail,
+        }
+
+    def _calculate_quality_score(self, issues: list[str], user_input: str = "",
+                                 response: str = "", failure_reasons: list | None = None,
+                                 low_quality: bool = False) -> float:
+        """★493.470 L05：结果制质量评分（无结果证据不当满分；失败一律 <0.5）。"""
+        _fail = list(failure_reasons or [])
+        if not _fail and (user_input or response):
+            try:
+                _ev = self._m49470_classify_outcome(user_input, response, issues)
+                _fail = list(_ev.get("failure_reasons") or [])
+            except Exception as _e:
+                silent_exc(_e, where="organs.brain.PulseReflection._calculate_quality_score", level="debug")
+        if _fail or low_quality:
+            _base = (1.0 - len(issues) * 0.2) if issues else 0.2
+            return round(max(0.0, min(0.3, _base)), 2)
         if not issues:
-            return 1.0
+            # 仅传 issues 时没有结果证据（response/user_input 均空）⇒ 不再直接给 1.0
+            return 1.0 if (user_input or response) else 0.5
         score = max(0.0, 1.0 - len(issues) * 0.2)
         return round(score, 2)
     def _extract_core_terms(self, user_input: str, issues: list) -> str:

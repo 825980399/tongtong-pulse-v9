@@ -3711,6 +3711,18 @@ class PulseMetricsCollector(BasePulseOrgan):
                        level="debug")
             snapshot["organ_lock_wait"] = None
 
+        # ★493.470 A200 WP1：进化预算/未定价占比/未定价模型列表 additive 健康快照块
+        #   只读预算侧账（不改熔断默认、不写盘）；取不到 ⇒ None（没测到≠0）
+        try:
+            from nucleus.llm.call_recorder import m49470_budget_health as _m49470_bh
+            _m49470_bud = _m49470_bh()
+            snapshot["evolution_budget"] = _m49470_bud if isinstance(_m49470_bud, dict) else None
+        except Exception as _m49470_bud_e:
+            silent_exc(_m49470_bud_e,
+                       where="PulseMetricsCollector::_build_observability_snapshot evolution_budget",
+                       level="debug")
+            snapshot["evolution_budget"] = None
+
         # ★483刀3：脉冲 deadline 三态观测（默认只观测不丢）。
         #   块必须**始终存在**：「值为 0」与「块缺失」是两回事，缺块即未接线。
         try:

@@ -1326,18 +1326,57 @@ class PulseCortex(BasePulseOrgan):
                                 _m268_fp_ok = _PIW268._is_answerable_value(_m268_fp_ans)
                             except Exception as _e268:
                                 self._log_ignored_exception(_e268, "493.268 fastpath answerable")
+                        # ★493.470 L04：所有 fastpath 外发回答在 SPEAK 前统一经过输出验证/相关性闸
+                        #   默认 shadow 只记录；M49470_RELEVANCE_REMEDIATION 显式开启才替换/回主链。
+                        _m49470_fp_remediated = False
+                        if _m268_fp_ans and _m268_fp_ok:
+                            try:
+                                from nucleus.self_index.fastpath import (
+                                    m49470_fastpath_output_gate as _m49470_gate,
+                                )
+                                _m49470_verify = self._verify_output_relevance(
+                                    content, _m268_fp_ans, "self_query_fastpath")
+                                try:
+                                    from nucleus.observation import output_quality as _oq49470
+                                    _oq49470.record(
+                                        correlation_id,
+                                        _m49470_verify.get("relevance_score", 0.0),
+                                        _m49470_verify.get("reason", ""))
+                                except Exception as _e_oq49470:
+                                    self._log_ignored_exception(_e_oq49470, "493.470 fastpath output_quality")
+                                _m49470_fp_gate = _m49470_gate(
+                                    content, _m268_fp_ans, verify=_m49470_verify)
+                                if (isinstance(_m49470_fp_gate, dict)
+                                        and _m49470_fp_gate.get("block_original")):
+                                    _m49470_repl = _m49470_fp_gate.get("replacement")
+                                    if (_m49470_fp_gate.get("planned") == "clarify"
+                                            and _m49470_repl):
+                                        _m268_fp_ans = str(_m49470_repl)
+                                        _m49470_fp_remediated = True
+                                    else:
+                                        # main_chain / 无替换文本 ⇒ 不 emit，继续原主链
+                                        _m268_fp_ans = ""
+                            except Exception as _e_l04:
+                                # 闸异常 fail-closed：未验证的 fastpath 答案不外发，回主链
+                                self._log_ignored_exception(_e_l04, "493.470 fastpath output gate")
+                                _m268_fp_ans = ""
                         if (_fp_on or _hit) and _m268_fp_ans and _m268_fp_ok:
+                            _m49470_rp = ("self_query_fastpath_remediation"
+                                          if _m49470_fp_remediated else "self_query_fastpath")
                             self._emit(MouthEvent.SPEAK, {
-                                "content": _explain["answer"],
+                                "content": _m268_fp_ans,
                                 "source": "cortex",
                                 "user_name": user_name,
-                                "reasoning_path": "self_query_fastpath",
+                                "reasoning_path": _m49470_rp,
                                 # ★493.346 刀5(A88)：补 cid/conf，否则出口不记账
                                 "correlation_id": correlation_id,
                                 "confidence": _explain.get("confidence"),
                             }, priority=8, layer="L1")
                             self._decision_count = getattr(self, "_decision_count", 0) + 1
-                            return {"status": "self_index_fastpath", "answered": True}
+                            return {"status": ("self_index_fastpath_remediation"
+                                               if _m49470_fp_remediated
+                                               else "self_index_fastpath"),
+                                    "answered": True}
         except Exception as _e493:
             self._log_ignored_exception(_e493, "493-5/493.7 self_query_fastpath")
 
@@ -1563,41 +1602,79 @@ class PulseCortex(BasePulseOrgan):
                 if _m4939_off():
                     _route = self._m4939_organ_route(payload, content, _m4939_cls)
                     if _route:
-                        _m49391_path = ("cortex_4939_local"
-                                        if _route.get("status") == "self_index_local"
-                                        else ("cortex_4939_clarify"
-                                              if _route.get("status") == "self_index_clarify"
-                                              else ""))
-                        try:
-                            from nucleus import dialogue_process_trace as _m49391_tr
-                            _m49391_tr.begin(correlation_id, content, user_name)
-                            _m49391_tr.stamp(
-                                correlation_id,
-                                intent=_m49391_intent,
-                                intent_type=intent_type,
-                                intent_confidence=payload.get("confidence"),
-                                keywords=self._m426_keywords(content),
-                                knowledge_paths=payload.get("knowledge_paths", ["/知识"]),
-                                suggested_method=_m49391_suggested,
-                                **self._m49391_build_trace_fields(
-                                    intent_type, _m49391_intent, _m49391_fallback,
-                                    payload, _m49391_path),
-                                **_m49401_ds_fields,
-                                **_m49432_trace,
-                            )
-                        except Exception as _m49391_te:
-                            self._log_ignored_exception(_m49391_te, "493.391 493.9-4 trace stamp")
-                        self._emit(MouthEvent.SPEAK, {
-                            "content": _route["content"],
-                            "source": "cortex",
-                            "user_name": str(user_name or "用户"),
-                            "reasoning_path": _route["reasoning_path"],
-                            "correlation_id": correlation_id,
-                        }, priority=8, layer="L1")
-                        self._m487_dialog_trace(
-                            _route["reasoning_path"], "L1", "emit", correlation_id)
-                        return {"status": _route["status"], "answered": True,
-                                "organ": _route.get("organ")}
+                        # ★493.470 补正：self_index_local 是第二条 fastpath 外发口，
+                        #   SPEAK 前先过输出验证 + 同一补救闸（默认 shadow 不改外发）。
+                        _m49470_route_block_out = False
+                        if _route.get("status") == "self_index_local":
+                            try:
+                                from nucleus.self_index.fastpath import (
+                                    m49470_fastpath_output_gate as _m49470_gate,
+                                )
+                                _m49470_route_ans = str(_route.get("content") or "")
+                                _m49470_verify_r = self._verify_output_relevance(
+                                    content, _m49470_route_ans, "self_index")
+                                try:
+                                    from nucleus.observation import output_quality as _oq49470r
+                                    _oq49470r.record(
+                                        correlation_id,
+                                        _m49470_verify_r.get("relevance_score", 0.0),
+                                        _m49470_verify_r.get("reason", ""))
+                                except Exception as _e_oq49470r:
+                                    self._log_ignored_exception(
+                                        _e_oq49470r, "493.470 self_index output_quality")
+                                _m49470_gate_r = _m49470_gate(
+                                    content, _m49470_route_ans, verify=_m49470_verify_r)
+                                if (isinstance(_m49470_gate_r, dict)
+                                        and _m49470_gate_r.get("block_original")):
+                                    _m49470_repl_r = _m49470_gate_r.get("replacement")
+                                    if (_m49470_gate_r.get("planned") == "clarify"
+                                            and _m49470_repl_r):
+                                        _route = dict(_route)
+                                        _route["content"] = str(_m49470_repl_r)
+                                        _route["reasoning_path"] = "self_index_remediation"
+                                    else:
+                                        # main_chain / 无替换文本 ⇒ 不 emit，回原主链
+                                        _m49470_route_block_out = True
+                            except Exception as _e_l04r:
+                                # 闸异常 fail-closed：不 emit 原答案，交回原链路
+                                self._log_ignored_exception(_e_l04r, "493.470 self_index output gate")
+                                _m49470_route_block_out = True
+                        if not _m49470_route_block_out:
+                            _m49391_path = ("cortex_4939_local"
+                                            if _route.get("status") == "self_index_local"
+                                            else ("cortex_4939_clarify"
+                                                  if _route.get("status") == "self_index_clarify"
+                                                  else ""))
+                            try:
+                                from nucleus import dialogue_process_trace as _m49391_tr
+                                _m49391_tr.begin(correlation_id, content, user_name)
+                                _m49391_tr.stamp(
+                                    correlation_id,
+                                    intent=_m49391_intent,
+                                    intent_type=intent_type,
+                                    intent_confidence=payload.get("confidence"),
+                                    keywords=self._m426_keywords(content),
+                                    knowledge_paths=payload.get("knowledge_paths", ["/知识"]),
+                                    suggested_method=_m49391_suggested,
+                                    **self._m49391_build_trace_fields(
+                                        intent_type, _m49391_intent, _m49391_fallback,
+                                        payload, _m49391_path),
+                                    **_m49401_ds_fields,
+                                    **_m49432_trace,
+                                )
+                            except Exception as _m49391_te:
+                                self._log_ignored_exception(_m49391_te, "493.391 493.9-4 trace stamp")
+                            self._emit(MouthEvent.SPEAK, {
+                                "content": _route["content"],
+                                "source": "cortex",
+                                "user_name": str(user_name or "用户"),
+                                "reasoning_path": _route["reasoning_path"],
+                                "correlation_id": correlation_id,
+                            }, priority=8, layer="L1")
+                            self._m487_dialog_trace(
+                                _route["reasoning_path"], "L1", "emit", correlation_id)
+                            return {"status": _route["status"], "answered": True,
+                                    "organ": _route.get("organ")}
         except Exception as _e4939r:
             self._log_ignored_exception(_e4939r, "493.9-4 organ_disambiguation route")
 

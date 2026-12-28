@@ -1852,13 +1852,16 @@ class PulseLung(BasePulseOrgan):
                         payload=_payload)
                 except Exception as _m360be:
                     silent_exc(_m360be, where="organs.body.PulseLung::_call_channel 埋点 begin", level="debug")
-                # ★493.85 刀1（活账 #32）：出站白名单前置检查（fail-closed）。
-                from nucleus.ssrf_guard import is_safe_http_url as _m49385_safe
+                # ★493.470 A200 WP5b：两处裸 urlopen 收口到 strict（禁自动跟随重定向 + 逐跳 SSRF 复核）
+                from nucleus.ssrf_guard import (
+                    is_safe_http_url as _m49385_safe,
+                    m49470_strict_urlopen as _m49470_open,
+                )
                 _ok85, _why85 = _m49385_safe(str(_api_url))
                 if not _ok85:
                     raise ValueError(
                         f"[SSRF] 拒绝肺出站请求: {_api_url} -> {_why85}")
-                with urllib.request.urlopen(_req, timeout=_timeout) as _resp:
+                with _m49470_open(_req, timeout=_timeout) as _resp:
                     _raw = _resp.read().decode("utf-8", "ignore")
                 try:
                     _data = _json.loads(_raw)
@@ -3578,12 +3581,16 @@ class PulseLung(BasePulseOrgan):
                                    where="organs.body.PulseLung::_call_remote_api 埋点 begin", level="debug")
                     req = urllib.request.Request(api_url, data=payload_bytes, headers=headers, method='POST')
                     # ★493.85 刀1（活账 #32）：出站白名单前置检查（fail-closed）。
-                    from nucleus.ssrf_guard import is_safe_http_url as _m49385_safe2
+                    # ★493.470 A200 WP5b：改走 strict 重定向守卫（禁自动跟随 30x）
+                    from nucleus.ssrf_guard import (
+                        is_safe_http_url as _m49385_safe2,
+                        m49470_strict_urlopen as _m49470_open2,
+                    )
                     _ok852, _why852 = _m49385_safe2(str(api_url))
                     if not _ok852:
                         raise ValueError(
                             f"[SSRF] 拒绝单端点出站请求: {api_url} -> {_why852}")
-                    with urllib.request.urlopen(req, timeout=EXTERNAL_CALL_TIMEOUTS["http_read"]) as response:
+                    with _m49470_open2(req, timeout=EXTERNAL_CALL_TIMEOUTS["http_read"]) as response:
                         response_bytes = response.read()
                         data = _json.loads(response_bytes.decode('utf-8'))
 

@@ -19,6 +19,17 @@ import threading
 import time
 
 _module_logger = logging.getLogger("nucleus.data.DataAccessLayer")
+_M49470_REAL_OS = os
+
+
+def _m49470_atomic_io_on() -> bool:
+    """★493.470 A196 WP0：原子写薄封装开关（默认 True；关 ⇒ 逐字旧路径）。"""
+    try:
+        import config as _cfg49470
+        return bool(getattr(_cfg49470, "ENABLE_M49470_ATOMIC_IO", True))
+    except Exception as _e49470:
+        silent_exc(_e49470, where="nucleus/data/DataAccessLayer.py:_m49470_atomic_io_on", level="debug")
+        return True
 
 try:  # ★363刀B1：底层模块用 try 兜底导入，绝不让「记账依赖」把数据层拖崩
     from nucleus._silent_except import silent_exc
@@ -167,7 +178,25 @@ def _backup_corrupted(path: str) -> None:
 
 def safe_write_json(path, data, backup=True, ensure_ascii=False,
                     indent=None, encoding="utf-8", default=None):
-    """原子写 JSON：tmp + os.replace，失败返回 False（不抛异常）。"""
+    """原子写 JSON：tmp + os.replace，失败返回 False（不抛异常）。
+
+    ★493.470 A196 WP0：默认走 nucleus.data.atomic_io 薄封装（唯一 tmp + fsync +
+    退避重试 + 失败留 tmp/ERROR 计数）；ENABLE_M49470_ATOMIC_IO=False 或测试替换
+    本模块 os 时逐字回退旧路径（回滚路径保留）。
+    """
+    if _m49470_atomic_io_on() and os is _M49470_REAL_OS:
+        try:
+            from nucleus.data.atomic_io import atomic_write_json as _m49470_awj
+            _res = _m49470_awj(
+                path, data, indent=indent, ensure_ascii=ensure_ascii,
+                backup=backup, encoding=encoding, default=default,
+                explicit=True, component="DataAccessLayer.safe_write_json")
+            if _res.ok:
+                return True
+            return False
+        except Exception as _e49470w:
+            silent_exc(_e49470w, where="DataAccessLayer.safe_write_json.atomic_io", level="warning")
+            return False
     _tmp = None
     try:
         # D186-A：备份 I/O 移出路径锁外，缩短锁持有时间，缓解写 convoy
@@ -293,7 +322,23 @@ def _parse_json_raw(raw, path, default):
 
 
 def safe_write_text(path, text, backup=True, encoding="utf-8"):
-    """原子写文本：tmp + os.replace，失败返回 False（不抛异常）。"""
+    """原子写文本：tmp + os.replace，失败返回 False（不抛异常）。
+
+    ★493.470 A196 WP0：默认走 nucleus.data.atomic_io 薄封装（含 flush + fsync）；
+    关 ENABLE_M49470_ATOMIC_IO 或在测试替换本模块 os 时逐字回退旧路径。
+    """
+    if _m49470_atomic_io_on() and os is _M49470_REAL_OS:
+        try:
+            from nucleus.data.atomic_io import atomic_write_text as _m49470_awt
+            _res = _m49470_awt(
+                path, text, encoding=encoding, backup=backup,
+                explicit=True, component="DataAccessLayer.safe_write_text")
+            if _res.ok:
+                return True
+            return False
+        except Exception as _e49470wt:
+            silent_exc(_e49470wt, where="DataAccessLayer.safe_write_text.atomic_io", level="warning")
+            return False
     _tmp = None
     try:
         # D186-A：备份 I/O 移出路径锁外

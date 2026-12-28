@@ -225,23 +225,29 @@ def _m343_price_state(model: str) -> dict:
           · unpriced      —— 命中但值为 None，或压根未命中
     """
     if not model:
-        return {"state": "no_model", "price": None, "in_table": False}
+        return {"state": "no_model", "price": None, "in_table": False,
+                "label": "NO_MODEL"}
     _tbl = _cfg("EVOLUTION_LLM_PRICE_TABLE", None)
     if not isinstance(_tbl, dict):
-        return {"state": "table_missing", "price": None, "in_table": False}
+        return {"state": "table_missing", "price": None, "in_table": False,
+                "label": "TABLE_MISSING"}
     _hit = str(model) in _tbl
     # ★343 实测教训（m340 用例抓到的真缺陷）：本函数第一版**自己又读了一遍表**，
     #   与 `_m340_price_of` 构成第二个取价点 ⇒ 违反"单价单一出口"（340刀4）。
     #   四态只是**分类**，取价必须走唯一出口。
     _p = _m340_price_of(model)
     if _p is None:
-        return {"state": "unpriced", "price": None, "in_table": _hit}
+        return {"state": "unpriced", "price": None, "in_table": _hit,
+                "label": "UNPRICED"}
     _f = float(_p)
     if _f < 0:
-        return {"state": "unpriced", "price": None, "in_table": _hit}
+        return {"state": "unpriced", "price": None, "in_table": _hit,
+                "label": "UNPRICED"}
     if _f == 0.0:
-        return {"state": "free", "price": 0.0, "in_table": True}
-    return {"state": "priced", "price": _f, "in_table": True}
+        return {"state": "free", "price": 0.0, "in_table": True,
+                "label": "FREE_ZERO"}
+    return {"state": "priced", "price": _f, "in_table": True,
+            "label": "PRICED"}
 
 
 def _m340_price_of(model: str) -> float | None:
@@ -263,6 +269,30 @@ def _m340_price_of(model: str) -> float | None:
     if isinstance(_p, bool) or not isinstance(_p, (int, float)):
         return None
     return float(_p)
+
+
+def m49470_budget_health(path: str | None = None,
+                         project_root: str | None = None) -> dict:
+    """★493.470 A200 WP1：进化预算健康摘要（纯读 additive 块，供 health_snapshot）。"""
+    try:
+        from nucleus.evolution.evolution_budget import budget_state as _bs
+        _st = _bs(path=path, project_root=project_root) or {}
+    except Exception as _e:
+        silent_exc(_e, where="call_recorder::m49470_budget_health", level="debug")
+        return {"available": False, "error": f"{type(_e).__name__}: {_e}"}
+    return {
+        "available": True,
+        "day_key": _st.get("day_key"),
+        "day_used": _st.get("day_used"),
+        "day_limit": _st.get("day_limit"),
+        "tripped": _st.get("tripped"),
+        "calls_all": _st.get("calls_all"),
+        "calls_unpriced": _st.get("calls_unpriced"),
+        "calls_unpriced_ratio": _st.get("calls_unpriced_ratio"),
+        "calls_unpriced_alert": _st.get("calls_unpriced_alert"),
+        "unpriced_models": _st.get("unpriced_models"),
+        "unpriced_model_list": _st.get("unpriced_model_list"),
+    }
 
 
 def _m343_basis_of(model: str, tokens: int) -> str:
