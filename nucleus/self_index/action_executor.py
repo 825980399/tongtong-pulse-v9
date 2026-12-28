@@ -511,8 +511,38 @@ def _exec_control(a, params, timeout_ms):
             return _r
         from utils.pulse_tracer import traffic_counts
         _before = traffic_counts()
-        _pc.emit("Self-Index", _target, params or {}, priority=5,
-                 layer="L1", deadline_ms=timeout_ms)
+        _pulse = _pc.emit("Self-Index", _target, params or {}, priority=5,
+                          layer="L1", deadline_ms=timeout_ms)
+        # ★493.468 A194-2：emit 只构造/记录，不发布；必须经 InfoField.publish 真投递一次。
+        if not _pulse:
+            _r = {"ok": False, "reason": "PulseCore.emit 返回空脉冲（未发布）",
+                  "blocked": True, "action_id": a.get("action_id")}
+            if _m49310_honest_on():
+                _r["emitted"] = False
+            if _m49311_typed_on():
+                _r.update(executed=False, emitted=False, emitted_target=None,
+                          impl_type="emit",
+                          verified={"impl_type": "emit", "consumed": False,
+                                    "reason": "emit 返回空脉冲"})
+            return _r
+        try:
+            from nucleus.field.InfoField import get_info_field
+            _field = get_info_field()
+        except Exception as _e_fld:
+            silent_exc(_e_fld, where="action_executor.control.get_info_field", level="debug")
+            _field = None
+        if _field is None:
+            _r = {"ok": False, "reason": "InfoField 不可用（无法发布脉冲）",
+                  "blocked": True, "action_id": a.get("action_id")}
+            if _m49310_honest_on():
+                _r["emitted"] = False
+            if _m49311_typed_on():
+                _r.update(executed=False, emitted=False, emitted_target=None,
+                          impl_type="emit",
+                          verified={"impl_type": "emit", "consumed": False,
+                                    "reason": "InfoField 不可用"})
+            return _r
+        _field.publish(_pulse)
         # 493.7-3：发完等 100ms 再比流量计数，做真实增量校验（有人消费才算真消费）
         time.sleep(0.1)
         _after = traffic_counts()

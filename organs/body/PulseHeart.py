@@ -28,7 +28,6 @@ from nucleus.const import (
     BoneMarrowEvent,
     ChatEvent,
     DeviceEvent,
-    DNARepairEvent,
     EnergyEvent,
     EvolutionEvent,
     GrowthEvent,
@@ -45,7 +44,6 @@ from nucleus.const import (
     ProprioceptionEvent,
     PurgeEvent,
     ReproductionEthicsEvent,
-    SkinEvent,
     SpinalCordEvent,
     SystemEvent,
     ThymusEvent,
@@ -1680,12 +1678,8 @@ age=274→2704s、takeover=0）。旧实现直接 return ⇒ 链断死。
                 "last_run": _jitter(3600),
                 "event_type": PersonalityEvent.BOUNDARY_CHECK,
             }
-            # 皮肤补丁审查任务（此前 skin.review_patch 有订阅无发射）
-            self._scheduled_tasks["skin_review_patch"] = {
-                "interval": 1800,  # 每30分钟
-                "last_run": _jitter(1800),
-                "event_type": SkinEvent.REVIEW_PATCH,
-            }
+            # ★493.468 A194-1：移除三条空载荷伪定时任务（皮肤补丁审查/DNA修复/进化变异）。
+            #   它们只发三键空 payload，消费端恒 skipped；处理器保留供未来真实发射者调用。
             # 骨髓生成免疫规则任务（此前 bone_marrow.generate 有订阅无发射）
             self._scheduled_tasks["bone_marrow_generate"] = {
                 "interval": 21600,  # 每6小时
@@ -1697,18 +1691,6 @@ age=274→2704s、takeover=0）。旧实现直接 return ⇒ 链断死。
                 "interval": 21600,  # 每6小时
                 "last_run": _jitter(21600),
                 "event_type": EvolutionEvent.SAVE_BLUEPRINT,
-            }
-            # ★P3-5补发射：DNA修复任务（此前 dna_repair.fix 有订阅无发射）
-            self._scheduled_tasks["dna_repair_fix"] = {
-                "interval": 3600,  # 每小时
-                "last_run": _jitter(3600),
-                "event_type": DNARepairEvent.FIX,
-            }
-            # ★P3-5补发射：进化变异任务（此前 evolution.mutate 有订阅无发射）
-            self._scheduled_tasks["evolution_mutate"] = {
-                "interval": 21600,  # 每6小时
-                "last_run": _jitter(21600),
-                "event_type": EvolutionEvent.MUTATE,
             }
             # ★P3-5补发射：生育伦理审查任务（此前 reproduction.ethics_check 有订阅无发射）
             self._scheduled_tasks["reproduction_ethics_check"] = {

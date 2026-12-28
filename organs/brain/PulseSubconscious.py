@@ -35,7 +35,6 @@ from nucleus.const import (
     HormonesEvent,
     InterestEvent,
     KnowledgeEvent,
-    LegsEvent,
     LogLevel,
     NarrativeEvent,
     PersonaEvent,
@@ -1046,12 +1045,9 @@ class PulseSubconscious(BasePulseOrgan):
             "keywords": self._extract_topic_keywords(topic),
             "view_mode": "OUTER_VIEW",
         }, priority=4 if explore_type == "deep" else 3, layer="L3")
-        # ★P3-5补发射：深度探索时触发双腿网络抓取（legs.fetch 此前有订阅无发射）
-        if explore_type == "deep":
-            self._emit(LegsEvent.FETCH, {
-                "topic": topic,
-                "reason": "subconscious_deep_exploration",
-            }, priority=4, layer="L3")
+        # ★493.468 A194-5：删除深度探索中的 LegsEvent.FETCH 伪发射——
+        #   下方 ControllerEvent.OPEN_URL 已用同一 topic 发起搜索，重复 FETCH 只会
+        #   触发 PulseLegs 无脑轮转 trending 源；Legs 主动学习仍由 curiosity_tick 调度。
         # ===== 新增: 缓存自我追问的答案供深层追问链使用 =====
         if hasattr(self, '_last_self_question') and self._last_self_question:
             # 将当前探索结果作为上次追问的"答案"缓存

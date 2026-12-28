@@ -28,6 +28,12 @@ class PulseEvolution(BasePulseOrgan):
     """
     脉冲驱动进化（v9.5 分层脉冲版）
 
+    ★493.468 A194-1 占位/影子模拟器声明：
+      本器官当前为**占位/影子模拟器**，仅维护 4 个内部参数
+      （heartbeat_interval/purge_interval/fetch_cooldown/cache_max_size）与内存蓝图；
+      **不读写 RUNTIME_PARAMS，不接 ParamPatchManager，不影响真实运行参数**。
+      真实参数修改仍由参数补丁链路负责；本类待后续专门批再评估接线。
+
     进化流程:
         EvolutionEvent.MUTATE 脉冲到达
         → 创建影子实验（复制当前参数）
@@ -150,6 +156,9 @@ class PulseEvolution(BasePulseOrgan):
             "parameters": self._parameters,
             "blueprint_saved": len(self._gene_blueprint) > 0,
             "is_running": self.is_running,
+            # ★493.468 A194-1：明确占位/未接真实参数（不得宣称已接入）
+            "placeholder": True,
+            "wired_to_runtime_params": False,
         }
 
     # ========== 参数验证 ==========

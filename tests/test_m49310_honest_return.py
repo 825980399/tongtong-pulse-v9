@@ -19,6 +19,17 @@ def _switch_on(monkeypatch):
     monkeypatch.setattr(_cfg, "ENABLE_M49310_HONEST_RETURN", True, raising=False)
     # 493.101 刀5：动作审计默认 False 停写；本文件要验证审计落盘，显式打开。
     monkeypatch.setattr(_cfg, "ENABLE_ACTION_AUDIT", True, raising=False)
+    # ★493.468 A194-2：control emit 后需经 InfoField.publish 真发布；测试注入假信息场
+    import nucleus.field.InfoField as _ifmod
+
+    class _FakeField:
+        def __init__(self):
+            self.published = []
+
+        def publish(self, pulse):
+            self.published.append(pulse)
+
+    monkeypatch.setattr(_ifmod, "get_info_field", lambda: _FakeField())
 
 
 # ───────────── 493.10-6 read 新契约 ─────────────
@@ -53,7 +64,8 @@ def test_control_not_consumed_forced(monkeypatch):
 
     class _Fake:
         def emit(self, *a, **k):
-            pass
+            return {"pulse_id": "p", "event_type": a[1] if len(a) > 1 else "",
+                    "payload": a[2] if len(a) > 2 else {}}
 
     monkeypatch.setattr(PulseCore, "_instance", _Fake(), raising=False)
     monkeypatch.setattr(_ae, "_verify_control_delta",
@@ -69,7 +81,8 @@ def test_control_consumed_ok(monkeypatch):
 
     class _Fake:
         def emit(self, *a, **k):
-            pass
+            return {"pulse_id": "p", "event_type": a[1] if len(a) > 1 else "",
+                    "payload": a[2] if len(a) > 2 else {}}
 
     monkeypatch.setattr(PulseCore, "_instance", _Fake(), raising=False)
     monkeypatch.setattr(_ae, "_verify_control_delta",
@@ -83,7 +96,8 @@ def test_control_switch_off_reverts(monkeypatch):
 
     class _Fake:
         def emit(self, *a, **k):
-            pass
+            return {"pulse_id": "p", "event_type": a[1] if len(a) > 1 else "",
+                    "payload": a[2] if len(a) > 2 else {}}
 
     monkeypatch.setattr(_cfg, "ENABLE_M49310_HONEST_RETURN", False, raising=False)
     monkeypatch.setattr(PulseCore, "_instance", _Fake(), raising=False)

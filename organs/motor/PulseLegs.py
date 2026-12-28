@@ -263,6 +263,14 @@ class PulseLegs(BasePulseOrgan):
 
     def _on_fetch(self, payload: dict) -> dict[str, Any]:
         from nucleus.knowledge.KnowledgeAcquisitionRouter import report_browser_outcome
+        # ★493.468 A194-5：目标来自 payload.url 或 payload.topic；二者皆无则诚实跳过，
+        #   不抓任意 trending 源、不调用 _fetch_url、不增 _fetch_count/_source_index、
+        #   不报告 browser outcome。
+        _pl = payload if isinstance(payload, dict) else {}
+        _target_url = str(_pl.get("url") or "").strip()
+        _topic = str(_pl.get("topic") or "").strip()
+        if not _target_url and not _topic:
+            return {"status": "skipped", "reason": "no_target"}
         if time.time() < self._cooldown_until:
             remaining = int(self._cooldown_until - time.time())
             # ★493.118 L-1：拒绝出口接入审计（capacity 类 ⇒ L-2 60s 聚合）
@@ -287,10 +295,16 @@ class PulseLegs(BasePulseOrgan):
         # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
         self._fetch_count += 1
 
-        all_sources = self._trending_sources.copy()
-        source_url = all_sources[self._source_index % len(all_sources)]
-        # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
-        self._source_index += 1
+        if _target_url:
+            source_url = _target_url
+        else:
+            try:
+                from urllib.parse import quote as _m49468_quote
+                _q = _m49468_quote(_topic, safe="")
+            except Exception as _e_quote:
+                silent_exc(_e_quote, "PulseLegs._on_fetch.topic_quote", level="debug")
+                _q = _topic
+            source_url = f"https://lite.duckduckgo.com/lite/?q={_q}"
 
         try:
             content = self._fetch_url(source_url)

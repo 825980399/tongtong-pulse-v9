@@ -3,15 +3,16 @@
 test_schedule_convergence_m203.py —— 第203批 刀2/刀3 隔离单测
 
 刀2：Heart._scheduled_tasks 并入 TimeCore 配置块（双引擎收敛）
-    TIMECORE_SCHEDULE_CONFIG 应包含 Heart 全部 22 个调度任务（含已存在的
-    knowledge_purge / snapshot_auto_save），与 PulseHeart.start() 注册定义一致；
+    TIMECORE_SCHEDULE_CONFIG 应包含 Heart 全部 19 个调度任务（含已存在的
+    knowledge_purge / snapshot_auto_save；★493.468 A194-1 移除三条空载荷伪任务
+    skin_review_patch / dna_repair_fix / evolution_mutate 后 22→19），与 PulseHeart.start() 注册定义一致；
     复用 PulseHeart 既有的「主动调度开启即从 _scheduled_tasks 弹出」机制（:841-850）。
 
 刀3：B类家务 Top3（runtime_metrics / metrics_collector / snapshot_rotate）
     作为灰度新路径加入 TIMECORE_SCHEDULE_CONFIG（消费侧接线待观察窗）。
 
 验收要点：
-    1. TIMECORE_SCHEDULE_CONFIG 含全部 22 个 Heart 任务，interval/event_type 与注册一致。
+    1. TIMECORE_SCHEDULE_CONFIG 含全部 19 个 Heart 任务，interval/event_type 与注册一致。
     2. 刀3 B类Top3 三项已加入配置块。
     3. ENABLE_TIMECORE_ACTIVE_SCHEDULE 为 True（接管生效）。
 """
@@ -36,11 +37,8 @@ HEART_TASKS = {
     "nurture_advance": (21600, "nurture.advance"),
     "device_refresh": (600, "device.refresh"),
     "personality_boundary_check": (3600, "personality.boundary_check"),
-    "skin_review_patch": (1800, "skin.review_patch"),
     "bone_marrow_generate": (21600, "bone_marrow.generate"),
     "evolution_save_blueprint": (21600, "evolution.save_blueprint"),
-    "dna_repair_fix": (3600, "dna_repair.fix"),
-    "evolution_mutate": (21600, "evolution.mutate"),
     "reproduction_ethics_check": (86400, "reproduction.ethics_check"),
 }
 

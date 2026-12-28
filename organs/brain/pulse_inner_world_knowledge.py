@@ -1884,6 +1884,9 @@ class PulseInnerWorldKnowledgeMixin:
                 "source_organ": self.organ_name,
                 "trigger_reason": "pattern_discovery",
                 "importance": "B",
+                # ★493.468 A193-4：内部自产知识显式标记内观/来源，防当外部客观知识
+                "view_mode": "INNER_VIEW",
+                "source": "inner_generated",
             }, priority=4, layer="L2")
             self._log(LogLevel.INFO, f"规律发现: {pattern_insight[:80]}")
         # ===== 新增: 因果推理——从关联中推测因果方向 =====

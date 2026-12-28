@@ -21,7 +21,6 @@ from nucleus.const import (
     CodeEvent,
     DeviceEvent,
     DigestEvent,
-    DNARepairEvent,
     EnergyEvent,
     EvolutionEvent,
     GrowthEvent,
@@ -38,7 +37,6 @@ from nucleus.const import (
     ProprioceptionEvent,
     ReproductionEthicsEvent,
     SelfAwarenessEvent,
-    SkinEvent,
     SpinalCordEvent,
     SystemEvent,
     ThymusEvent,
@@ -200,18 +198,18 @@ TIMECORE_SCHEDULE_CONFIG = {
     "nurture_advance": {"interval": 21600, "event_type": NurtureEvent.ADVANCE},
     "device_refresh": {"interval": 600, "event_type": DeviceEvent.REFRESH},
     "personality_boundary_check": {"interval": 3600, "event_type": PersonalityEvent.BOUNDARY_CHECK},
-    "skin_review_patch": {"interval": 1800, "event_type": SkinEvent.REVIEW_PATCH},
+    # ★493.468 A194-1：移除三条空载荷伪定时任务（消费端恒 skipped，不伪造 payload）：
+    #   skin_review_patch / dna_repair_fix / evolution_mutate；对应处理器保留待真实发射者。
     "bone_marrow_generate": {"interval": 21600, "event_type": BoneMarrowEvent.GENERATE},
     "evolution_save_blueprint": {"interval": 21600, "event_type": EvolutionEvent.SAVE_BLUEPRINT},
-    "dna_repair_fix": {"interval": 3600, "event_type": DNARepairEvent.FIX},
-    "evolution_mutate": {"interval": 21600, "event_type": EvolutionEvent.MUTATE},
     "reproduction_ethics_check": {"interval": 86400, "event_type": ReproductionEthicsEvent.ETHICS_CHECK},
     # ===== 203批·刀3：B类家务 Top3（灰度新路径，消费侧接线待观察窗）=====
     "runtime_metrics": {"interval": 60, "event_type": "runtime.metrics.collect"},
     "metrics_collector": {"interval": 300, "event_type": "metrics.collector.tick"},
     "snapshot_rotate": {"interval": 1800, "event_type": "snapshot.rotate.tick"},
-    # ★380刀6（T-380-调度面去重）：**调度面清单（32 项）与去重结论** —— 本批只登记，不迁移。
-    #   背景：TimeCore 托管 32 个任务，器官内另有 20 处 threading.Timer 并存，
+    # ★380刀6（T-380-调度面去重）：**调度面清单（29 项）与去重结论** —— 本批只登记，不迁移。
+    #   ★493.468 A194-1：移除三条空载荷伪任务后 32→29。
+    #   背景：TimeCore 托管 29 个任务，器官内另有 20 处 threading.Timer 并存，
     #   曾被怀疑"双调度面重复轮询"。逐项核过后的结论：**没有重复**，理由是两类
     #   件的语义根本不同：
     #     · 本表的项 = **周期 tick**（到点就发，interval 固定，可错峰、可统计）

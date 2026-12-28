@@ -565,6 +565,13 @@ class PulseMouth(BasePulseOrgan):
                 "simple_query_local", "complaint_correction", "remote_model_generation",
                 "remote_model") or _m383_method.startswith(("deriver_", "qica_")))
         _m383_question = str(payload.get("question") or payload.get("user_input") or payload.get("prompt") or "")
+        # ★493.468 A194-4：表达增强前回填问题（SPEAK 通常不带 question；显式 question 不覆盖）
+        if not _m383_question and correlation_id:
+            try:
+                from nucleus import reply_history as _rh_m383q
+                _m383_question = str(_rh_m383q.get_question(correlation_id) or "")
+            except Exception as _e_m383q:
+                silent_exc(_e_m383q, "PulseMouth._on_speak question_backfill", level="debug")
         _m383_is_emotional = bool(payload.get("is_emotional", False)) or str(source or "") in (
             "pure_emotion_fast_track", "emotion_support")
         # ===== v24.0新增：统一表达增强（★493.383：纯推理/已增强输出禁止二次增强） =====

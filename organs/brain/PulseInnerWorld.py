@@ -1325,7 +1325,7 @@ class PulseInnerWorld(
                 # ★v25.0修复：不适合搜索且沉思失败，直接走大模型兜底或诚实回答，绝不发起外部搜索
                 self._log(LogLevel.INFO, "语义范畴: 不适合搜索且沉思未命中，走大模型兜底或诚实回答")
                 if ctx._has_remote_api and ctx.correlation_id:
-                    ctx._memory_context = self._build_memory_context(ctx.question, ctx.user_name, ctx.guidance)
+                    ctx._memory_context = self._ensure_memory_context(ctx, ctx.guidance)
                     self._emit(InferenceEvent.RESULT, {
                         "question": ctx.question, "answer": None,
                         "method": "meta_not_search",
@@ -1473,7 +1473,7 @@ class PulseInnerWorld(
                     self._log(LogLevel.WARNING, f"外部依赖异常已忽略: {type(e).__name__}: {e}")
                 # ===== 经验记录结束 =====
                 self._direct_to_lung_questions.add(ctx.question.strip())
-                ctx._memory_context = self._build_memory_context(ctx.question, ctx.user_name, ctx.guidance)
+                ctx._memory_context = self._ensure_memory_context(ctx, ctx.guidance)
                 self._emit(InferenceEvent.RESULT, {
                     "question": ctx.question, "answer": None,
                     "method": "search_with_lung_fallback",
@@ -3319,28 +3319,28 @@ class PulseInnerWorld(
             # ★P1-1(2026-09-03)：大模型调用前置思考——即使知识检索/沉思未直接命中，
             #   也快速检索相关知识作为上下文传给大模型，让大模型基于框架本地认知补充，
             #   而非从零开始回答。减少大模型依赖，提高回答准确性。
-            _local_knowledge_hint = ""
+            # ★493.468 A193-2：改用真实签名召回（query(evol_level,limit)）+
+            #   确定性关键词排序 + 答题值过滤；合并 dict 而非 dict/str 拼接。
+            _local_hints: list[str] = []
             try:
-                if self.node_pool:
-                    _hint_results = self.node_pool.query(
-                        ctx.question, limit=3, min_relevance=0.3)
-                    if _hint_results:
-                        _hints = []
-                        for _h in _hint_results[:3]:
-                            _val = _h.get("value", "") or _h.get("content", "")
-                            # ★493.292 刀B：占位/代码型 value 不进大模型上下文
-                            if not self._is_answerable_value(str(_val)):
-                                continue
-                            if _val and len(_val) > 10:
-                                _hints.append(_val[:200])
-                        if _hints:
-                            _local_knowledge_hint = (
-                                "[框架本地相关知识参考]\n" + "\n".join(_hints)
-                            )
-                            self._log(LogLevel.DEBUG,
-                                     f"大模型前置思考: 检索到{len(_hints)}条相关知识作为上下文")
+                _local_hints = self._m49468_local_knowledge_hints(ctx.question, limit=3)
+                if _local_hints:
+                    self._log(LogLevel.DEBUG,
+                              f"大模型前置思考: 检索到{len(_local_hints)}条相关知识作为上下文")
             except Exception as _hint_err:
-                self._log(LogLevel.WARNING, f"大模型前置知识检索异常: {_hint_err}")
+                silent_exc(_hint_err, "PulseInnerWorld._ir_plan_tools.local_hints", level="debug")
+                _local_hints = []
+            _local_knowledge_hint = (
+                "[框架本地相关知识参考]\n" + "\n".join(_local_hints)
+            ) if _local_hints else ""
+            _memory_context = dict(self._ensure_memory_context(ctx, ctx.guidance))
+            if _local_hints:
+                _snips = list(_memory_context.get("knowledge_snippets") or [])
+                for _h in _local_hints:
+                    if _h not in _snips:
+                        _snips.append(_h)
+                _memory_context["knowledge_snippets"] = _snips
+            ctx._memory_context = _memory_context
 
             # 区分：有ctx.correlation_id是对话触发（需要回复），没有是后台自主学习（只消化不输出）
             if ctx.correlation_id:
@@ -3348,16 +3348,13 @@ class PulseInnerWorld(
                          f"复杂问题推给大模型: 复杂度={ctx._question_complexity:.2f}"
                          f"{'，含本地知识参考' if _local_knowledge_hint else ''}")
                 self._direct_to_lung_questions.add(ctx.question.strip())
-                _memory_context = self._build_memory_context(ctx.question, ctx.user_name, ctx.guidance)
-                if _local_knowledge_hint:
-                    _memory_context = (ctx._memory_context or "") + "\n\n" + _local_knowledge_hint
                 self._emit(InferenceEvent.RESULT, {
                     "question": ctx.question, "answer": None,
                     "correlation_id": ctx.correlation_id,
                     "confidence": 0.0, "user_name": ctx.user_name,
                     "strategy_applied": ctx._strategy_context,
                     "tool_requested": False,
-                    "memory_context": ctx._memory_context,
+                    "memory_context": _memory_context,
                 }, priority=5, layer="L2")
                 return {"status": "direct_to_lung", "reason": "复杂问题优先推理"}
             else:
@@ -3367,7 +3364,7 @@ class PulseInnerWorld(
                     "task_type": "chat",
                     "prompt": ctx.question,
                     "user_name": ctx.user_name,
-                    "memory_context": self._build_memory_context(ctx.question, ctx.user_name, ctx.guidance),
+                    "memory_context": _memory_context,
                     # ★修复：显式标记后台学习，不依赖肺部「is_dialogue 默认 False」的隐式行为。
                     # 明确 is_dialogue=False + is_background_learning=True，语义自明、防回归。
                     "is_dialogue": False,
@@ -4267,7 +4264,7 @@ class PulseInnerWorld(
 
     def _ir_finalize(self, ctx: "PulseInnerWorld.InferenceContext") -> dict:
         # 发射最终结果（无答案时附上记忆上下文，供大脑皮层调用肺模型时使用）
-        _memory_context = self._build_memory_context(ctx.question, ctx.user_name, ctx.guidance)
+        _memory_context = self._ensure_memory_context(ctx, ctx.guidance)
         self._emit(InferenceEvent.RESULT, {
             "question": ctx.question, "answer": None,
             "method": "none", "confidence": 0.0, "user_name": ctx.user_name,
@@ -6182,7 +6179,7 @@ class PulseInnerWorld(
             "correlation_id": ctx.correlation_id,
             "strategy_applied": ctx.payload.get("strategy_context", {}),
             "tool_requested": False,
-            "memory_context": self._build_memory_context(ctx.question, ctx.user_name, _emotion_guidance),
+            "memory_context": self._ensure_memory_context(ctx, _emotion_guidance),
         }, priority=7, layer="L2")
         self._log(LogLevel.INFO, f"纯情感表达快速通道: '{ctx.question[:40]}' 跳过搜索，直接走肺模型")
         return {"status": "pure_emotion_fast_track", "answer": None}
@@ -7721,6 +7718,9 @@ class PulseInnerWorld(
                 "trigger_reason": "bias_verification",
                 "opposing_count": len(opposing_nodes),
                 "space_path": space_path,  # type: ignore[possibly-unbound]
+                # ★493.468 A193-4：内部自产知识显式标记内观/来源
+                "view_mode": "INNER_VIEW",
+                "source": "inner_generated",
             }, priority=5, layer="L2")
         return {
             "status": "challenged",
@@ -8747,7 +8747,7 @@ class PulseInnerWorld(
             final_answer = self._enhance_answer(
                 answer=_m271_honest, question=ctx.question, method="m271_brief_short",
                 complexity=ctx._question_complexity, empathetic_note=ctx.empathetic_note,
-                memory_context=self._build_memory_context(ctx.question, ctx.user_name, guidance)
+                memory_context=self._ensure_memory_context(ctx, guidance)
             )
             self._emit(InferenceEvent.RESULT, {
                 "question": ctx.question, "answer": final_answer,
@@ -8759,7 +8759,7 @@ class PulseInnerWorld(
         # 4. 远程API可用且有关联ID：走大模型兜底
         if _remote_available and ctx.correlation_id:
             self._direct_to_lung_questions.add(ctx.question.strip())
-            _memory_context_fb = self._build_memory_context(ctx.question, ctx.user_name, guidance)
+            _memory_context_fb = dict(self._ensure_memory_context(ctx, guidance))
             _memory_context_fb["delegate_brief"] = _m271_brief
             self._emit(InferenceEvent.RESULT, {
                 "question": ctx.question, "answer": None,
@@ -8782,7 +8782,7 @@ class PulseInnerWorld(
         )
         self._inference_count += 1
         self._cache_inference(ctx.question, _honest_answer, ctx.user_name)
-        _memory_context_fb2 = self._build_memory_context(ctx.question, ctx.user_name, guidance)
+        _memory_context_fb2 = self._ensure_memory_context(ctx, guidance)
         final_answer = self._enhance_answer(
             answer=_honest_answer, question=ctx.question, method="inference_honest",
             complexity=ctx._question_complexity, empathetic_note=ctx.empathetic_note,
@@ -14215,6 +14215,220 @@ class PulseInnerWorld(
                         self._log(LogLevel.INFO,
                                  f"探究计划提交: {plan.get('description', '')[:60]}")
         return composite
+    # ========== ★493.468 A193：确定性知识候选 / 长期记忆链回退 / 单轮复用 ==========
+
+    _M49468_MEMORY_STOPWORDS = (
+        "什么是", "是什么", "为什么", "如何", "怎么", "这个", "那个", "一个", "一种",
+        "可以", "能够", "因为", "所以", "但是", "如果", "虽然", "然而", "已经", "正在",
+        "将要", "可能", "也许",
+    )
+
+    @staticmethod
+    def _m49468_memory_recallable(memory: Any) -> bool:
+        """★493.468 A193-1：长期记忆召回过滤（旧记录缺字段视为允许）。"""
+        if not isinstance(memory, dict):
+            return False
+        if memory.get("recall_allowed") is False:
+            return False
+        if memory.get("is_low_quality") is True or memory.get("low_quality") is True:
+            return False
+        if str(memory.get("quality") or "").strip().lower() == "low":
+            return False
+        return True
+
+    @classmethod
+    def _m49468_trim_memory_entry(cls, memory: Any, max_len: int = 200) -> dict[str, Any]:
+        """★493.468 A193-1：截断记忆条目字符串字段，避免 prompt/上下文膨胀。"""
+        if not isinstance(memory, dict):
+            return {}
+        _out: dict[str, Any] = {}
+        for _k, _v in memory.items():
+            if isinstance(_v, str):
+                _out[_k] = _v[:max_len]
+            elif isinstance(_v, (list, tuple)):
+                _out[_k] = [str(_x)[:80] for _x in list(_v)[:10]]
+            else:
+                _out[_k] = _v
+        return _out
+
+    @staticmethod
+    def _m49468_question_keywords(question: str) -> list[str]:
+        """按原顺序提取去重后的中文关键词（过滤停用词），供记忆/本地知识匹配。"""
+        _out: list[str] = []
+        _seen: set[str] = set()
+        for _m in re.finditer(r'[\u4e00-\u9fff]{2,4}', str(question or "")):
+            _w = _m.group()
+            if _w in PulseInnerWorld._M49468_MEMORY_STOPWORDS or _w in _seen:
+                continue
+            _seen.add(_w)
+            _out.append(_w)
+        return _out
+
+    @staticmethod
+    def _m49468_node_candidate_limit(node_pool: Any, default: int = 200) -> int:
+        """★493.468 A193-3：用 total_nodes 推足量 limit，避免任意 set 子集截断。"""
+        _limit = int(default)
+        try:
+            _stats = node_pool.get_stats() if hasattr(node_pool, "get_stats") else None
+            if isinstance(_stats, dict):
+                _total = int(_stats.get("total_nodes", 0) or 0)
+                if _total > 0:
+                    _limit = max(_limit, _total + 50)
+        except Exception as _e_limit:
+            silent_exc(_e_limit, "PulseInnerWorld._m49468_node_candidate_limit", level="debug")
+        return _limit
+
+    @classmethod
+    def _m49468_all_level_nodes(cls, node_pool: Any, evol_level: str) -> list[Any]:
+        """★493.468 A193-3：按真实签名 query(evol_level, limit) 取全量/足量候选。"""
+        if node_pool is None:
+            return []
+        try:
+            _limit = cls._m49468_node_candidate_limit(node_pool)
+            _res = node_pool.query(evol_level=evol_level, limit=_limit)
+            return list(_res or [])
+        except Exception as _e_q:
+            silent_exc(_e_q, f"PulseInnerWorld._m49468_all_level_nodes[{evol_level}]", level="debug")
+            return []
+
+    def _m49468_ranked_knowledge_nodes(self, question: str,
+                                       include_instincts: bool = True) -> list[tuple[Any, float, str]]:
+        """★493.468 A193-3：确定性候选排序（全部 L3/L2/L4 → 关键词重叠 → 稳定 tie-break → 去重）。
+
+        返回 [(node, score, preview)]；不同 PYTHONHASHSEED/插入顺序结果一致。
+        """
+        _np = getattr(self, "node_pool", None)
+        _all_nodes: list[Any] = []
+        if _np is not None:
+            _all_nodes.extend(self._m49468_all_level_nodes(_np, "L3"))
+            _all_nodes.extend(self._m49468_all_level_nodes(_np, "L2"))
+            if include_instincts and hasattr(_np, "get_instincts"):
+                try:
+                    _all_nodes.extend(list(_np.get_instincts() or []))
+                except Exception as _e_inst:
+                    silent_exc(_e_inst, "PulseInnerWorld._m49468_ranked_knowledge_nodes.instincts", level="debug")
+        # ★493.468 A193-2：node_pool 无候选时尝试 KAL（search_by_keywords/get_all_nodes）
+        if not _all_nodes:
+            try:
+                from nucleus.knowledge_access_layer import get_kal
+                _kal = get_kal(node_pool=_np)
+                _kws_kal = re.findall(r'[\u4e00-\u9fff]{2,4}', str(question or ""))[:5]
+                if _kal is not None and _kws_kal and hasattr(_kal, "search_by_keywords"):
+                    _all_nodes = list(_kal.search_by_keywords(_kws_kal, top_k=200) or [])
+                if not _all_nodes and _kal is not None and hasattr(_kal, "get_all_nodes"):
+                    _all_nodes = list(_kal.get_all_nodes() or [])
+            except Exception as _e_kal:
+                silent_exc(_e_kal, "PulseInnerWorld._m49468_ranked_knowledge_nodes.kal", level="debug")
+                _all_nodes = []
+        if not _all_nodes:
+            return []
+        _qwords = re.findall(r'[\u4e00-\u9fff]{2,4}', str(question or ""))
+        _qset = set(_qwords)
+        if not _qset:
+            return []
+        _scored: list[tuple[float, str, float, str, Any]] = []
+        for _node in _all_nodes:
+            try:
+                _nid = str(getattr(_node, "node_id", "") or "")
+                if hasattr(_node, "get_value_str"):
+                    _raw_value = _node.get_value_str()
+                else:
+                    _raw_value = str(getattr(_node, "value", "") or "") if getattr(_node, "value", None) else ""
+                _cleaned = self._clean_node_value(_raw_value) if hasattr(self, "_clean_node_value") else _raw_value
+                _preview_src = _cleaned or _raw_value
+                _preview = _preview_src[:120] if isinstance(_preview_src, str) else str(_preview_src)[:120]
+                _nkw = getattr(_node, "keywords", None) or []
+                _overlap = 0
+                for _qw in _qset:
+                    for _kw in _nkw:
+                        _kws = str(_kw)
+                        if _qw in _kws or _kws in _qw:
+                            _overlap += 1
+                            break
+                if _overlap <= 0:
+                    continue
+                try:
+                    _created = float(getattr(_node, "created_at", 0) or 0)
+                except (TypeError, ValueError) as _e_created:
+                    silent_exc(_e_created, "PulseInnerWorld._m49468_ranked_knowledge_nodes.created_at", level="debug")
+                    _created = 0.0
+                _scored.append((-float(_overlap), _nid, _created, _preview, _node, _preview))
+            except Exception as _e_node:
+                silent_exc(_e_node, "PulseInnerWorld._m49468_ranked_knowledge_nodes.scan", level="debug")
+        # 稳定排序：分高在前，同分按 node_id → created_at → preview，全部由数据决定
+        _scored.sort(key=lambda _x: (_x[0], _x[1], _x[2], _x[3]))
+        _out: list[tuple[Any, float, str]] = []
+        _seen_ids: set[str] = set()
+        _seen_text: set[str] = set()
+        for _neg, _nid, _created, _preview, _node, _pv in _scored:
+            if (_nid and _nid in _seen_ids) or (_preview and _preview in _seen_text):
+                continue
+            if _nid:
+                _seen_ids.add(_nid)
+            if _preview:
+                _seen_text.add(_preview)
+            _out.append((_node, -_neg, _pv))
+        return _out
+
+    def _m49468_local_knowledge_hints(self, question: str, limit: int = 3) -> list[str]:
+        """★493.468 A193-2：复杂题本地知识前置召回（真实签名 query + 关键词排序 + 答题值过滤）。"""
+        _hints: list[str] = []
+        _seen: set[str] = set()
+        for _node, _score, _preview in self._m49468_ranked_knowledge_nodes(question, include_instincts=True):
+            try:
+                if hasattr(_node, "get_value_str"):
+                    _raw = _node.get_value_str()
+                else:
+                    _raw = str(getattr(_node, "value", "") or "")
+                _cleaned = self._clean_node_value(_raw) if hasattr(self, "_clean_node_value") else _raw
+                _val = (_cleaned or _raw or "")
+                if not isinstance(_val, str):
+                    _val = str(_val)
+                _val = _val.strip()
+                if len(_val) <= 10:
+                    continue
+                if hasattr(self, "_is_answerable_value") and not self._is_answerable_value(_val):
+                    continue
+                _hint = _val[:200]
+                if _hint in _seen:
+                    continue
+                _seen.add(_hint)
+                _hints.append(_hint)
+                if len(_hints) >= max(1, int(limit or 3)):
+                    break
+            except Exception as _e_h:
+                silent_exc(_e_h, "PulseInnerWorld._m49468_local_knowledge_hints", level="debug")
+        return _hints
+
+    def _ensure_memory_context(self, ctx: "PulseInnerWorld.InferenceContext",
+                               guidance: dict | None = None) -> dict[str, Any]:
+        """★493.468 A193-3：同轮复用记忆上下文；仅未构建时调用 `_build_memory_context`。
+
+        不设跨轮全局缓存：新 InferenceContext/新问题 `_memory_context` 为 None，必然重建。
+        """
+        _mc = getattr(ctx, "_memory_context", None)
+        if isinstance(_mc, dict):
+            return _mc
+        _g = guidance if guidance is not None else getattr(ctx, "guidance", None)
+        _q = str(getattr(ctx, "question", "") or "")
+        _u = str(getattr(ctx, "user_name", "") or "")
+        try:
+            _mc = self._build_memory_context(_q, _u, _g)
+        except Exception as _e_build:
+            silent_exc(_e_build, "PulseInnerWorld._ensure_memory_context.build", level="debug")
+            _mc = None
+        if not isinstance(_mc, dict):
+            _mc = {
+                "user_name": _u, "relationship": "陌生", "closeness": 0.0,
+                "emotion": "中性", "knowledge_snippets": [], "search_experience": None,
+                "has_memory": False, "best_match": None, "matched_memories": [],
+            }
+        try:
+            setattr(ctx, "_memory_context", _mc)
+        except Exception as _e_set:
+            silent_exc(_e_set, "PulseInnerWorld._ensure_memory_context.setattr", level="debug")
+        return _mc
+
     def _build_memory_context(self, question: str, user_name: str, guidance: dict | None = None) -> dict[str, Any]:
         """
         构造记忆上下文，供大脑皮层调用肺模型时嵌入prompt。
@@ -14274,43 +14488,14 @@ class PulseInnerWorld(
                 context["emotion"] = self._call_provider(self._current_emotion_provider, default='中性')
             except Exception as e:
                 self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
-        # 第二层：知识记忆——检索与问题相关的知识节点
+        # 第二层：知识记忆——确定性候选召回 + 关键词重叠排序（★493.468 A193-3）
         if self.node_pool:
-            # ★知识利用补强：提高候选上限（原 limit=5/10 只取前15个任意节点，
-            # 相关知识排在后面就检索不到），再由下方关键词重叠评分定向挑选
-            l3_nodes = self.node_pool.query(evol_level="L3", limit=50)
-            l2_nodes = self.node_pool.query(evol_level="L2", limit=100)
-            # ★知识利用补强：把 L4 本能节点纳入检索，让本能价值观参与回答
-            _instinct_nodes = []
-            if hasattr(self.node_pool, 'get_instincts'):
-                try:
-                    _instinct_nodes = list(self.node_pool.get_instincts())
-                except Exception as _m428_e:
-                    silent_exc(_m428_e, where="organs/brain/PulseInnerWorld.py::_build_memory_context L10240", level="debug")
-                    _instinct_nodes = []
-            all_nodes = l3_nodes + l2_nodes + _instinct_nodes
-
-            question_words = set()
-            for match in re.finditer(r'[\u4e00-\u9fff]{2,4}', question):
-                question_words.add(match.group())
-
-            scored = []
-            for node in all_nodes:
-                node_kw = node.keywords if hasattr(node, 'keywords') and node.keywords else []
-                overlap = sum(1 for qw in question_words for nkw in node_kw if qw in nkw or nkw in qw)
-                if overlap > 0:
-                    # 【v15.1修复】对节点内容进行清洗后再截取，避免内部标记混入肺模型prompt
-                    if hasattr(node, 'get_value_str'):
-                        _raw_value = node.get_value_str()
-                    else:
-                        _raw_value = str(node.value) if node.value else ""
-                    _cleaned = self._clean_node_value(_raw_value) if hasattr(self, '_clean_node_value') else _raw_value
-                    _preview_src = _cleaned or _raw_value
-                    value_preview = _preview_src[:120] if isinstance(_preview_src, str) else str(_preview_src)[:120]
-                    scored.append((value_preview, overlap))
-
-            scored.sort(key=lambda x: x[1], reverse=True)
-            context["knowledge_snippets"] = [s[0] for s in scored[:3]]
+            try:
+                _ranked_kn = self._m49468_ranked_knowledge_nodes(question, include_instincts=True)
+                context["knowledge_snippets"] = [_pv for _n, _s, _pv in _ranked_kn[:3]]
+            except Exception as _e_rank:
+                silent_exc(_e_rank, "PulseInnerWorld._build_memory_context.rank", level="debug")
+                context["knowledge_snippets"] = []
 
         # 第三层：搜索经验记忆
         if hasattr(self, '_search_experience') and self._search_experience:
@@ -14371,6 +14556,25 @@ class PulseInnerWorld(
         except Exception as _m411_ehe:
             silent_exc(_m411_ehe, where="PulseInnerWorld._build_memory_context 411刀4 经验命中", level="debug")
 
+        # ===== ★493.468 A193-1：长期对话记忆链并入上下文（has_memory/best_match/matched_memories）=====
+        try:
+            _m49468_mem = self._query_conversation_memory(question, user_name)
+            if not isinstance(_m49468_mem, dict):
+                _m49468_mem = {}
+        except Exception as _m49468_mem_e:
+            silent_exc(_m49468_mem_e, "PulseInnerWorld._build_memory_context.memory_query", level="debug")
+            _m49468_mem = {}
+        context["has_memory"] = bool(_m49468_mem.get("has_memory", False))
+        _m49468_best = _m49468_mem.get("best_match")
+        context["best_match"] = (
+            self._m49468_trim_memory_entry(_m49468_best) if isinstance(_m49468_best, dict) else None
+        )
+        _m49468_matched = []
+        for _m49468_it in list(_m49468_mem.get("matched_memories") or [])[:5]:
+            if isinstance(_m49468_it, dict):
+                _m49468_matched.append(self._m49468_trim_memory_entry(_m49468_it))
+        context["matched_memories"] = _m49468_matched
+
         return context
     def _analyze_relation_signals(self, question: str, user_name: str):
         """
@@ -14428,89 +14632,122 @@ class PulseInnerWorld(
             self._log(LogLevel.DEBUG,
                      f"关系信号: 检测到'{user_name}'对话中的关系信号 → {dim}+{delta:.2f}")
     def _query_conversation_memory(self, question: str, user_name: str) -> dict[str, Any]:
-        if not self._conversation_memory:
-            return {"has_memory": False, "matched_memories": [], "best_match": None}
-        # ===== 新增: 内存为空时从持久化存储回退检索 =====
-        if not self._conversation_memory and hasattr(self, '_context_snapshot') and self._context_snapshot:
-            try:
-                import re as _re_ctx
-                _kw = _re_ctx.findall(r'[\u4e00-\u9fff]{2,4}', question)
-                if _kw:
-                    _persisted = self._context_snapshot.query_conversation(
-                        user_name=user_name,
-                        keywords=_kw[:5],
-                        limit=5
-                    )
-                    if _persisted:
-                        # 将持久化结果临时加载到内存中
-                        self._conversation_memory = _persisted
-                        self._log(LogLevel.INFO, f"上下文检索: 从持久化存储恢复{len(_persisted)}条对话记忆")
-            except Exception as e:
-                self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
-        # ===== 持久化回退结束 =====
-        # 按用户过滤：只查询与当前用户相关的记忆
-        user_memories = [m for m in self._conversation_memory
-                        if m.get("user_name", "") == user_name]
-        if not user_memories:
-            return {"has_memory": False, "matched_memories": [], "best_match": None}
-
-        # 从当前问题中提取关键词
-        question_words = set()
-        for match in re.finditer(r'[\u4e00-\u9fff]{2,4}', question):
-            word = match.group()
-            if word not in ["什么是", "是什么", "为什么", "如何", "怎么",
-                           "这个", "那个", "一个", "一种", "可以", "能够"]:
-                question_words.add(word)
-
-        if not question_words:
-            return {"has_memory": False, "matched_memories": [], "best_match": None}
-
-        # 匹配历史对话
-        matched = []
-        for memory in self._conversation_memory:
-            memory_question = memory.get("question", "")
-            memory_keywords = memory.get("keywords", [])
-
-            # 计算关键词重叠度
-            overlap = 0
-            for qw in question_words:
-                for mkw in memory_keywords:
-                    if qw in mkw or mkw in qw:
-                        overlap += 1
-                        break
-                # 也检查问题文本中的重合
-                if qw in memory_question:
-                    overlap += 0.5
-
-            if memory_keywords:
-                relevance = overlap / max(1, len(memory_keywords))
+        """★493.468 A193-1：长期对话记忆链（内存 + 持久化回退，不覆盖内存其他用户条目）。"""
+        _empty = {"has_memory": False, "matched_memories": [], "best_match": None}
+        try:
+            _kw_list = self._m49468_question_keywords(question)
+            if not _kw_list:
+                return _empty
+            _qset = set(_kw_list)
+            _lock = getattr(self, "_conversation_memory_lock", None)
+            if _lock is not None:
+                with _lock:
+                    _mem_snapshot = list(getattr(self, "_conversation_memory", None) or [])
             else:
-                relevance = overlap / max(1, len(question_words))
+                _mem_snapshot = list(getattr(self, "_conversation_memory", None) or [])
+            _uname = str(user_name or "")
+            _threshold = float(getattr(self, "_memory_relevance_threshold", 0.3) or 0.3)
+            _mem_user = [
+                m for m in _mem_snapshot
+                if isinstance(m, dict)
+                and str(m.get("user_name", "")) == _uname
+                and self._m49468_memory_recallable(m)
+            ]
 
-            if relevance >= self._memory_relevance_threshold:
-                matched.append({
-                    **memory,
-                    "relevance": round(relevance, 2),
-                })
+            def _match(_cands: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                _matched = []
+                for memory in _cands:
+                    memory_question = str(memory.get("question", "") or "")
+                    memory_keywords = memory.get("keywords", []) or []
+                    if not isinstance(memory_keywords, (list, tuple, set)):
+                        memory_keywords = []
+                    overlap = 0
+                    for qw in _qset:
+                        for mkw in memory_keywords:
+                            _mkw = str(mkw)
+                            if qw in _mkw or _mkw in qw:
+                                overlap += 1
+                                break
+                        if qw in memory_question:
+                            overlap += 0.5
+                    if memory_keywords:
+                        relevance = overlap / max(1, len(memory_keywords))
+                    else:
+                        relevance = overlap / max(1, len(_qset))
+                    if relevance >= _threshold:
+                        _m = dict(memory)
+                        _m["relevance"] = round(relevance, 2)
+                        _matched.append(_m)
+                _matched.sort(
+                    key=lambda m: (m.get("relevance", 0), m.get("timestamp", 0),
+                                   str(m.get("question", ""))),
+                    reverse=True)
+                return _matched
 
-        # 按相关度和时间排序
-        matched.sort(key=lambda m: (m["relevance"], m.get("timestamp", 0)), reverse=True)
+            _matched = _match(_mem_user)
+            # 内存为空或当前用户无内存匹配时执行持久化回退（只作为本次候选，不覆盖内存）
+            if not _matched:
+                _snap = getattr(self, "_context_snapshot", None)
+                if _snap is not None and hasattr(_snap, "query_conversation"):
+                    try:
+                        _persisted = _snap.query_conversation(
+                            user_name=user_name,
+                            keywords=_kw_list[:5],
+                            limit=5,
+                        )
+                        _cand = list(_mem_user)
+                        _seen = {
+                            (str(m.get("user_name", "")), str(m.get("question", "")),
+                             m.get("timestamp"))
+                            for m in _cand if isinstance(m, dict)
+                        }
+                        _persisted_used = 0
+                        if isinstance(_persisted, list):
+                            for _pm in _persisted:
+                                if not isinstance(_pm, dict):
+                                    continue
+                                if str(_pm.get("user_name", "") or "") != _uname:
+                                    continue
+                                if not self._m49468_memory_recallable(_pm):
+                                    continue
+                                _pk = (str(_pm.get("user_name", "")),
+                                       str(_pm.get("question", "")), _pm.get("timestamp"))
+                                if _pk in _seen:
+                                    continue
+                                _seen.add(_pk)
+                                _cand.append(_pm)
+                                _persisted_used += 1
+                        if _persisted_used:
+                            _matched = _match(_cand)
+                    except Exception as _e_snap:
+                        silent_exc(_e_snap, "PulseInnerWorld._query_conversation_memory.snapshot", level="debug")
+                        _matched = []
 
-        if matched:
-            best = matched[0]
-            # 检查是否太近（30秒内的对话不触发记忆延续）
-            if time.time() - best.get("timestamp", 0) < 30:
-                return {"has_memory": False, "matched_memories": matched, "best_match": best}
+            if _matched:
+                _best = _matched[0]
+                try:
+                    _best_ts = float(_best.get("timestamp", 0) or 0)
+                except (TypeError, ValueError) as _e_best_ts:
+                    silent_exc(_e_best_ts, "PulseInnerWorld._query_conversation_memory.best_ts", level="debug")
+                    _best_ts = 0.0
+                # 30 秒内过近对话不触发记忆延续（保留原语义，不因回退绕过）
+                if time.time() - _best_ts < 30:
+                    return {"has_memory": False, "matched_memories": _matched, "best_match": _best}
+                try:
+                    self._log(LogLevel.DEBUG,
+                              f"对话记忆匹配: 找到{len(_matched)}条相关历史对话 "
+                              f"(最佳匹配='{_best.get('question', '')[:30]}' 相关度={_best['relevance']})")
+                except Exception as _e_log:
+                    silent_exc(_e_log, "PulseInnerWorld._query_conversation_memory.log", level="debug")
 
-            self._log(LogLevel.DEBUG,
-                     f"对话记忆匹配: 找到{len(matched)}条相关历史对话 "
-                     f"(最佳匹配='{best.get('question', '')[:30]}' 相关度={best['relevance']})")
-
-        return {
-            "has_memory": len(matched) > 0,
-            "matched_memories": matched,
-            "best_match": matched[0] if matched else None,
-        }
+            return {
+                "has_memory": len(_matched) > 0,
+                "matched_memories": _matched,
+                "best_match": _matched[0] if _matched else None,
+            }
+        except Exception as _e_q:
+            silent_exc(_e_q, "PulseInnerWorld._query_conversation_memory", level="debug")
+            return _empty
 
     def _evidence_conf(self, base: float, rtype: str = "generic", evidence=None) -> float:
         """★第九批 B-3：本地推理置信度证据化入口（惰性导入，不碰模块导入结构）。

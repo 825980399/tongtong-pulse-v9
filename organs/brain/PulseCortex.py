@@ -5040,10 +5040,14 @@ class PulseCortex(BasePulseOrgan):
         """★P3-5补闭环：免疫扫描结果 → 汇总到自我状态，有异常时记录日志"""
         self._latest_reports["immune"] = payload
         _errors = payload.get("errors_found", 0)
-        if _errors > 0:
+        # ★493.468 A194-3：WhiteCell canonical 键 errors_repaired；兼容旧键 repaired
+        _repaired = payload.get("errors_repaired", payload.get("repaired", 0))
+        _failed = payload.get("errors_failed", payload.get("failed", 0))
+        if _errors > 0 or _repaired > 0 or _failed > 0:
             self._log(LogLevel.INFO,
-                     f"免疫扫描发现 {_errors} 处问题，已修复 {payload.get('repaired', 0)} 处")
-        return {"status": "scan_recorded"}
+                     f"免疫扫描发现 {_errors} 处问题，已修复 {_repaired} 处，失败 {_failed} 处")
+        return {"status": "scan_recorded", "errors_found": _errors,
+                "repaired": _repaired, "failed": _failed}
 
     def _on_proprioception_report(self, payload: dict) -> dict[str, Any]:
         """★P3-5补闭环：本体感知报告 → 汇总到自我状态"""

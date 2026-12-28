@@ -314,11 +314,21 @@ class PulseStomach(BasePulseOrgan):
             if payload.get("trigger_reason") == "contradiction_detection":
                 return {"status": "skipped", "reason": "contradiction_payload_not_stored"}
             payload_data = payload.get("text", payload.get("content", ""))
-            return self._on_digest_knowledge({
+            # ★493.468 A193-4：保留原内容/source_organ/trigger_reason 语义，
+            #   同时透传 view_mode/source/source_url/verification_status/untrusted/
+            #   external_unverified 等来源标记（缺失字段保持旧默认，不报错）。
+            _raw_digest_payload = {
                 "content": payload_data,
                 "source_organ": payload.get("source_organ") or payload.get("source_file", "文件消化器"),
                 "trigger_reason": "file_digest",
-            })
+            }
+            for _raw_k in ("view_mode", "source", "source_url", "verification_status",
+                           "untrusted", "external_unverified", "importance",
+                           "source_timestamp", "source_time", "correlation_id",
+                           "message_id", "is_test"):
+                if _raw_k in payload:
+                    _raw_digest_payload[_raw_k] = payload[_raw_k]
+            return self._on_digest_knowledge(_raw_digest_payload)
         elif event_type == HormonesEvent.EMOTION_DETECTED:
             return self._on_emotion_detected(payload)
         elif event_type == EthicsEvent.REVIEW_RESULT:
@@ -477,6 +487,8 @@ class PulseStomach(BasePulseOrgan):
                 source_time=source_time,
                 source=node_source,
                 verification_status=node_verification_status,
+                source_url=node_source_url,
+                untrusted=node_untrusted,
                 external_unverified=node_external_unverified,
             )
             if success:

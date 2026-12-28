@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """★380 刀6 · 调度面去重（P2）
 
-票面：TimeCore 已托管 32 个任务，与器官内 Timer 并存，双调度面重复轮询。
+票面：TimeCore 已托管 32 个任务（★493.468 A194-1 移除三条空载荷伪任务后为 29），与器官内 Timer 并存，双调度面重复轮询。
 
 T0 结论：**没有重复**。两类件语义不同 ——
   · TimeCore 表里的项 = 周期 tick（到点就发，interval 固定）
@@ -39,7 +39,8 @@ def _py_files():
 
 def test_m380_d6_managed_task_count_is_32():
     _cfg = getattr(config, "TIMECORE_SCHEDULE_CONFIG", {}) or {}
-    assert len(_cfg) == 32, "托管任务数变了（%d），清单注释需同步" % len(_cfg)
+    # ★493.468 A194-1：移除三条空载荷伪定时任务后 32→29
+    assert len(_cfg) == 29, "托管任务数变了（%d），清单注释需同步" % len(_cfg)
 
 
 def test_m380_d6_no_timer_reemits_managed_event_type():

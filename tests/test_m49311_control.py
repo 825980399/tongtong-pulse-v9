@@ -18,6 +18,17 @@ def _typed_on(monkeypatch):
     monkeypatch.setattr(_cfg, "ENABLE_M49310_HONEST_RETURN", True, raising=False)
     # 493.101 刀5：动作审计默认 False 停写；本文件要验证审计落盘，显式打开。
     monkeypatch.setattr(_cfg, "ENABLE_ACTION_AUDIT", True, raising=False)
+    # ★493.468 A194-2：control emit 后经 InfoField.publish 真发布；测试注入假信息场
+    import nucleus.field.InfoField as _ifmod
+
+    class _FakeField:
+        def __init__(self):
+            self.published = []
+
+        def publish(self, pulse):
+            self.published.append(pulse)
+
+    monkeypatch.setattr(_ifmod, "get_info_field", lambda: _FakeField())
 
 
 class _FakeCore:
@@ -26,6 +37,8 @@ class _FakeCore:
 
     def emit(self, *a, **k):
         self.events.append(a[1] if len(a) > 1 else None)
+        return {"pulse_id": "p", "event_type": a[1] if len(a) > 1 else "",
+                "payload": a[2] if len(a) > 2 else {}}
 
 
 # ───────────── 刀3 三路分流 ─────────────
