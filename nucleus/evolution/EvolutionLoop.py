@@ -1043,7 +1043,7 @@ class EvolutionLoop(SilentLogMixin):
 
     # ========== ★P1 参数补丁自动应用 ==========
 
-    def auto_apply_param_patches(self, max_apply: int = 3) -> dict[str, Any]:
+    def auto_apply_param_patches(self, max_apply: int = 1) -> dict[str, Any]:
         """★P1: 自动应用待处理的参数补丁（类似代码补丁的自动应用流程）。
 
         流程:
@@ -1054,7 +1054,7 @@ class EvolutionLoop(SilentLogMixin):
         5. 效果不佳的补丁自动回滚
 
         Args:
-            max_apply: 本次最多应用的补丁数（压力均衡）
+            max_apply: 本次最多应用的补丁数（默认对齐 SOP 硬上限 1；超出由 ParamPatchManager 硬闸截断）
 
         Returns:
             应用结果统计

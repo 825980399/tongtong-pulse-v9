@@ -160,8 +160,9 @@ class PollutionTagger:
         if _explicit in _sc:
             self._explicit_hits += 1
             _why = str(_d.get("quality_reason", "") or "").strip()
-            # ★刀5（5.1）：幂等——剥去已有「E1:显式标记(...)」整段前缀，防重复重扫累加（35→1）；总长≤200 截断
-            _why = re.sub(r"^E1:显式标记\([^)]*\)\s*", "", _why)
+            # ★刀5（5.1）/★493.464 A188-4.2：幂等——**全局**剥去已有重复「E1:显式标记(...)」前缀，
+            #   防已存 11 层重复前缀继续累积；再拼单次前缀；总长≤200 截断。
+            _why = re.sub(r"^(?:E1:显式标记\([^)]*\)\s*)+", "", _why)
             _out = f"E1:显式标记({_explicit})" + (f" {_why}" if _why else "")
             if len(_out) > 200:
                 _out = _out[:200]

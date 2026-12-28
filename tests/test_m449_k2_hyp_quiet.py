@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""449 刀2：假设缺判据——首次 WARNING，之后只 DEBUG（同条目不再刷）。"""
+"""449 刀2 + 493.464 A188-1：假设缺判据——首次 WARNING，老条目不再逐条 DEBUG（聚合汇总）。"""
 import os
 import sys
 import time
@@ -34,15 +34,14 @@ def _entry(**kw):
 
 
 def test_first_time_warns_then_quiets(tmp_path, monkeypatch):
-    """★核心：同一条老条目连扫三轮 —— 1 次 WARNING + 2 次 DEBUG。"""
+    """★核心：同一条老条目连扫三轮 —— 首次 1 次 WARNING，之后不再逐条 DEBUG。"""
     _h, _rec = _hub(tmp_path, monkeypatch)
     _e = _entry()
-    _lv = []
     for _ in range(3):
         _h._m409_annotate_entry(_e, _e["rule"], False)
-        _lv.append(_rec[-1][0])
-    assert _lv == ["WARNING", "DEBUG", "DEBUG"], _lv
+    assert [r[0] for r in _rec] == ["WARNING"], _rec
     assert _e.get("missing_criterion") is True, _e
+    assert getattr(_h, "_m449_suppressed", 0) == 2
 
 
 def test_counter_records_suppressed(tmp_path, monkeypatch):
@@ -54,11 +53,12 @@ def test_counter_records_suppressed(tmp_path, monkeypatch):
 
 
 def test_already_marked_entry_is_debug_from_the_start(tmp_path, monkeypatch):
-    """盘账里本来就带标记的（生产 40/40 条都是）⇒ 第一次调用就只 DEBUG。"""
+    """盘账里本来就带标记的老条目（生产 40/40 条都是）⇒ 不逐条打印，仅累计压掉计数。"""
     _h, _rec = _hub(tmp_path, monkeypatch)
     _e = _entry(missing_criterion=True)
     _h._m409_annotate_entry(_e, _e["rule"], False)
-    assert _rec[-1][0] == "DEBUG", _rec[-1]
+    assert _rec == [], _rec
+    assert getattr(_h, "_m449_suppressed", 0) == 1
 
 
 def test_new_entry_still_warns(tmp_path, monkeypatch):
@@ -68,9 +68,10 @@ def test_new_entry_still_warns(tmp_path, monkeypatch):
     _h._m409_annotate_entry(_e, "brand_new", True)
     assert _rec[-1][0] == "WARNING", _rec[-1]
     assert _e.get("missing_criterion") is True, _e
-    # 第二轮同一新条目 ⇒ DEBUG
+    # 第二轮同一新条目（已带标记）⇒ 不再逐条 DEBUG，只累计计数
     _h._m409_annotate_entry(_e, "brand_new", True)
-    assert _rec[-1][0] == "DEBUG", _rec[-1]
+    assert len(_rec) == 1 and _rec[0][0] == "WARNING", _rec
+    assert getattr(_h, "_m449_suppressed", 0) == 1
 
 
 def test_complete_entry_logs_nothing(tmp_path, monkeypatch):
@@ -80,6 +81,7 @@ def test_complete_entry_logs_nothing(tmp_path, monkeypatch):
                 observation_window="24h", due_at=time.time() + 86400)
     _h._m409_annotate_entry(_e, _e["rule"], True)
     assert _rec == [], _rec
+    assert getattr(_h, "_m449_suppressed", 0) == 0
 
 
 def test_switch_off_restores_warning_every_round(tmp_path, monkeypatch):
@@ -92,12 +94,32 @@ def test_switch_off_restores_warning_every_round(tmp_path, monkeypatch):
 
 
 def test_debug_message_carries_key_and_count(tmp_path, monkeypatch):
+    """每满 100 条老条目汇总 1 行 DEBUG，含累计压掉条数与示例 key。"""
     _h, _rec = _hub(tmp_path, monkeypatch)
-    _e = _entry()
-    _h._m409_annotate_entry(_e, _e["rule"], False)
-    _h._m409_annotate_entry(_e, _e["rule"], False)
+    _e = _entry(missing_criterion=True)
+    for _ in range(100):
+        _h._m409_annotate_entry(_e, _e["rule"], False)
+    assert len(_rec) == 1, _rec
     _msg = _rec[-1][1]
+    assert _rec[-1][0] == "DEBUG", _rec[-1]
     assert "[449刀2]" in _msg, _msg
     assert "已标过" in _msg, _msg
-    assert "累计压掉 1 条" in _msg, _msg
+    assert "累计压掉 100 条" in _msg, _msg
     assert _e["rule"][:20] in _msg, _msg
+
+
+def test_old_entries_batch_aggregate_at_most_one_debug(tmp_path, monkeypatch):
+    """连续/批量老条目 N 条：≤1 行 DEBUG，`_m449_suppressed` 精确累加。"""
+    _h, _rec = _hub(tmp_path, monkeypatch)
+    _e = _entry(missing_criterion=True)
+    for _ in range(99):
+        _h._m409_annotate_entry(_e, _e["rule"], False)
+    assert _rec == [] and _h._m449_suppressed == 99
+    _h._m409_annotate_entry(_e, _e["rule"], False)
+    assert len(_rec) == 1 and _rec[-1][0] == "DEBUG"
+    assert _h._m449_suppressed == 100
+    # 同瞬再扫 100 条（60s 冷却窗内）：不产生第二行；计数继续精确累加
+    for _ in range(100):
+        _h._m409_annotate_entry(_e, _e["rule"], False)
+    assert len([r for r in _rec if r[0] == "DEBUG"]) == 1, _rec
+    assert _h._m449_suppressed == 200

@@ -632,7 +632,7 @@ class ParamPatchManager:
                 "verify_judged_rate": (round(1 - _vu421 / _vt421, 3) if _vt421 else 0.0),
             }
 
-    def auto_apply_pending(self, max_apply: int = 3, auto_verify: bool = True) -> dict[str, Any]:
+    def auto_apply_pending(self, max_apply: int = _HARD_CAP, auto_verify: bool = True) -> dict[str, Any]:
         """★P1: 自动应用待处理的补丁（验证通过后自动应用）
 
         Args:
@@ -650,13 +650,18 @@ class ParamPatchManager:
             "details": [],
         }
 
-        # ★第258批 刀2.1/2.5：SOP 硬闸 —— 批量追加令至多应用 1 条（免疫 max_apply 被放大击穿）
-        if max_apply > _HARD_CAP:
-            _module_logger.warning(f" ParamPatchManager.auto_apply_pending: 批量指令被SOP硬闸截断，本轮仅应用{_HARD_CAP}条（请求{max_apply}）")
-            max_apply = min(max_apply, _HARD_CAP)
-
         with self._lock:
             pending = list(self._pending_patches)
+
+        # ★第258批 刀2.1/2.5 + ★493.464 A188-3：SOP 硬闸 —— 批量追加令至多应用 1 条；
+        #   仅“确有 pending 且请求超硬上限”才打 1 行 WARNING，pending 为空不刷告警。
+        _requested = max_apply
+        if _requested > _HARD_CAP:
+            max_apply = min(_requested, _HARD_CAP)
+            if pending:
+                _module_logger.warning(
+                    f" ParamPatchManager.auto_apply_pending: 批量指令被SOP硬闸截断，"
+                    f"本轮仅应用{_HARD_CAP}条（请求{_requested}，pending={len(pending)}）")
 
         for patch in pending[:max_apply]:
             result["attempted"] += 1
@@ -1078,7 +1083,7 @@ class ParamPatchManager:
                         _module_logger.info(f"[ParamPatchManager] 检测到{conflict_result['total_conflicts']}个冲突，"
                               f"自动解决{conflict_result.get('auto_resolved', 0)}个")
                     # 1. 自动应用待处理补丁（按优先级排序）
-                    apply_result = self.auto_apply_pending(max_apply=3, auto_verify=True)
+                    apply_result = self.auto_apply_pending(max_apply=_HARD_CAP, auto_verify=True)
                     if apply_result.get("applied", 0) > 0:
                         _module_logger.info(f"[ParamPatchManager] 自动应用了{apply_result['applied']}个参数补丁")
                     # 2. 验证已应用补丁的效果（优先使用独立进程，不阻塞主进程）

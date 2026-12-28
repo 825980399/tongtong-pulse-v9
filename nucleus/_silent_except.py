@@ -52,7 +52,7 @@ def _m49390_note_soft_safe(where: str, e: BaseException) -> None:
               _evidence=f"{type(e).__name__} @{_k}")
     except Exception:  # noqa: BLE001
         # ★必须**绝不**回调 silent_exc（防无限递归）；这里是本函数唯一的静默点，
-        #   由 `# noqa: BLE001` + 下方注释说明其必要性。
+        #   由上方 BLE001 豁免指令（noqa 注释）与下方说明共同说明其必要性。
         return
 
 

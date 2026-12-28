@@ -30,6 +30,10 @@ from nucleus.proc_gen import proc_gen_str as _m335_pg
 #   改为采样后噪声下降约 99%，可观测性由「首条必打 + 累计计数」保留。
 #   ≤0 表示禁用采样（回退为改造前的全量打印）。
 _VL_MISMATCH_LOG_EVERY = 100
+# ★493.464 A188-1：已标老条目“假设缺判据”聚合汇总阈值（每满 N 条最多 1 行 DEBUG；
+#   60s 冷却防测试/启动瞬态批量同秒刷屏；生产分布下等价每 100 条 1 行）。
+_M464_HYP_SUMMARY_EVERY = 100
+_M464_HYP_SUMMARY_COOLDOWN_S = 60.0
 
 # ★493.33 刀4：主账落盘条目上限。此前只在 record() 里截断 self._entries，
 #   但 _save() 的合并写会把磁盘上「本实例内存没有」的条目**全部重新 append**，
@@ -873,14 +877,25 @@ class VerificationLearningHub:
                           f"{'；'.join(_bits)}"
                           f" ⇒ 已标 missing_criterion=True，不阻断入库")
             else:
-                # ★449刀2：已标过的老条目降为 DEBUG（109 条/8h → 预期 <10）。
-                #   计数留在实例上，供活体/报表读"压掉了多少条"，不是静默。
+                # ★449刀2/★493.464 A188-1：已标过的老条目不再逐条打 DEBUG；
+                #   计数留在实例上（压掉多少条语义不变），每满 N 条聚合 1 行 DEBUG。
                 self._m449_suppressed = int(
                     getattr(self, "_m449_suppressed", 0)) + 1
-                self._log(LogLevel.DEBUG,
-                          f"[449刀2] 假设缺判据（已标过，降为DEBUG）"
-                          f"{str(key)[:60]}{_tag}：{'；'.join(_bits)}"
-                          f"｜累计压掉 {self._m449_suppressed} 条")
+                _since = int(getattr(self, "_m464_hyp_since_summary", 0)) + 1
+                self._m464_hyp_since_summary = _since
+                if _since >= _M464_HYP_SUMMARY_EVERY:
+                    self._m464_hyp_since_summary = 0
+                    _now = time.time()
+                    _last_ts = float(getattr(
+                        self, "_m464_hyp_last_summary_ts", 0.0) or 0.0)
+                    if _now - _last_ts >= _M464_HYP_SUMMARY_COOLDOWN_S:
+                        self._m464_hyp_last_summary_ts = _now
+                        self._log(
+                            LogLevel.DEBUG,
+                            f"[449刀2] 假设缺判据（已标过，聚合汇总）"
+                            f"本周期={_M464_HYP_SUMMARY_EVERY}条 "
+                            f"累计压掉 {self._m449_suppressed} 条；"
+                            f"示例 key={str(key)[:60]}{_tag}")
         except Exception as _e:
             silent_exc(_e,
                        where="verification_learning_hub::_m409_annotate_entry",

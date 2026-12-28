@@ -164,25 +164,37 @@ def snapshot(window_s: int = 3600, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
     _all = []
     _parse_errors = 0
     _truncated = False
+    # ★493.464 A188-2：坏行先聚合，每个快照最多 1 行汇总 DEBUG（不再逐行刷屏）
+    _bad_files: dict[str, int] = {}
+    _bad_samples: list[str] = []
 
     # ① 先 `.log` 再 `.1`（`.1` 更旧）
     for _p in _audit_paths():
         _lines, _tr = _read_tail_lines(_p, max_bytes)
         _truncated = _truncated or _tr
-        for _l in _lines:
+        _bf = os.path.basename(str(_p))
+        for _ln_no, _l in enumerate(_lines, 1):
             _l = _l.strip()
             if not _l:
                 continue
             try:
                 _row = json.loads(_l)
             except (json.JSONDecodeError, ValueError) as _e_pj:
-                _parse_errors += 1        # 不静默丢行（计数）
-                # 同时留一条 debug（含行首 60 字），便于定位「哪个文件哪一行坏」
-                _LOGGER.debug("[controller_audit_reader] 解析失败(第%d条) %.60s",
-                              _parse_errors, _l)
+                _parse_errors += 1        # 不静默丢行（计数）；合法行不受影响
+                _bad_files[_bf] = _bad_files.get(_bf, 0) + 1
+                if len(_bad_samples) < 3:
+                    _bad_samples.append(
+                        f"{_bf}:{_ln_no}:{type(_e_pj).__name__}")
                 continue
             if isinstance(_row, dict):
                 _all.append(_row)
+
+    if _parse_errors:
+        _LOGGER.debug(
+            "[controller_audit_reader] 解析失败汇总 count=%d files=%s samples=%s",
+            _parse_errors,
+            ",".join(f"{_k}:{_v}" for _k, _v in sorted(_bad_files.items())),
+            " | ".join(_bad_samples))
 
     # ② 按 timestamp 排序（两文件合并后乱序）
     _all.sort(key=lambda r: float(r.get("timestamp") or 0.0))

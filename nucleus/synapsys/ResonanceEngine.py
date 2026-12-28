@@ -61,6 +61,8 @@ class ResonanceEngine:
         # 统计
         self._total_queries = 0
         self._total_resonated = 0
+        # ★493.464 A188-4.3：污染降权热日志进程内去重键集合（node_id|reason）
+        self._m464_dw_logged: set[str] = set()
 
         # ===== ★PHASE17-1.3：语义（向量）通道 =====
         #   设计原则：向量通道是记忆维**内部**的第二条并行通道，
@@ -542,9 +544,21 @@ class ResonanceEngine:
                     _factor = _tagger.downweight_factor(node)
                     if _factor < 1.0:
                         _flag, _reason = _tagger.classify(node)
-                        _logger.debug(
-                            f"[共振引擎] 污染降权: 节点{str(node.get('node_id', ''))[:18]} "
-                            f"标记={_flag} 系数={_factor} 原因={_reason}")
+                        # ★493.464 A188-4.3：同 node_id+reason 只打首次 DEBUG（限频）；
+                        #   降权乘数计算与 score *= _factor 不变。
+                        _kw464 = (f"{str(node.get('node_id', ''))[:18]}|"
+                                  f"{str(_reason or '')[:120]}")
+                        _seen464 = getattr(self, "_m464_dw_logged", None)
+                        if not isinstance(_seen464, set):
+                            _seen464 = set()
+                            self._m464_dw_logged = _seen464
+                        if _kw464 not in _seen464:
+                            if len(_seen464) >= 2000:
+                                _seen464.clear()
+                            _seen464.add(_kw464)
+                            _logger.debug(
+                                f"[共振引擎] 污染降权: 节点{str(node.get('node_id', ''))[:18]} "
+                                f"标记={_flag} 系数={_factor} 原因={_reason}")
                         score *= _factor
                 except Exception as _e:
                     _logger.debug(f"[共振引擎] 污染降权失败（不影响检索）: {_e}")
