@@ -17,6 +17,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 
+import ast
 import io  # noqa: F401
 import os
 import sys
@@ -52,6 +53,55 @@ class PulseCodeSandbox(BasePulseOrgan):
         "__bases__", "__subclasses__", "__mro__", "__code__",
         "__getattribute__", "__dict__", "breakpoint(",
     ]
+
+    # ★493.466 A189-2：AST 白名单（允许纯计算/print/math/statistics；其余一律 fail-closed）
+    SAFE_IMPORT_MODULES = frozenset(("math", "statistics"))
+    SAFE_CALL_NAMES = frozenset((
+        "print", "len", "range", "int", "float", "str", "bool", "list", "dict",
+        "tuple", "set", "abs", "min", "max", "sum", "round", "pow", "divmod",
+        "sorted", "enumerate", "zip", "all", "any", "reversed", "slice",
+        "ord", "chr", "hex", "oct", "bin", "repr", "format",
+    ))
+    FORBIDDEN_NAMES = frozenset((
+        "open", "eval", "exec", "compile", "__import__", "getattr", "setattr",
+        "delattr", "globals", "locals", "vars", "breakpoint", "input",
+        "help", "exit", "quit", "type", "object", "super", "memoryview",
+        "bytearray", "bytes", "classmethod", "staticmethod", "property",
+        "__builtins__", "__loader__", "__spec__", "__package__", "__name__",
+        "__file__", "__cached__", "__doc__",
+    ))
+    FORBIDDEN_MODULE_NAMES = frozenset((
+        "os", "sys", "subprocess", "socket", "urllib", "requests", "pathlib",
+        "shutil", "ctypes", "cffi", "importlib", "pickle", "marshal",
+        "threading", "multiprocessing", "glob", "io", "builtins", "asyncio",
+        "signal", "tempfile", "inspect", "gc", "resource", "platform",
+        "http", "ftplib", "telnetlib", "webbrowser", "sysconfig", "runpy",
+    ))
+    SAFE_IMPORT_NAMES = frozenset((
+        "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sqrt", "fabs",
+        "floor", "ceil", "trunc", "exp", "log", "log2", "log10", "pow", "pi",
+        "e", "tau", "inf", "nan", "isnan", "isinf", "isfinite", "degrees",
+        "radians", "factorial", "gcd", "hypot", "mean", "median", "mode",
+        "stdev", "variance", "pstdev", "pvariance", "quantiles", "sumprod",
+    ))
+
+    # 允许的 AST 节点（表达式/简单赋值/循环控制/基础容器/推导式；无反射/无 IO）
+    _SAFE_AST_NODES = tuple(
+        getattr(ast, _n) for _n in (
+            "Module", "Expr", "Constant", "Name", "Load", "Store",
+            "BinOp", "UnaryOp", "BoolOp", "Compare", "IfExp",
+            "Tuple", "List", "Dict", "Set", "Subscript", "Slice", "alias",
+            "ListComp", "DictComp", "SetComp", "GeneratorExp", "comprehension",
+            "Call", "keyword", "Starred", "JoinedStr", "FormattedValue",
+            "Attribute", "Assign", "AugAssign", "AnnAssign",
+            "For", "While", "If", "Break", "Continue", "Pass",
+            "Add", "Sub", "Mult", "Div", "FloorDiv", "Mod", "Pow",
+            "UAdd", "USub", "Not", "And", "Or", "Invert",
+            "BitAnd", "BitOr", "BitXor", "LShift", "RShift",
+            "Eq", "NotEq", "Lt", "LtE", "Gt", "GtE", "In", "NotIn",
+            "Is", "IsNot",
+        ) if hasattr(ast, _n)
+    )
 
     SENSITIVE_OUTPUT_PATTERNS = [  # noqa: RUF012  # 只读常量/注册表：类级共享，经确认不被原地修改
         ("C:\\", "[本地路径]"),
@@ -172,8 +222,16 @@ class PulseCodeSandbox(BasePulseOrgan):
                     _m49454_cid = _rest49454.rsplit("_", 1)[0] if "_" in _rest49454 else _rest49454
                 elif _tid49454.startswith("ctx_file_"):
                     _m49454_cid = _tid49454[len("ctx_file_"):]
+            # ★493.466 A189-1：只认服务端签发的一次性确认令牌；payload 里的
+            #   human_confirmed=True 等布尔自证字段一律不作为凭据。
+            _a189_token = (payload.get("confirm_token")
+                           or payload.get("execution_confirm_token")
+                           or payload.get("confirmation_token") or "")
+            _a189_source = str(payload.get("source") or payload.get("channel") or "")
             return self._execute_code(code, language, user_name, task_id,
-                                      correlation_id=(_m49454_cid if _m49454_on else ""))
+                                      correlation_id=(_m49454_cid if _m49454_on else ""),
+                                      confirm_token=_a189_token,
+                                      source=_a189_source)
 
         return None
 
@@ -188,13 +246,58 @@ class PulseCodeSandbox(BasePulseOrgan):
 
     # ========== 代码执行核心 ==========
 
+    def _m49466_deny_execution(self, code: str, language: str, user_name: str,
+                                task_id: str, correlation_id: str, *,
+                                reason: str, source: str = "",
+                                error_type: str = "execution_denied") -> dict[str, Any]:
+        """★493.466 A189-1：执行准入拒绝统一出口（审计计数 + BLOCKED + 单行日志，不启动子进程）。"""
+        with self._lock:
+            self._blocked_count += 1
+            self._total_executions += 1
+        self._log(LogLevel.WARNING,
+                  f"[A189][执行准入] 拒绝 reason={reason} source={source or user_name or task_id} "
+                  f"language={language} code_len={len(str(code or ''))}")
+        result = {
+            "success": False,
+            "error_type": error_type,
+            "error": f"confirmation_required: {reason}",
+            "reason": "confirmation_required",
+            "confirmation_required": True,
+            "output": "",
+            "execution_time_ms": 0,
+            "user_name": user_name,
+            "task_id": task_id,
+        }
+        self._emit(SecurityEvent.BLOCKED, {
+            "verdict": "blocked",
+            "level": "L0",
+            "reason": f"执行确认校验失败: {reason}",
+        }, priority=9, layer="L0")
+        self._record_execution(result)
+        self._m49454_attach_result(result, correlation_id)
+        self._emit_result(result)
+        return result
+
     def _execute_code(self, code: str, language: str, user_name: str, task_id: str,
-                      correlation_id: str = "") -> dict[str, Any]:
+                      correlation_id: str = "", *, confirm_token: str = "",
+                      source: str = "") -> dict[str, Any]:
         start_time = time.time()
+
+        # ★493.466 A189-1：**唯一执行准入闸**（on_pulse 与直接调用共用）。
+        #   默认安全：无有效一次性人工确认令牌 → execution_denied，绝不启动子进程。
+        from nucleus.security.execution_confirmation import (
+            validate_confirmation as _a189_validate,
+        )
+        _conf_ok, _conf_why = _a189_validate(confirm_token, code)
+        if not _conf_ok:
+            return self._m49466_deny_execution(
+                code, language, user_name, task_id, correlation_id,
+                reason=_conf_why, source=source)
 
         # ★493.122 刀2（P0）：**安全裁决接电**（开关默认 False ⇒ 关态零行为差异：
         #   只多一次布尔判断，不调 adjudicate、不打日志、不加计数）。
-        #   顺序：伦理裁决（第一道）→ `_security_precheck`（第二道，**不许跳过**）。
+        #   顺序：人工确认闸（第一道）→ 伦理裁决（第二道）→ `_security_precheck`（第三道，**不许跳过**）。
+        # ★493.466 A189-2：adjudicate 异常必须 fail-closed（不得 fallback passed）。
         import config as _cfg122a
         if _cfg122a.ENABLE_SANDBOX_ADJUDICATE_WIRE and self.sandbox_core is not None:
             try:
@@ -203,11 +306,12 @@ class PulseCodeSandbox(BasePulseOrgan):
                     "user_name": user_name, "task_id": task_id,
                 })
             except Exception as _e122a:
-                # fail-open，但**必须可见**（不许静默吞）
+                # ★493.466 A189-2：异常 fail-closed（拒绝并广播 BLOCKED），仅可见留痕
                 self._log(LogLevel.WARNING,
-                          f"[裁决] 493.122 裁决异常，放行: "
+                          f"[裁决] 493.122 裁决异常，fail-closed: "
                           f"{type(_e122a).__name__}: {_e122a}")
-                _verdict = {"verdict": "passed"}
+                _verdict = {"verdict": "blocked",
+                            "reason": f"adjudicate_exception:{type(_e122a).__name__}"}
             if str((_verdict or {}).get("verdict") or "") == "blocked":
                 _reason = (str((_verdict or {}).get("reason") or "")
                            or "伦理裁决拒绝")
@@ -441,11 +545,13 @@ class PulseCodeSandbox(BasePulseOrgan):
         # TimeoutError / RuntimeError），_execute_code 的既有 except 分支原样接住，
         # 计数口径与错误文案无需改动。
         from nucleus.security.sandbox_limits import (
+            DEFAULT_ALLOWED_BUILTINS,
             SandboxCpuLimitError,
             SandboxMemoryError,
             SandboxTimeoutError,
             execute_code_in_subprocess,
         )
+        _a189_builtins = list(DEFAULT_ALLOWED_BUILTINS) + ["__import__"]
 
         # 最小环境：防子进程读到 WECOM_SECRET 等敏感环境变量；
         # 保留 Windows 运行 Python 必需的 SystemRoot/PATH/TEMP
@@ -468,6 +574,7 @@ class PulseCodeSandbox(BasePulseOrgan):
             _res = execute_code_in_subprocess(
                 code,
                 timeout_seconds=self._timeout_seconds,
+                allowed_builtins=_a189_builtins,
                 child_env=_child_env,
                 utf8_mode=True,
             )
@@ -475,6 +582,7 @@ class PulseCodeSandbox(BasePulseOrgan):
             _res = execute_code_in_subprocess(
                 code,
                 timeout_seconds=self._timeout_seconds,
+                allowed_builtins=_a189_builtins,
                 child_env=_child_env,
             )
 
@@ -514,16 +622,79 @@ class PulseCodeSandbox(BasePulseOrgan):
     # ========== 安全检查 ==========
 
     def _security_precheck(self, code: str) -> dict[str, Any]:
-        code_lower = code.lower()
-        blocked = []
-
+        """★493.466 A189-2：AST 白名单预检（fail-closed）+ 旧关键字表留兼容。"""
+        _src = str(code or "")
+        blocked: list[str] = []
+        code_lower = _src.lower()
         for keyword in self.DANGEROUS_KEYWORDS:
             if keyword.lower() in code_lower:
                 blocked.append(keyword)
-
+        if not _src.strip():
+            blocked.append("empty_code")
+            return {"safe": False, "blocked_keywords": blocked,
+                    "reason": "empty_code"}
+        try:
+            _tree = ast.parse(_src, filename="<PulseCodeSandbox._security_precheck>")
+        except (SyntaxError, ValueError, TypeError, RecursionError) as _e_ast:
+            blocked.append(f"ast_parse_error:{type(_e_ast).__name__}")
+            return {"safe": False, "blocked_keywords": blocked,
+                    "reason": f"ast_parse_error:{type(_e_ast).__name__}"}
+        _unsafe_nodes: list[str] = []
+        _SAFE_NODES = self._SAFE_AST_NODES
+        _SAFE_CALLS = self.SAFE_CALL_NAMES
+        _SAFE_IMPORTS = self.SAFE_IMPORT_MODULES
+        _SAFE_IMPORT_NAMES = self.SAFE_IMPORT_NAMES
+        _FORBIDDEN_NAMES = self.FORBIDDEN_NAMES
+        _FORBIDDEN_MODS = self.FORBIDDEN_MODULE_NAMES
+        for _n in ast.walk(_tree):
+            if isinstance(_n, (ast.Import, ast.ImportFrom)):
+                if isinstance(_n, ast.Import):
+                    for _al in _n.names:
+                        _root_mod = str(_al.name or "").split(".")[0]
+                        if (_root_mod not in _SAFE_IMPORTS or _al.asname):
+                            _unsafe_nodes.append(f"import:{_al.name}")
+                else:
+                    _root_mod = str(_n.module or "").split(".")[0]
+                    if _n.level or not _n.module or _root_mod not in _SAFE_IMPORTS:
+                        _unsafe_nodes.append(f"import_from:{_n.module}")
+                    for _al in _n.names:
+                        if _al.name == "*" or str(_al.name).startswith("_") or _al.name not in _SAFE_IMPORT_NAMES:
+                            _unsafe_nodes.append(f"import_name:{_al.name}")
+                continue
+            if not isinstance(_n, _SAFE_NODES):
+                _unsafe_nodes.append(f"ast:{type(_n).__name__}")
+                continue
+            if isinstance(_n, ast.Name):
+                _id = str(_n.id or "")
+                if _id.startswith("_") or _id in _FORBIDDEN_NAMES or _id in _FORBIDDEN_MODS:
+                    _unsafe_nodes.append(f"name:{_id}")
+            elif isinstance(_n, ast.Attribute):
+                _attr = str(_n.attr or "")
+                _base = _n.value if isinstance(_n.value, ast.Name) else None
+                if _attr.startswith("_") or _base is None or _base.id not in _SAFE_IMPORTS:
+                    _unsafe_nodes.append(f"attribute:{_attr}")
+            elif isinstance(_n, ast.Call):
+                _fn = _n.func
+                if isinstance(_fn, ast.Name):
+                    if _fn.id not in _SAFE_CALLS:
+                        _unsafe_nodes.append(f"call:{_fn.id}")
+                elif isinstance(_fn, ast.Attribute):
+                    _v = _fn.value if isinstance(_fn.value, ast.Name) else None
+                    if (_v is None or _v.id not in _SAFE_IMPORTS
+                            or str(_fn.attr).startswith("_")
+                            or _fn.attr not in _SAFE_IMPORT_NAMES):
+                        _unsafe_nodes.append(f"call_attr:{_fn.attr}")
+                else:
+                    _unsafe_nodes.append(f"call_dynamic:{type(_fn).__name__}")
+            elif isinstance(_n, ast.keyword):
+                if _n.arg is None:
+                    _unsafe_nodes.append("call:**kwargs")
+        if _unsafe_nodes:
+            blocked.extend(sorted(set(_unsafe_nodes))[:12])
         return {
             "safe": len(blocked) == 0,
             "blocked_keywords": blocked,
+            "reason": "" if not blocked else ",".join(blocked[:6]),
         }
 
     def _filter_output(self, output: str) -> str:

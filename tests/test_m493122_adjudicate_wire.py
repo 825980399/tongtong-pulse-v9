@@ -43,6 +43,12 @@ def _switch(value):
                              create=True)
 
 
+def _confirm_token(code: str) -> str:
+    """★493.466 A189-1：测试用本地确认令牌（等价交互式人工确认；不改变判据）。"""
+    from nucleus.security.execution_confirmation import issue_local_confirmation
+    return issue_local_confirmation(code, channel="local_cli", interactive=True) or ""
+
+
 #: 白细胞测试用的最小源码。
 #  ★`_init_pattern` 的 lookahead 是 `(?=\n    def |\nclass )` ⇒ 文件里**必须**在
 #    `__init__` 之后还有另一个方法/类，否则 `search` 返回 None（"未找到__init__方法"）。
@@ -83,7 +89,8 @@ class TestM493122Wire(unittest.TestCase):
         _c = _core()
         _o.set_sandbox_core(_c)
         with _switch(False):
-            _r = _o._execute_code("print(1)", "python", "u", "t1")
+            _r = _o._execute_code("print(1)", "python", "u", "t1",
+                                  confirm_token=_confirm_token("print(1)"))
         self.assertEqual(_c.adjudicate.call_count, 0)
         self.assertTrue(_r["success"])
 
@@ -93,7 +100,8 @@ class TestM493122Wire(unittest.TestCase):
         _c = _core()
         _o.set_sandbox_core(_c)
         with _switch(True):
-            _r = _o._execute_code("print(1)", "python", "u", "t2")
+            _r = _o._execute_code("print(1)", "python", "u", "t2",
+                                  confirm_token=_confirm_token("print(1)"))
         self.assertEqual(_c.adjudicate.call_count, 1)
         self.assertEqual(_c.adjudicate.call_args[0][0], "print(1)")
         self.assertTrue(_r["success"])
@@ -107,7 +115,8 @@ class TestM493122Wire(unittest.TestCase):
         _code = f"open(r'{_marker}', 'w').write('x')"
         with mock.patch.object(_o, "_emit") as _emit:
             with _switch(True):
-                _r = _o._execute_code(_code, "python", "u", "t3")
+                _r = _o._execute_code(_code, "python", "u", "t3",
+                                      confirm_token=_confirm_token(_code))
         self.assertFalse(_r["success"])
         self.assertEqual(_r["error_type"], "adjudicate_denied")
         self.assertIn("伦理裁决拒绝", _r["error"])
@@ -122,7 +131,8 @@ class TestM493122Wire(unittest.TestCase):
         _o = PulseCodeSandbox()
         _o.sandbox_core = None
         with _switch(True):
-            _r = _o._execute_code("print(1)", "python", "u", "t4")
+            _r = _o._execute_code("print(1)", "python", "u", "t4",
+                                  confirm_token=_confirm_token("print(1)"))
         self.assertTrue(_r["success"])
 
     # ---------- 6. 皮肤：关态零调用 + 原行为 ----------

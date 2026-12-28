@@ -19,6 +19,11 @@ from nucleus.const import ControllerEvent, InferenceEvent, MouthEvent
 from nucleus.self_index import fastpath as FP
 from organs.brain.PulseInnerWorld import PulseInnerWorld
 from organs.motor.PulseCodeSandbox import PulseCodeSandbox
+
+
+def _a189_confirm_token(code: str) -> str:
+    from nucleus.security.execution_confirmation import issue_local_confirmation
+    return issue_local_confirmation(code, channel="local_cli", interactive=True) or ""
 from organs.motor.PulseController import PulseController
 from organs.motor.PulseMouth import PulseMouth
 from nucleus.a170_guards import (
@@ -194,10 +199,12 @@ def test_t09_sandbox_utf8_and_cid_on():
     sb.is_running = True
     sb._log = lambda *a, **k: None
     config.ENABLE_M49454_SANDBOX_UTF8_REPLY = True
+    _tok_hello = _a189_confirm_token("print('你好')")
     try:
         res = sb.on_pulse({"event_type": "motor.execute", "payload": {
             "code": "print('你好')", "language": "python",
             "user_name": "小林", "task_id": "ctx_code_cid-454-code_0",
+            "confirm_token": _tok_hello,
         }})
     finally:
         config.ENABLE_M49454_SANDBOX_UTF8_REPLY = False
@@ -211,10 +218,12 @@ def test_t10_sandbox_off_no_cid_and_utf8_flag_absent():
     sb.is_running = True
     sb._log = lambda *a, **k: None
     config.ENABLE_M49454_SANDBOX_UTF8_REPLY = False
+    _tok_sum = _a189_confirm_token("print(1+1)")
     try:
         res = sb.on_pulse({"event_type": "motor.execute", "payload": {
             "code": "print(1+1)", "language": "python",
             "user_name": "小林", "task_id": "ctx_code_cid-off_0",
+            "confirm_token": _tok_sum,
         }})
     finally:
         config.ENABLE_M49454_SANDBOX_UTF8_REPLY = True

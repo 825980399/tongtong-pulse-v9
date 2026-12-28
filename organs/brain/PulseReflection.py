@@ -146,11 +146,32 @@ class PulseReflection(BasePulseOrgan):
     def _enqueue_reflection(self, payload: dict[str, Any]):
         _m422_cid = str(payload.get("correlation_id") or "")
         _m422_is_test = self._m422_is_test(payload)
+        # ★493.466 A190-1：与 PulseCortex 真实 SPEAK (仅 content) 对齐取字段；
+        #   空 response 不入队（不因空文本产生高分/成功经验）。
+        _resp = payload.get("response")
+        if not isinstance(_resp, str) or not _resp.strip():
+            _resp = payload.get("content") or payload.get("reply") or ""
+        _resp = str(_resp or "")
+        if not _resp.strip():
+            self._log(LogLevel.DEBUG,
+                      f"[A190] 空 response 跳过复盘入队 cid={_m422_cid[:24]}")
+            return
+        _user_in = payload.get("user_input")
+        if not isinstance(_user_in, str) or not _user_in.strip():
+            _user_in = payload.get("question") or payload.get("prompt") or ""
+        _user_in = str(_user_in or "")
+        if not _user_in.strip() and _m422_cid:
+            try:
+                from nucleus import reply_history as _rh190
+                _user_in = str(_rh190.get_question(_m422_cid) or "")
+            except Exception as _e_rh190:
+                silent_exc(_e_rh190, "PulseReflection.a190.reply_history",
+                           level="debug")
         with self._lock:
             record = {
                 "timestamp": time.time(),
-                "user_input": payload.get("user_input", ""),
-                "response": payload.get("response", ""),
+                "user_input": _user_in,
+                "response": _resp,
                 "reasoning_path": payload.get("reasoning_path", "unknown"),
                 "user_name": payload.get("user_name", "unknown"),
                 "correlation_id": _m422_cid,
@@ -203,6 +224,12 @@ class PulseReflection(BasePulseOrgan):
                     with self._lock:
                         record["reflected"] = True
                     continue
+                # ★493.466 A190-1：空 response 记录跳过评分/经验/节点写入
+                if not str(record.get("response") or "").strip():
+                    with self._lock:
+                        record["reflected"] = True
+                        record["invalid"] = True
+                    continue
                 result = self._analyze_interaction(record)
                 if result and result.get("has_issues"):
                     issues += 1
@@ -240,6 +267,11 @@ class PulseReflection(BasePulseOrgan):
                 self._log(LogLevel.DEBUG,
                           f"[A162][测试隔离] 前额叶跳过测试轮复盘 cid={str(record.get('correlation_id') or '')[:24]}")
                 return None
+            # ★493.466 A190-1：空 response 记录不评分/不写经验
+            if not str(record.get("response") or "").strip():
+                record["reflected"] = True
+                record["invalid"] = True
+                return None
 
         result = self._analyze_interaction(record)
 
@@ -266,6 +298,12 @@ class PulseReflection(BasePulseOrgan):
                           f"[A162][测试隔离] 前额叶跳过测试轮复盘 cid={str(record.get('correlation_id') or '')[:24]}")
                 with self._lock:
                     record["reflected"] = True
+                continue
+            # ★493.466 A190-1：空 response 记录不评分/不写经验
+            if not str(record.get("response") or "").strip():
+                with self._lock:
+                    record["reflected"] = True
+                    record["invalid"] = True
                 continue
             result = self._analyze_interaction(record)
             if result and result.get("has_issues"):
@@ -314,6 +352,24 @@ class PulseReflection(BasePulseOrgan):
         response = record.get("response", "")
         reasoning_path = record.get("reasoning_path", "")
         user_name = record.get("user_name", "")
+        # ★493.466 A190-1：空回复直接判无效，不评分、不写成功经验/节点
+        if not str(response or "").strip():
+            return {
+                "timestamp": time.time(),
+                "user_input": str(user_input or "")[:100],
+                "response_preview": "",
+                "reasoning_path": reasoning_path,
+                "has_issues": True,
+                "issue_count": 1,
+                "issues": ["空回复（无效复盘，不计分）"],
+                "insights": [],
+                "domain": self._infer_domain(str(user_input or "")),
+                "quality_score": 0.0,
+                "quality": 0.0,
+                "problem": 1,
+                "low_quality": True,
+                "invalid": True,
+            }
 
         issues = []
         insights = []

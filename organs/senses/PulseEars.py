@@ -637,19 +637,22 @@ class PulseEars(BasePulseOrgan):
 
     def _handle_code_blocks(self, code_blocks: list[dict[str, str]],
                              original_content: str, user_name: str) -> dict[str, Any]:
-        # v9.5: 代码执行请求标记为L1实时交互层
-        for i, block in enumerate(code_blocks):
-            self._emit(MotorEvent.EXECUTE, {
-                "code": block["code"],
-                "language": block["language"],
-                "user_name": user_name,
-                "task_id": f"ears_code_block_{self._code_block_count}_{i}",
-            }, priority=7, layer="L1")
-
+        # ★493.466 A189-1：外部渠道（企微/语音/耳朵）含 ``` 代码块**不再自动 EXECUTE**；
+        #   只做检测/计数与审计，返回明确需要人工确认（零执行、不启动子进程）。
+        _langs = [str(block.get("language") or "") for block in code_blocks]
+        _lens = [len(str(block.get("code") or "")) for block in code_blocks]
+        try:
+            self._log(LogLevel.WARNING,
+                      f"[A189][执行准入] 外部渠道代码块不自动执行 reason=confirmation_required "
+                      f"source=ears language={','.join(_langs)[:40]} "
+                      f"code_len={sum(_lens)} count={len(code_blocks)}")
+        except Exception as _e_a189_log:
+            silent_exc(_e_a189_log, where="PulseEars._handle_code_blocks.a189_log", level="debug")
         return {
-            "status": "code_block_detected",
+            "status": "code_block_requires_confirmation",
+            "confirmation_required": True,
             "block_count": len(code_blocks),
-            "languages": [block["language"] for block in code_blocks],
+            "languages": _langs,
             "content_preview": original_content[:50],
         }
 

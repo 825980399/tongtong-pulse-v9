@@ -2588,6 +2588,37 @@ class PulseCortex(BasePulseOrgan):
                 self._log_ignored_exception(e)
         return _correction
 
+    @staticmethod
+    def _a189_confirm_token(ctx, payload) -> str:
+        """★493.466 A189-1：从 ctx/payload 取服务端签发的一次性确认令牌（不认布尔自证）。"""
+        for _src in (ctx, payload):
+            if not isinstance(_src, dict):
+                continue
+            for _k in ("confirm_token", "execution_confirm_token", "confirmation_token"):
+                _v = _src.get(_k)
+                if isinstance(_v, str) and _v.strip():
+                    return _v.strip()
+        return ""
+
+    def _a189_code_execute_allowed(self, ctx, payload, code: str) -> tuple[bool, str]:
+        """★493.466 A189-1：统一代码执行准入判断（显式执行意图 + 有效确认令牌，二者缺一不可）。"""
+        try:
+            _ctx = ctx if isinstance(ctx, dict) else {}
+            _p = payload if isinstance(payload, dict) else {}
+            _q = str(_ctx.get("content") or _p.get("question") or _p.get("prompt") or "")
+            _wants = any(_kw in _q.lower() for _kw in (
+                "执行代码", "运行代码", "跑一下", "运行一下", "执行一下",
+                "运行这个", "执行这个"))
+            if not _wants:
+                return False, "no_explicit_execute_intent"
+            from nucleus.security.execution_confirmation import validate_confirmation as _v
+            _ok, _why = _v(self._a189_confirm_token(_ctx, _p), code, consume=False)
+            return bool(_ok), ("" if _ok else _why)
+        except Exception as _e_a189_gate:
+            silent_exc(_e_a189_gate, where="PulseCortex._a189_code_execute_allowed",
+                       level="debug")
+            return False, "gate_error"
+
     def _on_inference_result(self, payload: dict) -> dict[str, Any]:
         """收到内在世界的推理结果（L2认知思考层），路由到嘴巴输出"""
         correlation_id = payload.get("correlation_id", "")
@@ -2935,11 +2966,23 @@ class PulseCortex(BasePulseOrgan):
                     for i, block in enumerate(code_blocks):
                         code = block.get("code", "") if isinstance(block, dict) else block
                         language = block.get("language", "python") if isinstance(block, dict) else "python"
+                        # ★493.466 A189-1：两处代码块分支统一走同一准入判断；
+                        #   无显式执行意图 + 有效确认 → 不 emit EXECUTE。
+                        _a189_ok, _a189_why = self._a189_code_execute_allowed(ctx, payload, code)
+                        if not _a189_ok:
+                            self._log(LogLevel.WARNING,
+                                      f"[A189][执行准入] 代码块未执行 reason={_a189_why} "
+                                      f"source=cortex language={language} "
+                                      f"code_len={len(str(code or ''))}")
+                            continue
+                        _a189_tok = self._a189_confirm_token(ctx, payload)
                         self._emit(MotorEvent.EXECUTE, {
                             "code": code,
                             "language": language,
                             "user_name": user_name,
                             "task_id": f"ctx_code_{correlation_id}_{i}",
+                            "source": "cortex",
+                            "confirm_token": _a189_tok,
                         }, priority=7, layer="L1")
 
                 if file_paths:
@@ -3243,7 +3286,7 @@ class PulseCortex(BasePulseOrgan):
             file_paths = ctx.get("file_paths", [])
             code_blocks = ctx.get("code_blocks", [])
 
-            # 先处理代码块——默认学习，明确要求时才执行
+            # 先处理代码块——默认学习；仅显式执行意图 + 有效人工确认才执行（A189-1）
             _user_wants_execute = any(
                 _kw in str(ctx.get("content", "")).lower()
                 for _kw in ["执行代码", "运行代码", "跑一下", "运行一下", "执行一下", "运行这个", "执行这个"]
@@ -3252,16 +3295,24 @@ class PulseCortex(BasePulseOrgan):
                 for i, block in enumerate(code_blocks):
                     code = block.get("code", "") if isinstance(block, dict) else block
                     language = block.get("language", "python") if isinstance(block, dict) else "python"
-                    if _user_wants_execute:
-                        # 用户明确要求执行 → 代码沙箱
+                    _a189_ok, _a189_why = self._a189_code_execute_allowed(ctx, payload, code)
+                    if _a189_ok:
+                        _a189_tok = self._a189_confirm_token(ctx, payload)
                         self._emit(MotorEvent.EXECUTE, {
                             "code": code,
                             "language": language,
                             "user_name": user_name,
                             "task_id": f"ctx_code_{correlation_id}_{i}",
+                            "source": "cortex",
+                            "confirm_token": _a189_tok,
                         }, priority=7, layer="L1")
                     else:
-                        # 默认：学习消化 → 文件消化器
+                        if _user_wants_execute:
+                            self._log(LogLevel.WARNING,
+                                      f"[A189][执行准入] 代码块未执行 reason={_a189_why} "
+                                      f"source=cortex language={language} "
+                                      f"code_len={len(str(code or ''))}")
+                        # 默认：学习消化 → 文件消化器（不执行）
                         self._emit(MotorEvent.FILE_DIGEST, {
                             "content": code,
                             "file_name": f"代码片段_{i+1}.{language}" if language else f"代码片段_{i+1}.py",
@@ -3288,12 +3339,26 @@ class PulseCortex(BasePulseOrgan):
                                 if _os.path.exists(fp):
                                     with open(fp, encoding="utf-8") as f:
                                         code_content = f.read()
-                                    self._emit(MotorEvent.EXECUTE, {
-                                        "code": code_content,
-                                        "language": "python",
-                                        "user_name": user_name,
-                                        "task_id": f"ctx_file_{correlation_id}",
-                                    }, priority=7, layer="L1")
+                                    _a189_fok, _a189_fwhy = self._a189_code_execute_allowed(
+                                        ctx, payload, code_content)
+                                    if _a189_fok:
+                                        self._emit(MotorEvent.EXECUTE, {
+                                            "code": code_content,
+                                            "language": "python",
+                                            "user_name": user_name,
+                                            "task_id": f"ctx_file_{correlation_id}",
+                                            "source": "cortex",
+                                            "confirm_token": self._a189_confirm_token(ctx, payload),
+                                        }, priority=7, layer="L1")
+                                    else:
+                                        self._log(LogLevel.WARNING,
+                                                  f"[A189][执行准入] 文件未执行 reason={_a189_fwhy} "
+                                                  f"source=cortex language=python "
+                                                  f"code_len={len(str(code_content or ''))}")
+                                        self._emit(MotorEvent.FILE_DIGEST, {
+                                            "file_path": fp,
+                                            "user_name": user_name,
+                                        }, priority=7, layer="L1")
                                 else:
                                     self._emit(MotorEvent.FILE_DIGEST, {
                                         "file_path": fp,

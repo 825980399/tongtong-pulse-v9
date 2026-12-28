@@ -12,7 +12,8 @@ _EXPLICIT = ("记住", "记一下", "记下", "请记住")
 
 
 def should_ingest(text: str, source: str = "",
-                  external_unverified: bool = False) -> tuple[bool, str]:
+                  external_unverified: bool = False,
+                  source_organ: str = "") -> tuple[bool, str]:
     _s = str(text or "").strip()
     if not _s:
         return False, "EMPTY"
@@ -30,6 +31,9 @@ def should_ingest(text: str, source: str = "",
     _q = _q.rstrip(_TAIL)
     if any(_w in _q for _w in _QWORDS):
         return False, "Q2"
+    # ★493.466 A190-2：嘴巴/口腔来源（assistant 回复）一律拒收（问句仍先按 Q1/Q2）
+    if str(source_organ or "").strip().lower() in ("嘴巴", "mouth", "口腔"):
+        return False, "SRC"
     # 显式记忆在问句判据之后：有问号/疑问词的「记住吗」不许越闸
     if any(_w in _s for _w in _EXPLICIT):
         return True, "EXPLICIT"

@@ -207,6 +207,46 @@ def _m480_max_upload_bytes() -> int:
         return 32 * 1024 * 1024
 
 
+# ★493.466 A189-3：上传文件名清洗（白名单字符 + 保留最终扩展名 + 禁保留设备名/尾随点空格/..）
+_M49466_RESERVED_NAMES = frozenset((
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+))
+
+
+def _m49466_sanitize_upload_name(filename: str) -> str | None:
+    """把任意客户端文件名收敛为安全 ASCII 文件名；非法/空返回 None。
+
+    - 只保留最终末段（去目录/防路径穿越）；
+    - 白名单 `[A-Za-z0-9._-]`，其余替换为 `_`；
+    - 保留最终扩展名（仅字母数字）；
+    - 去首尾点/空格，禁止 Windows 保留设备名（加上前导 `_` 而非放行）；
+    - 去除控制字符。
+    """
+    _raw = str(filename or "").replace("\\", "/")
+    _base = _raw.rsplit("/", 1)[-1]
+    _base = "".join(_ch for _ch in _base if ord(_ch) >= 32 and ord(_ch) != 127).strip()
+    if not _base or _base in (".", ".."):
+        return None
+    _base = _base.rstrip(" .")
+    if not _base:
+        return None
+    if "." in _base:
+        _stem, _ext = _base.rsplit(".", 1)
+        _ext = re.sub(r"[^A-Za-z0-9]", "", _ext)
+    else:
+        _stem, _ext = _base, ""
+    _stem = _stem.rstrip(" .")
+    _stem = re.sub(r"[^A-Za-z0-9._-]", "_", _stem)
+    _stem = re.sub(r"_{2,}", "_", _stem).strip("._-")
+    if not _stem:
+        _stem = "upload_file"
+    if _stem.upper() in _M49466_RESERVED_NAMES:
+        _stem = "_" + _stem
+    return f"{_stem}.{_ext}" if _ext else _stem
+
+
 def _m480_path_under_uploads(path: str) -> tuple:
     """★480 刀7：路径必须落在 `data/uploads/` 之下（按**路径语义**判，不按字符串前缀）。
 
@@ -757,16 +797,20 @@ class WebChatHandler(BaseHTTPRequestHandler):
                 elif file_content.endswith(b'\n'):
                     file_content = file_content[:-1]
 
-                # 保存文件（★v24.0安全修复：basename 防路径穿越）
+                # ★493.466 A189-3：白名单字符集重命名 + 随机后缀（防 NTFS ADS/非法字符/同秒覆盖）
                 import os.path as _osp
-                _clean_filename = _osp.basename(filename)  # type: ignore[possibly-unbound]
-                if not _clean_filename or _clean_filename in ('.', '..'):  # type: ignore[possibly-unbound]
+                import uuid as _uuid
+                _clean_filename = _m49466_sanitize_upload_name(filename)
+                if not _clean_filename:
                     self.send_response(400)
                     self.end_headers()
                     self.wfile.write(json.dumps({"error": "非法文件名"}).encode('utf-8'))
                     return
+                _stem466, _dot466, _ext466 = _clean_filename.partition(".")
+                _rand466 = _uuid.uuid4().hex[:16]
                 timestamp = int(time.time())
-                safe_name = f"{timestamp}_{_clean_filename}"  # type: ignore[possibly-unbound]
+                safe_name = (f"{timestamp}_{_stem466}_{_rand466}"
+                             + (f".{_ext466}" if _dot466 else ""))
                 file_path = os.path.join(_UPLOAD_DIR, safe_name)
                 # 确保最终路径在上传目录内
                 _abs_upload = os.path.abspath(_UPLOAD_DIR)
@@ -788,7 +832,7 @@ class WebChatHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({
                 "status": "ok",
                 "file_path": saved_path,
-                "file_name": filename  # type: ignore[possibly-unbound]
+                "file_name": safe_name  # type: ignore[possibly-unbound]
             }, ensure_ascii=False).encode('utf-8'))
         else:
             self.send_response(400)

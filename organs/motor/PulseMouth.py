@@ -664,6 +664,7 @@ class PulseMouth(BasePulseOrgan):
             self._emit(DigestEvent.KNOWLEDGE, {
                 "content": reply_text,
                 "source_organ": "嘴巴",
+                "source": "assistant",
                 "trigger_reason": "对话回复",
                 "importance": importance,
             }, priority=3, layer="L2")

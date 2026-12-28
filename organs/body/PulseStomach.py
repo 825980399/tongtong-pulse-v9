@@ -383,6 +383,22 @@ class PulseStomach(BasePulseOrgan):
         if not content:
             return {"status": "skipped", "reason": "空内容"}
 
+        # ★493.466 A190-2：入口双保险——assistant 回复 / 嘴巴(口腔)来源一律拒收
+        _a190_src = str(node_source or "").strip().lower()
+        _a190_organ = str(source_organ or "").strip().lower()
+        if _a190_src in ("assistant", "self", "cortex", "inner_world") or \
+                _a190_organ in ("嘴巴", "mouth", "口腔"):
+            self._rejected_count += 1
+            self._log(LogLevel.INFO,
+                      f"[493.346][胃入库闸] 拒 reason=SRC source_organ={source_organ} "
+                      f"content={str(content)[:20]}")
+            try:
+                from nucleus.knowledge.ingest_gate import mark_rejected as _mr_a190
+                _mr_a190(content, "SRC")
+            except Exception as _e_mr190:
+                silent_exc(_e_mr190, "PulseStomach.a190.mark_rejected", level="debug")
+            return {"status": "rejected", "reason": "SRC"}
+
         # ★第256批 刀1（N13 digest 重试循环幂等）：
         #   自我理解派发的「器官说明书占位条目」(功能: (待大模型分析)) 被消化循环反复派发，
         #   导致 dry_run 探针高噪(1,323行/日)。加派发键去重：同一占位条目本次会话仅派发一次。
@@ -503,7 +519,8 @@ class PulseStomach(BasePulseOrgan):
                 _cfg411s, "ENABLE_M49411_EXTERNAL_UNVERIFIED_GATE", True))
             _ok346, _why346 = _si346(
                 content, source,
-                external_unverified=(bool(external_unverified) and _gate411_on))
+                external_unverified=(bool(external_unverified) and _gate411_on),
+                source_organ=source_organ)
             if not _ok346:
                 self._log(LogLevel.INFO,
                           f"[493.346][胃入库闸] 拒 reason={_why346} content={str(content)[:20]}")

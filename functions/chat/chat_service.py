@@ -5,6 +5,7 @@
 日期: 2026年9月9日
 """
 
+import re
 import sys
 import threading
 import time
@@ -1335,8 +1336,10 @@ class ChatService:
                                     file_paths=parsed.get("file_paths", []))
             _m188_safe_print("💭 曈曈: 让我想想...")
 
-        for code_block in parsed.get("code_blocks", []):
-            self._send_code_execute(code_block["code"], code_block.get("language", "python"))
+        # ★493.466 A189-1：不再因输入含代码块自动执行；仅本地交互式显式
+        #   “执行代码 xxx”命令且完成人工确认才可发送 EXECUTE（带一次性确认令牌）。
+        if re.match(r"^执行代码\s+", str(user_input or "").strip(), re.DOTALL):
+            self._m49466_try_local_code_execute(parsed.get("code_blocks", []))
     # ========== 169批停窗段：对话入口 -> 伦理审查（原链路断链修复） ==========
 
     def _m169_crisis_guard(self, text: str) -> bool:
@@ -1498,10 +1501,76 @@ class ChatService:
 
     # ========== 代码执行 ==========
 
-    def _send_code_execute(self, code: str, language: str):
-        if not self.info_field or not self.pulse_core:
-            return
+    def _m49466_local_interactive(self) -> bool:
+        """★493.466 A189-1：仅本地 TTY 交互式会话可走人工确认（无 TTY/Web/企微=否）。"""
+        try:
+            return bool(sys.stdin is not None and sys.stdin.isatty())
+        except Exception as _e_it:
+            silent_exc(_e_it, "chat_service.m49466.stdin_isatty", level="debug")
+            return False
 
+    def _m49466_try_local_code_execute(self, code_blocks: list) -> list:
+        """★493.466 A189-1：显式“执行代码”命令的本地人工确认执行入口。"""
+        out = []
+        if not self._m49466_local_interactive():
+            for _b in (code_blocks or []):
+                if isinstance(_b, dict):
+                    self._log(LogLevel.WARNING,
+                              f"[A189][执行准入] 拒绝 reason=non_interactive_or_no_tty "
+                              f"source=chat_service language={_b.get('language', '')} "
+                              f"code_len={len(str(_b.get('code') or ''))}")
+            return out
+        for _b in (code_blocks or []):
+            if not isinstance(_b, dict):
+                continue
+            _code = str(_b.get("code") or "")
+            _lang = str(_b.get("language") or "python")
+            try:
+                _ans = input(f"[A189] 是否执行 {_lang} 代码（{len(_code)}字）？输入 YES 确认: ")
+            except (EOFError, OSError, ValueError) as _e_in:
+                silent_exc(_e_in, "chat_service.m49466.confirm_input", level="debug")
+                self._log(LogLevel.WARNING,
+                          f"[A189][执行准入] 拒绝 reason=confirmation_input_failed "
+                          f"source=chat_service language={_lang} code_len={len(_code)}")
+                continue
+            if str(_ans or "").strip() != "YES":
+                self._log(LogLevel.WARNING,
+                          f"[A189][执行准入] 拒绝 reason=not_confirmed "
+                          f"source=chat_service language={_lang} code_len={len(_code)}")
+                continue
+            try:
+                from nucleus.security.execution_confirmation import (
+                    issue_local_confirmation as _a189_issue,
+                )
+                _tok = _a189_issue(_code, channel="local_cli", interactive=True)
+            except Exception as _e_iss:
+                silent_exc(_e_iss, "chat_service.m49466.issue_token", level="debug")
+                _tok = None
+            if not isinstance(_tok, str) or not _tok:
+                self._log(LogLevel.WARNING,
+                          f"[A189][执行准入] 拒绝 reason=issue_failed "
+                          f"source=chat_service language={_lang} code_len={len(_code)}")
+                continue
+            out.append(self._send_code_execute(_code, _lang, confirm_token=_tok))
+        return out
+
+    def _send_code_execute(self, code: str, language: str, *, confirm_token: str = ""):
+        """★493.466 A189-1：必须带有效一次性确认令牌；缺/无效令牌不发 EXECUTE。"""
+        if not self.info_field or not self.pulse_core:
+            return False
+        try:
+            from nucleus.security.execution_confirmation import (
+                validate_confirmation as _a189_v,
+            )
+            _ok, _why = _a189_v(confirm_token, code, consume=False)
+        except Exception as _e_v:
+            silent_exc(_e_v, "chat_service.m49466.validate_token", level="debug")
+            _ok, _why = False, "gate_error"
+        if not _ok:
+            self._log(LogLevel.WARNING,
+                      f"[A189][执行准入] 拒绝 reason={_why} source=chat_service "
+                      f"language={language} code_len={len(str(code or ''))}")
+            return False
         exec_pulse = self.pulse_core.emit(
             source_organ="对话模块",
             event_type=MotorEvent.EXECUTE,
@@ -1510,12 +1579,15 @@ class ChatService:
                 "language": language,
                 "user_name": self._current_user_name,
                 "task_id": f"chat_{int(time.time())}",
+                "source": "chat_service",
+                "confirm_token": confirm_token,
             },
             priority=5,
             layer="L1"
         )
         self.info_field.publish(exec_pulse)
         _m188_safe_print("⚡ 代码已提交执行...")
+        return True
 
     # ========== 输入解析 ==========
 
