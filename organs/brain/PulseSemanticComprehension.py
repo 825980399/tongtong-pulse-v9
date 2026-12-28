@@ -1527,12 +1527,32 @@ class PulseSemanticComprehension(BasePulseOrgan):
             }
             如果调用失败或超限，返回 None。
         """
+        # ★493.469 A184-6：单行结构化阶段观测（每请求≤1 条；默认只观测）
+        _obs_t0 = time.perf_counter()
+        _obs_io_ms = 0.0
+        _obs_done = False
+
+        def _obs(_stage, _degraded=False, _fallback=False):
+            nonlocal _obs_done
+            if _obs_done:
+                return
+            _obs_done = True
+            try:
+                from nucleus.observability.stage_observe import observe_stage as _obs_fn
+                _obs_fn("semantic.analyze", _stage,
+                        (time.perf_counter() - _obs_t0) * 1000.0,
+                        budget_ms=None, degraded=bool(_degraded),
+                        fallback=bool(_fallback), ext_io_ms=_obs_io_ms)
+            except Exception as _e_obs_s:
+                silent_exc(_e_obs_s, "PulseSemanticComprehension.stage_observe", level="debug")
+
         # ★493.463 A183：先查肺是否可用（缺肺不耗配额/指标），再查小时配额；
         #   只有真正发起 analyze_semantics 调用时才递增计数并记指标。
         self._m49463_set_call_reason("no_llm_result")
         _lung = getattr(self, "lung", None)
         if not _lung or not hasattr(_lung, "analyze_semantics"):
             self._log(LogLevel.DEBUG, "肺未注入或不支持 analyze_semantics 接口")
+            _obs("no_lung", True, False)
             return None
         _okp, _usedp, _limitp, _resetp = self._m49463_quota_peek()
         if not _okp:
@@ -1540,11 +1560,13 @@ class PulseSemanticComprehension(BasePulseOrgan):
             self._log(LogLevel.WARNING,
                       f"语义理解大模型调用已达每小时上限，跳过 "
                       f"used={_usedp} limit={_limitp} reset_in_s={_resetp}")
+            _obs("quota_exhausted", True, False)
             return None
         try:
             prompt = self._build_semantic_prompt(content, self._get_intent_enum())
         except Exception as e:
             self._log(LogLevel.DEBUG, f"大模型语义理解提示词构建失败: {e}")
+            _obs("prompt_error", True, False)
             return None
         for _attempt in (1, 2):
             _okq, _used, _limit, _reset_in = self._m49463_reserve_quota()
@@ -1558,23 +1580,30 @@ class PulseSemanticComprehension(BasePulseOrgan):
                     self._log(LogLevel.WARNING,
                               f"语义理解大模型调用重试配额不足，放弃 "
                               f"used={_used} limit={_limit} reset_in_s={_reset_in}")
+                _obs("quota_exhausted", True, False)
                 return None
             record_llm_call(SCENE_OTHER)
             # ★v25.0修复：通过肺的公开接口调用，替代直调私有方法 _call_remote_api
+            _io_t0 = time.perf_counter()
             try:
                 parsed = _lung.analyze_semantics(prompt)
             except Exception as e:
+                _obs_io_ms = max(0.0, (time.perf_counter() - _io_t0) * 1000.0)
                 self._m49463_set_call_reason("no_llm_result")
                 self._log(LogLevel.DEBUG, f"大模型语义理解调用失败: {e}")
+                _obs("llm_error", True, False)
                 return None
+            _obs_io_ms = max(0.0, (time.perf_counter() - _io_t0) * 1000.0)
             # ★493.355 刀3：raw 落盘留证（解析前 DEBUG）
             self._log(LogLevel.DEBUG,
                       f"[493.355][A79] LLM raw={str(parsed)[:600]}")
             if isinstance(parsed, dict):
                 self._m49463_set_call_reason("")
+                _obs("ok", False, False)
                 return parsed
             if parsed is None:
                 self._m49463_set_call_reason("no_llm_result")
+                _obs("no_llm_result", True, False)
                 return None
             # ★493.463 A183：非字典返回合同守卫 —— 最多 1 次有界重试（重试同样占配额）
             self._m49463_set_call_reason("non_dict_response")
@@ -1583,7 +1612,9 @@ class PulseSemanticComprehension(BasePulseOrgan):
                       f"({type(parsed).__name__}) attempt={_attempt}/2")
             if _attempt == 1:
                 continue
+            _obs("non_dict_response", True, False)
             return None
+        _obs("no_result", True, False)
         return None
 
     #: ★493.337：json 缺失时的内置兜底（与旧硬编码 10 个逐字一致）

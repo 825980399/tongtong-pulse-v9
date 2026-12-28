@@ -3466,6 +3466,38 @@ class PulseMetricsCollector(BasePulseOrgan):
         return not _th.is_alive()
 
 
+    @staticmethod
+    def _m49469_organ_lock_wait_block(info_field) -> dict:
+        """★493.469 A184-6：健康快照 organ_lock_wait 块（旧 per_organ 键保留 + p95/max/samples additive）。"""
+        _lw = getattr(info_field, "_m479_lock_wait", None) or {}
+        _per = {}
+        for _k, _v in _lw.items():
+            if isinstance(_v, (list, tuple)) and len(_v) >= 3:
+                _per[str(_k)] = {"count": int(_v[0]),
+                                 "sum_ms": round(float(_v[1]), 3),
+                                 "max_ms": round(float(_v[2]), 3)}
+        _lw_stats = {}
+        try:
+            _fn_stats = getattr(info_field, "get_lock_wait_stats", None)
+            if callable(_fn_stats):
+                _lw_stats = _fn_stats() or {}
+        except Exception as _m49469_lwe:
+            silent_exc(_m49469_lwe,
+                       where="PulseMetricsCollector::_m49469_organ_lock_wait_block lock_stats",
+                       level="debug")
+            _lw_stats = {}
+        _lw_max = max((x["max_ms"] for x in _per.values()), default=0.0)
+        _stats_max = float(_lw_stats.get("max_ms", 0.0) or 0.0)
+        return {
+            "per_organ": _per,
+            "max_ms_overall": round(max(_lw_max, _stats_max), 3),
+            "p95_ms": round(float(_lw_stats.get("p95_ms", 0.0) or 0.0), 3),
+            "max_ms": round(_stats_max, 3),
+            "samples": int(_lw_stats.get("samples", 0) or 0),
+            "unit": "ms",
+            "note": "InfoField._m479_lock_wait（每器官串行锁 acquire 等待）+ A184-6 样本 p95/max",
+        }
+
     def _build_observability_snapshot(self, skip_slow: bool = False) -> dict[str, Any]:
         """构建完整的可观测性快照。
 
@@ -3672,20 +3704,7 @@ class PulseMetricsCollector(BasePulseOrgan):
         #   烛微报告的 28.7min 无法从磁盘遥测复核 ⇒ 7 天观测的分母不可信。
         #   这里**只读**该结构（[次数, 累计ms, 最大ms]），不改派发/节流核心。
         try:
-            _lw = getattr(self.info_field, "_m479_lock_wait", None) or {}
-            _per = {}
-            for _k, _v in _lw.items():
-                if isinstance(_v, (list, tuple)) and len(_v) >= 3:
-                    _per[str(_k)] = {"count": int(_v[0]),
-                                     "sum_ms": round(float(_v[1]), 3),
-                                     "max_ms": round(float(_v[2]), 3)}
-            snapshot["organ_lock_wait"] = {
-                "per_organ": _per,
-                "max_ms_overall": round(max((x["max_ms"] for x in _per.values()),
-                                            default=0.0), 3),
-                "unit": "ms",
-                "note": "InfoField._m479_lock_wait（每器官串行锁 acquire 等待）",
-            }
+            snapshot["organ_lock_wait"] = self._m49469_organ_lock_wait_block(self.info_field)
         except Exception as _lw_e:
             silent_exc(_lw_e,
                        where="PulseMetricsCollector::_build_observability_snapshot organ_lock_wait",

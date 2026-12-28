@@ -20491,6 +20491,29 @@ class PulseInnerWorld(
         """
         # ★493.123 刀2（M-4）：入口计数（分母）
         _m4_count("total")
+        # ★493.469 A184-6：分支路径单行结构化阶段观测（每请求≤1 条；默认只观测）
+        _m49469_t0 = time.perf_counter()
+        _m49469_budget_ms = None
+        _m49469_io_ms = 0.0
+        _m49469_obs_done = False
+
+        def _m49469_obs(_stage, _degraded=False, _fallback=False):
+            nonlocal _m49469_obs_done
+            if _m49469_obs_done:
+                return
+            _m49469_obs_done = True
+            try:
+                from nucleus.observability.stage_observe import observe_stage as _m49469_ob
+                _m49469_ob(
+                    "branch.generate", _stage,
+                    (time.perf_counter() - _m49469_t0) * 1000.0,
+                    budget_ms=_m49469_budget_ms,
+                    degraded=bool(_degraded), fallback=bool(_fallback),
+                    ext_io_ms=_m49469_io_ms,
+                )
+            except Exception as _e_m49469o:
+                silent_exc(_e_m49469o, "PulseInnerWorld.branch.stage_observe", level="debug")
+
         # 1. 检查大模型端点是否可用
         #   ★主线第31批 T2（P2-184）：改为「渠道池优先、单端点回退」解析 ——
         #   原实现只读 REMOTE_API_CONFIG，既绕过渠道池（并发/熔断/优先级），
@@ -20499,6 +20522,7 @@ class PulseInnerWorld(
         if not _m31_ep:
             self._log(LogLevel.DEBUG, "分支生成：无可用大模型端点，跳过")
             _m4_count("no_endpoint")
+            _m49469_obs("no_endpoint", True, False)
             return None
 
         # 2. 从原始问题中提取核心概念（用于构造精准prompt）
@@ -20552,6 +20576,7 @@ class PulseInnerWorld(
             if isinstance(_cached, dict):
                 if time.time() - _cached.get("timestamp", 0) < self._model_cache_ttl:
                     self._log(LogLevel.DEBUG, f"大模型缓存命中: [{branch_name}] '{original_question[:40]}'")
+                    _m49469_obs("cache_hit", False, False)
                     return _cached.get("result", "")
             else:
                 # 缓存条目损坏，移除
@@ -20670,6 +20695,7 @@ class PulseInnerWorld(
 
             if not _api_url or not _api_key:
                 _m4_count("no_channel")
+                _m49469_obs("no_channel", True, False)
                 return None
 
             _payload = {
@@ -20709,6 +20735,7 @@ class PulseInnerWorld(
             from nucleus.observability.lock_budget import io_budget
             _raw_to = float(_cfg["timeout_by_purpose"]["inner_world_chat"])
             _budget = io_budget(_raw_to, _raw_to)
+            _m49469_budget_ms = int(float(_budget.get("max_lock_hold_sec", 0.0) or 0.0) * 1000.0)
             if _m32_ch and self._m32_branch_concurrency_on():
                 try:
                     from nucleus.llm.ChannelConcurrency import (
@@ -20725,14 +20752,19 @@ class PulseInnerWorld(
                         #   原值 45s(channel)+45s(http) ⇒ 单个 handler 可持锁 ~90s，
                         #   L2 8 线程排队把等待放大到 28.7min。不改派发核心，
                         #   只在 handler 侧把外部 IO 限时（超时语义不变：返回 None）。
-                        _m32_slot = _m32_mgr.acquire(
-                            _m32_ch, blocking=True,
-                            timeout=_budget["channel_permit_sec"])
+                        _m49469_io0 = time.perf_counter()
+                        try:
+                            _m32_slot = _m32_mgr.acquire(
+                                _m32_ch, blocking=True,
+                                timeout=_budget["channel_permit_sec"])
+                        finally:
+                            _m49469_io_ms += max(0.0, (time.perf_counter() - _m49469_io0) * 1000.0)
                         if not _m32_slot:
                             self._log(LogLevel.WARNING,
                                       f"分支生成: 渠道 {_m32_ch} 并发已满（限时 "
                                       f"{_budget['channel_permit_sec']}s），跳过本次生成")
                             _m4_count("channel_busy")
+                            _m49469_obs("channel_busy", True, False)
                             return None
                 except Exception as _m32_e:
                     # 管控不可用不得阻断分支生成 → 降级直连（与改造前等价）
@@ -20753,6 +20785,7 @@ class PulseInnerWorld(
             finally:
                 # ★493.33 刀2：纯观测。这段在 InfoField 器官锁内执行，耗时直接
                 #   决定同器官其它脉冲的锁等待；>1s 记 WARNING（不改行为）。
+                _m49469_io_ms += max(0.0, (time.perf_counter() - _m49333_t0) * 1000.0)
                 try:
                     from nucleus.observability.lock_budget import slow_handler_verdict
                     _m49333_v = slow_handler_verdict(
@@ -20783,16 +20816,19 @@ class PulseInnerWorld(
             if not _ok or not isinstance(_data, dict):
                 self._log(LogLevel.DEBUG, "大模型API返回非字典数据，跳过")
                 _m4_count("bad_response")
+                _m49469_obs("bad_response", True, False)
                 return None
             _choices = _data.get("choices")
             if not isinstance(_choices, list) or len(_choices) == 0:
                 self._log(LogLevel.DEBUG, "大模型API返回choices为空或格式异常，跳过")
                 _m4_count("parse_fail")
+                _m49469_obs("parse_fail", True, False)
                 return None
             _first_choice = _choices[0]
             if not isinstance(_first_choice, dict):
                 self._log(LogLevel.DEBUG, "大模型API返回choice格式异常，跳过")
                 _m4_count("bad_choice")
+                _m49469_obs("bad_choice", True, False)
                 return None
             _message = _first_choice.get("message", {})
             if not isinstance(_message, dict):
@@ -20820,11 +20856,14 @@ class PulseInnerWorld(
                     "result": _reply,
                     "timestamp": _now_mc,
                 }
+                _m49469_obs("ok", False, False)
                 return _reply
         except Exception as _e:
             self._log(LogLevel.DEBUG, f"多方向延展·大模型调用失败: {_e}")
+            _m49469_obs("exception", True, True)
 
         _m4_count("fallback_fail")
+        _m49469_obs("fallback", True, True)
         return None
     def _is_valid_branch_content(self, content: str) -> bool:
         """

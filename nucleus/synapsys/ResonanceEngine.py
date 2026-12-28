@@ -63,6 +63,17 @@ class ResonanceEngine:
         self._total_resonated = 0
         # ★493.464 A188-4.3：污染降权热日志进程内去重键集合（node_id|reason）
         self._m464_dw_logged: set[str] = set()
+        # ★493.469 A184-5：首次全量污染/质量扫描移出共振热路径（后台暖机 + 可重试）
+        self._warm_guard_lock = threading.Lock()
+        self._warm_guard_started = False
+        self._warm_guard_done = False
+        self._warm_guard_error = ""
+        self._warm_guard_attempts = 0
+        self._warm_guard_thread = None
+        self._warm_guard_stats: dict[str, Any] = {}
+        self._m49469_tagger_instance = None
+        self._m49469_guard_instance = None
+        self._m49469_guard_logged = False
 
         # ===== ★PHASE17-1.3：语义（向量）通道 =====
         #   设计原则：向量通道是记忆维**内部**的第二条并行通道，
@@ -353,12 +364,199 @@ class ResonanceEngine:
                         path_list.remove(node_id)
     # ========== 核心方法：五维共振 ==========
     # ---- A-15：污染降权（灰度 ENABLE_POLLUTION_TAGGING，默认关闭 → 零开销） ----
+    def _m49469_warm_on(self) -> bool:
+        try:
+            import config as _cfg49469
+            return bool(getattr(_cfg49469, "A184_WARM_GUARD_OUT_OF_LOCK", True))
+        except Exception as _e49469w:
+            silent_exc(_e49469w, "ResonanceEngine._m49469_warm_on", level="debug")
+            return True
+
+    def _m49469_warm_lock(self):
+        _lk = getattr(self, "_warm_guard_lock", None)
+        if _lk is None:
+            _lk = threading.Lock()
+            self._warm_guard_lock = _lk
+        return _lk
+
+    def _m49469_warm_ready(self) -> bool:
+        if not self._m49469_warm_on():
+            return True
+        _lk = self._m49469_warm_lock()
+        with _lk:
+            return bool(getattr(self, "_warm_guard_done", False))
+
+    def _m49469_warm_guard_snapshot(self) -> dict:
+        _lk = self._m49469_warm_lock()
+        with _lk:
+            return {
+                "on": self._m49469_warm_on(),
+                "started": bool(getattr(self, "_warm_guard_started", False)),
+                "done": bool(getattr(self, "_warm_guard_done", False)),
+                "ready": bool(getattr(self, "_warm_guard_done", False)),
+                "error": str(getattr(self, "_warm_guard_error", "") or ""),
+                "attempts": int(getattr(self, "_warm_guard_attempts", 0) or 0),
+            }
+
+    def _m49469_build_tagger_instance(self):
+        try:
+            import config as _cfg
+            if not getattr(_cfg, "ENABLE_POLLUTION_TAGGING", False):
+                return None
+        except Exception as _e_wt:
+            silent_exc(_e_wt, "ResonanceEngine._m49469_build_tagger_instance cfg", level="debug")
+            return None
+        _inst = getattr(self, "_m49469_tagger_instance", None)
+        if _inst is not None:
+            return _inst
+        try:
+            from nucleus.knowledge.PollutionTagger import get_shared_tagger
+            _cfg_dict = getattr(_cfg, "POLLUTION_TAGGING_CONFIG", None)
+            _tagger = get_shared_tagger(config=_cfg_dict,
+                                        log_fn=lambda _l, _m: _logger.info(_m))
+            self._m49469_tagger_instance = _tagger
+            return _tagger
+        except Exception as _e:
+            _logger.debug(f"[共振引擎] 污染标记器不可用（不影响检索）: {_e}")
+            return None
+
+    def _m49469_build_guard_instance(self):
+        try:
+            import config as _cfg
+            if not getattr(_cfg, "ENABLE_DATA_QUALITY_GUARD", False):
+                return None
+        except Exception as _e_wg:
+            silent_exc(_e_wg, "ResonanceEngine._m49469_build_guard_instance cfg", level="debug")
+            return None
+        _inst = getattr(self, "_m49469_guard_instance", None)
+        if _inst is not None:
+            return _inst
+        try:
+            from nucleus.knowledge.DataQualityGuard import get_data_quality_guard
+            _guard = get_data_quality_guard()
+            self._m49469_guard_instance = _guard
+            if not getattr(self, "_m49469_guard_logged", False):
+                self._m49469_guard_logged = True
+                _logger.info(
+                    "[DataQualityGuard] 已启用并接入共振检索，监控 3 类数据路径"
+                    "（知识节点/经验池/重复节点）；全量扫描由后台暖机执行")
+            return _guard
+        except Exception as _e:
+            _logger.info(f"[DataQualityGuard] 入口不可用（不影响检索）: {_e}")
+            return None
+
+    def _m49469_maybe_start_warm_guard(self) -> bool:
+        """★A184-5：首次共振仅启动后台暖机线程（不阻塞、不并发多扫）。"""
+        if not self._m49469_warm_on():
+            return False
+        _pool = getattr(self, "node_pool", None)
+        _lk = self._m49469_warm_lock()
+        with _lk:
+            if getattr(self, "_warm_guard_done", False):
+                return False
+            if getattr(self, "_warm_guard_started", False):
+                return False
+            if int(getattr(self, "_warm_guard_attempts", 0) or 0) >= 3:
+                return False
+            if _pool is None:
+                # 无节点池可扫：视为暖机就绪（零扫描，兼容直连/旧测试）
+                self._warm_guard_done = True
+                return False
+            self._warm_guard_started = True
+            self._warm_guard_attempts = int(getattr(self, "_warm_guard_attempts", 0) or 0) + 1
+            _th = threading.Thread(
+                target=self._m49469_warm_guard_worker,
+                name="a184_warm_guard",
+                daemon=True,
+            )
+            self._warm_guard_thread = _th
+        _th.start()
+        return True
+
+    def _m49469_warm_guard_worker(self) -> None:
+        _ok = True
+        _err = ""
+        _stats: dict[str, Any] = {}
+        try:
+            _pool = getattr(self, "node_pool", None)
+            _tagger = self._get_pollution_tagger()
+            if _tagger is not None and _pool is not None and hasattr(_tagger, "scan_pool"):
+                try:
+                    _s = _tagger.scan_pool(_pool, log_fn=lambda _l, _m: _logger.info(_m))
+                    self._pollution_scanned = True
+                    _stats["pollution"] = _s
+                    _logger.info(
+                        f"[共振引擎] 污染标记暖机完成: polluted={_s.get('polluted', 0)}, "
+                        f"suspect={_s.get('suspect', 0)}, clean={_s.get('clean', 0)}（只标记不删除）")
+                except Exception as _e_t:
+                    _ok = False
+                    _err = f"tagger:{type(_e_t).__name__}"
+                    silent_exc(_e_t, "ResonanceEngine._m49469_warm_guard_worker.tagger", level="debug")
+            _guard = self._get_data_quality_guard()
+            if _guard is not None and hasattr(_guard, "scan_all"):
+                try:
+                    _nodes = None
+                    if _pool is not None:
+                        try:
+                            _nodes = _pool.get_all()
+                        except Exception as _e_gp:
+                            silent_exc(_e_gp, "ResonanceEngine._m49469_warm_guard_worker.pool", level="debug")
+                            _nodes = None
+                    _report = _guard.scan_all(
+                        nodes=_nodes,
+                        path_prefix="/自我/架构/五维权重",
+                        legacy_prefixes=("/自我/架构/五维权重",),
+                    )
+                    try:
+                        _exp = _guard.scan_experience_files(mark=False)
+                        if isinstance(_exp, list):
+                            _report["experience"] = {
+                                "polluted": sum(_e.get("polluted", 0) for _e in _exp
+                                                if isinstance(_e, dict)),
+                                "total": sum(_e.get("total", 0) for _e in _exp
+                                             if isinstance(_e, dict)),
+                            }
+                    except Exception as _e_ex:
+                        silent_exc(_e_ex, "ResonanceEngine._m49469_warm_guard_worker.exp", level="debug")
+                        _report.setdefault("experience", {"polluted": 0, "total": 0})
+                    self._dqg_scanned = True
+                    _stats["data_quality"] = _report
+                    _nd = _report.get("nodes", {})
+                    _du = _report.get("duplicates", {})
+                    _ex = _report.get("experience", {})
+                    _logger.info(
+                        f"[DataQualityGuard] 全量扫描完成（后台暖机）: "
+                        f"污染节点{_nd.get('polluted', 0)}个/"
+                        f"重复{_du.get('groups', _du.get('marked', 0))}对/"
+                        f"污染经验{_ex.get('polluted', 0)}条")
+                except Exception as _e_g:
+                    _ok = False
+                    _err = f"guard:{type(_e_g).__name__}"
+                    silent_exc(_e_g, "ResonanceEngine._m49469_warm_guard_worker.guard", level="debug")
+            self._warm_guard_stats = _stats
+        except Exception as _e:
+            _ok = False
+            _err = f"warm:{type(_e).__name__}"
+            silent_exc(_e, "ResonanceEngine._m49469_warm_guard_worker", level="warning")
+        finally:
+            _lk = self._m49469_warm_lock()
+            with _lk:
+                self._warm_guard_started = False
+                if _ok:
+                    self._warm_guard_done = True
+                    self._warm_guard_error = ""
+                else:
+                    self._warm_guard_error = _err or "warm_guard_failed"
+
     def _get_pollution_tagger(self):
         """返回共享 PollutionTagger；开关关闭/模块缺失 → None（零行为）。
 
         ★性能：config 读取每轮一次（在 resonate 内调用一次并复用），
         标记结果在 tagger 内按 node_id 缓存，长会话不重复判定。
+        ★493.469 A184-5：新行为不再在检索热路径同步 scan_pool（后台暖机线程做）。
         """
+        if self._m49469_warm_on():
+            return self._m49469_build_tagger_instance()
         try:
             import config as _cfg
             if not getattr(_cfg, "ENABLE_POLLUTION_TAGGING", False):
@@ -416,7 +614,10 @@ class ResonanceEngine:
         首次启用时对已加载内存节点池 + 经验库做一次全量扫描标记（只标记不删除），
         结果记 INFO 日志「[DataQualityGuard] 全量扫描完成: 污染节点X个/重复Y对/污染经验Z条」。
         重复检测按 legacy 前缀（/自我/架构/五维权重）收敛，避免全量两两比对开销。
+        ★493.469 A184-5：新行为不在此同步 scan_all（后台暖机线程执行）。
         """
+        if self._m49469_warm_on():
+            return self._m49469_build_guard_instance()
         try:
             import config as _cfg
             if not getattr(_cfg, "ENABLE_DATA_QUALITY_GUARD", False):
@@ -523,9 +724,18 @@ class ResonanceEngine:
 
         # ★A-15（2026-09-08）：污染节点降权（灰度 ENABLE_POLLUTION_TAGGING，默认关）。
         #   开关关闭 → _pollution_tagger 为 None，下方零开销、逐字节等价。
-        _tagger = self._get_pollution_tagger()
-        # ★第三批 任务2：统一脏数据入口首次共振时全量扫描标记（只标记不删除，零开销/次）
-        self._get_data_quality_guard()
+        # ★493.469 A184-5：首次全量污染/质量扫描移出器官锁 → 后台暖机（不阻塞、不并发多扫）；
+        #   暖机未完成时跳过降权标记（不影响检索/回答主链）；完成后与旧路径一致。
+        if self._m49469_warm_on():
+            self._m49469_maybe_start_warm_guard()
+            _tagger = self._get_pollution_tagger()
+            self._get_data_quality_guard()
+            if not self._m49469_warm_ready():
+                _tagger = None
+        else:
+            _tagger = self._get_pollution_tagger()
+            # ★第三批 任务2：统一脏数据入口首次共振时全量扫描标记（只标记不删除，零开销/次）
+            self._get_data_quality_guard()
 
         for node in candidate_nodes:
             dims = self._calculate_dimensions(query_pulse, node, _semantic_map, _rule_map)

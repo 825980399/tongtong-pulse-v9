@@ -518,6 +518,8 @@ class InfoField(SilentLogMixin):
         #   无竞争路径几乎零开销。读取点 _m479_inflight_hint。
         self._m479_lock_wait: dict[str, list] = {}
         self._m479_lw_lock = threading.Lock()
+        # ★493.469 A184-6：锁等待样本（供 health_snapshot.p95/max/samples；开关 A184_LOCK_STAGE_OBSERVE）
+        self._m49469_lock_samples: deque = deque(maxlen=2048)
         # ★主线第13批 P2-87：按层·按器官的在途任务计数。
         #   publish 提交任务时 +1，_dispatch_handler 完成/兜底时 -1。
         #   池重建时据此精确算出「被 cancel_futures 取消的数量」，
@@ -1851,8 +1853,18 @@ class InfoField(SilentLogMixin):
                 _wt0 = time.perf_counter()
                 _lk.acquire()
                 _wait_ms = (time.perf_counter() - _wt0) * 1000.0
+                # ★493.469 A184-6：当前线程锁等待供阶段日志读取（无论是否 >=1ms）
+                try:
+                    from nucleus.observability.stage_observe import (
+                        set_thread_lock_wait as _m49469_set_lw,
+                    )
+                    _m49469_set_lw(_wait_ms)
+                except Exception as _e_lw_set:
+                    silent_exc(_e_lw_set, where="InfoField::_dispatch_handler.lock_wait_ctx", level="debug")
                 if _wait_ms >= 1.0:
                     self._m479_note_lock_wait(organ_name, _wait_ms)
+                else:
+                    self._m49469_note_lock_sample(_wait_ms)
                 # ★493.92 项1（P0，补 491 批半接线）：**登记持有者**。
                 #   `m491_deadlock.note_acquired` 此前**零调用点** ⇒ `_OWNERS` 恒空、
                 #   `owner_of()` 恒 None ⇒ 死锁检测的 owner 一直是 None（半接线 bug）。
@@ -3675,6 +3687,8 @@ class InfoField(SilentLogMixin):
 
     def _m479_note_lock_wait(self, organ_name: str, ms: float) -> None:
         """★479：记一次器官锁等待（只统计 >=1ms 的等待，避免计数器自己成热点）。"""
+        # ★493.469 A184-6：新观测样本（开关 A184_LOCK_STAGE_OBSERVE；失败不影响旧计数）
+        self._m49469_note_lock_sample(ms)
         try:
             import config as _cfg479
             if not getattr(_cfg479, "ENABLE_M479_LOCK_WAIT_PROBE", False):
@@ -3695,6 +3709,50 @@ class InfoField(SilentLogMixin):
                         _r[2] = float(ms)
         except Exception as _e479:
             silent_exc(_e479, where="InfoField::_m479_note_lock_wait", level="debug")
+
+    def _m49469_note_lock_sample(self, ms: float) -> None:
+        """★493.469 A184-6：记录一条锁等待样本（A184_LOCK_STAGE_OBSERVE 默认开）。"""
+        try:
+            import config as _cfg49469
+            if not bool(getattr(_cfg49469, "A184_LOCK_STAGE_OBSERVE", True)):
+                return
+        except Exception as _e49469c:
+            silent_exc(_e49469c, where="InfoField::_m49469_note_lock_sample cfg", level="debug")
+            return
+        _samples = getattr(self, "_m49469_lock_samples", None)
+        if _samples is None:
+            return
+        try:
+            _v = max(0.0, float(ms or 0.0))
+            _lk = getattr(self, "_m479_lw_lock", None)
+            if _lk is not None:
+                with _lk:
+                    _samples.append(_v)
+            else:
+                _samples.append(_v)
+        except Exception as _e49469s:
+            silent_exc(_e49469s, where="InfoField::_m49469_note_lock_sample", level="debug")
+
+    def get_lock_wait_stats(self) -> dict:
+        """★493.469 A184-6：锁等待汇总（p95/max/samples，供 health_snapshot 只读消费）。"""
+        _empty = {"samples": 0, "p95_ms": 0.0, "max_ms": 0.0, "avg_ms": 0.0, "unit": "ms"}
+        try:
+            from nucleus.observability.lock_budget import summarize_lock_waits
+            _samples = getattr(self, "_m49469_lock_samples", None)
+            if _samples is None:
+                return _empty
+            _lk = getattr(self, "_m479_lw_lock", None)
+            if _lk is not None:
+                with _lk:
+                    _snap = list(_samples)
+            else:
+                _snap = list(_samples)
+            _out = summarize_lock_waits(_snap)
+            _out["unit"] = "ms"
+            return _out
+        except Exception as _e49469g:
+            silent_exc(_e49469g, where="InfoField::get_lock_wait_stats", level="debug")
+            return _empty
 
     def _m479_inflight_hint(self, layer: str, top: int = 3) -> str:
         """★479收尾：背压归因 —— 把「该层在途任务 top N 器官」拼进告警。

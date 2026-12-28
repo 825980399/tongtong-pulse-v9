@@ -69,3 +69,38 @@ def io_budget(channel_sec: float, http_sec: float,
         "max_lock_hold_sec": round(_p + _h, 3),
         "note": "器官锁内最大外部 IO 时长；原为 channel+http=90s",
     }
+
+
+def summarize_lock_waits(samples) -> dict:
+    """★493.469 A184-6：锁等待样本汇总（p95/最长/样本数）。
+
+    p95 采用 nearest-rank：排序后取索引 ceil(0.95*n)-1（n>=1）。
+    空样本返回 samples=0 / p95_ms=0.0 / max_ms=0.0（不编造非零）。
+    """
+    _vals = []
+    try:
+        for _v in (samples or []):
+            try:
+                _f = float(_v)
+            except (TypeError, ValueError) as _e_bad:
+                from nucleus._silent_except import silent_exc
+                silent_exc(_e_bad, where="lock_budget.summarize_lock_waits.sample", level="debug")
+                continue
+            if _f >= 0:
+                _vals.append(_f)
+    except Exception as _e_sw:
+        from nucleus._silent_except import silent_exc
+        silent_exc(_e_sw, where="lock_budget.summarize_lock_waits", level="debug")
+        _vals = []
+    if not _vals:
+        return {"samples": 0, "p95_ms": 0.0, "max_ms": 0.0, "avg_ms": 0.0}
+    _vals.sort()
+    _n = len(_vals)
+    import math as _math
+    _idx = max(0, min(_n - 1, int(_math.ceil(0.95 * _n)) - 1))
+    return {
+        "samples": _n,
+        "p95_ms": round(_vals[_idx], 3),
+        "max_ms": round(_vals[-1], 3),
+        "avg_ms": round(sum(_vals) / _n, 3),
+    }

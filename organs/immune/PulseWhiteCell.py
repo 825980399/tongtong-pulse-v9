@@ -32,6 +32,8 @@ PulseWhiteCell —— 脉冲驱动白细胞（免疫系统第一器官 · v9.5 �
 """
 
 import random
+import re
+import threading
 import time
 from typing import Any
 
@@ -44,6 +46,97 @@ from nucleus.const import (
     SystemEvent,
     WhiteCellEvent,
 )
+
+
+# ★493.469 A184-1：尾部窗口读取（默认 512KB/约 2000 行；禁止全量 readlines）
+_M49469_TAIL_MAX_BYTES = 512 * 1024
+_M49469_TAIL_MAX_LINES = 2000
+_M49469_BUILTIN_TYPES = frozenset({
+    "int", "str", "dict", "list", "float", "bool", "tuple", "set", "frozenset",
+    "bytes", "bytearray", "NoneType", "object", "function", "module", "type",
+    "complex", "range", "slice", "zip", "map", "filter",
+})
+_M49469_SEARCH_DIRS = ("nucleus", "organs", "functions", "base", "utils", "hardware")
+_M49469_CLASS_INDEX: dict[str, str] = {}
+_M49469_CLASS_INDEX_ROOT = ""
+_M49469_CLASS_INDEX_LOCK = threading.Lock()
+# 可供测试/诊断覆盖的日志路径（生产保持空串=默认 logs/pulse.log）
+_M49469_LOG_FILE_PATH = ""
+
+
+def _m49469_project_root() -> str:
+    return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _m49469_class_file_index(project_root: str) -> dict[str, str]:
+    """★A184-1：包内类名→文件索引（os.scandir 递归，限定真实包，缓存；不用 os.walk）。"""
+    global _M49469_CLASS_INDEX_ROOT
+    _root = os.path.abspath(project_root or _m49469_project_root())
+    with _M49469_CLASS_INDEX_LOCK:
+        if _M49469_CLASS_INDEX and _M49469_CLASS_INDEX_ROOT == _root:
+            return _M49469_CLASS_INDEX
+        _idx: dict[str, str] = {}
+        _class_re = re.compile(r"^\s*class\s+([A-Za-z_][A-Za-z0-9_]*)\b", re.M)
+        for _pkg in _M49469_SEARCH_DIRS:
+            _base = os.path.join(_root, _pkg)
+            if not os.path.isdir(_base):
+                continue
+            _stack = [_base]
+            while _stack:
+                _cur = _stack.pop()
+                try:
+                    _entries = sorted(os.scandir(_cur), key=lambda _e: _e.name, reverse=True)
+                except OSError as _e_os:
+                    silent_exc(_e_os, "PulseWhiteCell._m49469_class_file_index.scandir", level="debug")
+                    continue
+                for _ent in _entries:
+                    try:
+                        if _ent.is_dir(follow_symlinks=False):
+                            if _ent.name in ("__pycache__", ".git", "archive", "tmp"):
+                                continue
+                            _stack.append(_ent.path)
+                        elif _ent.name.endswith(".py") and _ent.is_file(follow_symlinks=False):
+                            try:
+                                with open(_ent.path, encoding="utf-8", errors="ignore") as _fh:
+                                    _text = _fh.read()
+                            except OSError as _e_rd:
+                                silent_exc(_e_rd, "PulseWhiteCell._m49469_class_file_index.read", level="debug")
+                                continue
+                            for _m in _class_re.finditer(_text):
+                                _cn = _m.group(1)
+                                if _cn and _cn not in _idx:
+                                    _idx[_cn] = _ent.path
+                    except OSError as _e_sc:
+                        silent_exc(_e_sc, "PulseWhiteCell._m49469_class_file_index.scan", level="debug")
+                        continue
+        _M49469_CLASS_INDEX.clear()
+        _M49469_CLASS_INDEX.update(_idx)
+        _M49469_CLASS_INDEX_ROOT = _root
+        return _M49469_CLASS_INDEX
+
+
+def _m49469_lookup_class_file(class_name: str, project_root: str) -> str | None:
+    """★A184-1：定位工程类文件；内建/未知类返回 None；只读已加载模块或包索引。"""
+    _cn = str(class_name or "").strip()
+    if not _cn or _cn in _M49469_BUILTIN_TYPES or not _cn.isidentifier():
+        return None
+    # 1) 优先 sys.modules 已加载类（无盘扫描）
+    for _mod in list(sys.modules.values()):
+        if _mod is None:
+            continue
+        try:
+            _obj = getattr(_mod, _cn, None)
+            _path = getattr(_mod, "__file__", None)
+            if isinstance(_obj, type) and _obj.__name__ == _cn and _path and os.path.isfile(_path):
+                _rp = os.path.abspath(_path)
+                if os.path.commonpath([_rp, os.path.abspath(project_root)]) == os.path.abspath(project_root):
+                    return _rp
+        except (OSError, ValueError, TypeError) as _e_mod:
+            silent_exc(_e_mod, "PulseWhiteCell._m49469_lookup_class_file.mod", level="debug")
+            continue
+    # 2) 包索引（nucleus/organs/functions/base/utils/hardware）
+    _idx = _m49469_class_file_index(project_root)
+    return _idx.get(_cn)
 
 
 class PulseWhiteCell(BasePulseOrgan):
@@ -109,6 +202,12 @@ class PulseWhiteCell(BasePulseOrgan):
         self._last_log_scan_time = 0.0  # 上次日志扫描时间
         self._log_scan_interval = 300.0  # 日志扫描间隔（5分钟）
         self._pulse_exception_count = 0  # 累计检测到的脉冲异常数
+        # ★493.469 A184-1：扫描/补丁生成移出器官锁（后台线程 + 短状态锁）
+        self._m49469_scan_lock = threading.Lock()
+        self._m49469_scan_thread: threading.Thread | None = None
+        self._m49469_scan_inflight = False
+        self._m49469_scan_worker_errors = 0
+        self._m49469_last_scan_result = None
 
         # ★属性初始化完整性补全（自动审查添加）
         self._thymus = None
@@ -148,20 +247,35 @@ class PulseWhiteCell(BasePulseOrgan):
 
     # ========== 事件处理 ==========
 
-    def _on_scan(self, payload: dict) -> dict[str, Any]:
-        """执行系统扫描"""
-        # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
-        self._scan_count += 1
+    # ========== ★493.469 A184-1：扫描/补丁生成移出器官锁 ==========
 
+    def _m49469_tail_scan_on(self) -> bool:
+        try:
+            import config as _cfg49469
+            return bool(getattr(_cfg49469, "A184_WHITE_CELL_TAIL_SCAN", True))
+        except Exception as _e49469c:
+            silent_exc(_e49469c, "PulseWhiteCell._m49469_tail_scan_on", level="debug")
+            return True
+
+    def _m49469_scan_state_lock(self):
+        _lk = getattr(self, "_m49469_scan_lock", None)
+        if _lk is None:
+            _lk = threading.Lock()
+            self._m49469_scan_lock = _lk
+        return _lk
+
+    def _m49469_run_node_health(self) -> tuple[int, int, int]:
+        """节点池健康检查（纯内存快检，可在锁内同步执行）。"""
         errors_found = 0
         errors_repaired = 0
         errors_failed = 0
-
-        # 步骤1: 检查节点池健康
         if self.node_pool:
-            stats = self.node_pool.get_stats()
-            total_nodes = stats.get("total_nodes", 0)
-
+            try:
+                stats = self.node_pool.get_stats()
+                total_nodes = stats.get("total_nodes", 0)
+            except Exception as _e_h:
+                silent_exc(_e_h, "PulseWhiteCell._m49469_run_node_health", level="debug")
+                total_nodes = 0
             if total_nodes == 0:
                 self._log(LogLevel.WARNING, "节点池为空，可能存在数据丢失")
                 repair_result = self._attempt_repair("database", "节点池为空")
@@ -170,7 +284,6 @@ class PulseWhiteCell(BasePulseOrgan):
                 else:
                     errors_failed += 1
                 errors_found += 1
-
             if total_nodes > 100000:
                 self._log(LogLevel.WARNING, f"节点池过大: {total_nodes}")
                 repair_result = self._attempt_repair("memory", f"节点池过大: {total_nodes}")
@@ -179,16 +292,10 @@ class PulseWhiteCell(BasePulseOrgan):
                 else:
                     errors_failed += 1
                 errors_found += 1
+        return errors_found, errors_repaired, errors_failed
 
-        # 步骤2: 脉冲异常自动检测（v25.2新增）
-        _now = time.time()
-        if _now - self._last_log_scan_time >= self._log_scan_interval:
-            self._last_log_scan_time = _now
-            _pulse_result = self._detect_pulse_exceptions()
-            errors_found += _pulse_result.get("detected", 0)
-            errors_repaired += _pulse_result.get("patches_generated", 0)
-
-        # 步骤3: 发射扫描结果（v9.5: L3后台自主层）
+    def _m49469_emit_scan_result(self, errors_found: int, errors_repaired: int,
+                                 errors_failed: int) -> dict[str, Any]:
         self._emit(WhiteCellEvent.SCAN_RESULT, {
             "errors_found": errors_found,
             "errors_repaired": errors_repaired,
@@ -197,21 +304,111 @@ class PulseWhiteCell(BasePulseOrgan):
             "pending_patches": len(self._pending_patches),
             "pulse_exceptions_detected": self._pulse_exception_count,
         }, priority=4, layer="L3")
-
         if errors_failed > 0:
-            # v9.5: 免疫失败告警标记为L0生命线层
             self._emit(SystemEvent.ALARM, {
                 "type": "immune_failure",
                 "failed_count": errors_failed,
                 "message": f"免疫系统无法修复 {errors_failed} 个错误",
             }, priority=8, layer="L0")
-
         return {
             "status": "scanned",
             "errors_found": errors_found,
             "errors_repaired": errors_repaired,
             "errors_failed": errors_failed,
         }
+
+    def _m49469_scan_worker(self) -> None:
+        """后台执行日志尾部扫描/补丁生成（器官锁外）；完成后按原契约投递事件。"""
+        try:
+            _ef, _er, _efail = self._m49469_run_node_health()
+            try:
+                _pr = self._detect_pulse_exceptions()
+            except Exception as _e_det:
+                silent_exc(_e_det, "PulseWhiteCell._m49469_scan_worker.detect", level="warning")
+                _pr = {"detected": 0, "patches_generated": 0}
+            _ef += int(_pr.get("detected", 0) or 0)
+            _er += int(_pr.get("patches_generated", 0) or 0)
+            _res = self._m49469_emit_scan_result(_ef, _er, _efail)
+            self._m49469_last_scan_result = _res
+        except Exception as _e_w:
+            self._m49469_scan_worker_errors = int(getattr(self, "_m49469_scan_worker_errors", 0)) + 1
+            silent_exc(_e_w, "PulseWhiteCell._m49469_scan_worker", level="warning")
+        finally:
+            _lk = self._m49469_scan_state_lock()
+            with _lk:
+                self._m49469_scan_inflight = False
+
+    def _on_scan(self, payload: dict) -> dict[str, Any]:
+        """执行系统扫描（★A184-1：默认尾部读+后台移锁；A184_WHITE_CELL_TAIL_SCAN=False 旧同步）"""
+        self._scan_count += 1
+
+        if not self._m49469_tail_scan_on():
+            # 回滚开关：旧同步路径（仅用于回滚；仍不伪造 payload/count）
+            _now = time.time()
+            _ef, _er, _efail = self._m49469_run_node_health()
+            if _now - self._last_log_scan_time >= self._log_scan_interval:
+                self._last_log_scan_time = _now
+                _pr = self._detect_pulse_exceptions()
+                _ef += _pr.get("detected", 0)
+                _er += _pr.get("patches_generated", 0)
+            return self._m49469_emit_scan_result(_ef, _er, _efail)
+
+        _now = time.time()
+        _due = (_now - self._last_log_scan_time) >= self._log_scan_interval
+        if not _due:
+            _ef, _er, _efail = self._m49469_run_node_health()
+            return self._m49469_emit_scan_result(_ef, _er, _efail)
+
+        _scheduled = False
+        _th = None
+        _lk = self._m49469_scan_state_lock()
+        with _lk:
+            if not getattr(self, "_m49469_scan_inflight", False):
+                self._m49469_scan_inflight = True
+                self._last_log_scan_time = _now
+                _th = threading.Thread(
+                    target=self._m49469_scan_worker,
+                    name="white_cell_scan",
+                    daemon=True,
+                )
+                self._m49469_scan_thread = _th
+                _scheduled = True
+        if _scheduled:
+            _th.start()
+            return {
+                "status": "scanned", "scheduled": True, "completed": False,
+                "errors_found": 0, "errors_repaired": 0, "errors_failed": 0,
+            }
+        # 已有扫描在途：不重复读盘/不重复生成补丁，仅做快健康检查并投递结果
+        _ef, _er, _efail = self._m49469_run_node_health()
+        return self._m49469_emit_scan_result(_ef, _er, _efail)
+
+    def _m49469_read_tail_lines(self, log_file: str) -> list[str]:
+        """★A184-1：seek 尾部固定字节/行窗口，截断到行首；不调用 readlines()。"""
+        try:
+            if not os.path.exists(log_file):
+                return []
+            _size = os.path.getsize(log_file)
+            if _size <= 0:
+                return []
+            _start = max(0, int(_size) - int(_M49469_TAIL_MAX_BYTES))
+            with open(log_file, "rb") as _f:
+                _f.seek(_start)
+                _raw = _f.read(int(_M49469_TAIL_MAX_BYTES))
+            if _start > 0:
+                _nl = _raw.find(b"\n")
+                if _nl < 0:
+                    return []
+                _raw = _raw[_nl + 1:]
+            _text = _raw.decode("utf-8", errors="ignore")
+            _lines = _text.splitlines()
+            if len(_lines) > _M49469_TAIL_MAX_LINES:
+                _lines = _lines[-_M49469_TAIL_MAX_LINES:]
+            return _lines
+        except Exception as _e_tail:
+            silent_exc(_e_tail, "PulseWhiteCell._m49469_read_tail_lines", level="warning")
+            return []
+
     def _on_heartbeat(self, payload: dict) -> dict[str, Any]:
         """v20.0支点C：心跳驱动行为模式检测"""
         # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
@@ -360,11 +557,18 @@ class PulseWhiteCell(BasePulseOrgan):
 
     # ========== v25.2新增：脉冲异常自动检测与修复建议 ==========
 
-    def _detect_pulse_exceptions(self) -> dict[str, Any]:
+    def _detect_pulse_exceptions(self, log_file: str | None = None) -> dict[str, Any]:
         """扫描运行日志中的脉冲异常（AttributeError等），自动生成修复建议。"""
         import re as _re_pe
-        _log_file = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
-            os.path.abspath(__file__)))), "logs", "pulse.log")
+        _log_file = str(
+            log_file
+            or getattr(self, "_log_file_path", "")
+            or getattr(self, "_log_file", "")
+            or getattr(self, "_m49469_log_file", "")
+            or _M49469_LOG_FILE_PATH
+            or os.environ.get("PULSE_WHITE_CELL_LOG_FILE", "")
+            or os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__)))), "logs", "pulse.log"))
 
         if not os.path.exists(_log_file):
             return {"detected": 0, "patches_generated": 0}
@@ -373,10 +577,13 @@ class PulseWhiteCell(BasePulseOrgan):
         _patches_generated = 0
 
         try:
-            with open(_log_file, encoding="utf-8", errors="ignore") as _f:
-                _lines = _f.readlines()
-
-            _recent_lines = _lines[-2000:] if len(_lines) > 2000 else _lines
+            if self._m49469_tail_scan_on():
+                # ★A184-1：只读尾部窗口（seek 固定字节/约 2000 行），禁止全量 readlines
+                _recent_lines = self._m49469_read_tail_lines(_log_file)
+            else:
+                with open(_log_file, encoding="utf-8", errors="ignore") as _f:
+                    _all_lines = _f.read().splitlines()
+                _recent_lines = _all_lines[-2000:] if len(_all_lines) > 2000 else _all_lines
             _attr_err_re = _re_pe.compile(
                 r"AttributeError: '([^']+)' object has no attribute '([^']+)'"
             )
@@ -440,21 +647,27 @@ class PulseWhiteCell(BasePulseOrgan):
         _project_root = os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(__file__))))
         _class_file = None
-        for _root, _dirs, _files in os.walk(_project_root):
-            if '.git' in _root or '__pycache__' in _root:
-                continue
-            for _f in _files:
-                if _f.endswith('.py'):
-                    _fp = os.path.join(_root, _f)
-                    try:
-                        with open(_fp, encoding='utf-8', errors='ignore') as _fh:
-                            if f'class {class_name}' in _fh.read():
-                                _class_file = _fp
-                                break
-                    except Exception as e:
-                        silent_exc(e, where="organs.immune.PulseWhiteCell::_generate_attribute_init_patch L442", level="debug")
-            if _class_file:
-                break
+        if self._m49469_tail_scan_on():
+            # ★A184-1：禁止全盘 os.walk；内建/未知类型直接跳过；仅按已加载模块/包类索引查找
+            if class_name in _M49469_BUILTIN_TYPES:
+                return None
+            _class_file = _m49469_lookup_class_file(class_name, _project_root)
+        else:
+            for _root, _dirs, _files in os.walk(_project_root):
+                if '.git' in _root or '__pycache__' in _root:
+                    continue
+                for _f in _files:
+                    if _f.endswith('.py'):
+                        _fp = os.path.join(_root, _f)
+                        try:
+                            with open(_fp, encoding='utf-8', errors='ignore') as _fh:
+                                if f'class {class_name}' in _fh.read():
+                                    _class_file = _fp
+                                    break
+                        except Exception as e:
+                            silent_exc(e, where="organs.immune.PulseWhiteCell::_generate_attribute_init_patch L442", level="debug")
+                if _class_file:
+                    break
 
         if not _class_file:
             return None
@@ -464,6 +677,10 @@ class PulseWhiteCell(BasePulseOrgan):
                 _file_content = _f.read()
         except Exception as e:
             silent_exc(e, where="organs.immune.PulseWhiteCell::_generate_attribute_init_patch L453", level="debug")
+            return None
+        # 索引/模块定位也校验真实类声明（避免同名/词干误命中）
+        if self._m49469_tail_scan_on() and not re.search(
+                rf"^\s*class\s+{re.escape(class_name)}\b", _file_content, re.M):
             return None
 
         import re as _re_gap
