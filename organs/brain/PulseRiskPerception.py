@@ -137,7 +137,9 @@ class PulseRiskPerception(BasePulseOrgan):
         if event_type == EarEvent.HEARD:
             user_input = payload.get("text", payload.get("user_input", ""))
             user_name = payload.get("user_name", "unknown")
-            return self._scan_user_input(user_input, user_name)
+            # ★493.467 A192-1：HEARD 携带的会话 cid（message_id 兜底），透传给危机转介
+            _corr = str(payload.get("correlation_id") or payload.get("message_id") or "").strip()
+            return self._scan_user_input(user_input, user_name, correlation_id=_corr)
         elif event_type == ReflectionEvent.INSIGHT:
             # 从复盘结果中提取直觉模式
             return self._extract_intuition_from_reflection(payload)
@@ -158,9 +160,12 @@ class PulseRiskPerception(BasePulseOrgan):
 
     # ========== 风险扫描核心 ==========
 
-    def _scan_user_input(self, user_input: str, user_name: str = "unknown") -> dict[str, Any]:
+    def _scan_user_input(self, user_input: str, user_name: str = "unknown",
+                         correlation_id: str = "") -> dict[str, Any]:
         if not user_input:
             return {"risk_level": 0.0, "risks": []}
+        # ★493.467 A192-1：会话 cid 由 on_pulse 透传（可选，默认空保持旧调用兼容）
+        _corr = str(correlation_id or "").strip()
 
         self._scan_count += 1
 
@@ -244,6 +249,7 @@ class PulseRiskPerception(BasePulseOrgan):
             "risk_count": len(risks),
             "risks": risks,
             "user_name": user_name,
+            "correlation_id": _corr,
             "user_input_preview": user_input[:200],
             "timestamp": time.time(),
         }
@@ -254,7 +260,8 @@ class PulseRiskPerception(BasePulseOrgan):
         _crisis_level = self._classify_crisis_level(risks)
         if _crisis_level:
             self._emit_crisis_referral(user_input, user_name, risk_level,
-                                       risks, _crisis_level)
+                                       risks, _crisis_level,
+                                       correlation_id=_corr)
 
         if risk_level >= 0.3 and self.info_field and self.pulse_core:
             # v9.5: 风险告警脉冲标记为L0生命线层
@@ -520,11 +527,14 @@ class PulseRiskPerception(BasePulseOrgan):
 
     def _emit_crisis_referral(self, user_input: str, user_name: str,
                               risk_level: float, risks: list[dict[str, Any]],
-                              crisis_level: str) -> None:
+                              crisis_level: str,
+                              correlation_id: str = "") -> None:
         """发射危机转介脉冲（独立通道，不进入既有 risk.* 处置分支）。
 
         ★第161批段B：受 config.ENABLE_CRISIS_REFERRAL 总开关门控，
         置 False 即一键回滚（不发射、不影响既有 risk.* 处置链）。
+        ★493.467 A192-1：correlation_id 可选参数保持旧调用兼容，写入 payload
+        供 PulseCortex._on_crisis_referral → Mouth REPLY 继承绑定会话。
         """
         if not (self.info_field and self.pulse_core):
             return
@@ -540,6 +550,7 @@ class PulseRiskPerception(BasePulseOrgan):
                 "crisis_level": crisis_level,
                 "risk_level": risk_level,
                 "user_name": user_name,
+                "correlation_id": str(correlation_id or "").strip(),
                 "user_input_preview": user_input[:200],
                 "risks": risks,
                 "summary": self._generate_alert_summary(risks),

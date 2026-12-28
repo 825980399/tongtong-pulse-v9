@@ -197,11 +197,47 @@ _PATCH_BLACKLIST = {
 }
 
 
+def _a191_delta_errors(patch: dict[str, Any]) -> float | None:
+    """A191-3：兼容读取 delta 中的错误指标差（errors）。
+
+    历史/新写入 delta 有四种形态：数值（generate_patch 的参数变化量）、
+    dict（旧验证器覆盖写回的 {"errors": ..}）、None（缺值）、非数值异常值。
+    数值旧格式不含错误指标 ⇒ 返回 None（由调用方按无指标处理，不再抛
+    AttributeError）；dict 形态取 errors 数值；非数值返回 None。
+    """
+    for _key in ("verify_delta", "delta"):
+        _v = patch.get(_key) if isinstance(patch, dict) else None
+        if isinstance(_v, dict):
+            _err = _v.get("errors")
+            if isinstance(_err, (int, float)) and not isinstance(_err, bool):
+                return float(_err)
+            return None
+    return None
+
+
+def _a191_patch_magnitude(patch: dict[str, Any]) -> float | None:
+    """A191-3：读取补丁调整幅度（用于安全范围收缩/扩展）。
+
+    优先数值 delta（generate_patch 写的是参数变化量，abs 即幅度）；
+    旧历史里 delta 已被覆盖成 dict 时退化为 abs(delta["errors"])；
+    delta 为 None 或无数值时返回 None（跳过该条，不抛 TypeError）。
+    """
+    _v = patch.get("delta") if isinstance(patch, dict) else None
+    if isinstance(_v, (int, float)) and not isinstance(_v, bool):
+        return abs(float(_v))
+    _err = _a191_delta_errors(patch)
+    if _err is not None:
+        return abs(_err)
+    return None
+
+
 class ParamPatchManager:
     """运行时参数补丁管理器"""
 
     def __init__(self):
-        self._lock = threading.Lock()
+        # ★493.467 A191-1：改可重入锁 —— auto_rollback_ineffective 持锁期间调
+        #   rollback_patch 会再次取同一把锁，非重入 Lock 在单线程内永久自锁。
+        self._lock = threading.RLock()
         self._pending_patches: list[dict[str, Any]] = []
         self._applied_patches: list[dict[str, Any]] = []
         self._load_history()
@@ -321,11 +357,17 @@ class ParamPatchManager:
         if not result["issues"]:
             patch["verified"] = True
             result["verified"] = True
-            if patch.get("delta") is not None:
-                direction = "增加" if patch["delta"] > 0 else "减少"
+            # ★493.467 A191-3：delta 可能是 dict（验证回写形态），仅数值形态
+            #   才拼接方向/幅度；dict 形态不得参与比较（否则 TypeError）。
+            _delta_num = patch.get("delta")
+            if isinstance(_delta_num, (int, float)) and not isinstance(_delta_num, bool):
+                direction = "增加" if _delta_num > 0 else "减少"
                 result["expected_effect"] = (
-                    f"参数{param_name}将{direction}{abs(patch['delta']):.3f}，"
+                    f"参数{param_name}将{direction}{abs(_delta_num):.3f}，"
                     f"预期效果: {patch.get('reason', '未知')}")
+            elif patch.get("delta") is not None:
+                result["expected_effect"] = (
+                    f"参数{param_name}预期效果: {patch.get('reason', '未知')}")
         else:
             result["verified"] = False
 
@@ -485,11 +527,21 @@ class ParamPatchManager:
                     patch["effect_verified_at"] = time.time()
                     patch["before_metrics"] = _vres.get("before_metrics", {})
                     patch["after_metrics"] = _vres.get("after_metrics", {})
-                    patch["delta"] = _vres.get("delta", {})
+                    # ★493.467 A191-3：验证指标写独立字段 verify_delta（dict），
+                    #   不再覆盖 generate_patch 的数值参数 delta（旧读端按 dict 读
+                    #   delta["errors"] 仍兼容；新读端优先 verify_delta）。
+                    _raw_delta_ve = _vres.get("delta")
+                    if isinstance(_raw_delta_ve, dict):
+                        _vdelta_ve = dict(_raw_delta_ve)
+                    elif isinstance(_raw_delta_ve, (int, float)) and not isinstance(_raw_delta_ve, bool):
+                        _vdelta_ve = {"errors": _raw_delta_ve}
+                    else:
+                        _vdelta_ve = {}
+                    patch["verify_delta"] = _vdelta_ve
                     result["effect_verified"] = True
                     result["recommended"] = _rec
                     result["post_metrics"] = patch["after_metrics"]
-                    result["delta"] = patch["delta"]
+                    result["delta"] = _vdelta_ve
                     result["reason"] = f"已执行真实效果验证(effect={_effect}, recommended={_rec})"
             except Exception as _ve:
                 # 真实验证执行异常 → 维持待验证态（不谎报为已验证）
@@ -543,10 +595,12 @@ class ParamPatchManager:
                     json.dump(override_data, f, ensure_ascii=False, indent=2)
                 os.replace(temp_path, _CONFIG_OVERRIDE_PATH)
 
-            patch["status"] = "rolled_back"
-            patch["rolled_back_at"] = time.time()
-            result["rolled_back"] = True
-            self._save_history()
+                # ★493.467 A191-1：状态更新与历史落盘纳入同一临界区（RLock 可重入），
+                #   避免与并发 apply/rollback 的 _save_history 交错写出半态。
+                patch["status"] = "rolled_back"
+                patch["rolled_back_at"] = time.time()
+                result["rolled_back"] = True
+                self._save_history()
             # ★P1: 记录参数回滚日志
             try:
                 import config as _cfg
@@ -588,14 +642,17 @@ class ParamPatchManager:
     def _save_history(self):
         """保存补丁历史"""
         try:
-            history = {
-                "applied": self._applied_patches[-100:],
-                "saved_at": time.time(),
-            }
-            temp_path = _PATCH_HISTORY_PATH + ".tmp"
-            with open(temp_path, "w", encoding="utf-8") as f:
-                json.dump(history, f, ensure_ascii=False, indent=2)
-            os.replace(temp_path, _PATCH_HISTORY_PATH)
+            # ★493.467 A191-1：RLock 可重入，统一在锁内做快照+落盘，
+            #   避免与并发 apply/rollback 交错写同一临时文件。
+            with self._lock:
+                history = {
+                    "applied": self._applied_patches[-100:],
+                    "saved_at": time.time(),
+                }
+                temp_path = _PATCH_HISTORY_PATH + ".tmp"
+                with open(temp_path, "w", encoding="utf-8") as f:
+                    json.dump(history, f, ensure_ascii=False, indent=2)
+                os.replace(temp_path, _PATCH_HISTORY_PATH)
         except Exception as e:
             silent_exc(e, "ParamPatchManager.py:507:_save_history", level="warning")
 
@@ -974,7 +1031,16 @@ class ParamPatchManager:
                         patch["effect_verified_at"] = time.time()
                         patch["before_metrics"] = verify_result.get("before_metrics", {})
                         patch["after_metrics"] = verify_result.get("after_metrics", {})
-                        patch["delta"] = verify_result.get("delta", {})
+                        # ★493.467 A191-3：验证指标写独立 verify_delta（dict 统一形态），
+                        #   不再把数值 delta 覆盖成 dict 导致旧读端崩溃。
+                        _raw_delta = verify_result.get("delta")
+                        if isinstance(_raw_delta, dict):
+                            _vdelta = dict(_raw_delta)
+                        elif isinstance(_raw_delta, (int, float)) and not isinstance(_raw_delta, bool):
+                            _vdelta = {"errors": _raw_delta}
+                        else:
+                            _vdelta = {}
+                        patch["verify_delta"] = _vdelta
 
                         if effect in ("significantly_improved", "improved", "neutral"):
                             result["effective"] += 1
@@ -989,7 +1055,7 @@ class ParamPatchManager:
                             "param": patch["param"],
                             "effect": effect,
                             "recommendation": recommendation,
-                            "error_delta": verify_result.get("delta", {}).get("errors", 0),
+                            "error_delta": _vdelta.get("errors", 0),
                         })
                     except Exception as _fe:
                         # ★493.161 刀2 批1-A：效果验证超时/异常（进 details 但不吭声）⇒ warning
@@ -1192,10 +1258,10 @@ class ParamPatchManager:
                     param_stats[param]["effective"] += 1
                 if patch.get("status") == "rolled_back":
                     param_stats[param]["rolled_back"] += 1
-                delta = patch.get("delta", {}).get("errors", 0)
-                if isinstance(delta, (int, float)):
-                    param_stats[param]["total_error_reduction"] -= delta  # 负数表示错误减少
-                    param_stats[param]["deltas"].append(delta)
+                _delta_err = _a191_delta_errors(patch)
+                if _delta_err is not None:
+                    param_stats[param]["total_error_reduction"] -= _delta_err  # 负数表示错误减少
+                    param_stats[param]["deltas"].append(_delta_err)
 
             # 计算每个参数的成功率和平均效果
             param_effectiveness = []
@@ -1261,7 +1327,8 @@ class ParamPatchManager:
                 if not param:
                     continue
                 new_value = patch.get("new_value")
-                delta = patch.get("delta", {}).get("errors", 0)
+                _delta_err = _a191_delta_errors(patch)
+                delta = _delta_err if _delta_err is not None else 0.0
                 if param not in param_best or delta < param_best[param]["delta"]:
                     param_best[param] = {"value": new_value, "delta": delta}
 
@@ -1310,13 +1377,16 @@ class ParamPatchManager:
                 delta = patch.get("delta")
                 if delta is None:
                     continue
+                _mag = _a191_patch_magnitude(patch)
+                if _mag is None:
+                    continue
                 effective = patch.get("effect_result") in ("significantly_improved", "improved", "neutral")
                 if param not in param_deltas:
                     param_deltas[param] = {"effective": [], "ineffective": []}
                 if effective:
-                    param_deltas[param]["effective"].append(abs(delta))
+                    param_deltas[param]["effective"].append(_mag)
                 else:
-                    param_deltas[param]["ineffective"].append(abs(delta))
+                    param_deltas[param]["ineffective"].append(_mag)
 
             # 动态调整安全范围
             for param, deltas in param_deltas.items():

@@ -3522,16 +3522,61 @@ class PulseCortex(BasePulseOrgan):
         self._m480_enter_risk_cautious(f"risk_moderate:{payload.get('reason', '')}")
         return {"status": "cautious"}
 
+    def _a192_fallback_dialog_cid(self) -> str:
+        """★493.467 A192-1：危机转介缺 cid 时回退当前活跃/最近会话 cid。
+
+        只从既有真实会话账取（活跃 cid / _m345_dialog_ctx / _pending_messages /
+        reply_history 最近终答），绝不新造随机 cid。
+        """
+        _active = str(getattr(self, "_active_correlation_id", "") or "").strip()
+        if _active:
+            return _active
+        try:
+            _ctxs = getattr(self, "_m345_dialog_ctx", None)
+            if isinstance(_ctxs, dict) and _ctxs:
+                _k = max(_ctxs.items(),
+                         key=lambda kv: float((kv[1] or {}).get("ts", 0) or 0))[0]
+                if _k:
+                    return str(_k)
+        except Exception as _e_a192c:
+            self._log_ignored_exception(_e_a192c, "A192 fallback _m345_dialog_ctx")
+        try:
+            _pm = getattr(self, "_pending_messages", None)
+            if isinstance(_pm, dict) and _pm:
+                _k = max(_pm.items(),
+                         key=lambda kv: float((kv[1] or {}).get("timestamp", 0) or 0))[0]
+                if _k:
+                    return str(_k)
+        except Exception as _e_a192p:
+            self._log_ignored_exception(_e_a192p, "A192 fallback _pending_messages")
+        try:
+            from nucleus import reply_history as _rh_a192
+            _last = _rh_a192.get_last_final_reply()
+            if isinstance(_last, dict) and _last.get("correlation_id"):
+                return str(_last["correlation_id"])
+        except Exception as _e_a192r:
+            self._log_ignored_exception(_e_a192r, "A192 fallback reply_history")
+        return ""
+
     def _on_crisis_referral(self, payload: dict) -> dict[str, Any]:
         """★第161批段B B2：危机转介消费端。
 
         危机（自伤/自伤威胁/人身安全）**绝不并入**既有 risk.terminate(:563)/
         risk.moderate(:565) 处置链，也**绝不进** :1681 既有 SPEAK 处理路径——
         走独立分支发射 MouthEvent.SPEAK，确保危机文案不被普通回复逻辑稀释。
+        ★493.467 A192-1：优先 payload cid；缺失回退当前活跃/最近会话 cid；
+        确实无会话则保留空并留可观测日志。SPEAK → Mouth REPLY 继承 cid。
         """
         _crisis_level = payload.get("crisis_level", "L1")
         _risk_level = payload.get("risk_level", 0.0)
         _summary = payload.get("summary", "")
+        _cid = str(payload.get("correlation_id") or "").strip()
+        if not _cid:
+            _cid = self._a192_fallback_dialog_cid()
+        if not _cid:
+            self._log(LogLevel.WARNING,
+                      "[A192][危机转介] payload 缺 correlation_id 且无可回退会话 cid，"
+                      "本次 REPLY 将不带 reply_to")
         self._log(LogLevel.WARNING,
                  f"危机转介(level={_crisis_level}, risk={_risk_level:.2f}): {_summary[:60]}")
         # 危机等级独立记忆，供回复侧调整语气（不复用 risk.alert 的轻度谨慎）
@@ -3545,7 +3590,7 @@ class PulseCortex(BasePulseOrgan):
             "crisis_level": _crisis_level,
             "risk_level": _risk_level,
             "source": "crisis_referral",
-            "correlation_id": payload.get("correlation_id", ""),
+            "correlation_id": _cid,
             "confidence": None,
         })
         return {"status": "crisis_referred", "crisis_level": _crisis_level}

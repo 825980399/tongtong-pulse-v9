@@ -322,17 +322,26 @@ class ConvergenceEvaluator:
 
     def get_stats(self) -> dict[str, Any]:
         """获取收敛评估统计"""
+        # ★493.467 A191-2：先在本把锁内取基础快照，释放锁后再调
+        #   get_convergence_speed()（它自身取同一把非重入锁）；原实现在
+        #   `with self._lock` 内再取同锁 ⇒ 单线程永久自锁。
         with self._lock:
             latest = self._snapshots[-1] if self._snapshots else {}
-            return {
-                "enabled": self._enabled,
-                "total_evaluations": self._total_evaluations,
-                "total_warnings": self._total_warnings,
-                "convergence_status": self._convergence_status,
-                "snapshot_count": len(self._snapshots),
-                "latest_snapshot": latest,
-                "convergence_speed": self.get_convergence_speed(),
-            }
+            enabled = self._enabled
+            total_evaluations = self._total_evaluations
+            total_warnings = self._total_warnings
+            convergence_status = self._convergence_status
+            snapshot_count = len(self._snapshots)
+        convergence_speed = self.get_convergence_speed()
+        return {
+            "enabled": enabled,
+            "total_evaluations": total_evaluations,
+            "total_warnings": total_warnings,
+            "convergence_status": convergence_status,
+            "snapshot_count": snapshot_count,
+            "latest_snapshot": latest,
+            "convergence_speed": convergence_speed,
+        }
 
     # ========== 未来演化预留（v10.0 振荡场） ==========
 

@@ -14,6 +14,7 @@ import asyncio
 import os
 import threading
 import time
+import uuid
 
 try:  # ★373刀6（票 T-372-U-import-aibot-1）：缺包 ⇒ 本通道静默禁用，不炸启动
     #   175刀4 已把 aibot 从 requirements 移除（pip 上无此包，由部署环境单独提供），
@@ -57,6 +58,9 @@ class WeComChatBridge(SilentLogMixin):
     CONNECT_BACKOFF_MAX = 60.0
     RECONNECT_TIMEOUT_SEC = 30.0
     HEALTH_POLL_SEC = 1.0
+    # ★493.467 A192-2：企微 cid→用户 路由表（有界 + TTL，防无界增长/过期串台）
+    ROUTE_TABLE_MAX = 1000
+    ROUTE_TABLE_TTL_SEC = 3600.0
 
     def __init__(self, bot_id: str, secret: str,
                  info_field=None, pulse_core=None, framework=None,
@@ -81,6 +85,11 @@ class WeComChatBridge(SilentLogMixin):
 
         # 回复监听器ID（用于退出时注销）
         self._reply_listener_id = None
+        # ★493.467 A192-2：cid → {userid, user_name, ts} 有界路由表
+        #   （_last_reply_target 仅保留兼容，不参与回复路由）
+        self._last_reply_target = {}
+        self._m49467_routes = {}
+        self._m49467_routes_lock = threading.Lock()
 
     # ========== 生命周期 ==========
 
@@ -473,12 +482,73 @@ class WeComChatBridge(SilentLogMixin):
         except Exception as e:
             self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
 
+    # ========== ★493.467 A192-2：会话 cid 路由表 ==========
+
+    def _m49467_prune_routes_locked(self, now: float) -> None:
+        """清理过期路由并压到上限（调用方须持 _m49467_routes_lock）。"""
+        _table = self._m49467_routes
+        _ttl = float(self.ROUTE_TABLE_TTL_SEC)
+        _expired = [
+            _k for _k, _v in list(_table.items())
+            if now - float((_v or {}).get("ts", 0) or 0) > _ttl
+        ]
+        for _k in _expired:
+            _table.pop(_k, None)
+        _max = max(1, int(self.ROUTE_TABLE_MAX))
+        while len(_table) > _max:
+            _old = min(_table.items(),
+                       key=lambda kv: float((kv[1] or {}).get("ts", 0) or 0))[0]
+            _table.pop(_old, None)
+
+    def _m49467_register_route(self, cid: str, userid: str, user_name: str,
+                               now: float | None = None) -> str:
+        """登记一条企微 cid→用户路由，返回规范化 cid。"""
+        _cid = str(cid or "").strip()
+        if not _cid:
+            return ""
+        _now = time.time() if now is None else float(now)
+        with self._m49467_routes_lock:
+            self._m49467_prune_routes_locked(_now)
+            self._m49467_routes[_cid] = {
+                "userid": str(userid or ""),
+                "user_name": str(user_name or ""),
+                "ts": _now,
+            }
+            # 插入后再次裁剪，确保新增后仍不超过上限（否则会短暂/永久超 1 条）
+            self._m49467_prune_routes_locked(_now)
+        return _cid
+
+    def _m49467_lookup_route(self, cid: str,
+                             now: float | None = None) -> dict | None:
+        """按 cid 查路由；未登记/已过期返回 None（绝不回退共享目标）。"""
+        _cid = str(cid or "").strip()
+        if not _cid:
+            return None
+        _now = time.time() if now is None else float(now)
+        with self._m49467_routes_lock:
+            _entry = self._m49467_routes.get(_cid)
+            if not isinstance(_entry, dict):
+                return None
+            if _now - float(_entry.get("ts", 0) or 0) > float(self.ROUTE_TABLE_TTL_SEC):
+                self._m49467_routes.pop(_cid, None)
+                return None
+            return dict(_entry)
+
+    def _m49467_make_cid(self, userid: str) -> tuple:
+        """生成唯一 (correlation_id, session_id)（wecom: 前缀，可读可追溯）。"""
+        _cid = f"wecom:{int(time.time() * 1000)}:{uuid.uuid4().hex[:12]}"
+        _sid = f"wecom:{str(userid or 'unknown')}"
+        return _cid, _sid
+
     def _send_to_framework(self, content: str, user_name: str, userid: str):
         """将消息发射到框架的对话链路"""
         if not self._info_field or not self._pulse_core:
             return
         try:
-            # ★保存最后回复目标，供回复时使用
+            # ★493.467 A192-2：每条入站消息配唯一 cid + 企微 session_id，写路由表；
+            #   _last_reply_target 仅保留兼容，不参与回复路由。
+            _cid, _sid = self._m49467_make_cid(userid)
+            self._m49467_register_route(_cid, userid, user_name)
             self._last_reply_target = {
                 "userid": userid,
                 "user_name": user_name,
@@ -493,6 +563,11 @@ class WeComChatBridge(SilentLogMixin):
                     "is_complex": len(content) > 50,
                     "code_blocks": [],
                     "file_paths": [],
+                    "correlation_id": _cid,
+                    "session_id": _sid,
+                    "message_id": _cid,
+                    "source": "wecom",
+                    "channel": "wecom",
                 },
                 priority=5,
                 layer="L1",
@@ -504,12 +579,29 @@ class WeComChatBridge(SilentLogMixin):
     # ========== 框架回复处理 ==========
 
     def _on_framework_reply(self, pulse: dict):
-        """收到框架回复，推送到企业微信"""
+        """收到框架回复，只有命中企微路由表的 cid 才推送到对应企微用户。
+
+        ★493.467 A192-2：未知 cid / 非企微来源（Web/内部）一律不推，
+        不回退 `_last_reply_target`，多用户交错回复各回各人。
+        """
         try:
-            content = pulse.get("payload", {}).get("content", "")
+            payload = pulse.get("payload", {}) if isinstance(pulse, dict) else {}
+            content = payload.get("content", "")
             if not content:
                 return
-            userid = getattr(self, "_last_reply_target", {}).get("userid", "")
+            _cid = str(payload.get("correlation_id") or "").strip()
+            if not _cid:
+                return
+            _target = self._m49467_lookup_route(_cid)
+            if not isinstance(_target, dict):
+                return
+            _sid = str(payload.get("session_id") or "").strip().lower()
+            if _sid and not _sid.startswith("wecom:"):
+                return
+            _src = str(payload.get("source") or "").strip().lower()
+            if _src.startswith("web"):
+                return
+            userid = str(_target.get("userid") or "")
             if not userid:
                 return
             # 异步推送到企业微信

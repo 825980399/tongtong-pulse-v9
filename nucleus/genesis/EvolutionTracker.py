@@ -256,20 +256,29 @@ class EvolutionTracker:
 
     def get_stats(self) -> dict[str, Any]:
         """获取演化追踪统计"""
+        # ★493.467 A191-2：锁内只取基础计数，释放锁后再调会再次取同锁的
+        #   evaluate_evolution_direction() / get_evolution_suggestions()，消除自锁。
         with self._lock:
-            evaluation = self.evaluate_evolution_direction()
-            return {
-                "enabled": self._enabled,
-                "total_mutations": self._total_mutations,
-                "successful_mutations": self._successful_mutations,
-                "rolled_back_mutations": self._rolled_back_mutations,
-                "success_rate": evaluation["success_rate"],
-                "rollback_rate": evaluation["rollback_rate"],
-                "direction": evaluation["direction"],
-                "history_size": len(self._mutation_history),
-                "tracked_nodes": len(self._node_evolution_paths),
-                "suggestions": self.get_evolution_suggestions(),
-            }
+            enabled = self._enabled
+            total_mutations = self._total_mutations
+            successful_mutations = self._successful_mutations
+            rolled_back_mutations = self._rolled_back_mutations
+            history_size = len(self._mutation_history)
+            tracked_nodes = len(self._node_evolution_paths)
+        evaluation = self.evaluate_evolution_direction()
+        suggestions = self.get_evolution_suggestions()
+        return {
+            "enabled": enabled,
+            "total_mutations": total_mutations,
+            "successful_mutations": successful_mutations,
+            "rolled_back_mutations": rolled_back_mutations,
+            "success_rate": evaluation["success_rate"],
+            "rollback_rate": evaluation["rollback_rate"],
+            "direction": evaluation["direction"],
+            "history_size": history_size,
+            "tracked_nodes": tracked_nodes,
+            "suggestions": suggestions,
+        }
 
     # ========== 未来演化预留（v10.0 振荡场） ==========
 

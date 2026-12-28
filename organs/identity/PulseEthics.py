@@ -257,6 +257,8 @@ class PulseEthics(BasePulseOrgan):
                     "risk_level": 1.0,
                     "summary": f"伦理禁词命中（{_kw}）：{content[:60]}",
                     "source": "ethics_forbidden",
+                    # ★493.467 A192-1：透传原始会话 cid，避免 Cortex 出口回退/丢失 reply_to
+                    "correlation_id": correlation_id or "",
                 }, priority=9, layer="L0")
                 self._emit_review_result(correlation_id, "forbidden", False)
                 return {"status": "crisis_referral", "keyword": _kw,

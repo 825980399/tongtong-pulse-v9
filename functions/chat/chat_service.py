@@ -95,6 +95,24 @@ def _m185_disk_cold_count() -> int:
 _M384_ERR_BACKOFF_SEC = 0.5
 _M384_MAX_CONSECUTIVE_ERR = 3
 
+# ★493.467 A192-2：企微回复判别（Web 侧按 cid/session_id/来源过滤，防串台）
+_M49467_WECOM_ORGANS = ("wecom", "企业微信", "企业微信桥接器", "wecom_chat_bridge")
+
+
+def _m49467_is_wecom_reply(payload: dict[str, Any]) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    _cid = str(payload.get("correlation_id") or "").strip().lower()
+    _sid = str(payload.get("session_id") or "").strip().lower()
+    _src = str(payload.get("source") or "").strip().lower()
+    _organ = str(payload.get("source_organ") or "").strip().lower()
+    return (
+        _cid.startswith("wecom:")
+        or _sid.startswith("wecom:")
+        or _src.startswith("wecom")
+        or _organ in _M49467_WECOM_ORGANS
+    )
+
 
 class ChatService:
     """对话交互功能模块（v9.5 异步双向版）"""
@@ -520,20 +538,27 @@ class ChatService:
                 silent_exc(_e420itc, "chat_service.py:493.420 is_test_cid", level="debug")
                 _m420_is_test = False
         _m420_sid = str(payload.get("session_id") or "")[:80]
-        try:
-            self._m49458_push_reply(content, source,
-                                    correlation_id=(_reply_cid or None),
-                                    is_test=bool(_m420_is_test),
-                                    session_id=_m420_sid,
-                                    channel="reply")
-        except Exception as _e420push:
-            # 兼容既有 2 参桩（如测试 monkeypatch lambda c, s=""）
-            silent_exc(_e420push, "chat_service.py:493.420 push_reply compat", level="debug")
-        # ★493.458 N6：主答推送完成后，再按 FIFO 推送缓冲的主动消息（永不带 reply_to）
-        try:
-            self._m49458_flush_proactive()
-        except Exception as _e49458flush:
-            silent_exc(_e49458flush, "chat_service.m49458.flush_proactive", level="debug")
+        # ★493.467 A192-2：企微来源回复不进 Web 队列（cid/session_id 带 wecom: 前缀
+        #   或显式 software/渠道标记）；Web 与企微并发各自只收自己的回复。
+        _m49467_is_wecom = _m49467_is_wecom_reply(payload)
+        if not _m49467_is_wecom:
+            try:
+                self._m49458_push_reply(content, source,
+                                        correlation_id=(_reply_cid or None),
+                                        is_test=bool(_m420_is_test),
+                                        session_id=_m420_sid,
+                                        channel="reply")
+            except Exception as _e420push:
+                # 兼容既有 2 参桩（如测试 monkeypatch lambda c, s=""）
+                silent_exc(_e420push, "chat_service.py:493.420 push_reply compat", level="debug")
+            # ★493.458 N6：主答推送完成后，再按 FIFO 推送缓冲的主动消息（永不带 reply_to）
+            try:
+                self._m49458_flush_proactive()
+            except Exception as _e49458flush:
+                silent_exc(_e49458flush, "chat_service.m49458.flush_proactive", level="debug")
+        else:
+            self._m49458_dbg(
+                f"[493.467][A192] 企微回复不进 Web cid={str(_reply_cid or '')[:32]}")
 
         # 显示回复（包 try-except，GBK 场景降级 ASCII 占位，不中断 handler）
         _head = (f"{'[异步]' if _is_unbound else ''}{_icon}{_prefix}").strip()
@@ -1304,7 +1329,7 @@ class ChatService:
                 self.info_field.publish(knowledge_pulse)
     # ========== 消息处理 (非阻塞) ==========
 
-    def _process_message(self, user_input: str):
+    def _process_message(self, user_input: str, correlation_id: str = ""):
         """处理用户输入，但不等待结果（非阻塞）"""
         # ★v17.0修复：清理超过5分钟的过期思考任务，防止内存泄漏
         _now = time.time()
@@ -1319,21 +1344,32 @@ class ChatService:
         self._reset_silence_timer()
         parsed = self._parse_mixed_input(user_input)
         text = parsed.get("text", user_input)
+        # ★493.467 A192-1：本轮 cid 在危机快检前定下（危机短路也要带 reply_to，
+        #   非危机轮沿用同一 cid，不额外多造一条）。
+        _m192_cid = str(correlation_id or "").strip() or self._new_correlation_id()
 
         self._remember("user", text)
 
         # 169批停窗段：对话入口危机快检（命中即安抚 + 短路，不进认知链路）
-        if self._m169_crisis_guard(text):
+        try:
+            _m192_hit = self._m169_crisis_guard(text, correlation_id=_m192_cid)
+        except TypeError as _e_m192_sig:
+            # 兼容既有测试桩 `_m169_crisis_guard = lambda text: ...`（真实钩子内部全捕获）
+            silent_exc(_e_m192_sig, where="functions.chat.chat_service._process_message.crisis_guard_compat", level="debug")
+            _m192_hit = self._m169_crisis_guard(text)
+        if _m192_hit:
             return
 
         if self._is_simple_question(text):
             self._send_chat_message(text, user_input, is_complex=False,
                                     code_blocks=parsed.get("code_blocks", []),
-                                    file_paths=parsed.get("file_paths", []))
+                                    file_paths=parsed.get("file_paths", []),
+                                    correlation_id=_m192_cid)
         else:
             self._send_chat_message(text, user_input, is_complex=True,
                                     code_blocks=parsed.get("code_blocks", []),
-                                    file_paths=parsed.get("file_paths", []))
+                                    file_paths=parsed.get("file_paths", []),
+                                    correlation_id=_m192_cid)
             _m188_safe_print("💭 曈曈: 让我想想...")
 
         # ★493.466 A189-1：不再因输入含代码块自动执行；仅本地交互式显式
@@ -1342,7 +1378,7 @@ class ChatService:
             self._m49466_try_local_code_execute(parsed.get("code_blocks", []))
     # ========== 169批停窗段：对话入口 -> 伦理审查（原链路断链修复） ==========
 
-    def _m169_crisis_guard(self, text: str) -> bool:
+    def _m169_crisis_guard(self, text: str, correlation_id: str = "") -> bool:
         """对话入口危机快检（纯同步本地判据，命中即短路，不发脉冲）。
 
         与 `PulseStomach._local_ethics_check` 同一范式：危机场景漏检代价 > 误报代价，
@@ -1371,9 +1407,24 @@ class ChatService:
                 return False
             from nucleus.security.crisis_referral_text import get_crisis_text
             _text = get_crisis_text("L3", {"content": text})
+            # ★493.467 A192-1：危机转介必须携带本轮会话 cid（无则取当前活跃，
+            #   再没有才用本轮新 cid；不伪造无关 cid），供 Cortex → Mouth REPLY 继承。
+            _m192_cid = str(correlation_id or "").strip()
+            if not _m192_cid:
+                try:
+                    _m192_cid = str(self._m49458_active_turn_cid() or "").strip()
+                except Exception as _e192a:
+                    silent_exc(_e192a, where="functions.chat.chat_service._m169_crisis_guard active_cid", level="debug")
+                    _m192_cid = ""
+            if not _m192_cid:
+                try:
+                    _m192_cid = self._new_correlation_id()
+                except Exception as _e192n:
+                    silent_exc(_e192n, where="functions.chat.chat_service._m169_crisis_guard new_cid", level="debug")
+                    _m192_cid = f"dlg:crisis:{int(time.time() * 1000)}"
             self._crisis_referral_count += 1
             self._log(LogLevel.INFO,
-                      f"[169批] 危机转介短路命中 keyword={_hit} count={self._crisis_referral_count}")
+                      f"[169批] 危机转介短路命中 keyword={_hit} count={self._crisis_referral_count} cid={_m192_cid[:32]}")
             _m188_safe_print(f"💭 曈曈: {_text}")
             if self.info_field and self.pulse_core:
                 try:
@@ -1381,6 +1432,7 @@ class ChatService:
                         source_organ="对话模块",
                         event_type=RiskEvent.CRISIS_REFERRAL,
                         payload={"crisis_level": "L3", "risk_level": 1.0,
+                                 "correlation_id": _m192_cid,
                                  "summary": f"对话入口检测到危机表达: {_hit}",
                                  "source": "dialogue_crisis_guard",
                                  "content": text[:200]},
@@ -1417,7 +1469,7 @@ class ChatService:
 
     def _send_chat_message(self, text: str, original_input: str, is_complex: bool = False,
                            code_blocks: list | None = None, file_paths: list | None = None,
-                           is_synthetic: bool = False):
+                           is_synthetic: bool = False, correlation_id: str = ""):
         """
         发射聊天消息脉冲（完全非阻塞，不等待回复）。
         """
@@ -1428,7 +1480,8 @@ class ChatService:
         # ★432刀4：入口生成 correlation_id —— 这是一轮对话的唯一身份证，
         #   必须在**发出去之前**定下来。此前这里没有 cid，皮层只好在更下游自造，
         #   而 QICA 回传的是空串 ⇒ `_pending_messages.pop("")` 恒 None ⇒ 落盘永不发生。
-        _cid = self._new_correlation_id()
+        # ★493.467 A192-1：调用方（_process_message）已定下本轮 cid 时直接沿用。
+        _cid = str(correlation_id or "").strip() or self._new_correlation_id()
 
         chat_pulse = self.pulse_core.emit(
             source_organ="对话模块",

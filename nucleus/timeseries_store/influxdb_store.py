@@ -124,7 +124,9 @@ class InfluxDBStore:
         """关闭连接（先冲刷缓冲区）。"""
         with self._lock:
             try:
-                self.flush()
+                # ★493.467 A191-2：直接调持锁内层 _flush_locked()，不再在持锁时
+                #   调自身取同锁的公开 flush()（非重入 Lock 会永久自锁）。
+                self._flush_locked()
             except Exception as e:
                 silent_exc(e, where="nucleus.timeseries_store.influxdb_store::close L124", level="debug")
             if self._client is not None:

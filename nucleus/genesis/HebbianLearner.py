@@ -271,8 +271,10 @@ class HebbianLearner:
 
     def get_stats(self) -> dict[str, Any]:
         """获取赫布学习统计"""
+        # ★493.467 A191-2：锁内只取基础字段，释放锁后再调 get_top_connections()
+        #   （它自身取同一把非重入锁）；原实现在锁内调 ⇒ 单线程永久自锁。
         with self._lock:
-            return {
+            base = {
                 "enabled": self._enabled,
                 "total_activations": self._total_activations,
                 "total_cooccurrences": self._total_cooccurrences,
@@ -284,8 +286,9 @@ class HebbianLearner:
                 "decay_rate": self._decay_rate,
                 "min_weight": self._min_weight,
                 "max_weight": self._max_weight,
-                "top_connections": self.get_top_connections(5),
             }
+        base["top_connections"] = self.get_top_connections(5)
+        return base
 
     def get_state_snapshot(self) -> dict[str, Any]:
         """★FIX(规则4): 导出赫布连接权重与共现计数的跨重启常驻状态。"""

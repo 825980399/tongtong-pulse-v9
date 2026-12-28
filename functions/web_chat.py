@@ -92,7 +92,18 @@ def _m420_print_input(user_name: str, actor_role: str, session_id: str,
 
 
 def push_reply(content: str, source: str = "", correlation_id: str | None = None,
-               is_test: bool = False, session_id: str = "", channel: str = "reply"):
+               is_test: bool = False, session_id: str = "", channel: str = "reply",
+               source_organ: str = ""):
+    # ★493.467 A192-2：Web 队列只收 Web/内部回复；企微来源（cid/session 带 wecom:
+    #   前缀或 source/source_organ 明确企微）一律丢弃，防 Web 与企微互相串台。
+    _cid_k = str(correlation_id or "").strip().lower()
+    _sid_k = str(session_id or "").strip().lower()
+    _src_k = str(source or "").strip().lower()
+    _organ_k = str(source_organ or "").strip().lower()
+    if (_cid_k.startswith("wecom:") or _sid_k.startswith("wecom:")
+            or _src_k.startswith("wecom")
+            or _organ_k in ("wecom", "企业微信", "企业微信桥接器", "wecom_chat_bridge")):
+        return
     global _reply_seq
     with _reply_lock:
         _reply_seq += 1
