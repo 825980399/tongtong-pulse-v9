@@ -364,18 +364,32 @@ def _dump_pairs():
     try:
         _path = _get_pair_path()
         os.makedirs(os.path.dirname(_path), exist_ok=True)
-        with open(_path, "a", encoding="utf-8") as _pf:
-            for _l in _lines:
-                _pf.write(_l)
-                _pf.write("\n")
-        # ★401刀2：超容判据改为「**文件当前行数**」。旧实现拿**进程内序号**比行数上限，
-        #   而 `_EVENT_SEQ` 每次进程启动归零 ⇒ 只要单进程写不满 20 万笔就永不 trim
-        #   （实测 10-29 单日文件 95MB / 约 32 万行仍在增长）。行数由「首见按行实测 +
-        #   其后增量累加」维护，只在真超限时才回写；回写前先备份。
-        if _pair_trim_by_lines_on():
-            _n_lines = _pair_lines_after_append(_path, len(_lines))
-            if _n_lines > _pair_file_cap():
-                _trim_pair_file(_path)
+        from nucleus.data.m49472_utils import switch_on as _m49472_on, telemetry_fsync_on as _m49472_tf
+        _lock_on = bool(_m49472_on("ENABLE_M49470_TRACER_TRIM_LOCK", True))
+        def _append_and_maybe_trim():
+            import time as _t
+            if _m49472_on("ENABLE_M49470_OBS_ATOMIC", True):
+                with open(_path, "ab") as _pf:
+                    for _l in _lines:
+                        _pf.write((_l + "\n").encode("utf-8"))
+                    _pf.flush()
+                    if _m49472_tf():
+                        os.fsync(_pf.fileno())
+            else:
+                with open(_path, "a", encoding="utf-8") as _pf:
+                    for _l in _lines:
+                        _pf.write(_l)
+                        _pf.write("\n")
+            if _pair_trim_by_lines_on():
+                _n_lines = _pair_lines_after_append(_path, len(_lines))
+                if _n_lines > _pair_file_cap():
+                    _trim_pair_file(_path)
+        if _lock_on:
+            from nucleus.data.atomic_io import lock_for
+            with lock_for(_path):
+                _append_and_maybe_trim()
+        else:
+            _append_and_maybe_trim()
     except Exception as e:
         print(f"[WARNING] pulse_tracer._dump_pairs: {type(e).__name__}: {e}")
 
@@ -439,40 +453,87 @@ def _trim_pair_file(path):
                从 O(文件) 降到 O(block)；备份改硬链接后，IO 从
                「读全文 + copy2 全文 + 写全文」降到「读全文(仅计数) + 读尾部 + 写尾部」。
     """
-    _cap = _pair_file_cap()
-    _low = _pair_trim_low_water()
+    def _m49472_trim_body():
+        _cap = _pair_file_cap()
+        _low = _pair_trim_low_water()
+        try:
+            with open(path, "rb") as _f:
+                _total, _start = _m435_tail_scan(_f, _low)
+            if _total <= _cap:
+                return
+            if _start <= 0:
+                # 定位失败（理论不该发生）⇒ 跳过本轮，绝不退化成全量复制
+                logger.warning("pulse_tracer: [435刀2] 尾部定位失败（total=%d low=%d），本轮跳过 trim",
+                               _total, _low)
+                return
+            _bp = _backup_pair_file(path)
+            from nucleus.data.m49472_utils import switch_on as _m49472_on3
+            if _m49472_on3("ENABLE_M49470_OBS_ATOMIC", True):
+                import threading as _th
+                _tmp = f"{path}.tmp.{os.getpid()}.{_th.get_ident()}"
+            else:
+                _tmp = path + ".tmp"
+            _copied = 0
+            _chunk_size = 4 * 1024 * 1024
+            try:
+                with open(path, "rb") as _src, open(_tmp, "wb") as _dst:
+                    _src.seek(_start)
+                    while True:
+                        _chunk = _src.read(_chunk_size)
+                        if not _chunk:
+                            break
+                        _dst.write(_chunk)
+                        _copied += len(_chunk)
+                    _dst.flush()
+                _rep_ok = False
+                _last_e = None
+                _attempts = 3 if _m49472_on3("ENABLE_M49470_OBS_ATOMIC", True) else 1
+                for _i in range(_attempts):
+                    try:
+                        os.replace(_tmp, path)
+                        _rep_ok = True
+                        break
+                    except OSError as _re:
+                        _last_e = _re
+                        if _i < _attempts - 1:
+                            time.sleep(0.05 * (2 ** _i))
+                if not _rep_ok:
+                    logger.warning("pulse_tracer: [493.472] trim replace 重试耗尽（保留旧文件）: %s: %s",
+                                   type(_last_e).__name__, _last_e)
+                    raise _last_e
+            except Exception:
+                try:
+                    if os.path.isfile(_tmp):
+                        os.remove(_tmp)
+                except OSError as _e_rm:
+                    silent_exc(_e_rm, where="pulse_tracer::_trim_pair_file.cleanup_tmp", level="debug")
+                return
+            logger.info("pulse_tracer: [435刀2] pairs 已 trim %d → %d 行（备份=%s，尾部复制 %.1fMB）",
+                        _total, _low, _bp or "无", _copied / 1048576.0)
+            logger.info("pulse_tracer: [431刀2] 裁到低水位 %d（cap=%d，下次要再长 %d 行才重写）",
+                        _low, _cap, _cap - _low)
+            with _pair_state_lock:
+                if _PAIR_LINE_STATE.get("path") == path:
+                    _PAIR_LINE_STATE["lines"] = _low
+        except Exception as e:
+            print(f"[WARNING] pulse_tracer._trim_pair_file: {type(e).__name__}: {e}")
+
+
     try:
-        with open(path, "rb") as _f:
-            _total, _start = _m435_tail_scan(_f, _low)
-        if _total <= _cap:
-            return
-        if _start <= 0:
-            # 定位失败（理论不该发生）⇒ 跳过本轮，绝不退化成全量复制
-            logger.warning("pulse_tracer: [435刀2] 尾部定位失败（total=%d low=%d），本轮跳过 trim",
-                           _total, _low)
-            return
-        _bp = _backup_pair_file(path)
-        _tmp = path + ".tmp"
-        _copied = 0
-        _chunk_size = 4 * 1024 * 1024
-        with open(path, "rb") as _src, open(_tmp, "wb") as _dst:
-            _src.seek(_start)
-            while True:
-                _chunk = _src.read(_chunk_size)
-                if not _chunk:
-                    break
-                _dst.write(_chunk)
-                _copied += len(_chunk)
-        os.replace(_tmp, path)
-        logger.info("pulse_tracer: [435刀2] pairs 已 trim %d → %d 行（备份=%s，尾部复制 %.1fMB）",
-                    _total, _low, _bp or "无", _copied / 1048576.0)
-        logger.info("pulse_tracer: [431刀2] 裁到低水位 %d（cap=%d，下次要再长 %d 行才重写）",
-                    _low, _cap, _cap - _low)
-        with _pair_state_lock:
-            if _PAIR_LINE_STATE.get("path") == path:
-                _PAIR_LINE_STATE["lines"] = _low
-    except Exception as e:
-        print(f"[WARNING] pulse_tracer._trim_pair_file: {type(e).__name__}: {e}")
+        from nucleus.data.m49472_utils import switch_on as _m49472_on
+        _lock_on = bool(_m49472_on("ENABLE_M49470_TRACER_TRIM_LOCK", True))
+    except Exception as _e_sw:
+        silent_exc(_e_sw, where="pulse_tracer::_trim_pair_file.switch", level="debug")
+        _lock_on = True
+    if _lock_on:
+        try:
+            from nucleus.data.atomic_io import lock_for
+            with lock_for(path):
+                return _m49472_trim_body()
+        except Exception as _e_lock:
+            silent_exc(_e_lock, where="pulse_tracer::_trim_pair_file.lock", level="warning")
+            return None
+    return _m49472_trim_body()
 
 
 def _default_bus_sub_provider(event_type):

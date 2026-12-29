@@ -80,15 +80,32 @@ class SelfIndexStore:
         self._dump(kind, _data)
         return _data
 
+    @staticmethod
+    def _m49472_atomic_on() -> bool:
+        try:
+            from nucleus.data.m49472_utils import switch_on as _so
+            return bool(_so("ENABLE_M49470_SELF_INDEX_ATOMIC", True))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="SelfIndexStore._m49472_atomic_on", level="debug")
+            return False
+
     def _dump(self, kind: str, data: dict) -> None:
         """落盘 data/self_index/{kind}.json（含 generated_at 时间戳，不累积历史文件名）。
 
-        493.101 刀4（G-14）：原子写——先写 ``*.tmp`` 再 ``os.replace``，避免进程中途
-        被杀留下半截 JSON（module_graph.json 是关系路由消费的静态数据，半截会污染路由）。
+        493.101 刀4（G-14）：原子写；★493.472 WP4 收口到 atomic_io（唯一 tmp+replace 重试）。
         """
         try:
             os.makedirs(self._root, exist_ok=True)
             _p = os.path.join(self._root, f"{kind}.json")
+            if self._m49472_atomic_on():
+                from nucleus.data.atomic_io import atomic_write_json
+                _wr = atomic_write_json(_p, data, indent=2, ensure_ascii=False,
+                                        explicit=True,
+                                        component="SelfIndexStore._dump")
+                if not _wr.ok:
+                    silent_exc(OSError(str(_wr.error or "atomic_write_failed")),
+                               where="SelfIndexStore._dump.atomic", level="debug")
+                return
             _tmp = _p + ".tmp"
             with open(_tmp, "w", encoding="utf-8") as _f:
                 json.dump(data, _f, ensure_ascii=False, indent=2)
@@ -143,6 +160,15 @@ class SelfIndexStore:
         """
         _idx = index if index is not None else self.build()
         _path = os.path.join(self._root, "self_index.json")
+        if self._m49472_atomic_on():
+            os.makedirs(self._root, exist_ok=True)
+            from nucleus.data.atomic_io import atomic_write_json
+            _wr = atomic_write_json(_path, _idx, indent=2, ensure_ascii=False,
+                                    explicit=True,
+                                    component="SelfIndexStore.save")
+            if not _wr.ok:
+                raise OSError(f"SelfIndexStore.save atomic failed: {_wr.error}")
+            return _path
         with open(_path, "w", encoding="utf-8") as _f:
             json.dump(_idx, _f, ensure_ascii=False, indent=2)
         return _path
@@ -157,7 +183,8 @@ class SelfIndexStore:
         if not os.path.isfile(_path):
             return None
         try:
-            _d = json.load(open(_path, encoding="utf-8"))  # noqa: SIM115  # 句柄故意跨作用域持有（模块级日志/锁/长生命周期缓存），补 with 会提前关闭
+            with open(_path, encoding="utf-8") as _f:
+                _d = json.load(_f)
         except Exception as _e:
             from nucleus.self_index.exporters import silent_exc
             silent_exc(_e, where="SelfIndexStore.load", level="debug")

@@ -44,6 +44,53 @@ CORE_PREFIXES = ("nucleus/", "nucleus\\", "main.py", "config.py", "utils/")
 #: 决策落盘（相对仓根）
 DECISION_REL = os.path.join("data", "patches", "auto_approved.json")
 
+# ★493.472 WP8/P3：核心路径判定（PATH_RESOLVE 开时走 resolve_under_root；关时旧 startswith 逐字）
+_M49472_CORE_SHADOW = {"compared": 0, "diff": 0}
+
+
+def _m49472_switch(name: str, default: bool = False) -> bool:
+    try:
+        from nucleus.data.m49472_utils import switch_on as _so
+        return bool(_so(name, default))
+    except Exception as _e:
+        _log_debug("读开关 %s 失败: %s", name, _e)
+        return bool(default)
+
+
+def _m49472_core_prefixes_for_resolve() -> list:
+    _roots = list(CORE_PREFIXES)
+    if _m49472_switch("ENABLE_M49470_CORE_INCLUDE_ORGANS", False):
+        _roots.extend(["organs/", "organs\\"])
+    return _roots
+
+
+def _m49472_is_core_files(files: list) -> list:
+    """返回位于核心路径的文件列表（PATH_RESOLVE 关时旧 startswith 逐字）。"""
+    if _m49472_switch("ENABLE_M49470_PATH_RESOLVE", False):
+        from nucleus.data.path_utils import resolve_under_root
+        _roots = _m49472_core_prefixes_for_resolve()
+        _proot = os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))))
+        return [f for f in files
+                if resolve_under_root(str(f), _roots, root=_proot)]
+    _core = [f for f in files if any(str(f).replace("\\", "/").startswith(p)
+                                     for p in CORE_PREFIXES)]
+    # A/B 影子对照（仅计数/DEBUG，不改变判定）
+    try:
+        from nucleus.data.path_utils import resolve_under_root
+        _roots = _m49472_core_prefixes_for_resolve()
+        _proot = os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))))
+        for _f in files:
+            _sh = bool(resolve_under_root(str(_f), _roots, root=_proot))
+            _old = any(str(_f).replace("\\", "/").startswith(p) for p in CORE_PREFIXES)
+            _M49472_CORE_SHADOW["compared"] += 1
+            if _sh != _old:
+                _M49472_CORE_SHADOW["diff"] += 1
+    except Exception as _se:
+        _log_debug("core shadow 对比失败: %s", _se)
+    return _core
+
 DEFAULT_MIN_TRUST = 60.0
 
 
@@ -158,8 +205,7 @@ def decision(patch: dict) -> dict:
     _blast = len(_files)
     _put("blast_le_1", _blast <= 1, f"blast={_blast} 文件={_files}")
 
-    _core = [f for f in _files if any(f.replace("\\", "/").startswith(p)
-                                      for p in CORE_PREFIXES)]
+    _core = _m49472_is_core_files(_files)
     _put("not_core", not _core, f"核心文件={_core or '无'}")
 
     _put("single_file", _blast == 1, f"文件数={_blast}")
@@ -194,6 +240,27 @@ def record(decision_result: dict, patch: dict, root: str | None = None,
     }
     try:
         os.makedirs(os.path.dirname(_path), exist_ok=True)
+        if _m49472_switch("ENABLE_M49470_APPROVAL_LEDGER_ATOMIC", True):
+            from nucleus.data.atomic_io import lock_for, atomic_write_json
+            with lock_for(_path):
+                _doc = []
+                if os.path.isfile(_path):
+                    try:
+                        with open(_path, encoding="utf-8") as _f:
+                            _doc = json.load(_f)
+                        if not isinstance(_doc, list):
+                            _doc = []
+                    except (OSError, ValueError) as _e:
+                        _log_debug("读旧决策文件失败（覆盖重写）: %s", _e)
+                        _doc = []
+                _doc.append(_row)
+                _wr = atomic_write_json(_path, _doc, ensure_ascii=False, indent=1,
+                                        fsync=True, explicit=True,
+                                        component="approval_bridge.record")
+                if not _wr.ok:
+                    return {"ok": False, "why": str(_wr.error or "atomic_write_failed"),
+                            "path": _path}
+            return {"ok": True, "path": _path, "rows": len(_doc)}
         _doc = []
         if os.path.isfile(_path):
             try:
@@ -275,11 +342,53 @@ def maybe_approve(patch: dict, patch_manager: Any, *, by: str = "auto:bridge",
 APPROVAL_TRACE_REL = os.path.join("data", "patches", "approval_trace.jsonl")
 
 
-def approval_trace_path(root: str | None = None) -> str:
-    """审批留痕文件绝对路径。`root` 供隔离验证注入；生产不传。"""
+def approval_trace_path(root: str | None = None, now: float | None = None) -> str:
+    """审批留痕文件绝对路径。`root` 供隔离验证注入；生产不传。
+
+    ★493.472 P2：ENABLE_M49470_APPROVAL_TRACE_DAILY 开时按本地日写
+    `approval_trace_YYYYMMDD.jsonl`；关时旧单文件路径逐字不变。
+    """
     _root = root or os.path.dirname(os.path.dirname(
         os.path.dirname(os.path.abspath(__file__))))
+    if _m49472_switch("ENABLE_M49470_APPROVAL_TRACE_DAILY", False):
+        _ts = float(now if now is not None else time.time())
+        _day = time.strftime("%Y%m%d", time.localtime(_ts))
+        _dir = os.path.join(_root, "data", "patches")
+        return os.path.join(_dir, f"approval_trace_{_day}.jsonl")
     return os.path.join(_root, APPROVAL_TRACE_REL)
+
+
+def prune_approval_trace_daily(root: str | None = None,
+                               keep_days: int | None = None,
+                               now: float | None = None) -> int:
+    """★493.472 P2：清理本批按日 trace 文件（仅 approval_trace_YYYYMMDD.jsonl），不删旧单文件。"""
+    try:
+        _root = root or os.path.dirname(os.path.dirname(
+            os.path.dirname(os.path.abspath(__file__))))
+        _d = os.path.join(_root, "data", "patches")
+        if not os.path.isdir(_d):
+            return 0
+        _days = int(keep_days if keep_days is not None
+                    else _cfg("M49470_APPROVAL_TRACE_KEEP_DAYS", 14))
+        _now = float(now if now is not None else time.time())
+        _cut_day = time.strftime("%Y%m%d", time.localtime(_now - max(0, _days) * 86400.0))
+        _removed = 0
+        for _fn in os.listdir(_d):
+            if not (_fn.startswith("approval_trace_") and _fn.endswith(".jsonl")):
+                continue
+            _mid = _fn[len("approval_trace_"):-len(".jsonl")]
+            if len(_mid) != 8 or not _mid.isdigit():
+                continue
+            if _mid < _cut_day:
+                try:
+                    os.remove(os.path.join(_d, _fn))
+                    _removed += 1
+                except OSError as _e:
+                    _log_debug("清理按日审批留痕失败 %s: %s", _fn, _e)
+        return _removed
+    except Exception as _e:
+        _log_debug("清理按日审批留痕异常: %s", _e)
+        return 0
 
 
 def _m480_cap_dedup_on() -> bool:
@@ -296,13 +405,25 @@ def _m480_cap_dedup_on() -> bool:
     return bool(_v)
 
 
-def daily_cap() -> int:
-    """每天最多自动批准几条（`M447_APPROVE_DAILY_CAP`，缺省 1；<=0 视为关闭自动批准）。"""
+def daily_cap_info() -> dict:
+    """★493.472 P4：日限额生效值 + 来源（config=3 为准；config 不可用回落 code_default=1）。"""
+    _c = sys.modules.get("config")
+    if _c is None or not hasattr(_c, "M447_APPROVE_DAILY_CAP"):
+        return {"effective": 1, "config_fallback": True, "code_default": 1,
+                "source": "config_fallback"}
     try:
-        return int(_cfg("M447_APPROVE_DAILY_CAP", 1))
+        _v = int(getattr(_c, "M447_APPROVE_DAILY_CAP"))
     except (TypeError, ValueError) as _e:
         _log_debug("M447_APPROVE_DAILY_CAP 取值非法，回落 1: %s", _e)
-        return 1
+        return {"effective": 1, "config_fallback": True, "code_default": 1,
+                "source": "config_fallback"}
+    return {"effective": _v, "config_fallback": False, "code_default": 1,
+            "source": "config"}
+
+
+def daily_cap() -> int:
+    """每天最多自动批准几条（`M447_APPROVE_DAILY_CAP`，缺省/回落 1；<=0 视为关闭自动批准）。"""
+    return int(daily_cap_info()["effective"])
 
 
 def scope_ok(patch: dict) -> tuple[bool, str]:
@@ -313,8 +434,7 @@ def scope_ok(patch: dict) -> tuple[bool, str]:
     """
     _risk = str((patch or {}).get("risk_level") or "").strip()
     _files = target_files(patch or {})
-    _core = [f for f in _files if any(f.replace("\\", "/").startswith(p)
-                                      for p in CORE_PREFIXES)]
+    _core = _m49472_is_core_files(_files)
     _why = []
     if _risk not in ("低", "low"):
         _why.append(f"risk={_risk!r}(需低)")
@@ -334,8 +454,8 @@ def _read_today_rows(root: str | None = None, *,
     只读、不写。`approved_today` / `approved_today_ids` / `refunded_today_ids`
     共用本口，避免三处各写一遍解析逻辑而慢慢分叉。
     """
-    _p = approval_trace_path(root)
     _now = float(now if now is not None else time.time())
+    _p = approval_trace_path(root, now=_now)
     _day = time.strftime("%Y-%m-%d", time.localtime(_now))
     _rows: list = []
     try:
@@ -467,11 +587,20 @@ def note_approval_refund(patch: dict, *, reason: str = "",
         "reason": str(reason or "apply_failed")[:200],
         "source": "bridge_447_refund",
     }
-    _p = approval_trace_path(root)
+    _p = approval_trace_path(root, now=_now)
     try:
         _d = os.path.dirname(_p)
         if _d:
             os.makedirs(_d, exist_ok=True)
+        if _m49472_switch("ENABLE_M49470_APPROVAL_LEDGER_ATOMIC", True):
+            from nucleus.data.atomic_io import atomic_append_line
+            _wr = atomic_append_line(
+                _p, json.dumps(_row, ensure_ascii=False), fsync=True,
+                explicit=True, component="approval_bridge.note_approval_refund")
+            if not _wr.ok:
+                _log_debug("写退款留痕失败（不影响主流程）: %s", _wr.error)
+                return False
+            return True
         with open(_p, "a", encoding="utf-8") as _f:
             _f.write(json.dumps(_row, ensure_ascii=False) + "\n")
         return True
@@ -497,7 +626,8 @@ def note_approval_trace(patch: dict, decision_result: dict, *, approved: bool,
         blocked: 机器可读的挡下分类：``scope`` / ``daily_cap`` / ``gates`` / ``""``。
     """
     try:
-        _p = approval_trace_path(root)
+        _now_t = float(now if now is not None else time.time())
+        _p = approval_trace_path(root, now=_now_t)
         # ★测试进程 + 默认生产路径 ⇒ 不写（与 446 两个留痕口同款护栏）。
         #   `root` 显式传入（单测都传 tmp）⇒ 照常写。
         if root is None and "pytest" in sys.modules:
@@ -507,7 +637,7 @@ def note_approval_trace(patch: dict, decision_result: dict, *, approved: bool,
         _dir = os.path.dirname(_p)
         if _dir:
             os.makedirs(_dir, exist_ok=True)
-        _now = float(now if now is not None else time.time())
+        _now = _now_t
         _gates = (decision_result or {}).get("gates") or {}
         _patch = patch or {}
         _row = {
@@ -540,12 +670,172 @@ def note_approval_trace(patch: dict, decision_result: dict, *, approved: bool,
             "original_len": len(str(_patch.get("original_code") or "")),
             "modified_len": len(str(_patch.get("modified_code") or "")),
         }
+        if _m49472_switch("ENABLE_M49470_APPROVAL_LEDGER_ATOMIC", True):
+            from nucleus.data.atomic_io import atomic_append_line
+            _wr = atomic_append_line(
+                _p, json.dumps(_row, ensure_ascii=False), fsync=True,
+                explicit=True, component="approval_bridge.note_approval_trace")
+            return bool(_wr.ok)
         with open(_p, "a", encoding="utf-8") as _f:
             _f.write(json.dumps(_row, ensure_ascii=False) + "\n")
         return True
     except Exception as _e:
         _log_debug("审批留痕写入失败（不影响判定）: %s: %s", type(_e).__name__, _e)
         return False
+
+
+# ==================== ★493.472 P1：日限额预留-提交-退款 ====================
+_M49472_RESERVE_REL = os.path.join("data", "patches", "approval_reservations.json")
+_M49472_RESERVE_STATS = {"would_reserve": 0, "expired_reclaimed": 0,
+                         "reserved": 0, "committed": 0, "refunded": 0}
+_M49472_RESERVE_STATS_LOCK = __import__("threading").Lock()
+
+
+def _m49472_reserve_path(root: str | None = None) -> str:
+    _root = root or os.path.dirname(os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))))
+    return os.path.join(_root, _M49472_RESERVE_REL)
+
+
+def _m49472_reserve_ttl() -> float:
+    try:
+        return max(1.0, float(_cfg("M49470_DAILY_CAP_RESERVE_TTL_S", 300.0) or 300.0))
+    except (TypeError, ValueError) as _e_ttl:
+        _log_debug("reserve ttl 非法，回落 300: %s", _e_ttl)
+        return 300.0
+
+
+def _m49472_stat(key: str, n: int = 1) -> None:
+    try:
+        with _M49472_RESERVE_STATS_LOCK:
+            _M49472_RESERVE_STATS[key] = int(_M49472_RESERVE_STATS.get(key, 0)) + int(n)
+    except Exception as _e:
+        _log_debug("reserve stats error: %s", _e)
+
+
+def daily_cap_reserve_stats() -> dict:
+    with _M49472_RESERVE_STATS_LOCK:
+        _out = dict(_M49472_RESERVE_STATS)
+    _out["enabled"] = _m49472_switch("ENABLE_M49470_DAILY_CAP_RESERVE", False)
+    return _out
+
+
+def reserve_approval_slot(patch_id: str, *, root: str | None = None,
+                          now: float | None = None,
+                          cap: int | None = None) -> dict:
+    """预留一个当日额度（幂等/可 TTL 回收/并发互斥）。"""
+    _pid = str(patch_id or "").strip()
+    _now = float(now if now is not None else time.time())
+    _cap = daily_cap() if cap is None else int(cap)
+    if not _pid:
+        return {"ok": False, "why": "no_patch_id", "idempotent": False}
+    _p = _m49472_reserve_path(root)
+    try:
+        from nucleus.data.atomic_io import atomic_update_json
+        _dec = {"ok": False, "why": "reserve_error", "idempotent": False,
+                "used": 0, "expired": 0}
+
+        def _mut(_d):
+            if not isinstance(_d, dict):
+                _d = {}
+            _res = _d.get("reservations")
+            if not isinstance(_res, dict):
+                _res = {}
+                _d["reservations"] = _res
+            _expired = 0
+            for _k, _v in list(_res.items()):
+                try:
+                    _exp = float((_v or {}).get("expires_at", 0) or 0)
+                except (TypeError, ValueError) as _e_exp:
+                    _log_debug("reservation expires_at 非法，按过期处理: %s", _e_exp)
+                    _exp = 0.0
+                if _now >= _exp:
+                    _res.pop(_k, None)
+                    _expired += 1
+            _dec["expired"] = _expired
+            _approved_ids = approved_today_ids(root, now=_now)
+            _day = time.strftime("%Y-%m-%d", time.localtime(_now))
+            # 清理已批准/已退款的陈旧预留
+            for _k in list(_res.keys()):
+                if _k in _approved_ids:
+                    _res.pop(_k, None)
+            if _pid in _approved_ids or _pid in _res:
+                _dec.update({"ok": True, "idempotent": True,
+                             "used": len(_approved_ids) + len(_res),
+                             "why": "already_reserved_or_approved"})
+                return _d
+            _active = len(_res)
+            _used = len(_approved_ids) + _active
+            if _cap <= 0 or _used >= _cap:
+                _dec.update({"ok": False, "why": "daily_cap",
+                             "idempotent": False, "used": _used})
+                return _d
+            _res[_pid] = {"ts": _now, "expires_at": _now + _m49472_reserve_ttl(),
+                          "day": _day, "patch_id": _pid}
+            _dec.update({"ok": True, "why": "reserved", "idempotent": False,
+                         "used": _used + 1})
+            return _d
+
+        _wr = atomic_update_json(_p, _mut, default={"reservations": {}},
+                                 indent=2, ensure_ascii=False, fsync=True,
+                                 explicit=True,
+                                 component="approval_bridge.reserve")
+        if not _wr.ok:
+            return {"ok": False, "why": f"reserve_write_failed:{_wr.error}",
+                    "idempotent": False}
+        if _dec.get("expired"):
+            _m49472_stat("expired_reclaimed", int(_dec["expired"]))
+        if _dec.get("ok") and not _dec.get("idempotent"):
+            _m49472_stat("reserved", 1)
+        return _dec
+    except Exception as _e:
+        _log_debug("reserve_approval_slot 异常: %s", _e)
+        return {"ok": False, "why": f"{type(_e).__name__}: {_e}",
+                "idempotent": False}
+
+
+def _m49472_release_reservation(patch_id: str, *, root: str | None = None,
+                                now: float | None = None,
+                                stat_key: str = "committed") -> bool:
+    _pid = str(patch_id or "").strip()
+    if not _pid:
+        return False
+    _p = _m49472_reserve_path(root)
+    if not os.path.isfile(_p):
+        return True
+    try:
+        from nucleus.data.atomic_io import atomic_update_json
+        _found = {"v": False}
+
+        def _mut(_d):
+            if isinstance(_d, dict) and isinstance(_d.get("reservations"), dict):
+                if _pid in _d["reservations"]:
+                    _d["reservations"].pop(_pid, None)
+                    _found["v"] = True
+            return _d
+
+        _wr = atomic_update_json(_p, _mut, default={"reservations": {}},
+                                 indent=2, ensure_ascii=False, fsync=True,
+                                 explicit=True,
+                                 component="approval_bridge.release")
+        if _wr.ok and _found["v"]:
+            _m49472_stat(stat_key, 1)
+        return bool(_wr.ok)
+    except Exception as _e:
+        _log_debug("release reservation error: %s", _e)
+        return False
+
+
+def commit_approval_reservation(patch_id: str, *, root: str | None = None,
+                                now: float | None = None) -> bool:
+    return _m49472_release_reservation(patch_id, root=root, now=now,
+                                       stat_key="committed")
+
+
+def refund_approval_reservation(patch_id: str, *, root: str | None = None,
+                                now: float | None = None) -> bool:
+    return _m49472_release_reservation(patch_id, root=root, now=now,
+                                       stat_key="refunded")
 
 
 def maybe_approve_scoped(patch: dict, patch_manager: Any, *,
@@ -586,16 +876,32 @@ def maybe_approve_scoped(patch: dict, patch_manager: Any, *,
         return _out
 
     _cap = daily_cap()
-    _used = approved_today(root, now=now)
-    _out["daily_used"] = _used
-    if _cap <= 0 or _used >= _cap:
-        _out["blocked"] = "daily_cap"
-        _out["reason"] = f"日限额已用尽（今日已批准 {_used} / 上限 {_cap}）"
-        _out["trace"] = note_approval_trace(
-            patch, {"gates": {}, "reason": _out["reason"]}, approved=False,
-            hit=_out["reason"], scope=_scope_why, blocked="daily_cap",
-            root=root, now=now)
-        return _out
+    _m49472_reserve_on = _m49472_switch("ENABLE_M49470_DAILY_CAP_RESERVE", False)
+    if _m49472_reserve_on:
+        _rsv = reserve_approval_slot(_pid_of(patch), root=root, now=now, cap=_cap)
+        _out["daily_used"] = int(_rsv.get("used", 0) or 0)
+        _out["reservation"] = _rsv
+        if not _rsv.get("ok"):
+            _out["blocked"] = "daily_cap"
+            _out["reason"] = (f"日限额预留失败（used={_rsv.get('used', 0)} "
+                              f"cap={_cap} why={_rsv.get('why', '')}）")
+            _out["trace"] = note_approval_trace(
+                patch, {"gates": {}, "reason": _out["reason"]}, approved=False,
+                hit=_out["reason"], scope=_scope_why, blocked="daily_cap",
+                root=root, now=now)
+            return _out
+    else:
+        _m49472_stat("would_reserve", 1)   # P1 关时只记影子计数
+        _used = approved_today(root, now=now)
+        _out["daily_used"] = _used
+        if _cap <= 0 or _used >= _cap:
+            _out["blocked"] = "daily_cap"
+            _out["reason"] = f"日限额已用尽（今日已批准 {_used} / 上限 {_cap}）"
+            _out["trace"] = note_approval_trace(
+                patch, {"gates": {}, "reason": _out["reason"]}, approved=False,
+                hit=_out["reason"], scope=_scope_why, blocked="daily_cap",
+                root=root, now=now)
+            return _out
 
     # ★460 批：自裁决闭环（星轨对话裁决「让曈曈自己裁决」）。
     #   审批前统一调用既有静态复现探针，回填八闸一直拿不到的证据字段。
@@ -651,6 +957,19 @@ def maybe_approve_scoped(patch: dict, patch_manager: Any, *,
     _out["trace"] = note_approval_trace(
         patch, _r, approved=_out["approved"], hit="" if _out["approved"] else _out["reason"],
         scope=_scope_why, blocked=_out["blocked"], root=root, now=now)
+    if _m49472_reserve_on:
+        _pid_rsv = _pid_of(patch)
+        if _out["approved"] and not _out["trace"]:
+            # ★493.472 P1：留痕写失败不得当已放行
+            _out["approved"] = False
+            _out["blocked"] = "trace_write_failed"
+            _out["reason"] = (f"{_out.get('reason') or ''}（审批留痕写失败，"
+                              f"不当已放行）")
+            refund_approval_reservation(_pid_rsv, root=root, now=now)
+        elif _out["approved"]:
+            commit_approval_reservation(_pid_rsv, root=root, now=now)
+        else:
+            refund_approval_reservation(_pid_rsv, root=root, now=now)
 
     # ★460 批 finalize：应用后验证；验证失败 ⇒ **真的**按字节快照回退，
     #   并把结构化失败原因写进既有 patch_failure_experience（下次生成 prompt 会带提醒）。

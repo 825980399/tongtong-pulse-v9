@@ -77,12 +77,33 @@ def _empty_overlay() -> dict:
     }
 
 
+# ★493.472 WP5：项目根覆盖（测试注入）；ABS_PATH 开时用绝对路径
+_M49472_ROOT = None
+
+
+def _m49472_overlay_paths() -> tuple:
+    from nucleus.data.m49472_utils import abs_path_if_enabled, read_path_with_legacy
+    _root = _M49472_ROOT or None
+    _w = abs_path_if_enabled(_OVERLAY_PATH, root=_root)
+    _r, _leg = read_path_with_legacy(_OVERLAY_PATH, root=_root, label="alias_overlay")
+    return _r, _w
+
+
+def _m49472_veto_paths() -> tuple:
+    from nucleus.data.m49472_utils import abs_path_if_enabled, read_path_with_legacy
+    _root = _M49472_ROOT or None
+    _w = abs_path_if_enabled(_VETO_PATH, root=_root)
+    _r, _leg = read_path_with_legacy(_VETO_PATH, root=_root, label="alias_veto")
+    return _r, _w
+
+
 def load_overlay() -> dict:
     """读取 learned overlay（损坏/缺失 → 空结构）。"""
     try:
-        if not os.path.isfile(_OVERLAY_PATH):
+        _rp, _ = _m49472_overlay_paths()
+        if not os.path.isfile(_rp):
             return _empty_overlay()
-        with open(_OVERLAY_PATH, "r", encoding="utf-8") as _f:
+        with open(_rp, "r", encoding="utf-8") as _f:
             _d = json.load(_f)
         if not isinstance(_d, dict):
             return _empty_overlay()
@@ -99,9 +120,14 @@ def load_overlay() -> dict:
 
 def save_overlay(ov: dict) -> None:
     try:
-        os.makedirs(os.path.dirname(_OVERLAY_PATH), exist_ok=True)
+        _, _wp = _m49472_overlay_paths()
+        os.makedirs(os.path.dirname(_wp) or ".", exist_ok=True)
         ov["updated_at"] = _now_iso()
-        with open(_OVERLAY_PATH, "w", encoding="utf-8") as _f:
+        from nucleus.data.m49472_utils import atomic_write_json_if_enabled
+        if atomic_write_json_if_enabled(_wp, ov, indent=2,
+                                        component="learned_alias.save_overlay"):
+            return
+        with open(_wp, "w", encoding="utf-8") as _f:
             json.dump(ov, _f, ensure_ascii=False, indent=2)
     except Exception as _e:
         silent_exc(_e, where="learned_alias.save_overlay", level="debug")
@@ -135,9 +161,10 @@ def _now_iso() -> str:
 # =============================================================================
 def load_veto() -> dict:
     try:
-        if not os.path.isfile(_VETO_PATH):
+        _rp, _ = _m49472_veto_paths()
+        if not os.path.isfile(_rp):
             return {"version": 1, "vetoes": []}
-        with open(_VETO_PATH, "r", encoding="utf-8") as _f:
+        with open(_rp, "r", encoding="utf-8") as _f:
             _d = json.load(_f)
         if not isinstance(_d, dict):
             return {"version": 1, "vetoes": []}
@@ -150,8 +177,13 @@ def load_veto() -> dict:
 
 def save_veto(v: dict) -> None:
     try:
-        os.makedirs(os.path.dirname(_VETO_PATH), exist_ok=True)
-        with open(_VETO_PATH, "w", encoding="utf-8") as _f:
+        _, _wp = _m49472_veto_paths()
+        os.makedirs(os.path.dirname(_wp) or ".", exist_ok=True)
+        from nucleus.data.m49472_utils import atomic_write_json_if_enabled
+        if atomic_write_json_if_enabled(_wp, v, indent=2,
+                                        component="learned_alias.save_veto"):
+            return
+        with open(_wp, "w", encoding="utf-8") as _f:
             json.dump(v, _f, ensure_ascii=False, indent=2)
     except Exception as _e:
         silent_exc(_e, where="learned_alias.save_veto", level="debug")

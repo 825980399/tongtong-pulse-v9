@@ -31,6 +31,9 @@ from nucleus.const import (
 )
 
 
+_M49472_FUSION_LEGACY_WARNED: set = set()
+
+
 class PulseKidney(BasePulseOrgan):
     """脉冲驱动肾（v9.5 分层脉冲版）"""
 
@@ -159,6 +162,42 @@ class PulseKidney(BasePulseOrgan):
         return None
 
     # ========== 事件处理 ==========
+
+    def _m49472_dump_frozen(self, frozen_nodes: list) -> str:
+        """★493.472 WP5：冻结清单落盘（ABS_PATH 开走项目根绝对；原子写受 ATOMIC_IO 控）。"""
+        _rel_frozen = os.path.join('data', 'reports', 'l1_fossil')
+        from nucleus.data.m49472_utils import abs_path_if_enabled as _m49472_abs, switch_on as _m49472_sw
+        if _m49472_sw("ENABLE_M49470_ABS_PATH", False):
+            _root_k = getattr(self, "_m49472_project_root", None) or os.path.dirname(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            _fdir = _m49472_abs(_rel_frozen, root=_root_k)
+            if not os.path.isdir(_fdir) and os.path.isdir(_rel_frozen):
+                import logging as _lg
+                _lg.getLogger("pulse.organ.PulseKidney").warning(
+                    "[493.472][WP5] 旧相对冻结目录存在、新绝对目录不存在，写新路径（不自动删/不双写）: %s -> %s",
+                    _rel_frozen, _fdir)
+        else:
+            _fdir = _rel_frozen
+        os.makedirs(_fdir, exist_ok=True)
+        _frozen_doc = {
+            'generated_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+            'count': len(frozen_nodes),
+            'nodes': [{
+                'node_id': _n.node_id,
+                'space_path': str(getattr(_n, 'space_path', '')),
+                'trust_score': float(getattr(_n, 'trust_score', 50.0) or 50.0),
+                'activation_count': int(getattr(_n, 'activation_count', 0) or 0),
+                'age_days': round((time.time() - float(getattr(_n, 'created_at', time.time()) or time.time())) / 86400.0, 1),
+                'value_head': str(getattr(_n, 'value', ''))[:120],
+            } for _n in frozen_nodes],
+        }
+        _frozen_p = os.path.join(_fdir, 'frozen_latest.json')
+        from nucleus.data.m49472_utils import atomic_write_json_if_enabled as _m49472_aw5
+        if not _m49472_aw5(_frozen_p, _frozen_doc, indent=None,
+                           component="PulseKidney.frozen_dump"):
+            with open(_frozen_p, 'w', encoding='utf-8') as _f:
+                json.dump(_frozen_doc, _f, ensure_ascii=False)
+        return _frozen_p
 
     def _on_purge_check(self, payload: dict) -> dict[str, Any]:
         if self.node_pool is None:
@@ -339,21 +378,7 @@ class PulseKidney(BasePulseOrgan):
         # ★493.207C：冻结清单导出（每轮覆盖写，批 2 处置脚本消费）
         try:
             if _frozen_207:
-                _fdir = os.path.join('data', 'reports', 'l1_fossil')
-                os.makedirs(_fdir, exist_ok=True)
-                with open(os.path.join(_fdir, 'frozen_latest.json'), 'w', encoding='utf-8') as _f:
-                    json.dump({
-                        'generated_at': time.strftime('%Y-%m-%d %H:%M:%S'),
-                        'count': len(_frozen_207),
-                        'nodes': [{
-                            'node_id': _n.node_id,
-                            'space_path': str(getattr(_n, 'space_path', '')),
-                            'trust_score': float(getattr(_n, 'trust_score', 50.0) or 50.0),
-                            'activation_count': int(getattr(_n, 'activation_count', 0) or 0),
-                            'age_days': round((time.time() - float(getattr(_n, 'created_at', time.time()) or time.time())) / 86400.0, 1),
-                            'value_head': str(getattr(_n, 'value', ''))[:120],
-                        } for _n in _frozen_207],
-                    }, _f, ensure_ascii=False)
+                self._m49472_dump_frozen(_frozen_207)
         except Exception as _e:
             silent_exc(_e, where='organs.body.PulseKidney._m207_frozen_dump', level='debug')
 
@@ -555,22 +580,60 @@ class PulseKidney(BasePulseOrgan):
             return 0
         if not _cands:
             return 0
-        _bdir = os.path.join('data', 'reports', 'l1_fossil')
+        _rel_bdir = os.path.join('data', 'reports', 'l1_fossil')
+        from nucleus.data.m49472_utils import (
+            switch_on as _m49472_sw, abs_path_if_enabled as _m49472_abs,
+            telemetry_fsync_on as _m49472_tf,
+        )
+        _abs_on = bool(_m49472_sw("ENABLE_M49470_ABS_PATH", False))
+        if _abs_on:
+            _root_k = getattr(self, "_m49472_project_root", None) or os.path.dirname(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            _bdir = _m49472_abs(_rel_bdir, root=_root_k)
+            try:
+                def _has_fusion_backup(_d):
+                    if not os.path.isdir(_d):
+                        return False
+                    return any(str(_fn).startswith("fusion_debris_deleted_")
+                               for _fn in os.listdir(_d))
+                if _has_fusion_backup(_rel_bdir) and not _has_fusion_backup(_bdir):
+                    _wkey = (os.path.abspath(_bdir), "fusion_debris")
+                    if _wkey not in _M49472_FUSION_LEGACY_WARNED:
+                        _M49472_FUSION_LEGACY_WARNED.add(_wkey)
+                        import logging as _lg
+                        _lg.getLogger("pulse.organ.PulseKidney").warning(
+                            "[493.472][WP5] 旧相对位置存在历史融合残渣备份、新绝对位置没有；"
+                            "写新绝对路径（不自动删/不静默双写）: %s -> %s",
+                            _rel_bdir, _bdir)
+            except Exception as _e_leg:
+                silent_exc(_e_leg, where='organs.body.PulseKidney._m207_purge_fusion_debris[legacy_check]',
+                           level='debug')
+        else:
+            _bdir = _rel_bdir
         _bpath = os.path.join(_bdir, 'fusion_debris_deleted_%s.jsonl' % time.strftime('%Y%m%d_%H%M%S'))
         try:
             os.makedirs(_bdir, exist_ok=True)
-            with open(_bpath, 'w', encoding='utf-8') as _f:
-                for _n in _cands:
-                    _f.write(json.dumps({
-                        'node_id': _n.node_id,
-                        'space_path': str(getattr(_n, 'space_path', '')),
-                        'value': str(getattr(_n, 'value', '')),
-                        'trust_score': float(getattr(_n, 'trust_score', 50.0) or 50.0),
-                        'activation_count': int(getattr(_n, 'activation_count', 0) or 0),
-                        'created_at': float(getattr(_n, 'created_at', 0) or 0),
-                        'source_organ': str(getattr(_n, 'source_organ', '')),
-                        'quality_flag': str(getattr(_n, 'quality_flag', '')),
-                    }, ensure_ascii=False) + '\n')
+            _content = ''.join(json.dumps({
+                'node_id': _n.node_id,
+                'space_path': str(getattr(_n, 'space_path', '')),
+                'value': str(getattr(_n, 'value', '')),
+                'trust_score': float(getattr(_n, 'trust_score', 50.0) or 50.0),
+                'activation_count': int(getattr(_n, 'activation_count', 0) or 0),
+                'created_at': float(getattr(_n, 'created_at', 0) or 0),
+                'source_organ': str(getattr(_n, 'source_organ', '')),
+                'quality_flag': str(getattr(_n, 'quality_flag', '')),
+            }, ensure_ascii=False) + '\n' for _n in _cands)
+            if _abs_on and bool(_m49472_sw("ENABLE_M49470_ATOMIC_IO", True)):
+                from nucleus.data.atomic_io import atomic_write_text as _m49472_awt
+                _wr_b = _m49472_awt(
+                    _bpath, _content, encoding="utf-8",
+                    fsync=_m49472_tf(), explicit=True,
+                    component="PulseKidney._m207_purge_fusion_debris")
+                if not _wr_b.ok:
+                    raise OSError(str(_wr_b.error or "atomic_write_failed"))
+            else:
+                with open(_bpath, 'w', encoding='utf-8') as _f:
+                    _f.write(_content)
         except Exception as _e:
             self._log(LogLevel.WARNING, f'[493.207B] 备份失败，本轮真删中止: {type(_e).__name__}: {_e}')
             return 0

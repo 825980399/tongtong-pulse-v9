@@ -10984,3 +10984,31 @@ M49471_LLM_TRACE_PRIVACY = False
 ENABLE_LLM_TRACE_MATERIALIZE_PAIR = False
 M49471_LLM_TRACE_RETENTION_DAYS_OVERRIDE = 0
 M49471_LLM_TRACE_PII_PATTERNS = None
+
+# ===== ★493.472 A196 WP1–WP8 原子写与文件锁统一治理（新开关；不改既有默认）=====
+# WP1 config_override 原子更新（收紧类默认 True；关=旧 .tmp 路径逐字）
+ENABLE_M49470_CONFIG_OVERRIDE_ATOMIC = True
+# WP2 审批决策账原子写（收紧类默认 True；关=旧写路径）
+ENABLE_M49470_APPROVAL_LEDGER_ATOMIC = True
+# P1 日限额预留-提交-退款（行为变更默认 False；关=仅 would_reserve 影子计数不拦不写额度账）
+ENABLE_M49470_DAILY_CAP_RESERVE = False
+M49470_DAILY_CAP_RESERVE_TTL_S = 300.0
+# P2 approval_trace 按日分文件（行为变更默认 False；关=旧单文件路径逐字）
+ENABLE_M49470_APPROVAL_TRACE_DAILY = False
+M49470_APPROVAL_TRACE_KEEP_DAYS = 14
+# WP3 god_baseline 防护（收紧类默认 True）/ 单调语义（行为变更默认 False）
+ENABLE_M49470_GOD_BASELINE_GUARD = True
+M49470_GOD_BASELINE_MONOTONIC = False
+# WP4 SelfIndexStore 原子写（收紧类默认 True）
+ENABLE_M49470_SELF_INDEX_ATOMIC = True
+# WP5 路径绝对化（行为变更默认 False；关=旧相对路径/id 逐字）
+ENABLE_M49470_ABS_PATH = False
+# WP6 观测账本原子写/trim 锁（收紧类默认 True）/ P7 遥测 fsync 默认不强制
+ENABLE_M49470_OBS_ATOMIC = True
+ENABLE_M49470_TRACER_TRIM_LOCK = True
+M49470_FSYNC_TELEMETRY = False
+# WP7 write_guard 内部异常 fail-closed（行为变更默认 False；关=旧放行/记录）
+ENABLE_M49470_GUARD_INNER_FAIL_CLOSED = False
+# WP8 路径归一判据与核心名单含 organs/（行为变更默认 False）
+ENABLE_M49470_PATH_RESOLVE = False
+ENABLE_M49470_CORE_INCLUDE_ORGANS = False

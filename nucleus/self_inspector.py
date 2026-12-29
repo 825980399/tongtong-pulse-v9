@@ -4327,10 +4327,52 @@ class SelfInspector(SilentLogMixin):
                     _issues.append(self._si_issue(
                         "god_file", "branch_ceiling_exceeded",
                         f"{_rel} 分支数较基线 +{_br_rise:.1f}%（>{SELF_INSPECTOR_B3_CEILING_PCT}%）", _root, file=_ap))
-        self._si_write_god_baseline(_base_path, _cur)
+        if _baseline is not None:
+            self._si_write_god_baseline(_base_path, _cur)
         return _issues
 
-    def _si_read_god_baseline(self, path: str) -> dict:
+    def _si_read_god_baseline(self, path: str):
+        """★493.472 WP3：guard 开时损坏归档+WARNING+返回 None（调用侧跳过回写）。"""
+        try:
+            from nucleus.data.m49472_utils import switch_on as _m49472_gon, archive_corrupted as _m49472_arch
+            _guard_on = bool(_m49472_gon("ENABLE_M49470_GOD_BASELINE_GUARD", True))
+        except Exception as _e_sw:
+            silent_exc(_e_sw, "self_inspector.py:_si_read_god_baseline.switch", level="debug")
+            _guard_on = False
+        if _guard_on:
+            if not os.path.exists(path):
+                return {}
+            try:
+                with open(path, "r", encoding="utf-8") as _f:
+                    _v = json.load(_f)
+                if isinstance(_v, dict):
+                    return _v
+                _err = "root_not_dict"
+            except (OSError, ValueError) as _e:
+                _err = f"{type(_e).__name__}: {_e}"
+                try:
+                    from nucleus.data.m49472_utils import archive_corrupted as _m49472_arch2
+                    _root_arch = getattr(self, "_project_root", None) or os.path.dirname(
+                        os.path.dirname(os.path.abspath(__file__)))
+                    _dst = _m49472_arch2(path, root=_root_arch)
+                    import logging as _lg
+                    _lg.getLogger("pulse.self_inspector").warning(
+                        "[493.472][WP3] god_baseline 损坏已归档 path=%s dst=%s err=%s",
+                        path, _dst, _err)
+                except Exception as _e_arch:
+                    silent_exc(_e_arch, "self_inspector.py:_si_read_god_baseline.archive", level="warning")
+                return None
+            try:
+                from nucleus.data.m49472_utils import archive_corrupted as _m49472_arch3
+                _root_arch = getattr(self, "_project_root", None) or os.path.dirname(
+                    os.path.dirname(os.path.abspath(__file__)))
+                _dst = _m49472_arch3(path, root=_root_arch)
+                import logging as _lg
+                _lg.getLogger("pulse.self_inspector").warning(
+                    "[493.472][WP3] god_baseline 非 dict 已归档 path=%s dst=%s", path, _dst)
+            except Exception as _e_arch2:
+                silent_exc(_e_arch2, "self_inspector.py:_si_read_god_baseline.archive2", level="warning")
+            return None
         try:
             if os.path.exists(path):
                 with open(path, "r", encoding="utf-8") as _f:
@@ -4341,8 +4383,65 @@ class SelfInspector(SilentLogMixin):
             silent_exc(_e, "self_inspector.py:_si_read_god_baseline", level="debug")
         return {}
 
+    def _m49472_merge_monotonic(self, old: dict, new: dict) -> tuple[dict, bool]:
+        """★493.472 WP3：单调基线合并（数值只升不降；检测到回退保留旧值并记 degraded）。"""
+        _out = dict(new) if isinstance(new, dict) else {}
+        _degraded = False
+        if not isinstance(old, dict):
+            return _out, False
+        for _k, _ov in old.items():
+            if _k not in _out:
+                _out[_k] = _ov
+                continue
+            _nv = _out[_k]
+            if isinstance(_ov, dict) and isinstance(_nv, dict):
+                _merged = dict(_nv)
+                for _sk, _osv in _ov.items():
+                    if _sk not in _merged:
+                        _merged[_sk] = _osv
+                        continue
+                    _nsv = _merged[_sk]
+                    if (isinstance(_osv, (int, float)) and not isinstance(_osv, bool)
+                            and isinstance(_nsv, (int, float)) and not isinstance(_nsv, bool)):
+                        if _nsv < _osv:
+                            _merged[_sk] = _osv
+                            _degraded = True
+                    elif _nsv != _osv:
+                        _merged[_sk] = _nsv
+                _out[_k] = _merged
+            elif (isinstance(_ov, (int, float)) and not isinstance(_ov, bool)
+                  and isinstance(_nv, (int, float)) and not isinstance(_nv, bool)
+                  and _nv < _ov):
+                _out[_k] = _ov
+                _degraded = True
+        return _out, _degraded
+
+    def god_baseline_status(self) -> dict:
+        return dict(getattr(self, "_m49472_god_baseline_status", {}) or {})
+
     def _si_write_god_baseline(self, path: str, baseline: dict) -> None:
         try:
+            from nucleus.data.m49472_utils import switch_on as _m49472_gon2
+            _guard_on = bool(_m49472_gon2("ENABLE_M49470_GOD_BASELINE_GUARD", True))
+            _mono_on = bool(_m49472_gon2("M49470_GOD_BASELINE_MONOTONIC", False))
+            if not isinstance(baseline, dict):
+                baseline = {}
+            if _guard_on and _mono_on:
+                try:
+                    _old = self._si_read_god_baseline(path)
+                except Exception as _e_old:
+                    silent_exc(_e_old, "self_inspector.py:_si_write_god_baseline.mono_read", level="debug")
+                    _old = {}
+                if isinstance(_old, dict) and _old:
+                    baseline, _deg = self._m49472_merge_monotonic(_old, baseline)
+                    self._m49472_god_baseline_status = {
+                        "degraded": bool(_deg), "detector": os.path.basename(path),
+                        "ts": time.time()}
+                    if _deg:
+                        import logging as _lg
+                        _lg.getLogger("pulse.self_inspector").warning(
+                            "[493.472][WP3] god_baseline 单调检测到回退，保留旧基线并记 degraded path=%s",
+                            path)
             _d = os.path.dirname(path)
             if _d:
                 os.makedirs(_d, exist_ok=True)
@@ -4360,8 +4459,13 @@ class SelfInspector(SilentLogMixin):
                     del _M365_BASELINE_TRACE[:-_M365_BASELINE_TRACE_MAX]
             except Exception as _te:
                 silent_exc(_te, "self_inspector.py:_si_write_god_baseline trace", level="debug")
-            with open(path, "w", encoding="utf-8") as _f:
-                json.dump(baseline, _f, ensure_ascii=False)
+            if _guard_on:
+                from nucleus.data.atomic_io import atomic_write_json as _m49472_aw
+                _m49472_aw(path, baseline, ensure_ascii=False, fsync=True,
+                            explicit=True, component="self_inspector._si_write_god_baseline")
+            else:
+                with open(path, "w", encoding="utf-8") as _f:
+                    json.dump(baseline, _f, ensure_ascii=False)
         except OSError as _e:
             silent_exc(_e, "self_inspector.py:_si_write_god_baseline", level="warning")
 
@@ -4516,6 +4620,8 @@ class SelfInspector(SilentLogMixin):
         for _c in _cycles:
             _cur[":".join(_c)] = list(_c)
         _baseline = self._si_read_god_baseline(_base_path)
+        if _baseline is None:
+            return []
         if not _baseline:
             self._si_write_god_baseline(_base_path, _cur)
             return []
@@ -4586,6 +4692,8 @@ class SelfInspector(SilentLogMixin):
         for _i in _issues:
             _cur[f'{_i["file"]}:{_i["line"]}:{_i["description"]}'] = _i["description"]
         _baseline = self._si_read_god_baseline(_base_path)
+        if _baseline is None:
+            return []
         if not _baseline:
             self._si_write_god_baseline(_base_path, _cur)
             return []
@@ -4669,7 +4777,8 @@ class SelfInspector(SilentLogMixin):
                                    "max_cc": _max_cc, "worst": _worst}
         _cur = {"per_file": _per_file, "blocks_ge50": sorted(_ge50)}
         _baseline = self._si_read_god_baseline(_base_path)
-        self._si_write_god_baseline(_base_path, _cur)
+        if _baseline is not None:
+            self._si_write_god_baseline(_base_path, _cur)
         if not _baseline:
             return []
         _old = set(_baseline.get("blocks_ge50", []) or [])

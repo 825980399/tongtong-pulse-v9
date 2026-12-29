@@ -156,8 +156,26 @@ def load_budget(path: str | None = None,
 
 def save_budget(data: dict, path: str | None = None,
                 project_root: str | None = None) -> str:
-    """原子写（tmp + os.replace）：半个 JSON 比不写更糟。"""
+    """原子写（tmp + os.replace）：半个 JSON 比不写更糟。
+
+    ★493.472 WP6：ENABLE_M49470_OBS_ATOMIC 开时走 atomic_io（唯一 tmp+锁+replace 重试，
+    账本类 fsync=True）；关时旧 .tmp335 路径逐字保留。
+    """
     _p = _m335_budget_path(path, project_root)
+    try:
+        from nucleus.data.m49472_utils import switch_on as _m49472_on6
+        if _m49472_on6("ENABLE_M49470_OBS_ATOMIC", True):
+            from nucleus.data.atomic_io import atomic_write_json as _m49472_aw6
+            _wr = _m49472_aw6(_p, data, indent=2, ensure_ascii=False,
+                              fsync=True, explicit=True,
+                              component="evolution_budget.save_budget")
+            if not _wr.ok:
+                raise OSError(str(_wr.error or "atomic_write_failed"))
+            return _p
+    except OSError:
+        raise
+    except Exception as _e_sw:
+        silent_exc(_e_sw, where="evolution_budget::save_budget.switch", level="debug")
     _dir = os.path.dirname(os.path.abspath(_p))
     if not os.path.isdir(_dir):
         os.makedirs(_dir, exist_ok=True)
@@ -321,6 +339,30 @@ def _m343_touch_coverage(d: dict, day_key: str, cost, basis: str, model: str,
 def record_cost(cost, ts: float | None = None, path: str | None = None,
                 project_root: str | None = None, *, model: str = "",
                 basis: str = "", origin: str = "") -> dict:
+    """★493.472 WP6：并发 day/week 更新在路径锁内读-改-写（防丢更新）。"""
+    try:
+        from nucleus.data.m49472_utils import switch_on as _m49472_on7
+        if _m49472_on7("ENABLE_M49470_OBS_ATOMIC", True):
+            from nucleus.data.atomic_io import lock_for as _m49472_lf7
+            _bp = _m335_budget_path(path, project_root)
+            os.makedirs(os.path.dirname(os.path.abspath(_bp)) or ".", exist_ok=True)
+            with _m49472_lf7(_bp):
+                return _m49472_record_cost_locked(
+                    cost, ts, path, project_root, model=model, basis=basis,
+                    origin=origin)
+    except Exception as _e_lk:
+        silent_exc(_e_lk, where="evolution_budget::record_cost.lock", level="warning")
+        return {"ok": False,
+                "reason": ("lock_timeout" if type(_e_lk).__name__ == "LockTimeoutError"
+                           else f"lock_failed:{type(_e_lk).__name__}")}
+    return _m49472_record_cost_locked(
+        cost, ts, path, project_root, model=model, basis=basis, origin=origin)
+
+
+def _m49472_record_cost_locked(cost, ts: float | None = None,
+                               path: str | None = None,
+                               project_root: str | None = None, *, model: str = "",
+                               basis: str = "", origin: str = "") -> dict:
     """把一次调用费用累进日/周两档（`cost` 为 None ⇒ **不累金额，但记缺口**）。
 
     ★343刀3：`cost is None` 不再"直接返回"——那样侧账只看得见金额、看不见

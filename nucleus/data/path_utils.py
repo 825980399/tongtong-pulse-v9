@@ -45,6 +45,7 @@ __all__ = [
     "safe_relpath",
     "same_drive",
     "sanitize_sys_path",
+    "resolve_under_root",
 ]
 
 
@@ -189,3 +190,48 @@ def sanitize_sys_path(keep_root: str = "") -> list:
     except Exception as e:                      # 防线自身绝不能搞挂导入链
         silent_exc(e, where="nucleus.data.path_utils::sanitize_sys_path L323", level="warning")
     return _removed
+
+
+def resolve_under_root(path, roots=None, *, root: str | None = None) -> bool:
+    """★493.472 WP8：路径归一判据（abspath/expanduser → realpath → normcase+normpath → commonpath）。
+
+    * 相对路径按项目根（`root` 或本仓根）解析，不依赖 CWD；
+    * 展开软链/junction；跨盘/无法归一按核心 fail-closed（返回 True）；
+    * `roots` 可为字符串或序列（相对 root 解析）。
+    """
+    try:
+        _root = os.path.abspath(root or os.path.dirname(os.path.dirname(
+            os.path.dirname(os.path.abspath(__file__)))))
+
+        def _norm(_p) -> str:
+            _s = os.path.expanduser(str(_p or ""))
+            if not os.path.isabs(_s):
+                _s = os.path.join(_root, _s)
+            _s = os.path.realpath(_s)
+            return os.path.normcase(os.path.normpath(_s))
+
+        if roots is None:
+            _roots = []
+        elif isinstance(roots, (str, bytes, os.PathLike)):
+            _roots = [roots]
+        else:
+            _roots = list(roots)
+        _tp = _norm(path)
+        for _r in _roots:
+            try:
+                _rp = _norm(_r)
+                if os.path.commonpath([_tp, _rp]) == _rp:
+                    return True
+            except ValueError as _e_cross:
+                # 跨盘/无法归一 ⇒ 核心 fail-closed
+                silent_exc(_e_cross, where="nucleus.data.path_utils::resolve_under_root.cross_drive",
+                           level="debug")
+                return True
+            except Exception as _e:
+                silent_exc(_e, where="nucleus.data.path_utils::resolve_under_root.root",
+                           level="debug")
+                return True
+        return False
+    except Exception as _e:
+        silent_exc(_e, where="nucleus.data.path_utils::resolve_under_root", level="debug")
+        return True

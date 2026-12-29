@@ -399,27 +399,56 @@ class ParamPatchManager:
 
         # 2. 写入config_override.json
         try:
-            # 读取当前override
-            override_data = {}
-            if os.path.exists(_CONFIG_OVERRIDE_PATH):
-                override_data = safe_read_json(_CONFIG_OVERRIDE_PATH, default={})
+            from nucleus.data.m49472_utils import switch_on as _m49472_on, load_json_for_update as _m49472_load
+            if _m49472_on("ENABLE_M49470_CONFIG_OVERRIDE_ATOMIC", True):
+                # ★493.472 WP1：锁内原子读-改-写（Rlock 可重入）；损坏归档不写 {}
+                from nucleus.data.atomic_io import (
+                    atomic_update_json as _m49472_auj, lock_for as _m49472_lf,
+                )
+                with self._lock:
+                    os.makedirs(os.path.dirname(_CONFIG_OVERRIDE_PATH) or ".", exist_ok=True)
+                    with _m49472_lf(_CONFIG_OVERRIDE_PATH):
+                        _ok_c, _cur, _cerr = _m49472_load(_CONFIG_OVERRIDE_PATH)
+                        if not _ok_c:
+                            raise ValueError(f"config_override 损坏（已归档）: {_cerr}")
+                        def _m49472_mut(_d):
+                            if not isinstance(_d, dict):
+                                raise ValueError("config_override root not dict")
+                            _rp = _d.get("RUNTIME_PARAMS")
+                            if not isinstance(_rp, dict):
+                                _rp = {}
+                                _d["RUNTIME_PARAMS"] = _rp
+                            patch["old_override_value"] = _rp.get(patch["param"])
+                            _rp[patch["param"]] = patch["new_value"]
+                            return _d
+                        _wr = _m49472_auj(
+                            _CONFIG_OVERRIDE_PATH, _m49472_mut, default={},
+                            indent=2, ensure_ascii=False, explicit=True,
+                            component="ParamPatchManager.apply_patch")
+                        if not _wr.ok:
+                            raise OSError(f"config_override 原子写失败: {_wr.error}")
+            else:
+                # 读取当前override
+                override_data = {}
+                if os.path.exists(_CONFIG_OVERRIDE_PATH):
+                    override_data = safe_read_json(_CONFIG_OVERRIDE_PATH, default={})
 
-            # 确保RUNTIME_PARAMS存在
-            if "RUNTIME_PARAMS" not in override_data:
-                override_data["RUNTIME_PARAMS"] = {}
+                # 确保RUNTIME_PARAMS存在
+                if "RUNTIME_PARAMS" not in override_data:
+                    override_data["RUNTIME_PARAMS"] = {}
 
-            # 备份旧值
-            old_override = override_data["RUNTIME_PARAMS"].get(patch["param"])
-            patch["old_override_value"] = old_override
+                # 备份旧值
+                old_override = override_data["RUNTIME_PARAMS"].get(patch["param"])
+                patch["old_override_value"] = old_override
 
-            # 写入新值
-            override_data["RUNTIME_PARAMS"][patch["param"]] = patch["new_value"]
+                # 写入新值
+                override_data["RUNTIME_PARAMS"][patch["param"]] = patch["new_value"]
 
-            # 原子写入
-            temp_path = _CONFIG_OVERRIDE_PATH + ".tmp"
-            with open(temp_path, "w", encoding="utf-8") as f:
-                json.dump(override_data, f, ensure_ascii=False, indent=2)
-            os.replace(temp_path, _CONFIG_OVERRIDE_PATH)
+                # 原子写入
+                temp_path = _CONFIG_OVERRIDE_PATH + ".tmp"
+                with open(temp_path, "w", encoding="utf-8") as f:
+                    json.dump(override_data, f, ensure_ascii=False, indent=2)
+                os.replace(temp_path, _CONFIG_OVERRIDE_PATH)
 
             # 3. 等待热加载生效（配置监听器会自动检测）
             time.sleep(1)  # 给文件监听器一点时间
@@ -574,26 +603,57 @@ class ParamPatchManager:
         try:
             # ★第258批 刀2.4①：回滚全体持锁，消除与并发 apply 的竞态
             with self._lock:
-                # 读取当前override
-                override_data = {}
-                if os.path.exists(_CONFIG_OVERRIDE_PATH):
-                    override_data = safe_read_json(_CONFIG_OVERRIDE_PATH, default={})
+                from nucleus.data.m49472_utils import switch_on as _m49472_on2, load_json_for_update as _m49472_load2
+                if _m49472_on2("ENABLE_M49470_CONFIG_OVERRIDE_ATOMIC", True):
+                    from nucleus.data.atomic_io import (
+                        atomic_update_json as _m49472_auj2, lock_for as _m49472_lf2,
+                    )
+                    os.makedirs(os.path.dirname(_CONFIG_OVERRIDE_PATH) or ".", exist_ok=True)
+                    with _m49472_lf2(_CONFIG_OVERRIDE_PATH):
+                        _ok_r, _cur_r, _cerr_r = _m49472_load2(_CONFIG_OVERRIDE_PATH)
+                        if not _ok_r:
+                            raise ValueError(f"config_override 损坏（已归档）: {_cerr_r}")
+                        def _m49472_mut2(_d):
+                            if not isinstance(_d, dict):
+                                raise ValueError("config_override root not dict")
+                            _rp = _d.get("RUNTIME_PARAMS")
+                            if not isinstance(_rp, dict):
+                                _rp = {}
+                                _d["RUNTIME_PARAMS"] = _rp
+                            old_override = patch.get("old_override_value")
+                            if old_override is not None:
+                                _rp[patch["param"]] = old_override
+                            else:
+                                _rp.pop(patch["param"], None)
+                                _module_logger.warning(f" ParamPatchManager.rollback_patch: 补丁缺 old_override_value 键(param={patch.get('param')})，回滚退化为弹回默认(config)")
+                            return _d
+                        _wr2 = _m49472_auj2(
+                            _CONFIG_OVERRIDE_PATH, _m49472_mut2, default={},
+                            indent=2, ensure_ascii=False, explicit=True,
+                            component="ParamPatchManager.rollback_patch")
+                        if not _wr2.ok:
+                            raise OSError(f"config_override 原子写失败: {_wr2.error}")
+                else:
+                    # 读取当前override
+                    override_data = {}
+                    if os.path.exists(_CONFIG_OVERRIDE_PATH):
+                        override_data = safe_read_json(_CONFIG_OVERRIDE_PATH, default={})
 
-                # 恢复旧值
-                if "RUNTIME_PARAMS" in override_data:
-                    old_override = patch.get("old_override_value")
-                    if old_override is not None:
-                        override_data["RUNTIME_PARAMS"][patch["param"]] = old_override
-                    else:
-                        # ★第258批 刀2.4③：缺键降级申报——回滚退化为弹回默认(config)
-                        override_data["RUNTIME_PARAMS"].pop(patch["param"], None)
-                        _module_logger.warning(f" ParamPatchManager.rollback_patch: 补丁缺 old_override_value 键(param={patch.get('param')})，回滚退化为弹回默认(config)")
+                    # 恢复旧值
+                    if "RUNTIME_PARAMS" in override_data:
+                        old_override = patch.get("old_override_value")
+                        if old_override is not None:
+                            override_data["RUNTIME_PARAMS"][patch["param"]] = old_override
+                        else:
+                            # ★第258批 刀2.4③：缺键降级申报——回滚退化为弹回默认(config)
+                            override_data["RUNTIME_PARAMS"].pop(patch["param"], None)
+                            _module_logger.warning(f" ParamPatchManager.rollback_patch: 补丁缺 old_override_value 键(param={patch.get('param')})，回滚退化为弹回默认(config)")
 
-                # 原子写入
-                temp_path = _CONFIG_OVERRIDE_PATH + ".tmp"
-                with open(temp_path, "w", encoding="utf-8") as f:
-                    json.dump(override_data, f, ensure_ascii=False, indent=2)
-                os.replace(temp_path, _CONFIG_OVERRIDE_PATH)
+                    # 原子写入
+                    temp_path = _CONFIG_OVERRIDE_PATH + ".tmp"
+                    with open(temp_path, "w", encoding="utf-8") as f:
+                        json.dump(override_data, f, ensure_ascii=False, indent=2)
+                    os.replace(temp_path, _CONFIG_OVERRIDE_PATH)
 
                 # ★493.467 A191-1：状态更新与历史落盘纳入同一临界区（RLock 可重入），
                 #   避免与并发 apply/rollback 的 _save_history 交错写出半态。
@@ -649,10 +709,17 @@ class ParamPatchManager:
                     "applied": self._applied_patches[-100:],
                     "saved_at": time.time(),
                 }
-                temp_path = _PATCH_HISTORY_PATH + ".tmp"
-                with open(temp_path, "w", encoding="utf-8") as f:
-                    json.dump(history, f, ensure_ascii=False, indent=2)
-                os.replace(temp_path, _PATCH_HISTORY_PATH)
+                from nucleus.data.m49472_utils import switch_on as _m49472_on3
+                if _m49472_on3("ENABLE_M49470_CONFIG_OVERRIDE_ATOMIC", True):
+                    from nucleus.data.atomic_io import atomic_write_json as _m49472_awj
+                    _m49472_awj(_PATCH_HISTORY_PATH, history, indent=2,
+                                ensure_ascii=False, explicit=True,
+                                component="ParamPatchManager._save_history")
+                else:
+                    temp_path = _PATCH_HISTORY_PATH + ".tmp"
+                    with open(temp_path, "w", encoding="utf-8") as f:
+                        json.dump(history, f, ensure_ascii=False, indent=2)
+                    os.replace(temp_path, _PATCH_HISTORY_PATH)
         except Exception as e:
             silent_exc(e, "ParamPatchManager.py:507:_save_history", level="warning")
 

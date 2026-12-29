@@ -307,13 +307,19 @@ class ParamAnalyzer:
         # 保存报告
         report_filename = f"param_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.html"
         report_path = os.path.join(_REPORT_DIR, report_filename)
-        with open(report_path, "w", encoding="utf-8") as f:
-            f.write(html)
-
-        # 同时保存最新报告
         latest_path = os.path.join(_REPORT_DIR, "latest.html")
-        with open(latest_path, "w", encoding="utf-8") as f:
-            f.write(html)
+        from nucleus.data.m49472_utils import switch_on as _m49472_ato
+        if _m49472_ato("ENABLE_M49470_ATOMIC_IO", True):
+            from nucleus.data.atomic_io import atomic_write_text
+            atomic_write_text(report_path, html, encoding="utf-8", explicit=True,
+                              component="ParamAnalysisReport.generate_html_report")
+            atomic_write_text(latest_path, html, encoding="utf-8", explicit=True,
+                              component="ParamAnalysisReport.generate_html_report.latest")
+        else:
+            with open(report_path, "w", encoding="utf-8") as f:
+                f.write(html)
+            with open(latest_path, "w", encoding="utf-8") as f:
+                f.write(html)
 
         return report_path
 
@@ -438,19 +444,47 @@ class ParamPresets:
 
             # 写入config_override.json
             override_path = os.path.join(_PROJECT_ROOT, "data", "config_override.json")
-            override_data = {}
-            if os.path.exists(override_path):
-                override_data = safe_read_json(override_path, default={})
+            from nucleus.data.m49472_utils import switch_on as _m49472_on4, load_json_for_update as _m49472_load4
+            if _m49472_on4("ENABLE_M49470_CONFIG_OVERRIDE_ATOMIC", True):
+                # ★493.472 WP1：与 apply_patch 共用原子更新入口，不覆盖并发写入的其它键
+                from nucleus.data.atomic_io import (
+                    atomic_update_json as _m49472_auj4, lock_for as _m49472_lf4,
+                )
+                os.makedirs(os.path.dirname(override_path) or ".", exist_ok=True)
+                with _m49472_lf4(override_path):
+                    _ok_p, _cur_p, _cerr_p = _m49472_load4(override_path)
+                    if not _ok_p:
+                        return {"success": False, "error": f"config_override 损坏（已归档）: {_cerr_p}"}
+                    def _m49472_mutp(_d):
+                        if not isinstance(_d, dict):
+                            raise ValueError("config_override root not dict")
+                        _rp = _d.get("RUNTIME_PARAMS")
+                        if not isinstance(_rp, dict):
+                            _rp = {}
+                            _d["RUNTIME_PARAMS"] = _rp
+                        _rp.update(preset["params"])
+                        _d["_last_preset_applied"] = preset_key
+                        _d["_last_preset_time"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                        return _d
+                    _wrp = _m49472_auj4(override_path, _m49472_mutp, default={},
+                                        indent=2, ensure_ascii=False, explicit=True,
+                                        component="ParamAnalysisReport.apply_preset")
+                    if not _wrp.ok:
+                        return {"success": False, "error": f"config_override 原子写失败: {_wrp.error}"}
+            else:
+                override_data = {}
+                if os.path.exists(override_path):
+                    override_data = safe_read_json(override_path, default={})
 
-            if "RUNTIME_PARAMS" not in override_data:
-                override_data["RUNTIME_PARAMS"] = {}
+                if "RUNTIME_PARAMS" not in override_data:
+                    override_data["RUNTIME_PARAMS"] = {}
 
-            override_data["RUNTIME_PARAMS"].update(preset["params"])
-            override_data["_last_preset_applied"] = preset_key
-            override_data["_last_preset_time"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                override_data["RUNTIME_PARAMS"].update(preset["params"])
+                override_data["_last_preset_applied"] = preset_key
+                override_data["_last_preset_time"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-            with open(override_path, "w", encoding="utf-8") as f:
-                json.dump(override_data, f, ensure_ascii=False, indent=2)
+                with open(override_path, "w", encoding="utf-8") as f:
+                    json.dump(override_data, f, ensure_ascii=False, indent=2)
 
             return {
                 "success": True,

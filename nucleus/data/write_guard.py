@@ -240,17 +240,44 @@ def reject_reason(path: Any, explicit: bool = False) -> str:
         return ""
 
 
+_M49472_PATH_SHADOW = {"compared": 0, "diff": 0, "resolve_on": 0}
+
+
+def _m49472_path_resolve_on() -> bool:
+    try:
+        import config as _c
+        return bool(getattr(_c, "ENABLE_M49470_PATH_RESOLVE", False))
+    except Exception as _e:
+        silent_exc(_e, where="write_guard::_m49472_path_resolve_on", level="debug")
+        return False
+
+
 def is_production_data_path(path: Any) -> bool:
     """路径是否位于本项目 ``data/`` 生产数据区。
 
     ★无法判定时返回 ``True``（保守：宁可误拒也不污染生产）。
+    ★493.472 WP8：ENABLE_M49470_PATH_RESOLVE 开时走 resolve_under_root（含软链/相对路径/跨盘 fail-closed）；
+      关时旧 startswith 判定逐字保持，并做影子对比计数。
     """
     try:
         if not path:
             return False
+        if _m49472_path_resolve_on():
+            from nucleus.data.path_utils import resolve_under_root
+            _M49472_PATH_SHADOW["resolve_on"] += 1
+            return bool(resolve_under_root(path, ["data"], root=project_root()))
         _p = os.path.abspath(str(path)).replace("\\", "/").lower()
         _root = project_root().replace("\\", "/").lower()
-        return _p.startswith(_root + "/data/")
+        _out = _p.startswith(_root + "/data/")
+        try:
+            from nucleus.data.path_utils import resolve_under_root
+            _shadow = bool(resolve_under_root(path, ["data"], root=project_root()))
+            _M49472_PATH_SHADOW["compared"] += 1
+            if _shadow != _out:
+                _M49472_PATH_SHADOW["diff"] += 1
+        except Exception as _se:
+            silent_exc(_se, where="write_guard::is_production_data_path.shadow", level="debug")
+        return _out
     except Exception as e:
         silent_exc(e, where="nucleus.data.write_guard::is_production_data_path L239")
         return True
@@ -290,6 +317,52 @@ def reject_write(path: Any, explicit: bool = False,
 # ★493.128 刀1：守卫自身异常计数 + fail-closed 开关
 _WG_ERROR_COUNT = 0
 _WG_ERROR_LOCK = threading.Lock()
+_WG_STATUS = {"policy_reject": 0, "guard_error": 0, "ok": 0, "last_kind": "",
+              "last_path": "", "last_why": ""}
+
+
+def _m49472_note_status(kind: str, path: Any = "", why: str = "") -> None:
+    try:
+        with _WG_ERROR_LOCK:
+            _WG_STATUS[kind] = int(_WG_STATUS.get(kind, 0)) + 1
+            _WG_STATUS["last_kind"] = str(kind)
+            _WG_STATUS["last_path"] = str(path or "")[:300]
+            _WG_STATUS["last_why"] = str(why or "")[:200]
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="write_guard::_m49472_note_status", level="debug")
+
+
+def _m49472_inner_fail_closed_on() -> bool:
+    try:
+        import config as _c
+        return bool(getattr(_c, "ENABLE_M49470_GUARD_INNER_FAIL_CLOSED", False))
+    except Exception as _e:
+        silent_exc(_e, where="write_guard::_m49472_inner_fail_closed_on", level="debug")
+        return False
+
+
+def guard_status() -> dict:
+    """★493.472 WP7：守卫状态（区分 policy_reject 与 guard_error/坏）。"""
+    with _WG_ERROR_LOCK:
+        _out = dict(_WG_STATUS)
+    _out["guard_error_count"] = get_guard_error_count()
+    _out["inner_fail_closed"] = _m49472_inner_fail_closed_on()
+    _out["path_resolve"] = _m49472_path_resolve_on()
+    _out["path_shadow"] = dict(_M49472_PATH_SHADOW)
+    return _out
+
+
+def guard_write_json(path: Any, obj: Any, *, indent: int | None = None,
+                     fsync: bool | None = None, component: str = "",
+                     explicit: bool = False):
+    """★493.472 WP7：guard_write + atomic_io 组合入口（先守卫后原子写）。"""
+    if not guard_write(path, explicit=explicit, component=component):
+        return {"ok": False, "guard": "refused_by_guard", "path": str(path)}
+    from nucleus.data.atomic_io import atomic_write_json
+    _res = atomic_write_json(path, obj, indent=indent, fsync=fsync,
+                             explicit=explicit, component=component)
+    return {"ok": bool(_res.ok), "guard": _res.guard, "path": _res.path,
+            "error": _res.error}
 
 
 def _bump_guard_error_count() -> None:
@@ -324,7 +397,10 @@ def guard_write(path: Any, explicit: bool = False,
     """
     try:
         if not reject_write(path, explicit=explicit, component=component):
+            _m49472_note_status("ok", path, "")
             return True
+        _m49472_note_status("policy_reject", path,
+                            reject_reason(path, explicit) or "policy_reject")
         _name = component or "unknown"
         with _warn_lock:
             _first = _name not in _warned
@@ -347,6 +423,11 @@ def guard_write(path: Any, explicit: bool = False,
         silent_exc(_wg_e, where="write_guard::guard_write 守卫自身异常",
                    level="warning")
         _bump_guard_error_count()
+        _m49472_note_status("guard_error", path,
+                            f"{type(_wg_e).__name__}: {_wg_e}")
+        # ★493.472 WP7：新开关开时强制 fail-closed；关时保持旧开关语义逐字
+        if _m49472_inner_fail_closed_on():
+            return False
         if _fail_closed_enabled():
             return False
         return True

@@ -2753,10 +2753,39 @@ class PulseMetricsCollector(BasePulseOrgan):
         try:
             _root = os.path.dirname(os.path.dirname(os.path.dirname(
                 os.path.abspath(__file__))))
-            _p = os.path.join(_root, "data", "monitor", "memory_step_trace.jsonl")
+            _p = getattr(self, "_m49472_step_trace_path", None) or os.path.join(
+                _root, "data", "monitor", "memory_step_trace.jsonl")
             os.makedirs(os.path.dirname(_p), exist_ok=True)
             _row = {**rec, "ts": round(time.time(), 3),
                     "pid": os.getpid()}
+            from nucleus.data.m49472_utils import switch_on as _m49472_on4, telemetry_fsync_on as _m49472_tf4
+            if _m49472_on4("ENABLE_M49470_OBS_ATOMIC", True):
+                from nucleus.data.atomic_io import (
+                    lock_for as _m49472_lf, atomic_append_line as _m49472_al,
+                    atomic_write_text as _m49472_at,
+                )
+                with _m49472_lf(_p):
+                    _m49472_wr = _m49472_al(
+                        _p, json.dumps(_row, ensure_ascii=False),
+                        fsync=_m49472_tf4(), explicit=True,
+                        component="PulseMetricsCollector._m49377_persist_step")
+                    if not getattr(_m49472_wr, "ok", False):
+                        # ★493.472 补正 P2-2：append 失败可见化，不误 trim、不崩溃
+                        self._log(LogLevel.WARNING,
+                                  f"[493.472][WP6] memory_step_trace append 失败: "
+                                  f"{getattr(_m49472_wr, 'error', 'unknown')}")
+                        return
+                    try:
+                        with open(_p, encoding="utf-8", errors="replace") as _f:
+                            _lines = _f.readlines()
+                        if len(_lines) > 200:
+                            _m49472_at(_p, "".join(_lines[-200:]),
+                                       fsync=_m49472_tf4(), explicit=True,
+                                       component="PulseMetricsCollector._m49377_persist_step.trim")
+                    except Exception as _e2:  # noqa: BLE001
+                        silent_exc(_e2, where="PulseMetricsCollector::_m49377_persist_step.trim",
+                                   level="debug")
+                return
             with open(_p, "a", encoding="utf-8") as _f:
                 _f.write(json.dumps(_row, ensure_ascii=False) + "\n")
             # 截断到最近 200 行
@@ -3722,6 +3751,15 @@ class PulseMetricsCollector(BasePulseOrgan):
                        where="PulseMetricsCollector::_build_observability_snapshot evolution_budget",
                        level="debug")
             snapshot["evolution_budget"] = None
+        # ★493.472 P4：审批日限额生效值/来源 additive（不改额度行为）
+        try:
+            from nucleus.evolution.approval_bridge import daily_cap_info as _m49472_dci
+            snapshot["approval_cap"] = _m49472_dci()
+        except Exception as _m49472_dcie:
+            silent_exc(_m49472_dcie,
+                       where="PulseMetricsCollector::_build_observability_snapshot approval_cap",
+                       level="debug")
+            snapshot["approval_cap"] = None
 
         # ★483刀3：脉冲 deadline 三态观测（默认只观测不丢）。
         #   块必须**始终存在**：「值为 0」与「块缺失」是两回事，缺块即未接线。

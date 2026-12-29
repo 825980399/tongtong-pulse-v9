@@ -420,6 +420,14 @@ def log_analyzer_run(name: str, elapsed_ms: float, shards: int = 0,
                 if _k not in _row:
                     _row[_k] = _v
         _fp = os.path.join(_d, "analyzer_runs.jsonl")
+        from nucleus.data.m49472_utils import switch_on as _m49472_on, telemetry_fsync_on as _m49472_tf
+        if _m49472_on("ENABLE_M49470_OBS_ATOMIC", True):
+            from nucleus.data.atomic_io import atomic_append_line
+            _wr = atomic_append_line(
+                _fp, json.dumps(_row, ensure_ascii=False),
+                fsync=_m49472_tf(), explicit=True,
+                component="AnalyzerCache.log_analyzer_run")
+            return bool(_wr.ok)
         with open(_fp, "a", encoding="utf-8") as _f:
             _f.write(json.dumps(_row, ensure_ascii=False) + "\n")
         return True
@@ -461,8 +469,41 @@ def prune_analyzer_runs(keep_days: int | None = None) -> int:
                 else:
                     _kept.append(_s)
         if _drop:
-            with open(_fp, "w", encoding="utf-8") as _f:
-                _f.write("\n".join(_kept) + ("\n" if _kept else ""))
+            from nucleus.data.m49472_utils import switch_on as _m49472_on2, telemetry_fsync_on as _m49472_tf2
+            if _m49472_on2("ENABLE_M49470_OBS_ATOMIC", True):
+                from nucleus.data.atomic_io import lock_for, atomic_write_text
+                with lock_for(_fp):
+                    # 锁内重读，合并 trim 期间并发追加的新行，防丢追加
+                    try:
+                        with open(_fp, encoding="utf-8") as _rf:
+                            _lines_now = _rf.readlines()
+                    except OSError as _e_rf:
+                        silent_exc(_e_rf, where="AnalyzerCache::prune_analyzer_runs.reread",
+                                   level="debug")
+                        _lines_now = []
+                    _kept2, _drop2 = [], 0
+                    for _line in _lines_now:
+                        _s = str(_line).strip()
+                        if not _s:
+                            continue
+                        try:
+                            _row2 = json.loads(_s)
+                        except Exception:
+                            _kept2.append(_s)
+                            continue
+                        if str(_row2.get("date") or "") < _cut:
+                            _drop2 += 1
+                        else:
+                            _kept2.append(_s)
+                    if _drop2:
+                        atomic_write_text(
+                            _fp, "\n".join(_kept2) + ("\n" if _kept2 else ""),
+                            fsync=_m49472_tf2(), explicit=True,
+                            component="AnalyzerCache.prune_analyzer_runs")
+                    _drop = _drop2
+            else:
+                with open(_fp, "w", encoding="utf-8") as _f:
+                    _f.write("\n".join(_kept) + ("\n" if _kept else ""))
         return _drop
     except Exception as _e:
         silent_exc(_e, where="AnalyzerCache::prune_analyzer_runs", level="debug")
