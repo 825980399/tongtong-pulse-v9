@@ -4080,6 +4080,23 @@ class PatchManager:
             silent_exc(_e_m388a, "PatchManager._m388_active_pending_entry", level="debug")
             return False
 
+    @staticmethod
+    def _m49471_patch_dedup_sigs(patch: dict) -> tuple[str, str]:
+        """★493.471 L18：target+diff hash 与同失败签名（用于队列/冷却期去重）。"""
+        import hashlib as _h49471
+        _p = patch if isinstance(patch, dict) else {}
+        _f = str(_p.get("file") or "")
+        _m = str(_p.get("method") or "")
+        _orig = str(_p.get("original_code") or "")
+        _mod = str(_p.get("modified_code") or "")
+        _diff = str(_p.get("diff_hash") or _p.get("diff") or f"{_orig}\n---\n{_mod}")
+        _sig1 = _h49471.sha1(f"{_f}|{_m}|{_diff}".encode("utf-8", "ignore")).hexdigest()[:16]
+        _fail = str(_p.get("apply_error") or _p.get("failure_signature")
+                    or _p.get("error") or "")
+        _sig2 = (_h49471.sha1(f"{_f}|{_m}|{_fail}".encode("utf-8", "ignore")).hexdigest()[:16]
+                 if _fail else "")
+        return _sig1, _sig2
+
     @_m388_pending_serialized
     def save_pending_patch(self, patch: dict[str, Any]) -> bool:
         """
@@ -4165,6 +4182,27 @@ class PatchManager:
             PatchManager._m323_normalize_patch(patch)
         except Exception as _m323_e:
             silent_exc(_m323_e, where="nucleus.reasoning.PatchManager::save_pending_patch 323真值归一", level="warning")
+        # ★493.471 L18：同 target+diff/同失败签名在队列中不重复入队（默认关）
+        try:
+            import config as _c49471pd
+            if bool(getattr(_c49471pd, "M49471_LLM_429_BACKOFF", False)):
+                _sig1, _sig2 = PatchManager._m49471_patch_dedup_sigs(patch)
+                _m49471_pending = self._load_patch_list(self._pending_file)
+                for _ep in (_m49471_pending or []):
+                    if not isinstance(_ep, dict):
+                        continue
+                    _es1, _es2 = PatchManager._m49471_patch_dedup_sigs(_ep)
+                    if (_sig1 and _sig1 == _es1) or (_sig2 and _sig2 == _es2):
+                        PatchManager._m49471_dedup_skipped = int(
+                            getattr(PatchManager, "_m49471_dedup_skipped", 0)) + 1
+                        _module_logger.info(
+                            "[493.471][L18][patch_dedup] 重复补丁不入队 file=%s method=%s sig=%s",
+                            patch.get("file", ""), patch.get("method", ""), _sig1)
+                        return False
+        except Exception as _e49471pd:
+            silent_exc(_e49471pd,
+                       "PatchManager.save_pending_patch.m49471_dedup",
+                       level="warning")
         # ★493.108 刀3（烛微 493.106 §5 #3）：**生成层 dedup** —— 同 key 窗口内已有终态
         #   （approved / runtime_verified / wont_fix）⇒ 拒入队（不写 pending、不消耗额度）。
         #   key = (file, method, issue_type, code_hash)；代码改了 hash 就变 ⇒ 自然放行。

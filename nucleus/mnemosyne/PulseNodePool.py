@@ -639,6 +639,21 @@ class PulseNodePool(SilentLogMixin):
             silent_exc(_e, where="PulseNodePool._m294_replay_gate", level="debug")
             return False
 
+    def _m49471_all_writes_on(self) -> bool:
+        """★493.471 L17：墓碑全写入收口开关（默认关）。"""
+        try:
+            import config as _c49471t
+            return bool(getattr(_c49471t, "M49471_TOMBSTONE_ALL_WRITES", False))
+        except Exception as _e49471t:
+            silent_exc(_e49471t, "PulseNodePool._m49471_all_writes_on", level="debug")
+            return False
+
+    def _m49471_write_guard(self, node) -> bool:
+        """开关开时对旁路写路径统一查墓碑（复用 _m294_replay_gate 口径）。"""
+        if not self._m49471_all_writes_on():
+            return False
+        return bool(self._m294_replay_gate(node))
+
     def add(self, node: PulseNode) -> str:
         """
         添加一个节点到池中。
@@ -1089,8 +1104,12 @@ class PulseNodePool(SilentLogMixin):
             if node is None and self._cold_storage_enabled and node_id in self._cold_evicted:
                 node = self._recall_cold_node(node_id)
                 if node is not None:
-                    # 召回后提升温池（复用现有激活→提升语义）
-                    self._warm[node_id] = node
+                    # ★493.471 补正 P1-2：冷召回入温池前过统一墓碑守卫（命中则不入池）
+                    if self._m49471_write_guard(node):
+                        node = None
+                    else:
+                        # 召回后提升温池（复用现有激活→提升语义）
+                        self._warm[node_id] = node
 
             if node:
                 # ★第81批补 T1：懒加载回填（锁安全：锁内仅做内存 _m70_keep 快速回填，零 IO）
@@ -1465,6 +1484,11 @@ class PulseNodePool(SilentLogMixin):
                         # ★493.294 刀A-1：节点在手，带 value 供墓碑记 chash
                         self._m198_purge_cold_index(
                             node_id, node_value=getattr(node, "value", None))
+                    elif self._m49471_all_writes_on():
+                        # ★493.471 L17：删除侧统一落墓碑，避免清理后回灌
+                        self._m208_add_tombstone(
+                            node_id, "m198_purge",
+                            node_value=getattr(node, "value", None))
                     self._total_removed += 1
                     return True
             # ★阶段B'：节点可能已被驱逐（不在内存池，但在 _cold_evicted）
@@ -1476,6 +1500,8 @@ class PulseNodePool(SilentLogMixin):
                 self._m297_purge_doomed_batch()
                 if purge_cold_index:
                     self._m198_purge_cold_index(node_id)
+                elif self._m49471_all_writes_on():
+                    self._m208_add_tombstone(node_id, "m198_purge", node_value=None)
                 self._total_removed += 1
                 return True
             # ★493.200A：孤儿分支只在 purge_cold_index=True 时才删键/返回 True；
@@ -2414,6 +2440,8 @@ class PulseNodePool(SilentLogMixin):
         """
         with self._lock:
             for node in nodes:
+                if self._m49471_write_guard(node):
+                    continue
                 if node.node_id in self._hot or node.node_id in self._warm or node.node_id in self._cold:
                     continue  # 幂等：已存在则跳过
 
@@ -2594,6 +2622,9 @@ class PulseNodePool(SilentLogMixin):
                                   f"与当前节点不一致，拒绝启动")
                         raise RuntimeError("cold_disk_stale")
                     # 冷节点：先写（可能仅进 buffer），成功登记待 flush
+                    if self._m49471_write_guard(node):
+                        _skip_tomb += 1
+                        continue
                     if self._write_cold_node_to_disk(node):
                         _written_missing += 1
                         _missing_nodes.append(node)
@@ -2603,6 +2634,9 @@ class PulseNodePool(SilentLogMixin):
                         self._update_index_on_add(node)
                         _in_memory += 1
                 else:
+                    if self._m49471_write_guard(node):
+                        _skip_tomb += 1
+                        continue
                     # 热/温节点：进内存
                     _target[_nid] = node
                     if self.resonance_engine:
@@ -2725,6 +2759,8 @@ class PulseNodePool(SilentLogMixin):
         with self._lock:
             for node in nodes:
                 node.instinct = True
+                if self._m49471_write_guard(node):
+                    continue
                 self._instinct[node.node_id] = node
     def get_instincts(self) -> list[PulseNode]:
         """获取所有本能节点（推理前置约束使用）"""
@@ -2734,6 +2770,8 @@ class PulseNodePool(SilentLogMixin):
     def upgrade_to_instinct(self, node: PulseNode) -> bool:
         """将一个L3节点升级为本能节点"""
         with self._lock:
+            if self._m49471_write_guard(node):
+                return False
             if len(self._instinct) >= 20:
                 # 达到上限，淘汰最旧、最低频的旧本能
                 oldest = min(self._instinct.values(),
@@ -2870,6 +2908,11 @@ class PulseNodePool(SilentLogMixin):
 
                 for node_id in obsolete_ids:
                     node = pool.pop(node_id)
+                    # ★493.471 补正 P1-2：清理侧物理删除同样先落墓碑（带 value 记 chash）
+                    if self._m49471_all_writes_on():
+                        self._m208_add_tombstone(
+                            node_id, "m198_purge",
+                            node_value=getattr(node, "value", None))
                     if self.resonance_engine:
                         self.resonance_engine.remove_node(
                             node_id,
@@ -4771,6 +4814,8 @@ class PulseNodePool(SilentLogMixin):
         with self._lock:
             _node = self._recall_cold_node(node_id)
             if _node is not None:
+                if self._m49471_write_guard(_node):
+                    return None
                 # 召回后提升温池（复用现有激活→提升语义）
                 self._warm[_node.node_id] = _node
             return _node

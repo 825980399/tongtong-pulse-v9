@@ -48,6 +48,54 @@ def get_dry_run_hit_count() -> int:
     with _DRY_RUN_LOCK:
         return _DRY_RUN_HITS
 
+
+# ===== ★493.471 L15：dry_run 观测窗静默 / junk prompt 过滤（默认关） =====
+_M49471_PROBE_STATE = {"would_dry_run": 0, "junk_skipped": 0, "accepted": 0}
+
+
+def _m49471_probe_quiet_on(cfg=None) -> bool:
+    try:
+        _c = cfg or _get_cfg()
+        return bool(getattr(_c, "M49471_SUBAGENT_PROBE_QUIET", False))
+    except Exception as _e:
+        _L.debug("[493.471][L15] quiet 读开关异常: %s", type(_e).__name__)
+        return False
+
+
+def _m49471_junk_patterns(cfg=None) -> tuple:
+    try:
+        _c = cfg or _get_cfg()
+        _p = getattr(_c, "M49471_SUBAGENT_JUNK_PATTERNS", None)
+        if isinstance(_p, (list, tuple)) and _p:
+            return tuple(str(x) for x in _p if str(x))
+    except Exception as _e:
+        _L.debug("[493.471][L15] junk patterns 读配置异常: %s", type(_e).__name__)
+    return ("搜索", "条结果", "阅读更多", "登录超时", "卸载遗留", "火墙设置",
+            "http://", "https://", "www.")
+
+
+def is_m49471_junk_prompt(prompt, cfg=None) -> bool:
+    """★493.471 L15：junk prompt 模板判定（可配置 M49471_SUBAGENT_JUNK_PATTERNS）。"""
+    _s = str(prompt or "")
+    return any(_p and _p in _s for _p in _m49471_junk_patterns(cfg))
+
+
+def m49471_note_probe(prompt, *, skipped_junk: bool = False) -> dict:
+    """★493.471 L15：只做汇总计数（不逐条打印 prompt）。"""
+    _junk = bool(skipped_junk or is_m49471_junk_prompt(prompt))
+    with _DRY_RUN_LOCK:
+        _M49471_PROBE_STATE["would_dry_run"] += 1
+        if _junk:
+            _M49471_PROBE_STATE["junk_skipped"] += 1
+        else:
+            _M49471_PROBE_STATE["accepted"] += 1
+        return dict(_M49471_PROBE_STATE)
+
+
+def m49471_probe_stats() -> dict:
+    with _DRY_RUN_LOCK:
+        return dict(_M49471_PROBE_STATE)
+
 # 子进程入口模块（复用 evolution_worker 模式：subprocess + JSON 文件 in/out）。
 # 真起推刀B共窗实证；本刀 dry_run 默认不真起，故该 worker 是否就绪不影响就位。
 _SUBAGENT_ENTRY = "nucleus.reasoning.subagent_worker"
@@ -275,6 +323,25 @@ def run_subagent(task, *, cfg=None, input_file=None, output_file=None,
                 str(task.get("prompt", ""))[:80])
         dry_run = False
     if dry_run:
+        _m49471_quiet = _m49471_probe_quiet_on(cfg)
+        _m49471_prompt = str(task.get("prompt", task.get("task", "<unknown>")))
+        if _m49471_quiet:
+            _m49471_stat = m49471_note_probe(_m49471_prompt)
+            if is_m49471_junk_prompt(_m49471_prompt, cfg):
+                return SubagentRunResult(
+                    "success", returncode=0,
+                    stats={"dry_run": True, "dry_run_hits": _m49471_stat["would_dry_run"],
+                           "junk_filtered": True},
+                    duration_ms=_ms(started),
+                )
+            with _DRY_RUN_LOCK:
+                _hits = _bump_dry_run_hits()
+            return SubagentRunResult(
+                "success", returncode=0,
+                stats={"dry_run": True, "dry_run_hits": _hits,
+                       "would_dry_run": _m49471_stat["would_dry_run"]},
+                duration_ms=_ms(started),
+            )
         with _DRY_RUN_LOCK:
             _hits = _bump_dry_run_hits()
         _L.info(

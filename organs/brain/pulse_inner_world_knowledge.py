@@ -1850,6 +1850,14 @@ class PulseInnerWorldKnowledgeMixin:
                 _k = str(kw)
                 if (self._is_clean_concept(_k) and _k not in related_concepts
                         and not any(b in _k for b in _fill_bad)):
+                    try:
+                        import config as _c49471cg
+                        _m49471_cguard = bool(getattr(_c49471cg, "M49471_QICA_CONCEPT_TEMPLATE_GUARD", False))
+                    except Exception as _e49471cg:
+                        silent_exc(_e49471cg, "knowledge.contemplative.m49471_cfg", level="debug")
+                        _m49471_cguard = False
+                    if _m49471_cguard and _k not in question:
+                        continue
                     related_concepts.append(_k)
                 if len(related_concepts) >= 8:
                     break
@@ -1862,6 +1870,13 @@ class PulseInnerWorldKnowledgeMixin:
             related_concepts = [c for c in related_concepts if _m49460_cc(c, question)]
         except Exception as _e49460cc:
             silent_exc(_e49460cc, "knowledge.m49460.concept_gate", level="debug")
+        # ★493.471 L10：概念必须来自当前问题实际命中（禁止无关概念/缓存概念混入）
+        try:
+            import config as _c49471cg2
+            if bool(getattr(_c49471cg2, "M49471_QICA_CONCEPT_TEMPLATE_GUARD", False)):
+                related_concepts = [c for c in related_concepts if c and c in question and len(c) >= 2]
+        except Exception as _e49471cg2:
+            silent_exc(_e49471cg2, "knowledge.contemplative.m49471_cfg2", level="debug")
 
         if not related_concepts:
             return self._fallback_answer(_q)
@@ -2112,6 +2127,22 @@ class PulseInnerWorldKnowledgeMixin:
             r"^(?:(?:我|你|您)?(?:觉得|认为|看|说)[，,\s]*)+", "", _q).strip()
         if "我" in _q_self:
             return None
+        _m49471_meta_guard = False
+        try:
+            import config as _c49471mg
+            _m49471_meta_guard = bool(getattr(_c49471mg, "M49471_META_DIALOG_OBJECT_GUARD", False))
+        except Exception as _e49471mg:
+            silent_exc(_e49471mg, "pulse_inner_world_knowledge._meta_dialog_answer.guard_cfg",
+                       level="debug")
+            _m49471_meta_guard = False
+        if _m49471_meta_guard:
+            _m49471_ext_obj = (
+                "采集器", "治标采集器", "节点池", "节点", "模块", "工具", "浏览器",
+                "数据库", "组件", "服务", "程序", "文件", "进程", "线程", "队列",
+                "日志", "缓存", "模型", "接口", "代码",
+            )
+            if any(_x in _q_self for _x in _m49471_ext_obj):
+                return None
         _know = ("代码", "函数", "类", "注释", "向量", "索引", "数据库", "架构",
                  "框架", "模块", "配置", "参数", "接口", "协议", "算法", "模型",
                  "缓存", "日志", "版本", "部署", "测试", "性能", "内存", "磁盘")
@@ -2125,6 +2156,8 @@ class PulseInnerWorldKnowledgeMixin:
                   "抽风", "重复", "乱", "忘", "傻", "呆", "胡言", "出错",
                   "不对劲", "有问题", "累", "健康", "负载", "状态")
         _ask = ("是不是", "是否", "有些不太", "会不会", "有没有", "吗", "嘛")
+        if _m49471_meta_guard:
+            _ask = _ask + ("怎么样", "怎样", "如何", "正常吗", "稳定吗", "好吗")
         if not (any(k in _q_self for k in _self)
                 and any(k in _q_self for k in _state)
                 and any(k in _q_self for k in _ask)):

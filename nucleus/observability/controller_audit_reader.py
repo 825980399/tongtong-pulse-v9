@@ -126,6 +126,86 @@ def _read_tail_lines(path: str, max_bytes: int) -> tuple:
     return _lines, _trunc
 
 
+def _m49471_state_audit_on() -> bool:
+    """★493.471 L19：审计坏行归档开关（默认关；关时 reader 严格只读不变）。"""
+    try:
+        import config as _c
+        return bool(getattr(_c, "M49471_STATE_AUDIT_FIX", False))
+    except Exception as _e:  # noqa: BLE001
+        _silent(_e, where='controller_audit_reader::_m49471_state_audit_on', level='debug')
+        return False
+
+
+def _m49471_bad_digest(raw_line: str) -> str:
+    import hashlib as _hl
+    return _hl.sha1(raw_line.encode("utf-8", errors="replace")).hexdigest()
+
+
+def _m49471_archive_bad_lines(path: str, bad_lines: list[str]) -> tuple:
+    """★493.471 L19：坏行原样归档到 `<path>.bad.<时间戳>`（一次；重复读取不重归档）。
+
+    Returns: (archived_count, skipped_count, archive_path_or_empty)
+    """
+    if not bad_lines:
+        return 0, 0, ""
+    _manifest = path + ".bad_index.json"
+    _seen: dict = {}
+    try:
+        if os.path.isfile(_manifest):
+            with io.open(_manifest, encoding="utf-8") as _mf:
+                _md = json.load(_mf)
+            if isinstance(_md, dict) and isinstance(_md.get("digests"), dict):
+                _seen = dict(_md["digests"])
+    except Exception as _e:  # noqa: BLE001
+        _silent(_e, where='controller_audit_reader::_m49471_archive_bad_lines.read_index',
+                level='debug')
+        _seen = {}
+    _new: list[str] = []
+    _new_digests: list[str] = []
+    _skipped = 0
+    for _raw in bad_lines:
+        _dg = _m49471_bad_digest(_raw)
+        if _dg in _seen:
+            _skipped += 1
+            continue
+        _seen[_dg] = True
+        _new.append(_raw)
+        _new_digests.append(_dg)
+    if not _new:
+        return 0, _skipped, ""
+    _ts = time.strftime("%Y%m%d_%H%M%S", time.localtime())
+    _arch = f"{path}.bad.{_ts}"
+    _suffix = 1
+    while os.path.exists(_arch):
+        _arch = f"{path}.bad.{_ts}_{_suffix}"
+        _suffix += 1
+    try:
+        with io.open(_arch, "a", encoding="utf-8", newline="\n") as _af:
+            for _raw in _new:
+                _af.write(_raw + "\n")
+    except OSError as _e:  # noqa: BLE001
+        _silent(_e, where=f'controller_audit_reader::_m49471_archive_bad_lines.write:{_arch}',
+                level='warning')
+        return 0, _skipped, ""
+    try:
+        _payload = {
+            "schema": "controller_audit_bad_index/1",
+            "source": os.path.basename(path),
+            "digests": {str(k): True for k in _seen.keys()},
+            "last_archive": os.path.basename(_arch),
+            "updated_ts": time.time(),
+        }
+        _tmp = _manifest + f".tmp.{os.getpid()}"
+        with io.open(_tmp, "w", encoding="utf-8") as _mf:
+            json.dump(_payload, _mf, ensure_ascii=False)
+            _mf.flush()
+        os.replace(_tmp, _manifest)
+    except Exception as _e:  # noqa: BLE001
+        _silent(_e, where='controller_audit_reader::_m49471_archive_bad_lines.write_index',
+                level='debug')
+    return len(_new), _skipped, _arch
+
+
 def _ssrf_stats() -> dict | None:
     """读 `ssrf_block_stats()`；取不到 ⇒ `None`（**不写 0**）。"""
     try:
@@ -167,6 +247,8 @@ def snapshot(window_s: int = 3600, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
     # ★493.464 A188-2：坏行先聚合，每个快照最多 1 行汇总 DEBUG（不再逐行刷屏）
     _bad_files: dict[str, int] = {}
     _bad_samples: list[str] = []
+    _m49471_on = _m49471_state_audit_on()
+    _m49471_bad_raw: dict[str, list[str]] = {}
 
     # ① 先 `.log` 再 `.1`（`.1` 更旧）
     for _p in _audit_paths():
@@ -174,6 +256,7 @@ def snapshot(window_s: int = 3600, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
         _truncated = _truncated or _tr
         _bf = os.path.basename(str(_p))
         for _ln_no, _l in enumerate(_lines, 1):
+            _raw_line = _l
             _l = _l.strip()
             if not _l:
                 continue
@@ -182,12 +265,25 @@ def snapshot(window_s: int = 3600, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
             except (json.JSONDecodeError, ValueError) as _e_pj:
                 _parse_errors += 1        # 不静默丢行（计数）；合法行不受影响
                 _bad_files[_bf] = _bad_files.get(_bf, 0) + 1
+                if _m49471_on:
+                    _m49471_bad_raw.setdefault(str(_p), []).append(_raw_line)
                 if len(_bad_samples) < 3:
                     _bad_samples.append(
                         f"{_bf}:{_ln_no}:{type(_e_pj).__name__}")
                 continue
             if isinstance(_row, dict):
                 _all.append(_row)
+
+    _m49471_archived = 0
+    _m49471_skipped = 0
+    _m49471_arch_files: list[str] = []
+    if _m49471_on and _m49471_bad_raw:
+        for _bp, _blines in _m49471_bad_raw.items():
+            _na, _ns, _af = _m49471_archive_bad_lines(_bp, _blines)
+            _m49471_archived += _na
+            _m49471_skipped += _ns
+            if _af:
+                _m49471_arch_files.append(_af)
 
     if _parse_errors:
         _LOGGER.debug(
@@ -252,7 +348,7 @@ def snapshot(window_s: int = 3600, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
                         "ts_iso": str(_r.get("ts_iso") or ""),
                     })
 
-    return {
+    _out = {
         "window_s": int(window_s),
         "window_start_ts": _wstart,
         "total": len(_win),
@@ -275,6 +371,12 @@ def snapshot(window_s: int = 3600, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
         },
         "ssrf_block_stats": _ssrf_stats(),
     }
+    if _m49471_on:
+        _out["bad_archived"] = _m49471_archived
+        _out["bad_archive_skipped"] = _m49471_skipped
+        _out["bad_archive_files"] = _m49471_arch_files
+        _out["state_audit_fix"] = True
+    return _out
 
 
 def health_summary(window_s: int = 3600) -> dict:

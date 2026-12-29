@@ -559,10 +559,16 @@ class PulseStomach(BasePulseOrgan):
         # 本点为观测探针（dry_run 硬写）；不得因 is_dialogue 放行，见 243 裁决与 272 验收。
         # 272 刀1：271 的对话放行分支已回退，禁止恢复。
         try:
-            from nucleus.reasoning.subagent_runner import run_subagent
-            _sa_res = run_subagent({"prompt": (content or "")[:200]}, dry_run=True)
-            self._log(LogLevel.DEBUG,
-                      f"[243观测窗] 代谢digest触发子代理dry_run探针: {_sa_res.status}")
+            from nucleus.reasoning import subagent_runner as _m49471_sr
+            if _m49471_sr._m49471_probe_quiet_on():
+                # ★493.471 L15：静默观测期不把 digest 内容当 prompt 调 run_subagent，
+                #   只做汇总计数（junk prompt 过滤计数，无逐条 prompt 日志）
+                _m49471_sr.m49471_note_probe((content or "")[:200])
+            else:
+                from nucleus.reasoning.subagent_runner import run_subagent
+                _sa_res = run_subagent({"prompt": (content or "")[:200]}, dry_run=True)
+                self._log(LogLevel.DEBUG,
+                          f"[243观测窗] 代谢digest触发子代理dry_run探针: {_sa_res.status}")
         except Exception as _sa_e:
             self._log(LogLevel.DEBUG,
                       f"[243观测窗] 子代理探针异常(忽略): {type(_sa_e).__name__}: {_sa_e}")

@@ -400,6 +400,26 @@ class PulseLung(BasePulseOrgan):
                 silent_exc(_e2, where="organs.body.PulseLung::_m44_set_prompt_version.fb",
                            level="debug")
 
+    def _m49471_set_correlation_id(self, correlation_id: str) -> None:
+        """★493.471 补正 P2-1：写入本线程下一次 LLM 调用的 correlation_id（一次性消费）。"""
+        try:
+            self._m44_tls_get().m49471_cid = str(correlation_id or "")
+        except Exception as _e:
+            silent_exc(_e, where="organs.body.PulseLung::_m49471_set_correlation_id",
+                       level="debug")
+
+    def _m49471_take_correlation_id(self) -> str:
+        try:
+            _tls = self._m44_tls_get()
+            _v = getattr(_tls, "m49471_cid", "")
+            if _v:
+                _tls.m49471_cid = ""
+            return str(_v or "")
+        except Exception as _e:
+            silent_exc(_e, where="organs.body.PulseLung::_m49471_take_correlation_id",
+                       level="debug")
+            return ""
+
     # ========== 热加载刷新 ==========
 
     def refresh_runtime_params(self):
@@ -1729,6 +1749,24 @@ class PulseLung(BasePulseOrgan):
         _api_url = channel.get("api_url", "")
         _api_key = channel.get("api_key", "")
         _model = channel.get("model", "")
+        _m49471rl_key = f"channel:{_name}:{_model}"
+        _m49471rl_on = False
+        try:
+            from nucleus.llm import rate_limit_backoff as _m49471rl
+            _m49471rl_on = bool(_m49471rl.is_enabled())
+        except Exception as _e49471rl:
+            silent_exc(_e49471rl, "PulseLung._call_channel.m49471rl", level="debug")
+            _m49471rl_on = False
+        _m49471rl_maxr = 2
+        if _m49471rl_on:
+            try:
+                import config as _c49471mr
+                _m49471rl_maxr = max(0, min(int(getattr(
+                    _c49471mr, "M49471_LLM_429_MAX_RETRIES", 2) or 2), 5))
+            except Exception as _e49471mr:
+                silent_exc(_e49471mr, "PulseLung._call_channel.m49471_maxr",
+                           level="debug")
+                _m49471rl_maxr = 2
         # 兜底：渠道未单独配置密钥时，复用 REMOTE_API_CONFIG 的全局密钥
         if not _api_key:
             try:
@@ -1841,75 +1879,148 @@ class PulseLung(BasePulseOrgan):
                           f"[渠道HTTP→] {_name} url={_api_url} "
                           f"headers={self._mask_headers(_headers)} "
                           f"body={_json.dumps(_payload, ensure_ascii=False)[:800]}")
-            try:
-                # ★第360批 刀0-2：付费出口埋点（append-only，失败静默，绝不阻断主流程）
-                _m360_rid = ""
+            _m49471_attempt = 0
+            while True:
                 try:
-                    from nucleus.llm.paid_api_trace import begin as _m360_begin
-                    _m360_rid = _m360_begin(
-                        _api_url, _model,
-                        caller="lung._call_channel:" + str(_name),
-                        payload=_payload)
-                except Exception as _m360be:
-                    silent_exc(_m360be, where="organs.body.PulseLung::_call_channel 埋点 begin", level="debug")
-                # ★493.470 A200 WP5b：两处裸 urlopen 收口到 strict（禁自动跟随重定向 + 逐跳 SSRF 复核）
-                from nucleus.ssrf_guard import (
-                    is_safe_http_url as _m49385_safe,
-                    m49470_strict_urlopen as _m49470_open,
-                )
-                _ok85, _why85 = _m49385_safe(str(_api_url))
-                if not _ok85:
-                    raise ValueError(
-                        f"[SSRF] 拒绝肺出站请求: {_api_url} -> {_why85}")
-                with _m49470_open(_req, timeout=_timeout) as _resp:
-                    _raw = _resp.read().decode("utf-8", "ignore")
-                try:
-                    _data = _json.loads(_raw)
-                except Exception as _je363:
-                    # ★363刀D1：解析失败也是「免费档没给出可用结果」⇒ 记信号；
-                    #   **原样 raise**，控制流与异常类型一字不改。
-                    self._m363_note_quality_signal("parse_failed", str(_je363)[:80])
-                    raise
-            except urllib.error.HTTPError as _he:
-                if _m360_rid:
+                    # ★第360批 刀0-2：付费出口埋点（append-only，失败静默，绝不阻断主流程）
+                    _m360_rid = ""
                     try:
-                        from nucleus.llm.paid_api_trace import finish as _m360_finish
-                        _m360_finish(_m360_rid, False, error="HTTP " + str(_he.code))
-                    except Exception as _m360fe:
-                        silent_exc(_m360fe, where="organs.body.PulseLung::_call_channel 埋点 finish", level="debug")
-                # ★主线第25批 T2/P2-162：此前 400 的真实原因被整段吞掉（只留
-                #   「HTTP Error 400: Bad Request」），运维无法定位。现把上游返回的
-                #   错误体（含 code/message）以 WARNING 可见，便于直接对症。
-                _err_body = ""
-                try:
-                    _err_body = _he.read().decode("utf-8", "ignore")[:400]
-                except Exception as _e168:
-                    silent_exc(_e168, where="organs/body/PulseLung.py::_call_channel.1431", level="warning")
-                    _err_body = "(响应体读取失败)"
-                _err_code = ""
-                try:
-                    _err_code = str((_json.loads(_err_body) or {}).get("error", {})
-                                    .get("code", ""))
-                except Exception as _e168:
-                    silent_exc(_e168, where="organs/body/PulseLung.py::_call_channel.1437", level="warning")
+                        from nucleus.llm.paid_api_trace import begin as _m360_begin
+                        _m360_rid = _m360_begin(
+                            _api_url, _model,
+                            caller="lung._call_channel:" + str(_name),
+                            payload=_payload)
+                    except Exception as _m360be:
+                        silent_exc(_m360be, where="organs.body.PulseLung::_call_channel 埋点 begin", level="debug")
+                    # ★493.470 A200 WP5b：两处裸 urlopen 收口到 strict（禁自动跟随重定向 + 逐跳 SSRF 复核）
+                    from nucleus.ssrf_guard import (
+                        is_safe_http_url as _m49385_safe,
+                        m49470_strict_urlopen as _m49470_open,
+                    )
+                    _ok85, _why85 = _m49385_safe(str(_api_url))
+                    if not _ok85:
+                        raise ValueError(
+                            f"[SSRF] 拒绝肺出站请求: {_api_url} -> {_why85}")
+                    if _m49471rl_on:
+                        _m49471rl_ok, _m49471rl_wait, _ = _m49471rl.before_call(_m49471rl_key)
+                        if not _m49471rl_ok:
+                            self._log(LogLevel.WARNING,
+                                      f"[493.471][L18] 429熔断冷却中，跳过渠道={_name} "
+                                      f"剩余={_m49471rl_wait:.1f}s")
+                            return None
+                    with _m49470_open(_req, timeout=_timeout) as _resp:
+                        _raw = _resp.read().decode("utf-8", "ignore")
+                    try:
+                        _data = _json.loads(_raw)
+                    except Exception as _je363:
+                        # ★363刀D1：解析失败也是「免费档没给出可用结果」⇒ 记信号；
+                        #   **原样 raise**，控制流与异常类型一字不改。
+                        self._m363_note_quality_signal("parse_failed", str(_je363)[:80])
+                        raise
+                except urllib.error.HTTPError as _he:
+                    _m49471_code = int(getattr(_he, "code", 0) or 0)
+                    if _m49471rl_on and _m49471_code == 429:
+                        _m49471_ra = None
+                        try:
+                            _rh = getattr(_he, "headers", None)
+                            _m49471_ra = (_rh.get("Retry-After")
+                                          if _rh is not None else None)
+                        except Exception as _e49471ra:
+                            silent_exc(_e49471ra,
+                                       "PulseLung._call_channel.m49471_ra",
+                                       level="debug")
+                            _m49471_ra = None
+                        _m49471_can_retry = bool(
+                            _m49471_attempt < _m49471rl_maxr)
+                        _m49471_wait, _m49471_st = 0.0, {}
+                        try:
+                            _m49471_wait, _m49471_st = _m49471rl.on_rate_limit(
+                                _m49471rl_key, retry_after=_m49471_ra,
+                                attempt=_m49471_attempt, will_retry=False)
+                        except Exception as _e49471rlh:
+                            silent_exc(_e49471rlh,
+                                       "PulseLung._call_channel.m49471rl_429",
+                                       level="debug")
+                        _m49471_open_until = float(
+                            (_m49471_st or {}).get("open_until") or 0.0)
+                        _m49471_tripped = bool(_m49471_open_until > time.time())
+                        _m49471_retry = bool(
+                            _m49471_can_retry and not _m49471_tripped)
+                        if _m49471_retry:
+                            try:
+                                _m49471rl.note_retry(_m49471rl_key)
+                            except Exception as _e49471nr:
+                                silent_exc(_e49471nr,
+                                           "PulseLung._call_channel.m49471_note_retry",
+                                           level="debug")
+                            if _m360_rid:
+                                try:
+                                    from nucleus.llm.paid_api_trace import (
+                                        finish as _m360_finish_r,
+                                    )
+                                    _m360_finish_r(_m360_rid, False,
+                                                   error="HTTP 429 retry")
+                                except Exception as _m360fer:
+                                    silent_exc(_m360fer,
+                                               "PulseLung._call_channel.retry_finish",
+                                               level="debug")
+                            self._log(LogLevel.WARNING,
+                                      f"[493.471][L18] 渠道={_name} 429限流 "
+                                      f"attempt={_m49471_attempt + 1} "
+                                      f"退避={_m49471_wait:.2f}s "
+                                      f"retries={_m49471_attempt + 1}/{_m49471rl_maxr} "
+                                      f"failures={(_m49471_st or {}).get('failures')} "
+                                      f"tripped={(_m49471_st or {}).get('tripped')}")
+                            _m49471_attempt += 1
+                            if _m49471_wait > 0:
+                                time.sleep(_m49471_wait)
+                            continue
+                        self._log(LogLevel.WARNING,
+                                  f"[493.471][L18] 渠道={_name} 429不重试 "
+                                  f"can_retry={_m49471_can_retry} "
+                                  f"breaker_open={_m49471_tripped} "
+                                  f"failures={(_m49471_st or {}).get('failures')} "
+                                  f"tripped={(_m49471_st or {}).get('tripped')}")
+                    if _m360_rid:
+                        try:
+                            from nucleus.llm.paid_api_trace import finish as _m360_finish
+                            _m360_finish(_m360_rid, False, error="HTTP " + str(_he.code))
+                        except Exception as _m360fe:
+                            silent_exc(_m360fe, where="organs.body.PulseLung::_call_channel 埋点 finish", level="debug")
+                    # ★主线第25批 T2/P2-162：此前 400 的真实原因被整段吞掉（只留
+                    #   「HTTP Error 400: Bad Request」），运维无法定位。现把上游返回的
+                    #   错误体（含 code/message）以 WARNING 可见，便于直接对症。
+                    _err_body = ""
+                    try:
+                        _err_body = _he.read().decode("utf-8", "ignore")[:400]
+                    except Exception as _e168:
+                        silent_exc(_e168, where="organs/body/PulseLung.py::_call_channel.1431", level="warning")
+                        _err_body = "(响应体读取失败)"
                     _err_code = ""
-                self._log(LogLevel.WARNING,
-                          f"[渠道] {_name} HTTP {_he.code}"
-                          f"{(' ' + _err_code) if _err_code else ''}: {_err_body}")
-                # ★492.5-1：主对话 HTTP 错误也计入统一账本（与 channel_client 同源，
-                #   复用 491-3 开关；关开关整段不执行，逐字回改前）。
-                try:
-                    import config as _cfg_k1
-                    if bool(getattr(_cfg_k1, "ENABLE_M4925_UNIFIED_CHANNEL_HEALTH_ALL_PATH", True)):
-                        from nucleus.llm.channel_state_store import mark_http_error
-                        _et_k1 = {403: "quota_exhausted", 429: "rate_limited",
-                                  401: "auth_fail", 402: "auth_fail"}.get(
-                            int(_he.code), "http_error")
-                        mark_http_error(_name, int(_he.code), _et_k1)
-                except Exception as _e_k1:
-                    silent_exc(_e_k1, where="organs.body.PulseLung::_call_channel:4925",
-                               level="debug")
-                return None
+                    try:
+                        _err_code = str((_json.loads(_err_body) or {}).get("error", {})
+                                        .get("code", ""))
+                    except Exception as _e168:
+                        silent_exc(_e168, where="organs/body/PulseLung.py::_call_channel.1437", level="warning")
+                        _err_code = ""
+                    self._log(LogLevel.WARNING,
+                              f"[渠道] {_name} HTTP {_he.code}"
+                              f"{(' ' + _err_code) if _err_code else ''}: {_err_body}")
+                    # ★492.5-1：主对话 HTTP 错误也计入统一账本（与 channel_client 同源，
+                    #   复用 491-3 开关；关开关整段不执行，逐字回改前）。
+                    try:
+                        import config as _cfg_k1
+                        if bool(getattr(_cfg_k1, "ENABLE_M4925_UNIFIED_CHANNEL_HEALTH_ALL_PATH", True)):
+                            from nucleus.llm.channel_state_store import mark_http_error
+                            _et_k1 = {403: "quota_exhausted", 429: "rate_limited",
+                                      401: "auth_fail", 402: "auth_fail"}.get(
+                                int(_he.code), "http_error")
+                            mark_http_error(_name, int(_he.code), _et_k1)
+                    except Exception as _e_k1:
+                        silent_exc(_e_k1, where="organs.body.PulseLung::_call_channel:4925",
+                                   level="debug")
+                    return None
+                break
             if self._channel_http_dump_enabled():
                 self._log(LogLevel.INFO,
                           f"[渠道HTTP←] {_name} resp="
@@ -1940,6 +2051,12 @@ class PulseLung(BasePulseOrgan):
                     _m360_finish(_m360_rid, True, _m94_usage)
                 except Exception as _m360fe:
                     silent_exc(_m360fe, where="organs.body.PulseLung::_call_channel 埋点 finish", level="debug")
+            if _m49471rl_on:
+                try:
+                    _m49471rl.on_success(_m49471rl_key)
+                except Exception as _e49471rls:
+                    silent_exc(_e49471rls, "PulseLung._call_channel.m49471rl_ok",
+                               level="debug")
             return _adapter.parse_response(_data)
         except Exception as _exc:
             self._log(LogLevel.DEBUG,
@@ -2806,7 +2923,8 @@ class PulseLung(BasePulseOrgan):
 
     def _m40_trace_call(self, *, prompt: str, response, channel: str, model: str,
                         duration: float, status: str, origin: str,
-                        error: str = "", prompt_version: str = "") -> None:
+                        error: str = "", prompt_version: str = "",
+                        correlation_id: str = "") -> None:
         """留存一条调用对（任何异常只记 DEBUG，绝不影响主推理流程）。"""
         # ★378刀8（T-EventBus遥测扩面-1）：把每次 LLM 调用**旁路**发布到事件总线（只喂 EventTap 统计，
         #   无业务订阅者）。为什么挂在这里：`by_source` 长期只有 PulseLiver/PulseStomach
@@ -2863,6 +2981,7 @@ class PulseLung(BasePulseOrgan):
                       prompt_version=prompt_version,
                       channel=channel, model=model, duration=duration,
                       tokens=_tokens, status=status, error=error,
+                      correlation_id=str(correlation_id or ""),
                       # ★第94批 T-94b：调用层把 usage 一并交给留存器（新增字段）；
                       #   非 dict → None，`record` 侧对 None 完全透明（零回归）。
                       usage=_usage if isinstance(_usage, dict) else None)
@@ -2935,7 +3054,8 @@ class PulseLung(BasePulseOrgan):
                            origin: str | None = None,
                            prompt_version: str = "",
                            *,
-                           is_background: bool | None = None) -> str | None:
+                           is_background: bool | None = None,
+                           correlation_id: str = "") -> str | None:
         """渠道路由主逻辑：选渠道 → 调用 → 失败轮询 → 更新健康度。
 
         路由规则：
@@ -3328,7 +3448,8 @@ class PulseLung(BasePulseOrgan):
                         status=("success" if _reply else "failed"),
                         origin=_m40_origin,
                         error=_m44_err,
-                        prompt_version=prompt_version)
+                        prompt_version=prompt_version,
+                        correlation_id=correlation_id)
 
                 # ★主线第41批 T3（P0-250）：语义缓存 L1 观测（异步投递，零阻塞）
                 if _reply and self._m41_cache_observe_enabled():
@@ -3430,7 +3551,8 @@ class PulseLung(BasePulseOrgan):
                                 _ei453.detach(_m453_orig_prompt), model, enable_thinking,
                                 caller=caller, origin=origin,
                                 prompt_version=prompt_version,
-                                is_background=_is_bg_call)
+                                is_background=_is_bg_call,
+                                correlation_id=correlation_id)
                             if _m453_r2:
                                 return _m453_r2
                         except Exception as _m453_r2e:
@@ -3506,9 +3628,10 @@ class PulseLung(BasePulseOrgan):
             _m44_pv = (_m44_pv_tls if _m44_pv_tls is not None
                        else (getattr(self, "_m44_prompt_version", "") or ""))
             self._m44_prompt_version = ""      # 一次性消费，避免跨调用串味（实例属性兼容）
+            _m49471_cid = self._m49471_take_correlation_id()
             _ch_reply = self._call_via_channels(
                 prompt, model, enable_thinking, prompt_version=_m44_pv,
-                is_background=_m49_bg)
+                is_background=_m49_bg, correlation_id=_m49471_cid)
             if _ch_reply is not None:
                 return _ch_reply
             # 所有渠道失败：返回 None，交给上层既有逻辑回退本地 Ollama
@@ -3563,7 +3686,27 @@ class PulseLung(BasePulseOrgan):
             }
 
             # ★v23.0新增：错误分类与重试循环
+            from nucleus.llm import rate_limit_backoff as _m49471rl_r
+            _m49471rl_rkey = f"remote:{model}:{api_url}"
+            _m49471rl_ron = bool(_m49471rl_r.is_enabled())
+            _m49471rl_rmaxr = 2
             _max_attempts = 3
+            if _m49471rl_ron:
+                _m49471rl_rok, _m49471rl_rwait, _ = _m49471rl_r.before_call(_m49471rl_rkey)
+                if not _m49471rl_rok:
+                    self._log(LogLevel.WARNING,
+                              f"[493.471][L18] 429熔断冷却中，跳过模型={model} "
+                              f"剩余={_m49471rl_rwait:.1f}s")
+                    return None
+                try:
+                    import config as _c49471rlr
+                    _m49471rl_rmaxr = int(getattr(
+                        _c49471rlr, "M49471_LLM_429_MAX_RETRIES", 2) or 2)
+                except Exception as _e49471rlr:
+                    silent_exc(_e49471rlr, "PulseLung._call_remote_api.m49471_maxr",
+                               level="debug")
+                    _m49471rl_rmaxr = 2
+                _max_attempts = max(1, 1 + max(0, _m49471rl_rmaxr))
             _attempt = 0
             while _attempt < _max_attempts:
                 _attempt += 1
@@ -3616,10 +3759,40 @@ class PulseLung(BasePulseOrgan):
                             except Exception as _m360fse:
                                 silent_exc(_m360fse,
                                            where="organs.body.PulseLung::_call_remote_api 埋点 finish", level="debug")
+                        if _m49471rl_ron:
+                            try:
+                                _m49471rl_r.on_success(_m49471rl_rkey)
+                            except Exception as _e49471rls:
+                                silent_exc(_e49471rls,
+                                           "PulseLung._call_remote_api.m49471rl_ok",
+                                           level="debug")
                         return _result
 
                 except urllib.error.HTTPError as http_err:
                     _code = http_err.code
+                    if _code == 429 and _m49471rl_ron:
+                        _ra_r = None
+                        try:
+                            _rh = getattr(http_err, "headers", None)
+                            _ra_r = _rh.get("Retry-After") if _rh is not None else None
+                        except Exception as _e49471ra:
+                            silent_exc(_e49471ra, "PulseLung._call_remote_api.m49471_ra",
+                                       level="debug")
+                            _ra_r = None
+                        _rl_wait, _rl_st = _m49471rl_r.on_rate_limit(
+                            _m49471rl_rkey, retry_after=_ra_r, attempt=_attempt,
+                            will_retry=bool(_attempt < _max_attempts))
+                        if _attempt < _max_attempts:
+                            self._log(LogLevel.WARNING,
+                                      f"[493.471][L18] 429限流 退避{_rl_wait:.2f}s "
+                                      f"重试(第{_attempt}次) failures={_rl_st.get('failures')} "
+                                      f"tripped={_rl_st.get('tripped')}")
+                            time.sleep(_rl_wait)
+                            continue
+                        self._log(LogLevel.WARNING,
+                                  f"[493.471][L18] 429限流重试耗尽 model={model} "
+                                  f"failures={_rl_st.get('failures')}")
+                        return None
                     if _code == 429 and _attempt < 3:
                         # 限流：等待递增间隔后重试
                         _wait = 2 * _attempt

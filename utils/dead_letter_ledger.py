@@ -44,9 +44,78 @@ if _ROOT not in sys.path:
 from nucleus._silent_except import silent_exc  # noqa: E402
 
 SCHEMA = "dead_letter_ledger/402.v1"
+#: ★493.471 L19：口径版本（additive；开关开时随 collect/tick_summary 输出）
+DEFINITION_VERSION = "dead_letter_ledger/402.v1+l19"
 
 #: 落盘节奏（秒）。任务书要求 5 分钟。
 INTERVAL_SEC = 300.0
+
+
+def _m49471_state_audit_on() -> bool:
+    try:
+        import config as _c
+        return bool(getattr(_c, "M49471_STATE_AUDIT_FIX", False))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="dead_letter_ledger._m49471_state_audit_on", level="debug")
+        return False
+
+
+def _m49471_definitions(rows: list, subs: dict, routed: dict, counts: dict) -> dict:
+    """★493.471 L19：只增口径定义/原始计数/明细，不改告警阈值或判定。"""
+    _sub_rows = [r for r in rows if r.get("subscribed") is None]
+    _rt_unknown = sorted(
+        str(r.get("event")) for r in rows if r.get("routed") is None)
+    _pub_zero = sorted(
+        str(r.get("event")) for r in rows
+        if int((r.get("detail") or {}).get("published_total") or 0) <= 0)
+    _rc = {
+        "events": int(counts.get("events") or 0),
+        "subscribed_true": int(counts.get("subscribed_true") or 0),
+        "subscribed_false": int(counts.get("subscribed_false") or 0),
+        "subscribed_unknown": sum(1 for r in rows if r.get("subscribed") is None),
+        "routed_true": int(counts.get("routed_true") or 0),
+        "routed_false": int(counts.get("routed_false") or 0),
+        "routed_unknown": int(counts.get("routed_unknown") or 0),
+        "published_zero_events": len(_pub_zero),
+        "dead_letter_events": sum(
+            1 for r in rows
+            if int((r.get("detail") or {}).get("dead_letter_total") or 0) > 0),
+    }
+    return {
+        "version": DEFINITION_VERSION,
+        "schema": SCHEMA,
+        "subscribed": {
+            "source": ("EventBus.has_subscribers(event)：剔除 '*'/'**' 通配观察者后的"
+                       "真实订阅方布尔值；取不到记 None（不是 0/False）"),
+            "raw_counts": {
+                "subscribed_true": _rc["subscribed_true"],
+                "subscribed_false": _rc["subscribed_false"],
+                "subscribed_unknown": _rc["subscribed_unknown"],
+            },
+            "unknown_events_sample": sorted(
+                str(r.get("event")) for r in _sub_rows)[:20],
+            "unknown_events": sorted(str(r.get("event")) for r in _sub_rows),
+            "definition_note": ("subscribed_true=0 仅表示本批事件集合中没有"
+                                "带真实订阅方的事件；口径未改，不推断真死信"),
+        },
+        "routed": {
+            "source": ("face_routed：InfoField.event_publish_counts() 的 published 与"
+                       " audit_ghost_listeners().dead_events；published<=0 记 None，"
+                       "published>0 且不在 dead_events 记 True，否则 False"),
+            "raw_counts": {
+                "routed_true": _rc["routed_true"],
+                "routed_false": _rc["routed_false"],
+                "routed_unknown": _rc["routed_unknown"],
+                "published_zero_events": _rc["published_zero_events"],
+            },
+            "published_zero_events_sample": _pub_zero[:20],
+            "unknown_events": _rt_unknown,
+            "definition_note": ("routed_unknown 来自 published==0 的事件"
+                                "（尚未发布 ⇒ 判不了是否幽灵订阅）；口径未改，"
+                                "不改告警阈值、不推断真死信"),
+        },
+        "raw_counts": _rc,
+    }
 
 #: 上一次落盘时刻 / 上一批的三列状态（进程内；重启后首批判为「全部变化」）
 _LAST_TICK_TS = 0.0
@@ -285,10 +354,18 @@ def collect(*, window_sec: float = INTERVAL_SEC,
         "no_constant": sum(1 for r in _rows if not r["detail"]["has_constant"]),
         **_traffic.get("meta", {}),
     }
-    return {"ts": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(_now)),
+    _out = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(_now)),
             "ts_epoch": _now, "rows": _rows, "counts": _counts,
             "traffic_snapshot": _traffic,
             "root": root or _ROOT}
+    if _m49471_state_audit_on():
+        _defs = _m49471_definitions(_rows, _subs, _routed, _counts)
+        _counts["subscribed_unknown"] = _defs["raw_counts"]["subscribed_unknown"]
+        _counts["routed_published_zero"] = _defs["raw_counts"]["published_zero_events"]
+        _counts["definition_version"] = DEFINITION_VERSION
+        _out["definition_version"] = DEFINITION_VERSION
+        _out["definitions"] = _defs
+    return _out
 
 
 # ============================ 4) 落盘 ============================
@@ -332,11 +409,22 @@ def tick(*, force: bool = False, now: float | None = None,
 
     # ★批次行每批必落：这是「每 5 分钟一条」的硬保证 ——
     #   事件行按状态变化稀疏落盘，若只看事件行，稳定期会看起来"台账停更"。
-    _lines.append({"ts": _batch["ts"], "ts_epoch": _batch["ts_epoch"],
-                   "kind": "tick_summary", "schema": SCHEMA,
-                   "interval_sec": INTERVAL_SEC,
-                   "counts": _batch["counts"],
-                   "written_events": _written})
+    _summary = {"ts": _batch["ts"], "ts_epoch": _batch["ts_epoch"],
+                "kind": "tick_summary", "schema": SCHEMA,
+                "interval_sec": INTERVAL_SEC,
+                "counts": _batch["counts"],
+                "written_events": _written}
+    if _m49471_state_audit_on():
+        _defs = _batch.get("definitions") if isinstance(_batch.get("definitions"), dict) else {}
+        _summary["definition_version"] = DEFINITION_VERSION
+        _summary["raw_counts"] = _defs.get("raw_counts") or {}
+        _summary["definition_source"] = {
+            "subscribed": ((_defs.get("subscribed") or {}).get("source") or ""),
+            "routed": ((_defs.get("routed") or {}).get("source") or ""),
+        }
+        _summary["routed_unknown_sample"] = (
+            ((_defs.get("routed") or {}).get("unknown_events") or [])[:20])
+    _lines.append(_summary)
 
     _path = path or ledger_path(_now, root)
     _dir = os.path.dirname(_path)

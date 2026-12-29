@@ -71,6 +71,65 @@ def _hash_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "ignore")).hexdigest()[:_HASH_LEN]
 
 
+# ===== ★493.471 L11：跨问题语义缓存守卫（默认关；关=旧行为逐字） =====
+def _m49471_cache_guard_on() -> bool:
+    try:
+        return bool(_cfg("M49471_SEMANTIC_CACHE_GUARD", False))
+    except Exception as _e:
+        silent_exc(_e, "semantic_cache._m49471_cache_guard_on", level="debug")
+        return False
+
+
+def _m49471_min_sim() -> float:
+    try:
+        _v = float(_cfg("M49471_SEMANTIC_CACHE_MIN_SIM", 0.995) or 0.995)
+    except (TypeError, ValueError) as _e:
+        silent_exc(_e, "semantic_cache._m49471_min_sim", level="debug")
+        _v = 0.995
+    return _v if _v > 0 else 0.995
+
+
+def _m49471_norm_query(prompt: Any) -> str:
+    return re.sub(r"[\s\W_]+", "", str(prompt or "").strip().lower())
+
+
+def _m49471_query_entities(prompt: Any) -> set:
+    _s = str(prompt or "")
+    _stop = {"什么", "怎么", "如何", "为什么", "这个", "那个", "一个", "一种",
+             "可以", "能够", "是否", "哪些", "哪里", "多少", "测试", "请", "帮我",
+             "现在", "状态", "正常", "工具"}
+    _ents = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]{1,}|[0-9]{2,}|[\u4e00-\u9fff]{2,4}", _s))
+    return {e for e in _ents if e not in _stop}
+
+
+def _m49471_match_gate(prompt: str, entry_prompt: str, sim: float,
+                       threshold: float, entry_scene: str = "",
+                       prompt_scene: str = "") -> tuple[bool, str]:
+    """返回 (是否允许命中, reject_reason)。完整 query 相同或同场景高阈值+实体重叠。"""
+    if not _m49471_cache_guard_on():
+        return True, ""
+    _np = _m49471_norm_query(prompt)
+    _ne = _m49471_norm_query(entry_prompt)
+    _same_q = bool(_np) and _np == _ne
+    _ps = prompt_scene or _l2_classify_scene(prompt)
+    _es = entry_scene or _l2_classify_scene(entry_prompt)
+    if _ps != _es:
+        return False, "scene_mismatch"
+    if _same_q:
+        if float(sim) >= float(threshold):
+            return True, ""
+        return False, "below_threshold"
+    if float(sim) < float(threshold):
+        return False, "below_threshold"
+    _ent_p = _m49471_query_entities(prompt)
+    _ent_e = _m49471_query_entities(entry_prompt)
+    if not (_ent_p & _ent_e):
+        return False, "different_query"
+    if float(sim) < max(float(threshold), _m49471_min_sim()):
+        return False, "different_query"
+    return True, ""
+
+
 @dataclass
 class CacheEntry:
     """缓存条目（含向量，供余弦比对）。"""
@@ -81,11 +140,17 @@ class CacheEntry:
     ts: float
     hit_count: int = 0
     vec: list = field(default_factory=list)
+    norm_query: str = ""
+    scene: str = ""
 
     def to_dict(self) -> dict:
-        return {"hash": self.hash, "prompt": self.prompt,
-                "response": self.response, "ts": self.ts,
-                "hit_count": self.hit_count, "vec": self.vec}
+        _d = {"hash": self.hash, "prompt": self.prompt,
+              "response": self.response, "ts": self.ts,
+              "hit_count": self.hit_count, "vec": self.vec}
+        if self.norm_query or self.scene:
+            _d["norm_query"] = self.norm_query
+            _d["scene"] = self.scene
+        return _d
 
     @classmethod
     def from_dict(cls, d: Any) -> CacheEntry | None:
@@ -97,7 +162,9 @@ class CacheEntry:
                        response=str(d.get("response", "")),
                        ts=float(d.get("ts", 0) or 0),
                        hit_count=int(d.get("hit_count", 0) or 0),
-                       vec=[float(x) for x in (d.get("vec") or [])])
+                       vec=[float(x) for x in (d.get("vec") or [])],
+                       norm_query=str(d.get("norm_query", "") or ""),
+                       scene=str(d.get("scene", "") or ""))
         except Exception as e:
             silent_exc(e, where="nucleus.llm.semantic_cache::from_dict L91", level="debug")
             return None
@@ -120,6 +187,10 @@ class SemanticCache:
         # 统计
         self._stat = {"observed": 0, "hits": 0, "misses": 0,
                       "dropped": 0, "errors": 0, "writes": 0}
+        # ★493.471 L11：守卫拒绝计数（默认关不产生行为）
+        self._m49471_reject = {"different_query": 0, "scene_mismatch": 0,
+                               "below_threshold": 0, "entity_mismatch": 0}
+        self._m49471_last_reject_reason = ""
         self._dirty: set = set()  # ★B156-10：需回写磁盘的条目 hash 集合
         if auto_start and self.enabled():
             self._ensure_worker()
@@ -340,6 +411,8 @@ class SemanticCache:
         _v = vec if vec is not None else self._encode_one(prompt)
         if not _v:
             return None
+        if _m49471_cache_guard_on():
+            return self._m49471_lookup_guarded(prompt, _v, with_content=with_content)
         _best: CacheEntry | None = None
         _best_sim = -2.0
         with self._lock:
@@ -384,9 +457,71 @@ class SemanticCache:
             _e = CacheEntry(hash=_h, prompt=self._truncate(prompt),
                             response=self._truncate(response), ts=time.time(),
                             hit_count=_keep_hits, vec=_v)
+            if _m49471_cache_guard_on():
+                _e.norm_query = _m49471_norm_query(prompt)
+                _e.scene = _l2_classify_scene(prompt)
             self._entries[_h] = _e
             self._evict()
         return self._append_line(_e)
+
+    def _m49471_note_reject(self, reason: str) -> None:
+        _r = str(reason or "below_threshold")
+        try:
+            if not isinstance(getattr(self, "_m49471_reject", None), dict):
+                self._m49471_reject = {"different_query": 0, "scene_mismatch": 0,
+                                       "below_threshold": 0, "entity_mismatch": 0}
+            self._m49471_reject[_r] = int(self._m49471_reject.get(_r, 0)) + 1
+            self._m49471_last_reject_reason = _r
+        except Exception as _e:
+            silent_exc(_e, "semantic_cache::_m49471_note_reject", level="debug")
+
+    def m49471_reject_stats(self) -> dict:
+        """★493.471 L11：守卫拒绝计数与最后原因（只读拷贝）。"""
+        return {"counts": dict(getattr(self, "_m49471_reject", None) or {}),
+                "last_reason": str(getattr(self, "_m49471_last_reject_reason", ""
+                                            ) or "")}
+
+    def _m49471_lookup_guarded(self, prompt: str, vec: list,
+                               with_content: bool = False) -> dict | None:
+        """★493.471 L11：L1 守卫查询（完整 query/同场景高阈值+实体重叠才命中）。"""
+        _ps = _l2_classify_scene(prompt)
+        _thr = self.threshold()
+        with self._lock:
+            _entries = list(self._entries.values())
+        _best = None
+        _best_sim = -2.0
+        _raw = None
+        _raw_sim = -2.0
+        _raw_why = "below_threshold"
+        for _e in _entries:
+            if not _e.vec:
+                continue
+            _s = self._cosine(vec, _e.vec)
+            _ok, _why = _m49471_match_gate(
+                prompt, _e.prompt, _s, _thr,
+                entry_scene=getattr(_e, "scene", "") or _l2_classify_scene(_e.prompt),
+                prompt_scene=_ps)
+            if _s > _raw_sim:
+                _raw, _raw_sim, _raw_why = _e, _s, _why
+            if _ok and _s > _best_sim:
+                _best, _best_sim = _e, _s
+        if _best is None:
+            self._m49471_note_reject(_raw_why)
+            self._stat["misses"] = int(self._stat.get("misses", 0)) + 1
+            if _raw is None:
+                return None
+            return {"similarity": round(_raw_sim, 4), "hit": False,
+                    "entry_hash": _raw.hash, "hit_count": _raw.hit_count,
+                    "reject_reason": str(_raw_why or "below_threshold")}
+        _best.hit_count += 1
+        self._stat["hits"] = int(self._stat.get("hits", 0)) + 1
+        self._dirty.add(_best.hash)
+        _out = {"similarity": round(_best_sim, 4), "entry_hash": _best.hash,
+                "hit": True, "hit_count": _best.hit_count}
+        if with_content:
+            _out["response"] = _best.response
+            _out["prompt"] = _best.prompt
+        return _out
 
     # ------------------------------------------------------------------
     # L1 观测入口（异步；零阻塞）
@@ -684,6 +819,7 @@ class L2Entry:
     origin: str = ""
     scene: str = ""
     vec: list = field(default_factory=list)
+    norm_query: str = ""
 
 
 class SemanticCacheL2:
@@ -782,6 +918,9 @@ class SemanticCacheL2:
             "chat":      {"hits": 0, "misses": 0, "neg": 0},
             "reasoning": {"hits": 0, "misses": 0, "neg": 0},
         }
+        self._m49471_reject = {"different_query": 0, "scene_mismatch": 0,
+                               "below_threshold": 0, "entity_mismatch": 0}
+        self._m49471_last_reject_reason = ""
 
     # ---------------- 配置 ----------------
     def enabled(self) -> bool:
@@ -963,7 +1102,9 @@ class SemanticCacheL2:
         _scene = _l2_classify_scene(prompt)
         _e = L2Entry(hash=_hash_text(prompt), prompt=prompt, response=response,
                      ts=_now, last_hit_ts=_now, origin=str(origin),
-                     scene=_scene, vec=_v)
+                     scene=_scene, vec=_v,
+                     norm_query=(_m49471_norm_query(prompt)
+                                 if _m49471_cache_guard_on() else ""))
         with self._lock:
             self._entries[_e.hash] = _e
             self._purge_expired(_now)
@@ -1013,16 +1154,39 @@ class SemanticCacheL2:
                 return None
             _best: L2Entry | None = None
             _best_sim = -2.0
-            for _e in _entries:
-                if not _e.vec:
-                    continue
-                _s = SemanticCache._cosine(_v, _e.vec)
-                if _s > _best_sim:
-                    _best_sim, _best = _s, _e
-            if _best is None:
-                self._stat["misses"] += 1
-                self._tele_bump(_scene, "misses")
-                return None
+            if _m49471_cache_guard_on():
+                _raw_best = None
+                _raw_sim = -2.0
+                _raw_why = "below_threshold"
+                _thr_g = self.threshold()
+                for _e in _entries:
+                    if not _e.vec:
+                        continue
+                    _s = SemanticCache._cosine(_v, _e.vec)
+                    _ok_g, _why_g = _m49471_match_gate(
+                        prompt, _e.prompt, _s, _thr_g,
+                        entry_scene=getattr(_e, "scene", "") or _l2_classify_scene(_e.prompt),
+                        prompt_scene=_scene)
+                    if _s > _raw_sim:
+                        _raw_best, _raw_sim, _raw_why = _e, _s, _why_g
+                    if _ok_g and _s > _best_sim:
+                        _best, _best_sim = _e, _s
+                if _best is None:
+                    self._m49471_note_reject(_raw_why)
+                    self._stat["misses"] += 1
+                    self._tele_bump(_scene, "misses")
+                    return None
+            else:
+                for _e in _entries:
+                    if not _e.vec:
+                        continue
+                    _s = SemanticCache._cosine(_v, _e.vec)
+                    if _s > _best_sim:
+                        _best_sim, _best = _s, _e
+                if _best is None:
+                    self._stat["misses"] += 1
+                    self._tele_bump(_scene, "misses")
+                    return None
             # ① 置信闸
             if _best_sim < self.threshold():
                 self._stat["misses"] += 1
@@ -1056,6 +1220,23 @@ class SemanticCacheL2:
             silent_exc(e, "nucleus/llm/semantic_cache.py:SemanticCacheL2.lookup",
                        level="debug")
             return None
+
+    def _m49471_note_reject(self, reason: str) -> None:
+        _r = str(reason or "below_threshold")
+        try:
+            if not isinstance(getattr(self, "_m49471_reject", None), dict):
+                self._m49471_reject = {"different_query": 0, "scene_mismatch": 0,
+                                       "below_threshold": 0, "entity_mismatch": 0}
+            self._m49471_reject[_r] = int(self._m49471_reject.get(_r, 0)) + 1
+            self._m49471_last_reject_reason = _r
+        except Exception as _e:
+            silent_exc(_e, "semantic_cache::L2._m49471_note_reject", level="debug")
+
+    def m49471_reject_stats(self) -> dict:
+        """★493.471 L11：L2 守卫拒绝计数与最后原因（只读拷贝）。"""
+        return {"counts": dict(getattr(self, "_m49471_reject", None) or {}),
+                "last_reason": str(getattr(self, "_m49471_last_reject_reason", ""
+                                            ) or "")}
 
     def _tele_bump(self, scene: str, kind: str) -> None:
         """★188刀1：遥测计数累加（命中/未命中按场景分桶）。零副作用。"""
@@ -1290,3 +1471,89 @@ def lookup_l2_shadow(prompt: str, origin: str = "") -> dict | None:
     except Exception as e:
         silent_exc(e, "nucleus/llm/semantic_cache.py:lookup_l2_shadow", level="debug")
         return None
+
+
+# ===== ★493.471 L11：被三闸/输出验证拦下的 LLM 提案摘要留存（不原样外发） =====
+_M49471_PROPOSAL_LOCK = threading.Lock()
+_M49471_PROPOSAL_STORE: dict[str, dict] = {}
+_M49471_PROPOSAL_ORDER: list[str] = []
+_M49471_PROPOSAL_MAX = 200
+
+
+def build_proposal_summary(llm_result: Any, *, local_intent: str = "",
+                           local_method: str = "", reject_reason: str = "",
+                           gate_ok: bool | None = None) -> dict | None:
+    """把 LLM 提案压成诊断摘要（intent/method/结论摘要/拒绝原因）。"""
+    if not isinstance(llm_result, dict):
+        return None
+    _key_conc = ""
+    for _k in ("conclusion", "summary", "reason", "explanation", "text", "response"):
+        _v = llm_result.get(_k)
+        if isinstance(_v, str) and _v.strip():
+            _key_conc = _v.strip()[:200]
+            break
+    _paths = llm_result.get("paths")
+    _conf = llm_result.get("confidence")
+    return {
+        "intent": str(llm_result.get("intent") or ""),
+        "method": str(llm_result.get("method") or ""),
+        "paths": list(_paths)[:6] if isinstance(_paths, (list, tuple)) else [],
+        "confidence": _conf,
+        "key_conclusion": _key_conc,
+        "local_intent": str(local_intent or ""),
+        "local_method": str(local_method or ""),
+        "reject_reason": str(reject_reason or ""),
+        "gate_ok": gate_ok,
+        "ts": time.time(),
+    }
+
+
+def remember_proposal_summary(correlation_id: str, summary: dict,
+                              session_key: str = "") -> dict | None:
+    """留存提案摘要（按 cid 与可选 session_key；有界 200；只读诊断，不外发）。"""
+    if not isinstance(summary, dict):
+        return None
+    _cid = str(correlation_id or "").strip()
+    _keys = []
+    if _cid:
+        _keys.append(_cid)
+    if session_key:
+        _keys.append("session:" + str(session_key))
+    if not _keys:
+        return None
+    _rec = dict(summary)
+    _rec["correlation_id"] = _cid
+    try:
+        with _M49471_PROPOSAL_LOCK:
+            for _k in _keys:
+                _M49471_PROPOSAL_STORE[_k] = dict(_rec)
+                if _k not in _M49471_PROPOSAL_ORDER:
+                    _M49471_PROPOSAL_ORDER.append(_k)
+            while len(_M49471_PROPOSAL_ORDER) > _M49471_PROPOSAL_MAX:
+                _old = _M49471_PROPOSAL_ORDER.pop(0)
+                _M49471_PROPOSAL_STORE.pop(_old, None)
+    except Exception as _e:
+        silent_exc(_e, "semantic_cache::remember_proposal_summary", level="debug")
+    return dict(_rec)
+
+
+def get_proposal_summary(correlation_id: str = "", session_key: str = "") -> dict | None:
+    """取用已留存提案摘要（同 cid 或同 session；无则 None）。"""
+    _keys = []
+    if correlation_id:
+        _keys.append(str(correlation_id))
+    if session_key:
+        _keys.append("session:" + str(session_key))
+    with _M49471_PROPOSAL_LOCK:
+        for _k in _keys:
+            _v = _M49471_PROPOSAL_STORE.get(_k)
+            if isinstance(_v, dict):
+                return dict(_v)
+    return None
+
+
+def m49471_proposal_summary_stats() -> dict:
+    """提案摘要留存计数（只读）。"""
+    with _M49471_PROPOSAL_LOCK:
+        return {"size": len(_M49471_PROPOSAL_STORE),
+                "keys": list(_M49471_PROPOSAL_ORDER[-20:])}

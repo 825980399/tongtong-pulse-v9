@@ -4360,15 +4360,8 @@ class PulseCortex(BasePulseOrgan):
         _m49429_v2 = bool(
             getattr(config, "ENABLE_M49429_CORTEX_INTENT_MAP_V2", False)
             or getattr(config, "CORTEX_INTENT_MAP_V2", False))
-        if isinstance(_override, dict) and intent in _override:
-            _cat = _override[intent]
-        elif _m49429_v2:
-            # ★493.429 A164 刀3：26/26 映射补齐；未映射显式“不会”，禁止默认落 rule_reason
-            _cat = self._CORTEX_INTENT_STRATEGY_DEFAULT_V2.get(intent)
-            if _cat is None:
-                _cat = "不会"
-        else:
-            _cat = self._CORTEX_INTENT_STRATEGY_DEFAULT.get(intent, "rule_reason")
+        _m49471_key_fix = bool(getattr(
+            config, "M49471_INTENT_STRATEGY_KEY_FIX", False))
         _names = {
             "knowledge_retrieve": "知识检索策略",
             "multi_step": "多步推理策略",
@@ -4377,6 +4370,37 @@ class PulseCortex(BasePulseOrgan):
             "rule_reason": "规则推理快速路径",
             "cognitive_compute": "认知计算策略",
         }
+        if _m49471_key_fix:
+            _names.update({
+                "搜索/浏览器": "搜索/浏览器",
+                "控制器": "控制器",
+                "时间直答": "时间直答",
+                "自我报告": "自我报告",
+                "unmapped": "unmapped",
+            })
+        if isinstance(_override, dict) and intent in _override:
+            _cat = _override[intent]
+        elif _m49471_key_fix:
+            # ★493.471 L12：粗 8 键/细 26 键统一映射表；未注册显式 unmapped（带原 intent）
+            _coarse_to_fine = {
+                "身份": "身份确认", "关系": "关系查询", "知识": "知识查询",
+                "代码": "技术推理", "状态": "状态查询", "创作": "创造性思考",
+                "规划": "任务执行", "分析": "深度分析",
+            }
+            _lookup_key = _coarse_to_fine.get(str(intent), str(intent))
+            _cat = self._CORTEX_INTENT_STRATEGY_DEFAULT_V2.get(_lookup_key)
+            if _cat is None:
+                return {"category": "unmapped", "name": f"unmapped:{intent}",
+                        "intent": str(intent), "key": str(intent)}
+            return {"category": _cat, "name": _names.get(_cat, _cat),
+                    "intent": str(intent), "key": _lookup_key}
+        elif _m49429_v2:
+            # ★493.429 A164 刀3：26/26 映射补齐；未映射显式“不会”，禁止默认落 rule_reason
+            _cat = self._CORTEX_INTENT_STRATEGY_DEFAULT_V2.get(intent)
+            if _cat is None:
+                _cat = "不会"
+        else:
+            _cat = self._CORTEX_INTENT_STRATEGY_DEFAULT.get(intent, "rule_reason")
         return {"category": _cat, "name": _names.get(_cat, _cat)}
 
     # 默认意图->策略类别映射（可被 config.CORTEX_INTENT_STRATEGY_MAP 覆盖）
@@ -4543,8 +4567,22 @@ class PulseCortex(BasePulseOrgan):
             _istrat = self._cort_select_intent_strategy(intent)
             strategy["selected_strategy"] = _istrat["category"]
             strategy["selected_strategy_name"] = _istrat["name"]
-            self._log(LogLevel.INFO,
-                      f"策略选择(意图维度): 意图={intent} → 策略={_istrat['name']}")
+            _m49471_sfix = False
+            try:
+                import config as _c49471sf
+                _m49471_sfix = bool(getattr(
+                    _c49471sf, "M49471_INTENT_STRATEGY_KEY_FIX", False))
+            except Exception as _e49471sf:
+                silent_exc(_e49471sf, "PulseCortex.strategy_ctx.m49471_cfg", level="debug")
+                _m49471_sfix = False
+            if _m49471_sfix:
+                strategy["selected_strategy_key"] = _istrat.get("key", str(intent))
+                self._log(LogLevel.INFO,
+                          f"策略选择(意图维度): 意图={intent} → 策略={_istrat['name']}"
+                          f"({_istrat['category']})")
+            else:
+                self._log(LogLevel.INFO,
+                          f"策略选择(意图维度): 意图={intent} → 策略={_istrat['name']}")
             # ★预埋PHASE18数据：策略选择信号（灰度，关闭时 no-op）
             try:
                 from nucleus.telemetry.phase18_signals import get_phase18_signals
@@ -4564,6 +4602,9 @@ class PulseCortex(BasePulseOrgan):
                     "intent": intent,
                     "intent_strategy": _istrat["category"],
                     "intent_strategy_name": _istrat["name"],
+                    **({"strategy_key": _istrat.get("key", str(intent)),
+                        "strategy_category": _istrat["category"]}
+                       if _m49471_sfix else {}),
                     "ts": time.time(),
                 })
             except Exception as e:

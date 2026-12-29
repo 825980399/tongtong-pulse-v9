@@ -977,6 +977,35 @@ class PulseSemanticComprehension(BasePulseOrgan):
                           f"[493.410] 语义LLM仅提案不覆写主链 "
                           f"gate={_m49391_gate_why or _m49391_gate_reason or 'unknown'} "
                           f"proposal_reason={_r0_reject_reason or 'R0_shadow_only'}")
+            # ★493.471 L11：被三闸/输出验证拦下的 LLM 提案摘要留存（不外发）
+            _m49471_proposal_summary = None
+            try:
+                import config as _c49471ps
+                if bool(getattr(_c49471ps, "M49471_SEMANTIC_CACHE_GUARD", False)):
+                    from nucleus.llm.semantic_cache import (
+                        build_proposal_summary as _m49471_bps,
+                        remember_proposal_summary as _m49471_rps,
+                    )
+                    _m49471_ps_src = (llm_result if isinstance(llm_result, dict)
+                                      else (_r0_proposal if isinstance(_r0_proposal, dict)
+                                            else None))
+                    if _m49471_ps_src is not None:
+                        _m49471_proposal_summary = _m49471_bps(
+                            _m49471_ps_src,
+                            local_intent=str(local_intent or ""),
+                            local_method=str(local_method or ""),
+                            reject_reason=str(_r0_reject_reason or _m49391_gate_why
+                                              or _m49391_gate_reason or ""),
+                            gate_ok=(False if str(_m49391_gate_why or "") not in ("", "ok")
+                                     else None))
+                        if isinstance(_m49471_proposal_summary, dict):
+                            _m49471_rps(str(correlation_id or ""),
+                                        _m49471_proposal_summary,
+                                        session_key=str(session_id or ""))
+            except Exception as _e49471ps:
+                silent_exc(_e49471ps, "PulseSemanticComprehension.m49471.proposal_summary",
+                           level="debug")
+                _m49471_proposal_summary = None
             # ★493.391：LLM override 完成之后、发射 CLASSIFY_RESULT 之前的只读影子拒识
             _m49391_shadow = evaluate_reject_shadow(
                 local_intent, confidence, bool(need_llm), _m49391_gate_reason,
@@ -1102,6 +1131,8 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 "llm_proposal": _r0_proposal,
                 "llm_applied": _r0_applied,
                 "llm_reject_reason": _r0_reject_reason,
+                **({"llm_proposal_summary": _m49471_proposal_summary}
+                   if isinstance(_m49471_proposal_summary, dict) else {}),
                 # ★493.403 WP-A 四影子摘要（仅开关开且有值时写入；全关时零新增键）
                 **_m49401_extra,
                 # ★493.436 WP-1 帧唯一产出（仅开关开且有值时写入；关时零新增键）
@@ -2321,6 +2352,25 @@ class PulseSemanticComprehension(BasePulseOrgan):
                 _state, _rej = "done", ""
             else:
                 _state, _rej = "rejected", str(_gate_why or "gate_rejected")
+                try:
+                    import config as _c49471psw
+                    if bool(getattr(_c49471psw, "M49471_SEMANTIC_CACHE_GUARD", False)):
+                        from nucleus.llm.semantic_cache import (
+                            build_proposal_summary as _m49471_bps_w,
+                            remember_proposal_summary as _m49471_rps_w,
+                        )
+                        _m49471_psw = _m49471_bps_w(
+                            llm_result, local_intent=str(_local_intent or ""),
+                            local_method=str(_local_method or ""),
+                            reject_reason=_rej, gate_ok=False)
+                        if isinstance(_m49471_psw, dict):
+                            _m49471_rps_w(
+                                str((ctx or {}).get("correlation_id") or ""),
+                                _m49471_psw,
+                                session_key=str((ctx or {}).get("session_key") or ""))
+                except Exception as _e49471psw:
+                    silent_exc(_e49471psw, "PulseSemanticComprehension.m49471.worker_summary",
+                               level="debug")
             return self._m416_shadow_row(
                 ctx, elapsed_ms=_elapsed_ms, state=_state, reject_reason=_rej,
                 gate_ok=bool(_gate_ok), gate_why=str(_gate_why or ""),

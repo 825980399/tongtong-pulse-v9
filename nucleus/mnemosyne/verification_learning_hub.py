@@ -763,14 +763,47 @@ class VerificationLearningHub:
         _concept_rules = sum(1 for r in rules if r.get("type") == "concept_correction")
         _domain_rules = sum(1 for r in rules if r.get("type") == "domain_knowledge")
         _code_rules = sum(1 for r in rules if r.get("type") == "code_issue_lesson")
-        self._log(LogLevel.INFO,
-                 f"[蒸馏诊断] 生成规则={len(rules)} "
-                 f"(concept_correction={_concept_rules}, domain_knowledge={_domain_rules}, "
-                 f"code_issue_lesson={_code_rules}), 候选={_code_issue_count} "
-                 f"来源器官={sorted({r.get('organ') for r in rules if r.get('type') == 'code_issue_lesson'})} "
-                 f"白名单={sorted(self._DISTILL_ORIGIN_WHITELIST)}")
+        _m49471_emit_diag = True
+        _m49471_ig = None
+        try:
+            from nucleus.observability import noise_throttle as _m49471_nt
+            if _m49471_nt.is_noise_throttle_on():
+                _m49471_g = self._m49471_noise_gate()
+                if _m49471_g is not None:
+                    _m49471_emit_diag, _m49471_ig = _m49471_g.hit(
+                        ("distill", len(rules), _concept_rules, _domain_rules,
+                         _code_rules, _code_issue_count))
+        except Exception as _e49471d:
+            silent_exc(_e49471d, "verification_learning_hub.distill_noise", level="debug")
+        if _m49471_emit_diag:
+            _m49471_cnt = (f" 累计={( _m49471_ig or {}).get('total', 1)}"
+                           f" 抑制={(_m49471_ig or {}).get('suppressed', 0)}"
+                           if isinstance(_m49471_ig, dict) and _m49471_ig else "")
+            self._log(LogLevel.INFO,
+                     f"[蒸馏诊断] 生成规则={len(rules)} "
+                     f"(concept_correction={_concept_rules}, domain_knowledge={_domain_rules}, "
+                     f"code_issue_lesson={_code_rules}), 候选={_code_issue_count} "
+                     f"来源器官={sorted({r.get('organ') for r in rules if r.get('type') == 'code_issue_lesson'})} "
+                     f"白名单={sorted(self._DISTILL_ORIGIN_WHITELIST)}{_m49471_cnt}")
 
         return rules
+
+    def _m49471_noise_gate(self):
+        try:
+            from nucleus.observability.noise_throttle import NoiseGate as _NG
+            _g = getattr(self, "_m49471_gate_obj", None)
+            if not isinstance(_g, _NG):
+                _g = _NG()
+                self._m49471_gate_obj = _g
+            return _g
+        except Exception as _e:
+            silent_exc(_e, "verification_learning_hub._m49471_noise_gate", level="debug")
+            return None
+
+    def m49471_noise_stats(self) -> dict:
+        _g = getattr(self, "_m49471_gate_obj", None)
+        return _g.stats() if _g is not None else {"keys": 0, "total": 0,
+                                                   "suppressed": 0, "items": {}}
 
     # ===== ★335批刀5：absorb 盘账三件套（路径 → 读 → 原子写）=====
     def _m335_strategy_file(self) -> str:
@@ -1034,13 +1067,29 @@ class VerificationLearningHub:
                              "tier_checked": _abs.get("tier_checked"),
                              "applied": _abs.get("applied"),
                          } if isinstance(_abs, dict) else None)})
-            self._log(LogLevel.INFO,
-                      f"[326刀5][absorb] class={_cls} organ={_name} tag={_tag} "
-                      f"rules={len(rules)} applied={_applied} tier={_m326_rule_tier(rules)} "
-                      f"reason={_reason} "
-                      f"persisted={_persisted.get('ok')}:{_persisted.get('total')}"
-                      f":cum={_persisted.get('cumulative')} "
-                      f"proc_gen={_m335_pg()}")
+            _m49471_emit_abs = True
+            _m49471_if = None
+            try:
+                from nucleus.observability import noise_throttle as _m49471_nt2
+                if _m49471_nt2.is_noise_throttle_on():
+                    _m49471_g2 = self._m49471_noise_gate()
+                    if _m49471_g2 is not None:
+                        _m49471_emit_abs, _m49471_if = _m49471_g2.hit(
+                            ("absorb", _cls, _name, _tag, len(rules), _applied,
+                             _m326_rule_tier(rules), _persisted.get("ok")))
+            except Exception as _e49471a:
+                silent_exc(_e49471a, "verification_learning_hub.absorb_noise", level="debug")
+            if _m49471_emit_abs:
+                _m49471_cnt2 = (f" 累计={(_m49471_if or {}).get('total', 1)}"
+                                f" 抑制={(_m49471_if or {}).get('suppressed', 0)}"
+                                if isinstance(_m49471_if, dict) and _m49471_if else "")
+                self._log(LogLevel.INFO,
+                          f"[326刀5][absorb] class={_cls} organ={_name} tag={_tag} "
+                          f"rules={len(rules)} applied={_applied} tier={_m326_rule_tier(rules)} "
+                          f"reason={_reason} "
+                          f"persisted={_persisted.get('ok')}:{_persisted.get('total')}"
+                          f":cum={_persisted.get('cumulative')} "
+                          f"proc_gen={_m335_pg()}{_m49471_cnt2}")
         self._applier_dispatch_seq = int(getattr(self, "_applier_dispatch_seq", 0)) + 1
         self._applier_last_dispatch = {
             "seq": self._applier_dispatch_seq, "organ": organ,
@@ -1048,10 +1097,25 @@ class VerificationLearningHub:
             "per_channel": _per, "at": time.time(),
         }
         # ★326批刀0：分发留痕（固定一行、可 grep、可复算"谁吸收了规则"）
-        self._log(LogLevel.INFO,
-                  f"[326刀0][applier_dispatch] organ={organ} tags=[{','.join(_tags)}] "
-                  f"rules={len(rules)} delivered={int(_delivered)} "
-                  f"channels={len(_targets)} seq={self._applier_dispatch_seq}")
+        _m49471_emit_disp = True
+        _m49471_id = None
+        try:
+            from nucleus.observability import noise_throttle as _m49471_nt3
+            if _m49471_nt3.is_noise_throttle_on():
+                _m49471_g3 = self._m49471_noise_gate()
+                if _m49471_g3 is not None:
+                    _m49471_emit_disp, _m49471_id = _m49471_g3.hit(
+                        ("dispatch", organ, tuple(_tags), len(rules), int(_delivered)))
+        except Exception as _e49471dp:
+            silent_exc(_e49471dp, "verification_learning_hub.dispatch_noise", level="debug")
+        if _m49471_emit_disp:
+            _m49471_cnt3 = (f" 累计={(_m49471_id or {}).get('total', 1)}"
+                            f" 抑制={(_m49471_id or {}).get('suppressed', 0)}"
+                            if isinstance(_m49471_id, dict) and _m49471_id else "")
+            self._log(LogLevel.INFO,
+                      f"[326刀0][applier_dispatch] organ={organ} tags=[{','.join(_tags)}] "
+                      f"rules={len(rules)} delivered={int(_delivered)} "
+                      f"channels={len(_targets)} seq={self._applier_dispatch_seq}{_m49471_cnt3}")
         return _delivered
 
     def process_distill(self, organ: str | None = None) -> dict[str, Any]:
@@ -1059,6 +1123,25 @@ class VerificationLearningHub:
         统一的蒸馏处理入口：检查阈值 → 蒸馏 → 应用规则。
         返回处理结果摘要。
         """
+        _m49471_noise_on = False
+        try:
+            from nucleus.observability import noise_throttle as _m49471_ntp
+            _m49471_noise_on = bool(_m49471_ntp.is_noise_throttle_on())
+        except Exception as _e49471np:
+            silent_exc(_e49471np, "verification_learning_hub.process_distill.noise_cfg",
+                       level="debug")
+        if _m49471_noise_on:
+            _m49471_zs = getattr(self, "_m49471_zero_state", None)
+            if not isinstance(_m49471_zs, dict):
+                _m49471_zs = {"streak": 0, "backoff": False, "skipped": 0}
+                self._m49471_zero_state = _m49471_zs
+            if _m49471_zs.get("backoff"):
+                _m49471_zs["skipped"] = int(_m49471_zs.get("skipped", 0)) + 1
+                self._log(LogLevel.DEBUG,
+                          f"[493.471][L16][zero_result_backoff] 跳过本轮蒸馏 "
+                          f"streak={_m49471_zs.get('streak')} skipped={_m49471_zs.get('skipped')}")
+                return {"status": "zero_result_backoff", "distilled_entries": 0,
+                        "rules_generated": 0, "rules_applied": 0, "backoff": True}
         distillable = self.check_and_get_distillable(organ)
         if not distillable:
             return {"status": "below_threshold", "entry_count": len(self._entries)}
@@ -1076,6 +1159,29 @@ class VerificationLearningHub:
             applied_total += applied
 
         # ★316批刀2：跨阈三段留痕（料数/蒸馏/消费方），固定一行、可 grep。
+        _m49471_zero_backoff = False
+        if _m49471_noise_on:
+            _m49471_zs2 = getattr(self, "_m49471_zero_state", None)
+            if not isinstance(_m49471_zs2, dict):
+                _m49471_zs2 = {"streak": 0, "backoff": False, "skipped": 0}
+                self._m49471_zero_state = _m49471_zs2
+            if applied_total > 0:
+                _m49471_zs2["streak"] = 0
+                _m49471_zs2["backoff"] = False
+            else:
+                _m49471_zs2["streak"] = int(_m49471_zs2.get("streak", 0)) + 1
+                try:
+                    import config as _c49471zn
+                    _m49471_zn = int(getattr(_c49471zn, "M49471_DISTILL_ZERO_STOP_N", 5) or 5)
+                except Exception as _e49471zn:
+                    silent_exc(_e49471zn, "verification_learning_hub.zero_stop_n", level="debug")
+                    _m49471_zn = 5
+                if int(_m49471_zs2["streak"]) >= max(1, _m49471_zn):
+                    _m49471_zs2["backoff"] = True
+                    _m49471_zero_backoff = True
+                    self._log(LogLevel.INFO,
+                              f"[493.471][L16][zero_result_backoff] 连续{_m49471_zs2['streak']}轮 "
+                              f"applied=0 ⇒ 暂停后续自动蒸馏（达阈值 {_m49471_zn}）")
         self._log(
             LogLevel.INFO,
             f"[316刀2][蒸馏跨阈] status=distilled entries={len(self._entries)} "
@@ -1088,6 +1194,7 @@ class VerificationLearningHub:
             "distilled_entries": len(distillable),
             "rules_generated": len(rules),
             "rules_applied": applied_total,
+            **({"backoff": True} if _m49471_zero_backoff else {}),
         }
 
     def get_stats_detailed(self) -> dict[str, Any]:

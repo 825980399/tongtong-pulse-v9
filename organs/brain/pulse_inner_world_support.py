@@ -268,7 +268,14 @@ class PulseInnerWorldSupportMixin:
         适配 _execute_qica_method 的 handler(question) 调用签名。
         """
         try:
-            report = self._assess_knowledge_health()
+            import config as _c49471h
+            _m49471_health_inc = bool(getattr(_c49471h, "M49471_HEALTH_CHECK_ENHANCED", False))
+        except Exception as _e49471h:
+            silent_exc(_e49471h, "support.health_check.enhanced_cfg", level="debug")
+            _m49471_health_inc = False
+        try:
+            report = (self._assess_knowledge_health(include_ok=True)
+                      if _m49471_health_inc else self._assess_knowledge_health())
         except Exception as e:
             self._log(LogLevel.WARNING,
                       f"[B2策略] 健康检查执行失败: {type(e).__name__}: {e}")

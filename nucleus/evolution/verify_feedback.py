@@ -25,6 +25,7 @@
 
 import json
 import os
+import threading
 import time
 from typing import Any
 
@@ -32,6 +33,79 @@ from nucleus._silent_except import silent_exc
 from nucleus.logger import get_module_logger
 
 _module_logger = get_module_logger("verify_feedback")
+
+# ===== ★493.471 L16：未回灌日志按 patch 聚合（默认关；调用方仅在开关开时使用） =====
+_M49471_UNRETURNED: dict[str, dict] = {}
+_M49471_UNRETURNED_LOCK = threading.RLock()
+_M49471_RECOVERED_TOTAL = 0
+
+
+_M49471_AGG_WINDOW_S = 300.0
+
+
+def _m49471_note_unreturned(patch_id: str, why: str, now: float | None = None) -> None:
+    """★493.471 补正 P1-3：同 patch 每窗口只输出一条摘要（含 count/first/last/last_why）。
+
+    首次立即输出（count=1）；窗口内后续仅累计；窗口到期后下一次输出周期摘要
+    （count=N、suppressed=N-emitted、first_ts/last_ts/last_why）。
+    """
+    _pid = str(patch_id or "")
+    if not _pid:
+        return
+    _t = float(now if now is not None else time.time())
+    _emit = False
+    with _M49471_UNRETURNED_LOCK:
+        _rec = _M49471_UNRETURNED.get(_pid)
+        if _rec is None:
+            _rec = {"patch_id": _pid, "count": 1, "first_ts": _t, "last_ts": _t,
+                    "last_why": str(why or "")[:160], "emitted": 1,
+                    "last_emit_ts": _t}
+            _M49471_UNRETURNED[_pid] = _rec
+            _emit = True
+        else:
+            _rec["count"] = int(_rec.get("count", 0)) + 1
+            _rec["last_ts"] = _t
+            _rec["last_why"] = str(why or "")[:160]
+            if (_t - float(_rec.get("last_emit_ts", _rec.get("first_ts", 0.0)) or 0.0)
+                    >= _M49471_AGG_WINDOW_S):
+                _rec["last_emit_ts"] = _t
+                _rec["emitted"] = int(_rec.get("emitted", 1)) + 1
+                _emit = True
+    if _emit:
+        _module_logger.info(
+            "[493.471][L16][350回灌聚合] 未回灌 patch=%s count=%d suppressed=%d "
+            "first_ts=%.0f last_ts=%.0f reason=%s",
+            _pid, int(_rec.get("count", 0)),
+            max(0, int(_rec.get("count", 0)) - int(_rec.get("emitted", 1))),
+            float(_rec.get("first_ts", 0.0)), float(_rec.get("last_ts", 0.0)),
+            _rec.get("last_why", ""))
+
+
+def _m49471_note_recovered(patch_id: str, state: str, now: float | None = None) -> None:
+    global _M49471_RECOVERED_TOTAL
+    _pid = str(patch_id or "")
+    if not _pid:
+        return
+    _t = float(now if now is not None else time.time())
+    with _M49471_UNRETURNED_LOCK:
+        _rec = _M49471_UNRETURNED.pop(_pid, None)
+        if _rec is None:
+            return
+        _M49471_RECOVERED_TOTAL += 1
+    _module_logger.info(
+        "[493.471][L16][350回灌恢复] patch=%s state=%s unreturned_count=%d first_ts=%.0f last_ts=%.0f last_reason=%s recovered_ts=%.0f",
+        _pid, str(state or ""), int(_rec.get("count", 0)),
+        float(_rec.get("first_ts", 0.0)), float(_rec.get("last_ts", 0.0)),
+        str(_rec.get("last_why", "")), _t)
+
+
+def m49471_noise_stats() -> dict:
+    with _M49471_UNRETURNED_LOCK:
+        _tot = sum(int(v.get("count", 0)) for v in _M49471_UNRETURNED.values())
+        _sup = sum(max(0, int(v.get("count", 0)) - 1) for v in _M49471_UNRETURNED.values())
+        return {"patches": len(_M49471_UNRETURNED), "total_unreturned": _tot,
+                "suppressed": _sup, "recovered_total": _M49471_RECOVERED_TOTAL,
+                "items": {k: dict(v) for k, v in _M49471_UNRETURNED.items()}}
 
 #: 回灌台账 schema（字段只增不改名）
 FEEDBACK_SCHEMA = "evolution_verify_feedback/350.v1"
@@ -250,6 +324,13 @@ def apply_feedback(verdicts: dict, entries: list, *, ledger: dict | None = None,
     _stats = {"scanned": 0, "written": 0, "skipped_dup": 0, "unmap": 0,
               "ambiguous": 0, "undetermined": 0, "noop": 0, "failed": 0}
     _rows: list = []
+    _m49471_noise = False
+    try:
+        from nucleus.observability.noise_throttle import is_noise_throttle_on as _m49471_no
+        _m49471_noise = bool(_m49471_no())
+    except Exception as _e49471no:
+        silent_exc(_e49471no, "verify_feedback.noise_cfg", level="debug")
+        _m49471_noise = False
     for _pid, _v in (verdicts or {}).items():
         if not isinstance(_v, dict):
             continue
@@ -264,7 +345,10 @@ def apply_feedback(verdicts: dict, entries: list, *, ledger: dict | None = None,
         if _m["state"] != "ok":
             _stats[_m["state"]] = int(_stats.get(_m["state"], 0)) + 1
             _rows.append({"patch_id": _pid, "state": _m["state"], "why": _m.get("why", "")})
-            _module_logger.info("[350回灌] 未回灌 patch=%s 因=%s", _pid, _m.get("why", ""))
+            if _m49471_noise:
+                _m49471_note_unreturned(_pid, _m.get("why", ""), now=_now)
+            else:
+                _module_logger.info("[350回灌] 未回灌 patch=%s 因=%s", _pid, _m.get("why", ""))
             continue
         _ent = _m["entry"]
         _want = _target_status(_passed)
@@ -283,6 +367,8 @@ def apply_feedback(verdicts: dict, entries: list, *, ledger: dict | None = None,
             root=root, audit_dir_path=audit_dir_path)
         if _r.get("state") in ("ok", "noop"):
             _stats["written" if _r.get("changed") else "noop"] += 1
+            if _m49471_noise:
+                _m49471_note_recovered(_pid, _r.get("state"), now=_now)
             _applied[_key] = {"patch_id": _pid, "dedup_key": _ent.get("dedup_key"),
                               "passed": _passed, "at": _now,
                               "status_from": _r.get("from"), "status_to": _r.get("to")}

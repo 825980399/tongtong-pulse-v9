@@ -28,6 +28,17 @@ from nucleus.const import LogLevel, QICAEvent, SystemEvent
 
 _module_logger = logging.getLogger("pulse").getChild(__name__)
 
+# ★493.471 L10（N8）：技术词锁影子计数（只读观测；不外发、不改行为）
+_M49471_QICA_SHADOW = {"evaluated": 0, "generic_only": 0, "would_lock": 0, "last": []}
+
+
+def m49471_qica_shadow_stats() -> dict:
+    """★493.471 L10/N8：技术词锁影子统计（只读拷贝）。"""
+    return {"evaluated": _M49471_QICA_SHADOW["evaluated"],
+            "generic_only": _M49471_QICA_SHADOW["generic_only"],
+            "would_lock": _M49471_QICA_SHADOW["would_lock"],
+            "last": list(_M49471_QICA_SHADOW["last"])}
+
 """QICA —— create_anchor 相关实现
 
 版本: v10 PulseNet
@@ -282,6 +293,14 @@ class QICA(BasePulseOrgan):
         # ===== ★v23.0新增：领域知识库——概念→知识路径映射 =====
         self._domain_knowledge_lock = threading.Lock()  # ★v25.0新增：领域知识库线程锁
         self._max_domain_knowledge = 500  # ★v25.0新增：领域知识库上限
+        # ★493.471 L13：QICA 自动映射审计队列/已应用账（默认不写盘；可选路径注入）
+        self._m49471_map_audit_queue: list[dict[str, Any]] = []
+        self._m49471_map_applied: dict[str, dict[str, Any]] = {}
+        self._m49471_map_applied_keys: set[str] = set()
+        self._m49471_map_audit_seq = 0
+        self._m49471_map_audit_counts: dict[str, int] = {
+            "lessons": 0, "rejected_no_signal": 0, "accepted": 0, "applied": 0, "revoked": 0}
+        self._m49471_map_audit_path: str | None = None
         # ★本地语义理解增强：上下文记忆（最近 N 次分类结果，用于追问/指代消解）
         self._context_history: list[dict[str, Any]] = []  # [{task_type, raw_text, entities, ...}]
         self._context_lock = threading.Lock()
@@ -666,7 +685,46 @@ class QICA(BasePulseOrgan):
         _m269_tech = ("代码", "函数", "注释", "架构", "接口", "算法", "模型",
                       "报错", "性能", "内存", "日志", "配置", "测试", "向量", "索引")
         _m269_hit = [w for w in _m269_tech if w in text]
-        if _m269_hit:
+        _m49471_tech_guard = False
+        _m49471_tech_shadow = False
+        import re as _re49471q
+        try:
+            import config as _c49471q
+            _m49471_tech_guard = bool(getattr(_c49471q, "M49471_QICA_TECH_LOCK_GUARD", False))
+            _m49471_tech_shadow = bool(getattr(_c49471q, "M49471_QICA_TECH_LOCK_SHADOW", False))
+        except Exception as _e49471q:
+            silent_exc(_e49471q, "QICA._apply_intent_refine.m49471_cfg", level="debug")
+            _m49471_tech_guard = False
+            _m49471_tech_shadow = False
+        if _m49471_tech_shadow and _m269_hit:
+            _m49471_strong = ("函数", "报错", "注释", "架构", "接口", "算法",
+                              "性能", "内存", "日志", "向量", "索引")
+            _m49471_ctx = bool(_re49471q.search(
+                r"测试(?:代码|接口|用例|脚本|环境|数据|报告)|模型(?:配置|参数|接口)|"
+                r"配置(?:文件|项|参数)|代码(?:报错|错误|审查|实现|逻辑|片段)|"
+                r"日志(?:文件|报错|查询)", str(text or "")))
+            _m49471_generic_only = (not any(w in text for w in _m49471_strong)
+                                    and not _m49471_ctx)
+            _M49471_QICA_SHADOW["evaluated"] += 1
+            if _m49471_generic_only:
+                _M49471_QICA_SHADOW["generic_only"] += 1
+            else:
+                _M49471_QICA_SHADOW["would_lock"] += 1
+            if len(_M49471_QICA_SHADOW["last"]) < 20:
+                _M49471_QICA_SHADOW["last"].append({
+                    "hit": list(_m269_hit[:4]), "generic_only": bool(_m49471_generic_only),
+                    "text_len": len(str(text or ""))})
+        _m49471_do_tech_lock = bool(_m269_hit)
+        if _m49471_tech_guard and _m49471_do_tech_lock:
+            _m49471_strong = ("函数", "报错", "注释", "架构", "接口", "算法",
+                              "性能", "内存", "日志", "向量", "索引")
+            _m49471_ctx = bool(_re49471q.search(
+                r"测试(?:代码|接口|用例|脚本|环境|数据|报告)|模型(?:配置|参数|接口)|"
+                r"配置(?:文件|项|参数)|代码(?:报错|错误|审查|实现|逻辑|片段)|"
+                r"日志(?:文件|报错|查询)", str(text or "")))
+            _m49471_do_tech_lock = bool(any(w in text for w in _m49471_strong)
+                                        or _m49471_ctx)
+        if _m49471_do_tech_lock:
             _mi = self._intent_to_method.get(
                 "技术推理", {"method": "cognitive_compute",
                             "paths": ["/技术/架构", "/技术/编程"]})
@@ -1705,6 +1763,14 @@ class QICA(BasePulseOrgan):
         """
         if not lessons:
             return 0
+        try:
+            import config as _c49471ma
+            _m49471_audit_on = bool(getattr(_c49471ma, "M49471_QICA_MAP_AUDIT", False))
+        except Exception as _e49471ma:
+            silent_exc(_e49471ma, "QICA.feedback_lessons.m49471_cfg", level="debug")
+            _m49471_audit_on = False
+        if _m49471_audit_on:
+            return self._m49471_audited_feedback_lessons(lessons)
 
         import re as _re_fb
 
@@ -1766,6 +1832,287 @@ class QICA(BasePulseOrgan):
                      f"领域知识库反馈: 从{len(lessons)}条学习记录中提取{_added}个新概念映射")
 
         return _added
+
+    # ========== ★493.471 L13：QICA 自动映射审计（默认 dry-run；APPLY 另开关） ==========
+    _M49471_MAP_STOPWORDS = frozenset({
+        "什么是", "是什么", "为什么", "如何", "怎么", "这个", "那个", "一个", "一种",
+        "帮我", "请", "可以", "能否", "能够", "应该", "问题", "内容", "记录", "学习",
+        "语义", "理解", "意图", "模型", "本地", "大模型", "纠正", "信号", "一致",
+        "路径", "概念", "映射", "没有", "不是", "这是", "我们", "你们", "他们",
+    })
+
+    def _m49471_audit_state(self) -> dict[str, Any]:
+        if not hasattr(self, "_m49471_map_audit_queue") or not isinstance(
+                getattr(self, "_m49471_map_audit_queue", None), list):
+            self._m49471_map_audit_queue = []
+        if not hasattr(self, "_m49471_map_applied") or not isinstance(
+                getattr(self, "_m49471_map_applied", None), dict):
+            self._m49471_map_applied = {}
+        if not hasattr(self, "_m49471_map_applied_keys") or not isinstance(
+                getattr(self, "_m49471_map_applied_keys", None), set):
+            self._m49471_map_applied_keys = set()
+        if not hasattr(self, "_m49471_map_audit_seq"):
+            self._m49471_map_audit_seq = 0
+        if not hasattr(self, "_m49471_map_audit_counts") or not isinstance(
+                getattr(self, "_m49471_map_audit_counts", None), dict):
+            self._m49471_map_audit_counts = {
+                "lessons": 0, "rejected_no_signal": 0, "accepted": 0,
+                "applied": 0, "revoked": 0}
+        if not hasattr(self, "_m49471_map_audit_path"):
+            _p = None
+            try:
+                import config as _c49471p
+                _p = getattr(_c49471p, "M49471_QICA_MAP_AUDIT_PATH", None)
+            except Exception as _e49471p:
+                silent_exc(_e49471p, "QICA._m49471_audit_state.path", level="debug")
+            self._m49471_map_audit_path = _p
+        return {"queue": self._m49471_map_audit_queue,
+                "applied": self._m49471_map_applied,
+                "keys": self._m49471_map_applied_keys,
+                "counts": self._m49471_map_audit_counts}
+
+    def _m49471_map_persist(self) -> None:
+        _path = getattr(self, "_m49471_map_audit_path", None)
+        if not _path:
+            return
+        try:
+            from nucleus.data.DataAccessLayer import safe_write_json as _swj
+            _st = self._m49471_audit_state()
+            _swj(str(_path), {
+                "version": "m49471.qica_map_audit.v1",
+                "queue": list(_st["queue"]),
+                "applied": dict(_st["applied"]),
+                "counts": dict(_st["counts"]),
+            }, backup=False)
+        except Exception as _e49471pers:
+            silent_exc(_e49471pers, "QICA._m49471_map_persist", level="debug")
+
+    @classmethod
+    def _m49471_extract_map_concepts(cls, content: str) -> list[str]:
+        """★493.471 补正 P1-4：完整词/实体口径（jieba 优先，绝不按长度硬切句子）。"""
+        import re as _re49471c
+        _c = str(content or "")
+        _stop = cls._M49471_MAP_STOPWORDS
+        _bad = ("的", "了", "和", "与", "或", "是", "在", "我", "你", "他", "她", "它",
+                "我们", "你们", "他们", "什么", "怎么", "如何", "为什么", "这个", "那个")
+        _parts = _re49471c.split(
+            r"[\s，。！？、；：,.!?;:（）()\[\]【】\"'“”‘’]+", _c)
+        _words: list = []
+        try:
+            import jieba as _jb49471
+            for _seg in _parts:
+                _seg = _seg.strip()
+                if _seg:
+                    _words.extend(list(_jb49471.cut(_seg)))
+        except Exception as _e49471jb:
+            silent_exc(_e49471jb, "QICA._m49471_extract_map_concepts.jieba",
+                       level="debug")
+            _words = []
+            for _seg in _parts:
+                for _w in _re49471c.findall(
+                        r"[A-Za-z_][A-Za-z0-9_]{1,}|[\u4e00-\u9fff]+", _seg):
+                    for _piece in _re49471c.split(
+                            r"[的了和与或是在及我你他她它]+", _w):
+                        if _piece:
+                            _words.append(_piece)
+        _out: list = []
+        for _w in _words:
+            _w = str(_w).strip()
+            if len(_w) < 2 or _w in _stop or _w in _bad:
+                continue
+            if any(_sw in _w for _sw in ("什么是", "是什么", "为什么", "怎么", "如何")):
+                continue
+            if _w.isdigit():
+                continue
+            if _w not in _out:
+                _out.append(_w)
+        return _out[:5]
+
+    @staticmethod
+    def _m49471_lesson_correction_signal(lesson: dict, local: dict, llm: dict) -> bool:
+        for _k in ("correction", "is_correction", "user_correction",
+                   "user_corrected", "corrected", "failed", "failure"):
+            _v = lesson.get(_k)
+            if _v is True or (isinstance(_v, str) and _v.strip().lower() in
+                              ("1", "true", "yes", "correct", "correction", "纠正", "失败")):
+                return True
+        _fb = str(lesson.get("feedback") or lesson.get("user_feedback") or "").strip().lower()
+        if _fb in ("correct", "correction", "纠正", "wrong", "wrong_intent", "失败"):
+            return True
+        if _fb and any(_x in _fb for _x in ("纠", "错", "不对", "失败", "correct")):
+            return True
+        _li = str(local.get("intent") or "")
+        _lm = str(llm.get("intent") or "")
+        _lp = list(local.get("paths") or [])
+        _lmp = list(llm.get("paths") or [])
+        _conflict = bool((_li and _lm and _li != _lm)
+                         and (_lp != _lmp))
+        # ★493.471 补正 P1-4：冲突路径必须另有用户纠正/失败反馈证据；
+        #   普通 reason/空泛 evidence 不得单独放行。
+        _uf = str(lesson.get("user_feedback") or lesson.get("feedback") or "").strip().lower()
+        _has_user_corr = bool(_uf) and any(
+            _x in _uf for _x in ("纠", "错", "不对", "失败", "correct", "wrong",
+                                 "failure", "fail"))
+        _has_error = bool(str(lesson.get("error") or lesson.get("apply_error")
+                              or "").strip())
+        return bool(_conflict and (_has_user_corr or _has_error))
+
+    def _m49471_audited_feedback_lessons(self, lessons: list[dict[str, Any]]) -> int:
+        import config as _c49471ma2
+        import time as _t49471
+        _apply_on = bool(getattr(_c49471ma2, "M49471_QICA_MAP_APPLY", False))
+        _st = self._m49471_audit_state()
+        _queue = _st["queue"]
+        _applied = _st["applied"]
+        _keys = _st["keys"]
+        _counts = _st["counts"]
+        _added = 0
+        for _idx, _lesson in enumerate(lessons or []):
+            _counts["lessons"] += 1
+            _st["counts"] = _counts
+            self._m49471_map_audit_seq = int(getattr(self, "_m49471_map_audit_seq", 0)) + 1
+            _aid = f"m49471map-{self._m49471_map_audit_seq:05d}"
+            if not isinstance(_lesson, dict):
+                _queue.append({"audit_id": _aid, "lesson_index": _idx,
+                               "decision": "reject", "reason": "invalid_lesson",
+                               "correction_signal": False, "applied": False,
+                               "ts": _t49471.time()})
+                continue
+            _local = _lesson.get("local") if isinstance(_lesson.get("local"), dict) else {}
+            _llm = _lesson.get("llm") if isinstance(_lesson.get("llm"), dict) else {}
+            _content = str(_lesson.get("content") or "")
+            _li = str(_local.get("intent") or "")
+            _lm = str(_llm.get("intent") or "")
+            _signal = self._m49471_lesson_correction_signal(_lesson, _local, _llm)
+            _llm_paths = _llm.get("paths") if isinstance(_llm.get("paths"), list) else []
+            _target = str(_llm_paths[0]) if _llm_paths else ""
+            _concepts = (self._m49471_extract_map_concepts(_content)
+                         if _signal and _target else [])
+            _row = {"audit_id": _aid, "lesson_index": _idx,
+                    "content_excerpt": _content[:80], "local": _local, "llm": _llm,
+                    "target_path": _target, "concepts": _concepts,
+                    "correction_signal": bool(_signal), "applied": False,
+                    "ts": _t49471.time()}
+            if not _signal:
+                _row["decision"] = "reject"
+                _row["reason"] = ("semantic_consistent_no_correction"
+                                  if (_li and _li == _lm and not _llm_paths)
+                                  else "no_correction_signal")
+                _counts["rejected_no_signal"] += 1
+                _queue.append(_row)
+                continue
+            if not _target:
+                _row["decision"] = "reject"
+                _row["reason"] = "no_target_path"
+                _queue.append(_row)
+                continue
+            if not _concepts:
+                _row["decision"] = "reject"
+                _row["reason"] = "no_valid_concept"
+                _queue.append(_row)
+                continue
+            _sig = "|".join([_content[:200], _li, _lm, _target, ",".join(_concepts)])
+            if _sig in _keys:
+                _row["decision"] = "duplicate_skipped"
+                _row["reason"] = "already_applied"
+                _queue.append(_row)
+                continue
+            _row["decision"] = "dry_run_candidate" if not _apply_on else "applied"
+            _row["reason"] = "dry_run" if not _apply_on else "correction_signal"
+            _counts["accepted"] += 1
+            if _apply_on:
+                _lock = getattr(self, "_domain_knowledge_lock", None)
+                _dk = getattr(self, "_domain_knowledge", None)
+                if not isinstance(_dk, dict):
+                    _dk = {}
+                    self._domain_knowledge = _dk
+
+                def _apply_map():
+                    nonlocal _added
+                    _old_map: dict[str, Any] = {}
+                    for _kw in _concepts:
+                        if _kw in _dk:
+                            _old_map[_kw] = _dk.get(_kw)
+                            continue
+                        if len(_kw) <= 2 and ("/身份/" in _target or "/自我/" in _target):
+                            _old_map[_kw] = "__skip__"
+                            continue
+                        if len(_dk) >= int(getattr(self, "_max_domain_knowledge", 500)):
+                            break
+                        _old_map[_kw] = None
+                        _dk[_kw] = _target
+                        _added += 1
+                    return {k: (None if v == "__skip__" else v)
+                            for k, v in _old_map.items() if v != "__skip__"}
+
+                if _lock is not None:
+                    with _lock:
+                        _old_vals = _apply_map()
+                else:
+                    _old_vals = _apply_map()
+                _applied[_aid] = {"audit_id": _aid, "content_excerpt": _content[:80],
+                                  "local_intent": _li, "llm_intent": _lm,
+                                  "target_path": _target, "concepts": _old_vals,
+                                  "signature": _sig, "ts": _t49471.time()}
+                _keys.add(_sig)
+                _counts["applied"] += max(1, len(_old_vals))
+                _row["applied"] = True
+                _row["applied_concepts"] = list(_old_vals.keys())
+            _queue.append(_row)
+            if len(_queue) > 2000:
+                del _queue[: len(_queue) - 2000]
+        _st["applied"] = _applied
+        _st["keys"] = _keys
+        _st["counts"] = _counts
+        self._m49471_map_persist()
+        return int(_added)
+
+    def get_map_audit(self) -> list[dict[str, Any]]:
+        """★493.471 L13：查询映射审计明细（只读拷贝）。"""
+        _st = self._m49471_audit_state()
+        return [dict(x) for x in _st["queue"]]
+
+    def get_map_audit_stats(self) -> dict[str, int]:
+        """★493.471 L13：映射审计计数（只读拷贝）。"""
+        _st = self._m49471_audit_state()
+        return dict(_st["counts"])
+
+    def revoke_map(self, audit_id: str) -> bool:
+        """★493.471 L13：按 audit_id 撤销已应用映射并恢复原知识库。"""
+        _st = self._m49471_audit_state()
+        _applied = _st["applied"]
+        _aid = str(audit_id or "")
+        _rec = _applied.pop(_aid, None)
+        if not isinstance(_rec, dict):
+            return False
+        _lock = getattr(self, "_domain_knowledge_lock", None)
+        _dk = getattr(self, "_domain_knowledge", None)
+        if not isinstance(_dk, dict):
+            _dk = {}
+            self._domain_knowledge = _dk
+
+        def _restore():
+            for _kw, _old in (_rec.get("concepts") or {}).items():
+                if _old is None:
+                    _dk.pop(_kw, None)
+                else:
+                    _dk[_kw] = _old
+
+        if _lock is not None:
+            with _lock:
+                _restore()
+        else:
+            _restore()
+        _sig = str(_rec.get("signature") or "")
+        if _sig:
+            _st["keys"].discard(_sig)
+        for _row in _st["queue"]:
+            if _row.get("audit_id") == _aid:
+                _row["revoked"] = True
+                _row["decision"] = "revoked"
+        _st["counts"]["revoked"] = int(_st["counts"].get("revoked", 0)) + 1
+        self._m49471_map_persist()
+        return True
     def _find_node_by_keyword(self, kw: str):
         """根据关键词在节点池中查找节点"""
         if not self._node_pool or not kw:

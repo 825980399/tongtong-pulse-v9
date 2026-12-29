@@ -635,6 +635,14 @@ class PulseLegs(BasePulseOrgan):
         · 失败降级：计数 + WARN，**绝不阻塞抓取/学习主流程**；
         · `_m49_*` 三个计数器**照旧累加**（审计是证据层，计数器是内存快数，两者并存）。
         """
+        if self._m49471_search_guard_on():
+            _r_g = str(reason or "")
+            if str(result) == "denied":
+                self._m49471_note_guard("denied", _r_g)
+            elif "dup" in _r_g.lower():
+                self._m49471_note_guard("duplicate", _r_g)
+            elif _r_g == "cooldown":
+                self._m49471_note_guard("cooldown", _r_g)
         try:
             from nucleus.observability import controller_audit_writer as _w118
             _op118 = operation or LegsEvent.FETCH
@@ -932,6 +940,11 @@ class PulseLegs(BasePulseOrgan):
             content = _search_result[0] if _search_result else None
             if _search_result:
                 _source_url = _search_result[1]
+            if content and self._m49471_search_guard_on():
+                _ok_l, _why_l = self._m49471_validate_content(content, direction)
+                if not _ok_l:
+                    self._m49471_note_guard(_why_l, direction)
+                    content = None
             if content and self._is_safe_content(content):
                 cleaned = clean_content_text(content)
                 if not cleaned:
@@ -1295,7 +1308,15 @@ class PulseLegs(BasePulseOrgan):
                 encoding = detected.get('encoding', 'utf-8') or 'utf-8'
 
             response.encoding = encoding
-            return response.text
+            _m49471_txt = response.text
+            if self._m49471_search_guard_on():
+                _ok_v, _why_v = self._m49471_validate_content(_m49471_txt, url)
+                if not _ok_v and _why_v != "no_overlap":
+                    self._m49471_note_guard(_why_v, url)
+                    self._log(LogLevel.DEBUG,
+                              f"[493.471][L14] 抓取内容被拒({_why_v}) url={str(url)[:80]}")
+                    return None
+            return _m49471_txt
 
         except requests.exceptions.Timeout:
             self._log(LogLevel.DEBUG, f"请求超时: {url}")
@@ -1366,6 +1387,141 @@ class PulseLegs(BasePulseOrgan):
         # 兜底：实在提取不到，退回原始 direction（截断到 30 字符）
         return _stripped[:30]
 
+    # ========== ★493.471 L14：搜索兜底词/空壳内容守卫（默认关） ==========
+    @staticmethod
+    def _m49471_search_guard_on() -> bool:
+        try:
+            import config as _c49471l
+            return bool(getattr(_c49471l, "M49471_LUNG_SEARCH_GUARD", False))
+        except Exception as _e49471l:
+            silent_exc(_e49471l, "PulseLegs._m49471_search_guard_on", level="debug")
+            return False
+
+    def _m49471_guard_state(self) -> dict:
+        _st = getattr(self, "_m49471_guard_counts", None)
+        if not isinstance(_st, dict):
+            _st = {"duplicate": 0, "denied": 0, "too_short": 0, "no_overlap": 0,
+                   "template_skip": 0, "cooldown": 0, "junk_content": 0}
+            self._m49471_guard_counts = _st
+        return _st
+
+    def _m49471_note_guard(self, reason: str, detail: str = "") -> None:
+        self._m49471_guard_state()
+        _r = str(reason or "unknown")
+        self._m49471_guard_counts[_r] = int(self._m49471_guard_counts.get(_r, 0)) + 1
+        self._log(LogLevel.DEBUG,
+                  f"[493.471][L14] guard skip reason={_r} detail={str(detail)[:80]}")
+
+    def m49471_guard_stats(self) -> dict:
+        """★493.471 L14：搜索守卫 additive 计数（只读拷贝）。"""
+        return dict(self._m49471_guard_state())
+
+    @staticmethod
+    def _m49471_junk_terms() -> tuple:
+        try:
+            import config as _c49471j
+            _v = getattr(_c49471j, "M49471_LUNG_SEARCH_JUNK_TERMS", None)
+            if isinstance(_v, (list, tuple)) and _v:
+                return tuple(str(x) for x in _v if str(x))
+        except Exception as _e49471j:
+            silent_exc(_e49471j, "PulseLegs._m49471_junk_terms", level="debug")
+        return ("阅读更多", "登录", "注册", "登录超时", "卸载遗留", "火墙设置",
+                "电子税务局", "通用汽车公司", "当前时间", "原理", "时间", "概念",
+                "点击", "下一页", "广告")
+
+    @classmethod
+    def _m49471_text_junk(cls, text: str) -> bool:
+        _t = str(text or "")
+        if not _t.strip():
+            return True
+        _hits = [w for w in cls._m49471_junk_terms() if w and w in _t]
+        _nav = ("阅读更多", "登录", "注册", "首页", "关于我们", "联系我们", "版权所有",
+                "备案号", "下一页", "上一页", "点击", "广告", "分享", "评论", "菜单",
+                "导航", "扫码", "下载APP", "返回顶部", "用户协议", "隐私政策")
+        _nh = [w for w in _nav if w in _t]
+        return bool(len(set(_hits)) >= 4 or len(set(_nh)) >= 3)
+
+    @classmethod
+    def _m49471_topic_entities(cls, query: str) -> list[str]:
+        """★493.471 补正 P1-5：先剥离请求/疑问模板与虚词，再抽主题词/实体。
+
+        不再用 `[\u4e00-\u9fff]{2,6}` 贪心硬切（会把“帮我搜索变压/器工作原理”
+        拼成残片）；jieba 可用时按词切分，不可用时按虚词边界切分。
+        """
+        _q = str(query or "").strip()
+        _q = re.sub(r"https?://\S+|www\.\S+", " ", _q, flags=re.I)
+        _prefix = re.compile(
+            r"^(?:请问|麻烦|请|帮我|帮忙|给我|我想知道|我想了解|了解一下|告诉我|"
+            r"介绍一下|解释一下|说明一下|搜索一下|搜一下|搜索|查一下|查询|查找|检索|"
+            r"什么是|什么叫|何为|如何|怎么|怎样|为什么|关于|对于|有关)\s*")
+        _prev = None
+        while _prev != _q:
+            _prev = _q
+            _q = _prefix.sub("", _q).strip()
+        _q = re.sub(r"(?:是什么|有哪些|有什么|怎么办|怎么样|吗|呢|啊|吧)+$", "", _q)
+        _q = re.sub(r"[？?。！!，,；;：:]+$", "", _q).strip()
+        _junk = set(cls._m49471_junk_terms())
+        _stop = {"什么", "怎么", "如何", "为什么", "这个", "那个", "一个", "一种",
+                 "可以", "能够", "是否", "哪些", "哪里", "多少", "帮我", "请", "探索",
+                 "学习", "主动", "跨领域", "自我优化", "自我理解", "通用领域",
+                 "的", "了", "和", "与", "或", "是", "在", "及", "呢", "吗", "啊",
+                 "吧", "关于", "对于", "有关", "以及"}
+        _q = re.sub(r"[的了和与或是在及]+", " ", _q)
+        _parts = [p.strip() for p in re.split(
+            r"[\s，。！？、；：,.!?;:（）()\[\]【】\"'“”‘’]+", _q) if p.strip()]
+        _out: list[str] = []
+
+        def _add(_w: str) -> None:
+            _wl = str(_w or "").strip()
+            if not _wl or len(_wl) < 2:
+                return
+            if _wl in _stop or _wl in _junk:
+                return
+            if _wl.lower().startswith(("http://", "https://", "www.")):
+                return
+            if _wl.isdigit() or re.fullmatch(r"第?\d+页?", _wl):
+                return
+            if _wl not in _out:
+                _out.append(_wl)
+
+        try:
+            import jieba as _jb49471l
+            for _seg in _parts:
+                if len(_seg) <= 8:
+                    _add(_seg)
+                for _w in _jb49471l.cut(_seg):
+                    _add(_w)
+        except Exception as _e49471jb:
+            silent_exc(_e49471jb, "PulseLegs._m49471_topic_entities.jieba",
+                       level="debug")
+            for _seg in _parts:
+                if len(_seg) <= 8:
+                    _add(_seg)
+                for _w in re.findall(
+                        r"[A-Za-z][A-Za-z0-9_+#.-]{1,30}|[\u4e00-\u9fff]{2,8}", _seg):
+                    _add(_w)
+        return _out[:8]
+
+    def _m49471_validate_content(self, content: str, topic: str) -> tuple[bool, str]:
+        _c = str(content or "")
+        _min_chars = 100
+        try:
+            import config as _c49471mc
+            _min_chars = int(getattr(_c49471mc, "M49471_LUNG_SEARCH_MIN_CHARS", 100) or 100)
+        except Exception as _e49471mc:
+            silent_exc(_e49471mc, "PulseLegs._m49471_validate_content.cfg", level="debug")
+        _txt = re.sub(r"\s+", " ", _c).strip()
+        if len(_txt) < _min_chars:
+            return False, "too_short"
+        if self._m49471_text_junk(_txt):
+            return False, "junk_content"
+        _ents = self._m49471_topic_entities(topic)
+        if _ents:
+            _low = _txt.lower()
+            if not any(_e.lower() in _low for _e in _ents):
+                return False, "no_overlap"
+        return True, ""
+
     @budget_guard("search")
     def _search_web(self, query: str) -> tuple[str, str] | None:
         """根据兴趣方向动态搜索互联网内容（增强版：每个网址重试一次，最多5个网址）
@@ -1374,8 +1530,17 @@ class PulseLegs(BasePulseOrgan):
         ★R3：搜索前做意图分类（决定搜索策略），低置信度才走 LLM 兜底。
         """
         import urllib.parse
-        # ★修复：先提取简洁查询词，避免整段句子塞进搜索框导致搜索失败
-        _clean_query = self._extract_search_query(query)
+        # ★493.471 L14：垃圾兜底词/无主题实体查询直接不搜（默认关=旧路径逐字）
+        _m49471_guard = self._m49471_search_guard_on()
+        if _m49471_guard:
+            _m49471_ents = self._m49471_topic_entities(query)
+            if not _m49471_ents or self._m49471_text_junk(query):
+                self._m49471_note_guard("template_skip", str(query)[:60])
+                return None
+            _clean_query = " ".join(_m49471_ents[:5])
+        else:
+            # ★修复：先提取简洁查询词，避免整段句子塞进搜索框导致搜索失败
+            _clean_query = self._extract_search_query(query)
         encoded_query = urllib.parse.quote(_clean_query or query)
 
         # ★R3新增：搜索意图分类（本地规则快路径，低置信度才 LLM 兜底）
@@ -1392,6 +1557,8 @@ class PulseLegs(BasePulseOrgan):
 
         # ★修复：熔断检查——网络冷却期内直接放弃搜索，避免持续空转
         if time.time() < getattr(self, '_cooldown_until', 0.0):
+            if _m49471_guard:
+                self._m49471_note_guard("cooldown", "search_web")
             _remaining = int(getattr(self, '_cooldown_until', 0.0) - time.time())
             # ★493.142 刀1（P1）：熔断期不直接放弃 —— 先降级到本地节点池探索
             #   （学不到新网页，但能登记本地可及题，避免整段冷却期零学习）。
@@ -1422,7 +1589,15 @@ class PulseLegs(BasePulseOrgan):
             for attempt in range(2):
                 content = self._fetch_url(url)
                 if content and self._is_safe_content(content):
-                    return self._extract_text(content), url   # ★R1：带出来源URL
+                    _txt = self._extract_text(content)
+                    if _m49471_guard:
+                        _ok_v, _why_v = self._m49471_validate_content(_txt, query)
+                        if not _ok_v:
+                            self._m49471_note_guard(_why_v, url)
+                            if attempt == 0:
+                                time.sleep(0.5)
+                            continue
+                    return _txt, url   # ★R1：带出来源URL
                 if attempt == 0:
                     time.sleep(0.5)  # 第一次失败后短暂等待再重试
 
@@ -1601,6 +1776,11 @@ class PulseLegs(BasePulseOrgan):
         content = _search_result[0] if _search_result else None
         if _search_result:
             _source_url = _search_result[1]
+        if content and self._m49471_search_guard_on():
+            _ok_s, _why_s = self._m49471_validate_content(content, direction)
+            if not _ok_s:
+                self._m49471_note_guard(_why_s, direction)
+                content = None
         if content:
             self._success_count += 1
             self._consecutive_failures = 0
@@ -1643,6 +1823,11 @@ class PulseLegs(BasePulseOrgan):
         content = self._fetch_url(source)
         if content and self._is_safe_content(content):
             clean_text = self._extract_text(content)
+            if self._m49471_search_guard_on():
+                _ok_t, _why_t = self._m49471_validate_content(clean_text, direction)
+                if not _ok_t:
+                    self._m49471_note_guard(_why_t, source)
+                    return False
             self._success_count += 1
             self._consecutive_failures = 0
             self._search_failures = 0    # 搜索成功，重置搜索失败计数
@@ -1856,6 +2041,9 @@ class PulseLegs(BasePulseOrgan):
                                     detail=f"keyword hit: {str(kw)[:40]}")
                 self._log(LogLevel.DEBUG, f"安全过滤拦截: 包含关键词 '{kw}'")
                 return False
+        if self._m49471_search_guard_on() and self._m49471_text_junk(content):
+            self._m49471_note_guard("junk_content", "is_safe_content")
+            return False
         return True
 
     def _extract_text(self, content: str) -> str:
@@ -1875,8 +2063,10 @@ class PulseLegs(BasePulseOrgan):
         text = re.sub(r'\s+', ' ', text)
         # 去除URL残留
         text = re.sub(r'https?://\S+', '', text)
-
-        return text.strip()[:1000]
+        text = text.strip()[:1000]
+        if self._m49471_search_guard_on() and self._m49471_text_junk(text):
+            return ""
+        return text
 
     def _is_system_busy(self) -> bool:
         """检查系统是否繁忙（原有逻辑 + 信息场负载感知）"""

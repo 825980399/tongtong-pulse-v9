@@ -35,6 +35,39 @@ from nucleus.const import (
 from nucleus.data.DataAccessLayer import safe_read_json
 
 
+# ★493.471 L19：状态一致性审计（开关默认关；关时零行为变化）
+_M49471_EMO_STATE_STATS: dict[str, int] = {
+    "writes": 0, "verified": 0, "lagged": 0, "mismatch": 0,
+    "commit_failed": 0, "readonly": 0, "verify_failed": 0,
+}
+_M49471_EMO_STATE_LOCK = threading.Lock()
+
+
+def _m49471_state_audit_on() -> bool:
+    try:
+        import config as _c
+        return bool(getattr(_c, "M49471_STATE_AUDIT_FIX", False))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="PulseHormones:_m49471_state_audit_on", level="debug")
+        return False
+
+
+def _m49471_emo_stat(key: str, n: int = 1) -> None:
+    with _M49471_EMO_STATE_LOCK:
+        _M49471_EMO_STATE_STATS[key] = int(_M49471_EMO_STATE_STATS.get(key, 0)) + int(n)
+
+
+def m49471_emotion_state_stats() -> dict:
+    with _M49471_EMO_STATE_LOCK:
+        return dict(_M49471_EMO_STATE_STATS)
+
+
+def reset_m49471_emotion_state_stats() -> None:
+    with _M49471_EMO_STATE_LOCK:
+        for _k in list(_M49471_EMO_STATE_STATS.keys()):
+            _M49471_EMO_STATE_STATS[_k] = 0
+
+
 class PulseHormones(BasePulseOrgan):
     """
     脉冲驱动激素（v9.5 分层脉冲版 · 情感深度升级）
@@ -507,6 +540,9 @@ class PulseHormones(BasePulseOrgan):
         return {"status": "reset", "emotion": "中性"}
     def set_emotion_state(self, emotion_info: dict[str, Any]):
         """从快照恢复情绪状态"""
+        if _m49471_state_audit_on():
+            self._m49471_set_emotion_state_audited(emotion_info)
+            return
         self._current_emotion = emotion_info.get("emotion", "中性")
         self._emotion_intensity = emotion_info.get("intensity", 0.0)
         # 不在时间线中追加恢复条目，保持时间线干净
@@ -514,7 +550,51 @@ class PulseHormones(BasePulseOrgan):
         # ★493.60 刀5：恢复态也经 emotion 单写口（独立 WAL + v2 manifest 的 states.emotion_state）
         self._m49360_commit_emotion("set_emotion_state")
 
-    def _m49360_commit_emotion(self, source: str) -> None:
+    def _m49471_set_emotion_state_audited(self, emotion_info: dict[str, Any]) -> None:
+        """★493.471 L19：同锁内快照 → 内存赋值 → commit → 读回校验（additive 计数）。"""
+        _lock = getattr(self, "_m49471_emotion_lock", None)
+        if _lock is None:
+            _lock = threading.RLock()
+            self._m49471_emotion_lock = _lock
+        with _lock:
+            _src = emotion_info if isinstance(emotion_info, dict) else {}
+            self._current_emotion = _src.get("emotion", "中性")
+            self._emotion_intensity = _src.get("intensity", 0.0)
+            self._log(LogLevel.INFO,
+                      f"情绪状态已恢复: {self._current_emotion}({self._emotion_intensity:.2f})")
+            _snap = {
+                "emotion": str(getattr(self, "_current_emotion", "中性")),
+                "intensity": float(getattr(self, "_emotion_intensity", 0.0) or 0.0),
+            }
+            _m49471_emo_stat("writes")
+            _res = self._m49360_commit_emotion("set_emotion_state", snapshot=_snap)
+            try:
+                from nucleus.state_committer import get_emotion_committer
+                _disk = get_emotion_committer().read() or {}
+                _st = _disk.get("state") if isinstance(_disk.get("state"), dict) else {}
+                _do = str(_st.get("emotion")) if _st else None
+                _di = _st.get("intensity") if _st else None
+                _di_ok = False
+                if _di is not None:
+                    try:
+                        _di_ok = abs(float(_di) - _snap["intensity"]) < 1e-9
+                    except (TypeError, ValueError) as _e_di:
+                        silent_exc(_e_di, where="PulseHormones::_m49471_verify_intensity",
+                                   level="debug")
+                        _di_ok = False
+                if _do == _snap["emotion"] and _di_ok:
+                    _m49471_emo_stat("verified")
+                else:
+                    _m49471_emo_stat("lagged")
+                    if not (isinstance(_res, dict)
+                            and (_res.get("readonly") or _res.get("degraded"))):
+                        _m49471_emo_stat("mismatch")
+            except Exception as _e:
+                _m49471_emo_stat("verify_failed")
+                silent_exc(_e, where="PulseHormones::_m49471_set_emotion_state_audited.verify",
+                           level="debug")
+
+    def _m49360_commit_emotion(self, source: str, snapshot: dict | None = None):
         """★493.60 刀5：emotion_state 唯一持久化写口（独立 WAL，共用 v2 manifest）。
 
         频率：493.54 刀7 实测 ≈27 次/天，每次 commit 的 WAL 增量很小；
@@ -522,12 +602,26 @@ class PulseHormones(BasePulseOrgan):
         """
         try:
             from nucleus.state_committer import get_emotion_committer
-            get_emotion_committer().commit({
-                "emotion": str(getattr(self, "_current_emotion", "中性")),
-                "intensity": float(getattr(self, "_emotion_intensity", 0.0) or 0.0),
-            }, source=str(source or "emotion"))
+            if snapshot is not None and _m49471_state_audit_on():
+                _state = {
+                    "emotion": str(snapshot.get("emotion", "中性")),
+                    "intensity": float(snapshot.get("intensity", 0.0) or 0.0),
+                }
+            else:
+                _state = {
+                    "emotion": str(getattr(self, "_current_emotion", "中性")),
+                    "intensity": float(getattr(self, "_emotion_intensity", 0.0) or 0.0),
+                }
+            _r = get_emotion_committer().commit(_state, source=str(source or "emotion"))
+            if _m49471_state_audit_on():
+                if isinstance(_r, dict) and (_r.get("readonly") or _r.get("degraded")):
+                    _m49471_emo_stat("readonly")
+                return _r if isinstance(_r, dict) else None
         except Exception as _e:  # noqa: BLE001
+            if _m49471_state_audit_on():
+                _m49471_emo_stat("commit_failed")
             silent_exc(_e, where="PulseHormones::_m49360_commit_emotion", level="debug")
+        return None
     def set_emotion_timeline(self, timeline_data: list[dict[str, Any]]):
         """
         从快照恢复情绪时间线。

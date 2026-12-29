@@ -114,6 +114,41 @@ def _m49467_is_wecom_reply(payload: dict[str, Any]) -> bool:
     )
 
 
+# ★493.471 L19：主动消息原因分类计数（开关默认关；关时零行为变化）
+_M49471_PROACTIVE_STATS: dict[str, int] = {
+    "total": 0, "sent": 0,
+    "expired_user_active": 0, "expired_channel_fault": 0,
+    "dropped_no_session": 0, "push_failed": 0, "unknown": 0,
+}
+_M49471_PROACTIVE_STATS_LOCK = threading.Lock()
+
+
+def _m49471_state_audit_on() -> bool:
+    try:
+        import config as _c
+        return bool(getattr(_c, "M49471_STATE_AUDIT_FIX", False))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="chat_service.m49471.state_audit_on", level="debug")
+        return False
+
+
+def _m49471_proactive_stat(key: str, n: int = 1) -> None:
+    with _M49471_PROACTIVE_STATS_LOCK:
+        _M49471_PROACTIVE_STATS[key] = (
+            int(_M49471_PROACTIVE_STATS.get(key, 0)) + int(n))
+
+
+def m49471_proactive_stats() -> dict:
+    with _M49471_PROACTIVE_STATS_LOCK:
+        return dict(_M49471_PROACTIVE_STATS)
+
+
+def reset_m49471_proactive_stats() -> None:
+    with _M49471_PROACTIVE_STATS_LOCK:
+        for _k in list(_M49471_PROACTIVE_STATS.keys()):
+            _M49471_PROACTIVE_STATS[_k] = 0
+
+
 class ChatService:
     """对话交互功能模块（v9.5 异步双向版）"""
 
@@ -247,8 +282,40 @@ class ChatService:
             self._global_listener_id = None
     def _m49458_push_reply(self, content: str, source: str = "", *,
                            correlation_id: str | None = None, is_test: bool = False,
-                           session_id: str = "", channel: str = "reply") -> None:
-        """★493.458 N6：统一推 Web 回复（带 channel；兼容旧 2 参桩）。"""
+                           session_id: str = "", channel: str = "reply") -> bool | None:
+        """★493.458 N6：统一推 Web 回复（带 channel；兼容旧 2 参桩）。
+
+        ★493.471 L19：开关开时返回是否成功（bool）；关时保持原行为（返回 None）。
+        """
+        if _m49471_state_audit_on():
+            # ★493.471 补正 P1-6：真实成功判定（空桩 / 会被 web_chat 丢弃的企微来源 / 异常均 False）
+            if not _web_push_available:
+                return False
+            _cid_k = str(correlation_id or "").strip().lower()
+            _sid_k = str(session_id or "").strip().lower()
+            _src_k = str(source or "").strip().lower()
+            if (_cid_k.startswith("wecom:") or _sid_k.startswith("wecom:")
+                    or _src_k.startswith("wecom")):
+                return False
+            try:
+                _r = _push_reply(content, source, correlation_id=correlation_id,
+                                 is_test=bool(is_test), session_id=str(session_id or ""),
+                                 channel=str(channel or "reply"))
+                return False if _r is False else True
+            except TypeError as _e49471sig:
+                silent_exc(_e49471sig, "chat_service.m49458.push_reply.compat",
+                           level="debug")
+                try:
+                    _r2 = _push_reply(content, source)
+                    return False if _r2 is False else True
+                except Exception as _e49471sig2:
+                    silent_exc(_e49471sig2, "chat_service.m49458.push_reply.compat2",
+                               level="debug")
+                    return False
+            except Exception as _e49471push:
+                silent_exc(_e49471push, "chat_service.m49471.push_reply.failed",
+                           level="debug")
+                return False
         try:
             _push_reply(content, source, correlation_id=correlation_id,
                         is_test=bool(is_test), session_id=str(session_id or ""),
@@ -259,6 +326,7 @@ class ChatService:
                 _push_reply(content, source)
             except Exception as _e49458sig2:
                 silent_exc(_e49458sig2, "chat_service.m49458.push_reply.compat2", level="debug")
+        return None
 
     def _m49458_proactive_buf(self):
         _buf = getattr(self, "_m49458_proactive_pending", None)
@@ -318,6 +386,8 @@ class ChatService:
 
     def _m49458_flush_proactive(self) -> int:
         """★493.458 N6：主答推送完成后按 FIFO 推送缓存的主动消息（过期丢弃）。"""
+        if _m49471_state_audit_on():
+            return self._m49471_flush_proactive_audited()
         _buf = self._m49458_proactive_buf()
         _now = time.time()
         _sent = 0
@@ -345,6 +415,73 @@ class ChatService:
                 session_id=str(_item.get("session_id") or ""),
                 channel="proactive")
             _sent += 1
+        return _sent
+
+    def _m49471_expired_reason(self, _item: dict) -> str:
+        """★493.471 L19：按现有可用信号区分过期原因；判不了记 unknown，不猜。"""
+        try:
+            _channel_ok = bool(_web_push_available)
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, "chat_service.m49471.channel_signal", level="debug")
+            _channel_ok = False
+        if not _channel_ok:
+            return "expired_channel_fault"
+        try:
+            _active = bool(self._m49458_active_turn_cid())
+        except Exception as _e2:  # noqa: BLE001
+            silent_exc(_e2, "chat_service.m49471.active_signal", level="debug")
+            _active = False
+        _user = str(getattr(self, "_current_user_name", "") or "")
+        if (not _active) and (_user in ("", "访客", "用户", "unknown")):
+            return "expired_user_active"
+        return "unknown"
+
+    def _m49471_flush_proactive_audited(self) -> int:
+        """★493.471 L19：开关开时按原因分类记账；失败不计成功，TTL/缓冲/Push 行为不变。"""
+        _buf = self._m49458_proactive_buf()
+        _now = time.time()
+        _sent = 0
+        while _buf:
+            try:
+                _lock = getattr(self, "_m49458_proactive_lock", None)
+                if _lock is not None:
+                    with _lock:
+                        _item = _buf.popleft() if _buf else None
+                else:
+                    _item = _buf.popleft() if _buf else None
+            except Exception as _e:  # noqa: BLE001
+                silent_exc(_e, "chat_service.m49471.flush_pop", level="debug")
+                break
+            if not isinstance(_item, dict):
+                _m49471_proactive_stat("total")
+                _m49471_proactive_stat("unknown")
+                self._m49458_dbg("[493.471][L19] 丢弃主动消息 reason=unknown(非dict)")
+                continue
+            _m49471_proactive_stat("total")
+            _age = _now - float(_item.get("ts", 0) or 0)
+            if _age > 60.0:
+                _reason = self._m49471_expired_reason(_item)
+                _m49471_proactive_stat(_reason)
+                self._m49458_dbg(
+                    f"[493.471][L19] 丢弃过期主动消息 age={_age:.1f}s reason={_reason}")
+                continue
+            _ok = self._m49458_push_reply(
+                _item.get("content", ""), _item.get("source", ""),
+                correlation_id=None,
+                is_test=bool(_item.get("is_test")),
+                session_id=str(_item.get("session_id") or ""),
+                channel="proactive")
+            if bool(_ok):
+                _sent += 1
+                _m49471_proactive_stat("sent")
+                continue
+            _is_test = bool(_item.get("is_test"))
+            _sid = str(_item.get("session_id") or "")
+            _reason = ("dropped_no_session"
+                       if (not _is_test and not _sid) else "push_failed")
+            _m49471_proactive_stat(_reason)
+            self._m49458_dbg(
+                f"[493.471][L19] 主动消息推送未成功 reason={_reason}")
         return _sent
 
     def _on_global_event(self, pulse: dict[str, Any]):

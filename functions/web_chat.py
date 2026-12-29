@@ -100,10 +100,18 @@ def push_reply(content: str, source: str = "", correlation_id: str | None = None
     _sid_k = str(session_id or "").strip().lower()
     _src_k = str(source or "").strip().lower()
     _organ_k = str(source_organ or "").strip().lower()
+    _m49471_gate = False
+    try:
+        import config as _c49471wc
+        _m49471_gate = bool(getattr(_c49471wc, "M49471_STATE_AUDIT_FIX", False))
+    except Exception as _e49471wc:  # noqa: BLE001
+        from nucleus._silent_except import silent_exc as _se49471wc
+        _se49471wc(_e49471wc, where="web_chat.push_reply.m49471_gate", level="debug")
+        _m49471_gate = False
     if (_cid_k.startswith("wecom:") or _sid_k.startswith("wecom:")
             or _src_k.startswith("wecom")
             or _organ_k in ("wecom", "企业微信", "企业微信桥接器", "wecom_chat_bridge")):
-        return
+        return False if _m49471_gate else None
     global _reply_seq
     with _reply_lock:
         _reply_seq += 1
@@ -127,6 +135,7 @@ def push_reply(content: str, source: str = "", correlation_id: str | None = None
             "is_test": bool(is_test),
             "channel": _channel,
         })
+    return True if _m49471_gate else None
 
 
 def push_user_message(content: str, user_name: str = "", actor_role: str = "owner",

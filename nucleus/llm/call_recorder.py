@@ -106,6 +106,63 @@ _SANITIZE_PATTERNS = (
 )
 _SANITIZE_REPLACEMENT = "***"
 
+# ★493.471 A200 WP4：LLM_TRACE 隐私边界（总门默认关；关时旧行为逐字不变）
+_M49471_PII_DEFAULT_PATTERNS = (
+    ("email", r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", "[PII:EMAIL]"),
+    ("id_card", r"(?<!\d)\d{17}[\dXx](?!\d)", "[PII:ID_CARD]"),
+    ("phone", r"(?<!\d)1[3-9]\d{9}(?!\d)", "[PII:PHONE]"),
+    ("phone_landline", r"(?<!\d)0\d{2,3}[-\s]?\d{7,8}(?!\d)", "[PII:PHONE]"),
+    ("name", r"(?:我叫|我的名字(?:是|叫)|姓名\s*[:：]?\s*|名字\s*[:：]?\s*|叫我)"
+             r"[\u4e00-\u9fa5A-Za-z·]{2,6}", "[PII:NAME]"),
+)
+
+
+def _m49471_privacy_gate_on() -> bool:
+    """★493.471 WP4：LLM_TRACE 隐私总门（默认关）。"""
+    return bool(_cfg("M49471_LLM_TRACE_PRIVACY", False))
+
+
+def _m49471_pii_rules() -> list:
+    """规则配置化：`M49471_LLM_TRACE_PII_PATTERNS=None` 用默认（邮箱/证件/电话/姓名）。"""
+    _raw = _cfg("M49471_LLM_TRACE_PII_PATTERNS", None)
+    if _raw is None:
+        _items = list(_M49471_PII_DEFAULT_PATTERNS)
+    elif isinstance(_raw, (list, tuple)):
+        _items = list(_raw)
+    else:
+        _items = []
+    _rules: list = []
+    for _it in _items:
+        try:
+            if isinstance(_it, dict):
+                _pat = _it.get("pattern", _it.get("regex"))
+                _rep = _it.get("replacement", "[PII]")
+            elif isinstance(_it, (list, tuple)):
+                if len(_it) >= 3:
+                    _pat, _rep = _it[1], _it[2]
+                elif len(_it) == 2:
+                    _pat, _rep = _it[0], _it[1]
+                else:
+                    continue
+            else:
+                _pat, _rep = _it, "[PII]"
+            if not _pat:
+                continue
+            _rules.append((re.compile(str(_pat)), str(_rep)))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="call_recorder._m49471_pii_rules", level="debug")
+    return _rules
+
+
+def _m49471_apply_pii(text: str) -> str:
+    _s = text
+    for _rx, _rep in _m49471_pii_rules():
+        try:
+            _s = _rx.sub(_rep, _s)
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="call_recorder._m49471_apply_pii", level="debug")
+    return _s
+
 
 def _cfg(name: str, default: Any) -> Any:
     """读取 config 项（config 不可用时按默认值，绝不抛出）。"""
@@ -140,12 +197,14 @@ def _is_production_trace_dir(path: str) -> bool:
 
 
 def sanitize_text(text: Any) -> str:
-    """脱敏：剔除凭证 / 密钥模式。非字符串入参先 ``str()``。"""
+    """脱敏：剔除凭证 / 密钥模式（★493.471 WP4 总门开时扩展 PII 脱敏）。"""
     if text is None:
         return ""
     _s = text if isinstance(text, str) else str(text)
     for _p in _SANITIZE_PATTERNS:
         _s = _p.sub(_SANITIZE_REPLACEMENT, _s)
+    if _m49471_privacy_gate_on():
+        _s = _m49471_apply_pii(_s)
     return _s
 
 
@@ -661,6 +720,10 @@ class LLMCallRecorder:
         self._materialized = 0
         self._materialized_failed = 0
         self._last_rotate_day = ""
+        # ★493.471 WP4：隐私总门开且 MATERIALIZE False 时的抑制计数（审计元数据）
+        self._materialized_suppressed = 0
+        self._last_suppressed_pair_meta: dict = {}
+        self._m49471_sanitize_off_warned = False
 
     # ------------------------------------------------------------------
     # 配置读取
@@ -688,13 +751,43 @@ class LLMCallRecorder:
 
     def retention_days(self) -> int:
         try:
-            return int(_cfg("LLM_TRACE_RETENTION_DAYS", 90) or 0)
+            _base = int(_cfg("LLM_TRACE_RETENTION_DAYS", 90) or 0)
         except Exception as e:
             silent_exc(e, where="nucleus.llm.call_recorder::retention_days L233", level="debug")
-            return 90
+            _base = 90
+        try:
+            if _m49471_privacy_gate_on():
+                _ov = int(_cfg("M49471_LLM_TRACE_RETENTION_DAYS_OVERRIDE", 0) or 0)
+                if _ov > 0:
+                    return _ov
+        except Exception as _e_ov:  # noqa: BLE001
+            silent_exc(_e_ov, where="call_recorder.retention_days.override", level="debug")
+        return _base
 
     def sanitize_enabled(self) -> bool:
         return bool(_cfg("LLM_TRACE_SANITIZE", True))
+
+    def privacy_gate_enabled(self) -> bool:
+        """★493.471 WP4：隐私总门（默认关）。"""
+        return _m49471_privacy_gate_on()
+
+    def materialize_pair_enabled(self) -> bool:
+        """总门关 ⇒ 旧行为（总是物化）；总门开 ⇒ 读 `ENABLE_LLM_TRACE_MATERIALIZE_PAIR`（默认 False）。"""
+        if not _m49471_privacy_gate_on():
+            return True
+        return bool(_cfg("ENABLE_LLM_TRACE_MATERIALIZE_PAIR", False))
+
+    def _m49471_warn_sanitize_off(self) -> None:
+        """`LLM_TRACE_SANITIZE=False` 时显式告警一次，不静默绕过。"""
+        if getattr(self, "_m49471_sanitize_off_warned", False):
+            return
+        self._m49471_sanitize_off_warned = True
+        try:
+            _module_logger.warning(
+                "[493.471][WP4] LLM_TRACE_SANITIZE=False：脱敏被显式关闭"
+                "（凭证/密钥与 PII 均不脱敏，原值可能落盘）")
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="call_recorder._m49471_warn_sanitize_off", level="debug")
 
     def prompt_version_enabled(self) -> bool:
         """「未传版本号 → 标记缺省值」总开关（``ENABLE_LLM_TRACE_PROMPT_VERSION``）。"""
@@ -823,7 +916,8 @@ class LLMCallRecorder:
                prompt_version: str = "", channel: str = "", model: str = "",
                duration: float = 0.0, tokens: int = 0, status: str = STATUS_SUCCESS,
                error: str = "", ts: float | None = None,
-               usage: dict | None = None) -> str | None:
+               usage: dict | None = None,
+               correlation_id: str = "") -> str | None:
         """留存一条调用对，返回 ``trace_id``（供后续 ``record_feedback``）。
 
         Returns:
@@ -869,6 +963,9 @@ class LLMCallRecorder:
         except Exception as _e:
             silent_exc(_e, where="call_recorder::_write_line 335刀6 费用记账",
                        level="debug")
+        _m49471_privacy = _m49471_privacy_gate_on()
+        if _m49471_privacy and not self.sanitize_enabled():
+            self._m49471_warn_sanitize_off()
         _rec = {
             "trace_id": _tid,
             "ts": _ts,
@@ -886,6 +983,9 @@ class LLMCallRecorder:
             "error": self._resolve_error(error, str(status or STATUS_SUCCESS)),
             "feedback": None,
         }
+        if _m49471_privacy:
+            _rec["correlation_id"] = str(correlation_id or "")
+            _rec["sanitize_enabled"] = bool(self.sanitize_enabled())
         try:
             _line = json.dumps(_rec, ensure_ascii=False, default=str)
         except Exception as _e168:
@@ -946,6 +1046,18 @@ class LLMCallRecorder:
         try:
             _pair = build_training_pair(rec)
             if _pair is None:
+                return
+            # ★493.471 WP4：总门开且 MATERIALIZE False ⇒ 不写训练对，保留计数/审计元数据
+            if not self.materialize_pair_enabled():
+                self._materialized_suppressed += 1
+                self._last_suppressed_pair_meta = {
+                    "trace_id": _pair.get("trace_id"),
+                    "ts": _pair.get("ts"),
+                    "origin": _pair.get("origin"),
+                    "model": _pair.get("model"),
+                    "channel": _pair.get("channel"),
+                    "prompt_version": _pair.get("prompt_version"),
+                }
                 return
             # 测试环境且不显式注入目录 → 不写生产训练对（与 calls 守卫一致）
             if self._base_dir_override is None and _in_test_env() \
@@ -1021,7 +1133,7 @@ class LLMCallRecorder:
 
     def stats(self) -> dict[str, Any]:
         """运行期统计（不触发任何 IO 扫描）。"""
-        return {
+        _st = {
             "enabled": self.enabled(),
             "base_dir": self.base_dir(),
             "written": self._written,
@@ -1036,6 +1148,13 @@ class LLMCallRecorder:
             "materialized": self._materialized,
             "materialized_failed": self._materialized_failed,
         }
+        if _m49471_privacy_gate_on():
+            _st["privacy_gate"] = True
+            _st["materialize_pair_enabled"] = self.materialize_pair_enabled()
+            _st["materialized_suppressed"] = self._materialized_suppressed
+            _st["last_suppressed_pair_meta"] = dict(self._last_suppressed_pair_meta)
+            _st["pii_rules"] = len(_m49471_pii_rules())
+        return _st
 
 
 # ---------------------------------------------------------------------------

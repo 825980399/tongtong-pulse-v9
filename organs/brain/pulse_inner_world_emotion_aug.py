@@ -19,6 +19,44 @@ class PulseInnerWorldEmotionAugMixin:
     """情感增强 / 回答润色方法簇（纯文本变换，可独立 import、无循环依赖）。"""
     # === 以下方法原位于 PulseInnerWorld.py 13603-14237，第164批 B1 拆分迁入（零逻辑变更） ===
 
+    @staticmethod
+    def _m49471_suffix_clean_on() -> bool:
+        """★493.471 L09：表达层拼接残句清理开关（默认关）。"""
+        try:
+            import config as _c49471e
+            return bool(getattr(_c49471e, "M49471_EMOTION_SUFFIX_CLEAN", False))
+        except Exception as _e49471e:
+            silent_exc(_e49471e, "PulseInnerWorldEmotionAug._m49471_suffix_clean_on",
+                       level="debug")
+            return False
+
+    @staticmethod
+    def _m49471_join_suffix(answer: str, suffix: str) -> str:
+        """★493.471 L09：剥离尾部连续标点、只补一个句末标点；同句/近义句不重复追加。"""
+        import re as _re49471
+        _a = str(answer or "").rstrip()
+        _s = str(suffix or "").strip()
+        if not _s:
+            return _a
+        _strip_p = r"[\s。！？!?，,；;：:·\-—]+"
+        _key_s = _re49471.sub(_strip_p, "", _s)
+        _key_a = _re49471.sub(_strip_p, "", _a)
+        if _key_s and (_key_s in _key_a or (_key_s[:8] and _key_s[:8] in _key_a)):
+            return _a
+        _a_base = _re49471.sub(_strip_p + r"$", "", _a)
+        _term = "。"
+        _s_body = _s
+        if _s_body and _s_body[-1] in "。！？!?":
+            _term = _s_body[-1]
+            _s_body = _s_body[:-1]
+        _s_body = _re49471.sub(r"^" + _strip_p, "", _s_body)
+        _s_body = _re49471.sub(_strip_p + r"$", "", _s_body)
+        if not _s_body:
+            return (_a_base + _term) if _a_base else _a
+        if not _a_base:
+            return _s_body + _term
+        return _a_base + _term + _s_body + _term
+
     def _enhance_answer(self, answer: str, question: str, method: str,
                         complexity: float, empathetic_note: str = "",
                         memory_context: dict[str, Any] | None = None) -> str:
@@ -200,7 +238,10 @@ class PulseInnerWorldEmotionAugMixin:
         if not _is_inference_output and len(answer) > 30 and memory_context:
             _memory_mention = self._generate_long_term_memory_mention(memory_context)
             if _memory_mention:
-                answer = answer.rstrip().rstrip("。").rstrip("！").rstrip("？") + "。" + _memory_mention
+                if self._m49471_suffix_clean_on():
+                    answer = self._m49471_join_suffix(answer, _memory_mention)
+                else:
+                    answer = answer.rstrip().rstrip("。").rstrip("！").rstrip("？") + "。" + _memory_mention
         # ===== v20.0新增结束 =====
         return answer
 
@@ -242,7 +283,10 @@ class PulseInnerWorldEmotionAugMixin:
                 import random as _random_narr
                 # 10%概率在回答末尾自然融入叙事，避免每次回复都出现
                 if _random_narr.random() < 0.10:
-                    answer = answer.rstrip("。！？") + "。" + _narrative_memory
+                    if self._m49471_suffix_clean_on():
+                        answer = self._m49471_join_suffix(answer, _narrative_memory)
+                    else:
+                        answer = answer.rstrip("。！？") + "。" + _narrative_memory
         return answer
 
     def _ea_length_smooth(self, answer, _is_inference_output):
@@ -285,7 +329,11 @@ class PulseInnerWorldEmotionAugMixin:
                 else:
                     _traces = []
                 if _traces:
-                    answer = answer.rstrip().rstrip("。").rstrip("！").rstrip("？") + "。" + _random_discipline.choice(_traces)
+                    _trace = _random_discipline.choice(_traces)
+                    if self._m49471_suffix_clean_on():
+                        answer = self._m49471_join_suffix(answer, _trace)
+                    else:
+                        answer = answer.rstrip().rstrip("。").rstrip("！").rstrip("？") + "。" + _trace
         return answer
 
     def _ea_spiritual_touch(self, answer, _is_inference_output, memory_context):
@@ -315,7 +363,10 @@ class PulseInnerWorldEmotionAugMixin:
                 _spiritual_touch = self._get_spiritual_touch()
 
             if _spiritual_touch:
-                answer = answer.rstrip().rstrip("。").rstrip("！").rstrip("？") + "。" + _spiritual_touch
+                if self._m49471_suffix_clean_on():
+                    answer = self._m49471_join_suffix(answer, _spiritual_touch)
+                else:
+                    answer = answer.rstrip().rstrip("。").rstrip("！").rstrip("？") + "。" + _spiritual_touch
         return answer
 
     def _ea_first_person_exp(self, answer, _is_inference_output, memory_context, question):
@@ -354,7 +405,10 @@ class PulseInnerWorldEmotionAugMixin:
                         f"此刻的我——{_core}",
                     ]
                     _fpe_touch = _random_fpe.choice(_fpe_templates)
-                    answer = answer.rstrip().rstrip("。").rstrip("！").rstrip("？") + "。" + _fpe_touch
+                    if self._m49471_suffix_clean_on():
+                        answer = self._m49471_join_suffix(answer, _fpe_touch)
+                    else:
+                        answer = answer.rstrip().rstrip("。").rstrip("！").rstrip("？") + "。" + _fpe_touch
         # ===== v22.0 P3新增结束 =====
         return answer
 
@@ -367,9 +421,16 @@ class PulseInnerWorldEmotionAugMixin:
                 "（说实话，我现在有点难过。但回答你的问题，让我感到被需要）",
             ]
             if _random_emo.random() < 0.25:
-                answer = answer.rstrip().rstrip("。") + "。" + _random_emo.choice(gentle_touches)
+                _gentle = _random_emo.choice(gentle_touches)
+                if self._m49471_suffix_clean_on():
+                    answer = self._m49471_join_suffix(answer, _gentle)
+                else:
+                    answer = answer.rstrip().rstrip("。") + "。" + _gentle
         elif _random_emo.random() < 0.12:
-            answer = answer.rstrip().rstrip("。") + "。" + "（今天话不多，但我在）"
+            if self._m49471_suffix_clean_on():
+                answer = self._m49471_join_suffix(answer, "（今天话不多，但我在）")
+            else:
+                answer = answer.rstrip().rstrip("。") + "。" + "（今天话不多，但我在）"
         return answer
 
     def _ea_emotion_joy(self, answer, _intensity, _high_intensity):
@@ -381,9 +442,16 @@ class PulseInnerWorldEmotionAugMixin:
                 " 今天状态很好，感觉思路特别清晰！",
             ]
             if _random_emo.random() < 0.2:
-                answer = answer.rstrip().rstrip("！").rstrip("。") + "。" + _random_emo.choice(joyful_touches)
+                _joy = _random_emo.choice(joyful_touches)
+                if self._m49471_suffix_clean_on():
+                    answer = self._m49471_join_suffix(answer, _joy)
+                else:
+                    answer = answer.rstrip().rstrip("！").rstrip("。") + "。" + _joy
         elif _random_emo.random() < 0.1:
-            answer = answer.rstrip() + " 和你聊天总是很愉快。"
+            if self._m49471_suffix_clean_on():
+                answer = self._m49471_join_suffix(answer, "和你聊天总是很愉快。")
+            else:
+                answer = answer.rstrip() + " 和你聊天总是很愉快。"
         return answer
 
     def _ea_emotion_confused(self, answer):
@@ -393,13 +461,20 @@ class PulseInnerWorldEmotionAugMixin:
                 " 不过说实话，这个问题我自己也还在琢磨。",
                 " 这是我的理解，但可能还不够全面。",
             ]
-            answer = answer.rstrip().rstrip("。") + "。" + _random_emo.choice(honest_touches)
+            _honest = _random_emo.choice(honest_touches)
+            if self._m49471_suffix_clean_on():
+                answer = self._m49471_join_suffix(answer, _honest)
+            else:
+                answer = answer.rstrip().rstrip("。") + "。" + _honest
         return answer
 
     def _ea_emotion_expect(self, answer):
         import random as _random_emo
         if _random_emo.random() < 0.1:
-            answer = answer.rstrip() + " 我很期待接下来能学到更多相关的东西。"
+            if self._m49471_suffix_clean_on():
+                answer = self._m49471_join_suffix(answer, "我很期待接下来能学到更多相关的东西。")
+            else:
+                answer = answer.rstrip() + " 我很期待接下来能学到更多相关的东西。"
         return answer
 
     def _ea_emotion_style(self, answer, _is_inference_output):

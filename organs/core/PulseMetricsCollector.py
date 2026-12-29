@@ -3786,6 +3786,40 @@ class PulseMetricsCollector(BasePulseOrgan):
         #   （记峰值 / 跑增长告警三闸 / 可能真触发 GC），绝不能为补字段调第二次。
         _m401_mp = self._collect_memory_pressure()
         snapshot["memory_pressure"] = _m401_mp
+        # ★493.471 L20：RSS 按需 tracemalloc 采样（开关默认关；关时零开销/快照无新增字段）
+        try:
+            import config as _cfg49471_l20
+            if bool(getattr(_cfg49471_l20, "M49471_RSS_TRACEMALLOC_SAMPLE", False)):
+                _m49471_l20_rss = (_m401_mp.get("process_rss_mb")
+                                   if isinstance(_m401_mp, dict) else None)
+                _m49471_l20_delta = None
+                if (isinstance(_m49471_l20_rss, (int, float))
+                        and not isinstance(_m49471_l20_rss, bool)):
+                    _m49471_prev_r = getattr(self, "_m49471_prev_sample_rss", None)
+                    if (isinstance(_m49471_prev_r, (int, float))
+                            and not isinstance(_m49471_prev_r, bool)):
+                        _m49471_l20_delta = round(
+                            float(_m49471_l20_rss) - float(_m49471_prev_r), 1)
+                    self._m49471_prev_sample_rss = float(_m49471_l20_rss)
+                from nucleus.observability.rss_memory_sampler import (
+                    collect_memory_sample as _m49471_cms,
+                )
+                snapshot["memory_sample"] = _m49471_cms(
+                    rss_mb=_m49471_l20_rss, rss_delta_mb=_m49471_l20_delta)
+        except Exception as _m49471_l20_e:  # noqa: BLE001
+            silent_exc(_m49471_l20_e,
+                       where="PulseMetricsCollector::_build_observability_snapshot memory_sample",
+                       level="warning")
+            try:
+                import config as _cfg49471_l20b
+                if bool(getattr(_cfg49471_l20b, "M49471_RSS_TRACEMALLOC_SAMPLE", False)):
+                    snapshot["memory_sample"] = {
+                        "enabled": True, "sampled": False,
+                        "error": type(_m49471_l20_e).__name__}
+            except Exception as _m49471_l20_e2:  # noqa: BLE001
+                silent_exc(_m49471_l20_e2,
+                           where="PulseMetricsCollector::memory_sample.fail_open",
+                           level="debug")
         # ★401刀1：L5 停更排查暴露的观测缺口 —— 快照只有 memory_pressure 与 heartbeat，
         #   看不出「增长速率 / GC 次数与最后时刻 / 线程数 / 句柄数」。四块全部复用既有读数，
         #   不新开采样链；取不到一律 None（**不填 0**：没测到 ≠ 真 0）。

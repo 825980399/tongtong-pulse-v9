@@ -1832,6 +1832,14 @@ class PulseInnerWorld(
         _m49458_comp = self._m49458_try_composer_answer(ctx)
         if _m49458_comp is not None:
             return _m49458_comp
+        _m49471_concept_guard = False
+        try:
+            import config as _c49471cg0
+            _m49471_concept_guard = bool(getattr(
+                _c49471cg0, "M49471_QICA_CONCEPT_TEMPLATE_GUARD", False))
+        except Exception as _e49471cg0:
+            silent_exc(_e49471cg0, "PulseInnerWorld.qica_concept.m49471_cfg0", level="debug")
+            _m49471_concept_guard = False
         _knowledge_result = None
         _knowledge_node = None
         _qica_hit_path = None
@@ -1969,6 +1977,8 @@ class PulseInnerWorld(
                 self._log(LogLevel.INFO,
                          f"QICA检索结果不相关(相关度={_relevance:.2f})，尝试内在沉思")
                 _contemplation = self._contemplative_reason(ctx.question)
+                if _m49471_concept_guard and not isinstance(_contemplation, str):
+                    _contemplation = None
                 if _contemplation and len(_contemplation) > 30:
                     # ★181批刀2：质量分触发扩展——沉思虽成功但质量不足（高复杂度/代码/创作类）时仍升级LLM
                     # ★182批刀1：反思低置信盲区信号并入同一触发源（不新建第二条升级线）
@@ -1986,6 +1996,8 @@ class PulseInnerWorld(
                             branch_name="质量分触发升级",
                             branch_prompt=ctx.question,
                         )
+                        if _m49471_concept_guard and not isinstance(_q_model, str):
+                            _q_model = None
                         if _q_model and len(_q_model) > 20:
                             _knowledge_result = _q_model
                             self._log(LogLevel.INFO, f"181刀2·质量分升级成功: {_knowledge_result[:60]}...")
@@ -2003,6 +2015,8 @@ class PulseInnerWorld(
                         branch_name="知识检索降级",
                         branch_prompt=ctx.question,
                     )
+                    if _m49471_concept_guard and not isinstance(_model_result, str):
+                        _model_result = None
                     if _model_result and len(_model_result) > 20:
                         try:
                             _m383_rel2 = self._verify_knowledge_relevance(ctx.question, _model_result)
@@ -2053,6 +2067,14 @@ class PulseInnerWorld(
             # ★493.267 A2：qica_knowledge 统一走 263-c 概念模板（与 _contemplative_reason 同文案）。
             #   概念优先取本次真正命中问题文本的 keyword（跨层扫描），不足再补 keywords[:3]。
             _bad = ("曈曈", "领域", "双腿", "你的回复")
+            _m49471_concept_guard = False
+            try:
+                import config as _c49471cg
+                _m49471_concept_guard = bool(getattr(
+                    _c49471cg, "M49471_QICA_CONCEPT_TEMPLATE_GUARD", False))
+            except Exception as _e49471cg:
+                silent_exc(_e49471cg, "PulseInnerWorld.qica_concept.m49471_cfg", level="debug")
+                _m49471_concept_guard = False
             _hit = []
             for _lv, _lim in (("L3", 5000), ("L2", 20000), ("L1", 5000)):
                 for _n in (self.node_pool.query(evol_level=_lv, limit=_lim)
@@ -2077,6 +2099,8 @@ class PulseInnerWorld(
                 _k = str(_k)
                 if (self._is_clean_concept(_k) and _k not in _kws
                         and not any(b in _k for b in _bad)):
+                    if _m49471_concept_guard and _k not in ctx.question:
+                        continue
                     _kws.append(_k)
             if _breadth or not _knowledge_result:
                 # ★493.460 A174：概念/节点完整性门禁；无效碎片不拼模板，改自然诚实兜底
@@ -2093,6 +2117,9 @@ class PulseInnerWorld(
                     _concepts = [c for c in _kws[:5] if _m49460_cc(c, ctx.question)]
                 else:
                     _concepts = list(_kws[:5])
+                if _m49471_concept_guard:
+                    _concepts = [c for c in _concepts
+                                 if c and c in ctx.question and len(c) >= 2]
                 if _concepts and (_m49460_ok_ex is None or _m49460_ok_ex(
                         f"我掌握的相关内容有：{'、'.join(_concepts)}。")):
                     _knowledge_result = (f"我掌握的相关内容有：{'、'.join(_concepts)}。"
@@ -6691,6 +6718,39 @@ class PulseInnerWorld(
             }, priority=5, layer="L2")
             return {"status": "deep_think_fallback", "answer": _fallback}
 
+    def _m49471_health_enhanced(self) -> bool:
+        """★493.471 L07：健康检查增强开关（默认关）。"""
+        try:
+            import config as _c49471h
+            return bool(getattr(_c49471h, "M49471_HEALTH_CHECK_ENHANCED", False))
+        except Exception as _e49471h:
+            silent_exc(_e49471h, "PulseInnerWorld._m49471_health_enhanced", level="debug")
+            return False
+
+    def _m49471_health_phrases(self) -> list[str]:
+        """★493.471 L07：短语表从 config 读取（M49471_HEALTH_CHECK_PHRASES 可覆盖）。"""
+        try:
+            import config as _c49471hp
+            _p = getattr(_c49471hp, "M49471_HEALTH_CHECK_PHRASES", None)
+            if isinstance(_p, (list, tuple)) and _p:
+                return [str(x).strip() for x in _p if str(x).strip()]
+        except Exception as _e49471hp:
+            silent_exc(_e49471hp, "PulseInnerWorld._m49471_health_phrases", level="debug")
+        return ["知识库健康检查", "执行健康检查", "检查知识库", "知识库检查",
+                "全身体检", "体检一下"]
+
+    @staticmethod
+    def _m49471_health_target_ok(question: str) -> bool:
+        """★493.471 L07：触发前校验对象是知识库/曈曈自身/系统整体（外部对象不抢答）。"""
+        _q = str(question or "")
+        _external = (
+            "汽车", "电脑", "笔记本", "手机", "车", "机器", "设备", "服务器", "主机",
+            "网站", "网页", "项目", "程序", "文件", "代码", "模型", "浏览器",
+            "数据库", "模块", "节点池", "采集器", "工具", "肝脏", "心脏",
+            "胃", "眼睛", "耳朵",
+        )
+        return not any(_x in _q for _x in _external)
+
     def _detect_health_check(self, ctx: "PulseInnerWorld.InferenceContext"):
         """
         优先级90：知识库健康检查指令。
@@ -6699,12 +6759,19 @@ class PulseInnerWorld(
         """
         # ★FIX(推理闭环): QICA 建议 health_check 时不再跳过检测器，
         #   避免检测器与 QICA 分支双向放弃导致健康报告永不生成
-        _health_check_phrases = [
-            "知识库健康检查", "执行健康检查", "检查知识库", "知识库检查",
-            "请执行一次知识库健康检查",
-        ]
-        if not any(_phrase in ctx.question for _phrase in _health_check_phrases):
-            return None
+        if self._m49471_health_enhanced():
+            _health_check_phrases = self._m49471_health_phrases()
+            if not self._m49471_health_target_ok(ctx.question):
+                return None
+            if not any(_phrase in ctx.question for _phrase in _health_check_phrases):
+                return None
+        else:
+            _health_check_phrases = [
+                "知识库健康检查", "执行健康检查", "检查知识库", "知识库检查",
+                "请执行一次知识库健康检查",
+            ]
+            if not any(_phrase in ctx.question for _phrase in _health_check_phrases):
+                return None
 
         _total_nodes = 0
         _l1, _l2, _l3, _l4 = 0, 0, 0, 0
@@ -6734,10 +6801,19 @@ class PulseInnerWorld(
         except Exception as e:
             self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
 
+        _health_summary_line = ""
+        if self._m49471_health_enhanced():
+            try:
+                _m49471_hsum = self._assess_knowledge_health(include_ok=True) or ""
+                if _m49471_hsum:
+                    _health_summary_line = f"知识健康评估：{_m49471_hsum}\n\n"
+            except Exception as _e49471hc:
+                silent_exc(_e49471hc, "PulseInnerWorld._detect_health_check.summary", level="debug")
         _health_report = (
             f"📊 知识库健康检查报告\n\n当前知识库状态：\n"
             f"  · 总节点: {_total_nodes}个\n"
             f"  · L1感知: {_l1}个 | L2认知: {_l2}个 | L3智慧: {_l3}个 | L4本能: {_l4}个\n\n"
+            f"{_health_summary_line}"
             f"{_code_risks_text}"
             f"后台自动执行的健康检查项：\n"
             f"  1. L2节点质量巡检\n  2. L3节点重复检测\n"
@@ -9704,7 +9780,7 @@ class PulseInnerWorld(
             silent_exc(e, "organs/brain/PulseInnerWorld.py:5279:_pick_analogy_candidate", level="warning")
             return None
 
-    def _assess_knowledge_health(self) -> str | None:
+    def _assess_knowledge_health(self, include_ok: bool = False) -> str | None:
         """
         ★v23.0新增：知识库健康度自评估。
 
@@ -9714,8 +9790,11 @@ class PulseInnerWorld(
         3. 矛盾情况——是否存在未解决的知识矛盾？
         4. 检索质量——最近检索命中率如何？
 
+        ★493.471 L07：include_ok=True（additive，默认 False 保持旧调用方 None 语义）时，
+        无 issues 返回真实统计摘要（总节点/各级/矛盾数），不编造指标。
+
         Returns:
-            知识健康度洞察，如果无需关注则返回None
+            知识健康度洞察，如果无需关注则返回None（include_ok=True 时返回真实摘要）
         """
         if not self.node_pool:
             return None
@@ -9726,9 +9805,20 @@ class PulseInnerWorld(
         _l1 = _evol.get("L1", 0)
         _l2 = _evol.get("L2", 0)
         _l3 = _evol.get("L3", 0)
+        _l4 = _stats.get("instinct_count", 0)
+        _m49471_contra = 0
+        if hasattr(self, '_contradiction_tracking'):
+            _m49471_contra = len([t for t in self._contradiction_tracking
+                                  if not t.get("resolved", False)])
 
         if _total < 20:
-            return None  # 知识太少，无需评估
+            if not include_ok:
+                return None  # 知识太少，无需评估（旧语义）
+            self._last_l1_count = _l1
+            self._last_l2_count = _l2
+            return (f"当前知识库健康：总节点 {_total} 个"
+                    f"（L1感知 {_l1} / L2认知 {_l2} / L3智慧 {_l3} / L4本能 {_l4}），"
+                    f"未解决矛盾 {_m49471_contra} 对；未发现需关注的问题。")
 
         _issues = []
 
@@ -9749,11 +9839,9 @@ class PulseInnerWorld(
 
         # 检查3：活跃矛盾过多（>3对）→ 需要关注知识一致性
         if hasattr(self, '_contradiction_tracking'):
-            _active = [t for t in self._contradiction_tracking
-                      if not t.get("resolved", False)]
-            if len(_active) > 3:
+            if _m49471_contra > 3:
                 _issues.append(
-                    f"存在{len(_active)}对未解决的知识矛盾，"
+                    f"存在{_m49471_contra}对未解决的知识矛盾，"
                     f"可能需要更多时间和证据来澄清这些冲突"
                 )
 
@@ -9769,6 +9857,10 @@ class PulseInnerWorld(
         self._last_l2_count = _l2
 
         if not _issues:
+            if include_ok:
+                return (f"当前知识库健康：总节点 {_total} 个"
+                        f"（L1感知 {_l1} / L2认知 {_l2} / L3智慧 {_l3} / L4本能 {_l4}），"
+                        f"未解决矛盾 {_m49471_contra} 对；未发现需关注的问题。")
             return None
 
         # 生成综合洞察
@@ -14225,11 +14317,24 @@ class PulseInnerWorld(
 
     @staticmethod
     def _m49468_memory_recallable(memory: Any) -> bool:
-        """★493.468 A193-1：长期记忆召回过滤（旧记录缺字段视为允许）。"""
+        """★493.468 A193-1：长期记忆召回过滤（旧记录缺字段视为允许）。
+
+        ★493.471 L08：M49471_MEMORY_QUALITY_DECOUPLE=True 时，非空 user_statement
+        不再因回答低质被锁死（旧条无 user_statement 继续按旧低质过滤）。
+        """
         if not isinstance(memory, dict):
             return False
+        try:
+            import config as _c49471m
+            _m49471_decoup = bool(getattr(_c49471m, "M49471_MEMORY_QUALITY_DECOUPLE", False))
+        except Exception as _e49471m:
+            silent_exc(_e49471m, "PulseInnerWorld._m49468_memory_recallable.cfg", level="debug")
+            _m49471_decoup = False
         if memory.get("recall_allowed") is False:
             return False
+        if _m49471_decoup:
+            if str(memory.get("user_statement") or "").strip():
+                return True
         if memory.get("is_low_quality") is True or memory.get("low_quality") is True:
             return False
         if str(memory.get("quality") or "").strip().lower() == "low":
@@ -14657,7 +14762,8 @@ class PulseInnerWorld(
             def _match(_cands: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 _matched = []
                 for memory in _cands:
-                    memory_question = str(memory.get("question", "") or "")
+                    memory_question = str(memory.get("user_statement")
+                                          or memory.get("question", "") or "")
                     memory_keywords = memory.get("keywords", []) or []
                     if not isinstance(memory_keywords, (list, tuple, set)):
                         memory_keywords = []
@@ -14992,6 +15098,12 @@ class PulseInnerWorld(
         # ===== 上下文追加结束 =====
 
         _m383_low = _m383_answer_low_quality(question, answer, method)
+        try:
+            import config as _c49471mem
+            _m49471_decouple = bool(getattr(_c49471mem, "M49471_MEMORY_QUALITY_DECOUPLE", False))
+        except Exception as _e49471mem:
+            silent_exc(_e49471mem, "PulseInnerWorld._record_conversation.m49471_cfg", level="debug")
+            _m49471_decouple = False
         memory_entry = {
             "question": question[:120],
             "answer_preview": answer[:120],
@@ -15018,6 +15130,12 @@ class PulseInnerWorld(
             "recall_allowed": not _m383_low,
             "success_experience": not _m383_low,
         }
+        if _m49471_decouple:
+            _m49471_user_stmt = re.sub(r"\s+", " ", str(question or "")).strip()[:200]
+            memory_entry["user_statement"] = _m49471_user_stmt
+            memory_entry["answer_low_quality"] = bool(_m383_low)
+            # 真实非空用户陈述即允许召回；回答低质只标记答案低质，不锁用户陈述
+            memory_entry["recall_allowed"] = bool(_m49471_user_stmt)
 
         with self._conversation_memory_lock:
             _cid383 = str(correlation_id or "")
@@ -15391,6 +15509,14 @@ class PulseInnerWorld(
         hours_ago = (time.time() - best.get("timestamp", time.time())) / 3600
         prev_question = best.get("question", "")
         prev_answer_preview = best.get("answer_preview", "")
+        try:
+            import config as _c49471mc
+            if bool(getattr(_c49471mc, "M49471_MEMORY_QUALITY_DECOUPLE", False)):
+                prev_question = str(best.get("user_statement") or prev_question or "")
+                if best.get("answer_low_quality") is True:
+                    prev_answer_preview = "当时没能给出可靠回答"
+        except Exception as _e49471mc:
+            silent_exc(_e49471mc, "PulseInnerWorld._generate_memory_continuity.m49471", level="debug")
         prev_keywords = best.get("keywords", [])
 
         # 当前问题与记忆关键词的细节匹配

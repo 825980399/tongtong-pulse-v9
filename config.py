@@ -10914,3 +10914,73 @@ ENABLE_M49470_ATOMIC_IO = True
 M49470_ATOMIC_FSYNC = True
 # A196 WP0：跨进程文件锁超时（毫秒；超时 fail-closed 返回 lock_timeout）
 M49470_LOCK_TIMEOUT_MS = 3000
+
+# ===== ★493.471 对话质量 L07–L20 + A200 WP3/WP4（本批所有新行为默认 False/影子；不改既有默认）=====
+# L07 健康检查增强（默认关）
+M49471_HEALTH_CHECK_ENHANCED = False
+M49471_HEALTH_CHECK_PHRASES = (
+    "知识库健康检查", "执行健康检查", "检查知识库", "知识库检查",
+    "请执行一次知识库健康检查", "全身体检", "体检一下", "检查自身健康",
+    "全身检查", "做全身检查", "知识库体检", "检查一下知识库",
+)
+# L08 记忆质量解耦（默认关）
+M49471_MEMORY_QUALITY_DECOUPLE = False
+# L09 元对话对象守卫 / 表达层拼接残句清理（默认关）
+M49471_META_DIALOG_OBJECT_GUARD = False
+M49471_EMOTION_SUFFIX_CLEAN = False
+# L10 QICA 技术词锁守卫 / 概念模板门 / N8 影子计数（默认关）
+M49471_QICA_TECH_LOCK_GUARD = False
+M49471_QICA_CONCEPT_TEMPLATE_GUARD = False
+M49471_QICA_TECH_LOCK_SHADOW = False
+# L11 语义缓存跨问题复用守卫（默认关）+ 同场景最低相似度
+M49471_SEMANTIC_CACHE_GUARD = False
+M49471_SEMANTIC_CACHE_MIN_SIM = 0.995
+# L12 意图策略键统一（默认关）
+M49471_INTENT_STRATEGY_KEY_FIX = False
+# L13 QICA 自动映射审计 / dry-run（默认关；APPLY 默认 False）
+M49471_QICA_MAP_AUDIT = False
+M49471_QICA_MAP_APPLY = False
+# L14 搜索兜底词与网页提取守卫（默认关）
+M49471_LUNG_SEARCH_GUARD = False
+M49471_LUNG_SEARCH_MIN_CHARS = 100
+M49471_LUNG_SEARCH_JUNK_TERMS = (
+    "阅读更多", "登录", "注册", "登录超时", "火墙设置", "卸载遗留",
+    "电子税务局", "通用汽车公司", "当前时间", "原理", "时间", "概念",
+    "点击", "下一页", "上一页", "广告", "版权所有", "备案号",
+)
+# L15 子代理 dry_run 探针静默 / junk prompt 过滤（默认关）
+M49471_SUBAGENT_PROBE_QUIET = False
+M49471_SUBAGENT_JUNK_PATTERNS = (
+    "搜索", "条结果", "阅读更多", "登录超时", "卸载遗留", "火墙设置",
+    "http://", "https://", "www.",
+)
+# L16 蒸馏/自检/验证反馈刷屏限频（默认关）
+M49471_NOISE_THROTTLE = False
+M49471_DISTILL_ZERO_STOP_N = 5
+# L17 墓碑全写入收口（默认关）
+M49471_TOMBSTONE_ALL_WRITES = False
+# L18 LLM 429 退避熔断 / 重复补丁去重（默认关）
+M49471_LLM_429_BACKOFF = False
+M49471_LLM_429_MAX_RETRIES = 2
+M49471_LLM_429_COOLDOWN_S = 30.0
+M49471_LLM_429_THRESHOLD = 3
+# L19 状态一致性/主动消息/死信/审计坏行（默认关）
+M49471_STATE_AUDIT_FIX = False
+# L20 按需 RSS tracemalloc 采样（默认关）
+M49471_RSS_TRACEMALLOC_SAMPLE = False
+M49471_RSS_SAMPLE_MIN_INTERVAL_S = 300.0
+M49471_RSS_SAMPLE_TOP = 10
+M49471_RSS_SAMPLE_WINDOW_S = 0.1
+M49471_RSS_SAMPLE_RSS_THRESHOLD_MB = 0.0
+M49471_RSS_SAMPLE_DELTA_MB = 0.0
+M49471_RSS_SAMPLE_DIR = ""
+# A200 WP3 pulse_pairs 保留清理（总门默认关；期限占位待小林拍板）
+M49471_PULSE_PAIRS_CLEANUP = False
+PULSE_PAIRS_RETENTION_DAYS = 14
+M49471_PULSE_PAIRS_APPLY = False
+M49471_PULSE_PAIRS_HASH_SALT = "m49471_pairs_salt_v1"
+# A200 WP4 LLM_TRACE 隐私边界（总门默认关；保留期/既有 LLM_TRACE_* 默认不改）
+M49471_LLM_TRACE_PRIVACY = False
+ENABLE_LLM_TRACE_MATERIALIZE_PAIR = False
+M49471_LLM_TRACE_RETENTION_DAYS_OVERRIDE = 0
+M49471_LLM_TRACE_PII_PATTERNS = None

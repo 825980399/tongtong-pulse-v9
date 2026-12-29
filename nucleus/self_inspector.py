@@ -1114,9 +1114,25 @@ class SelfInspector(SilentLogMixin):
             _st = _m331_new_absorb_stats()
             self._m331_absorb_stats = _st
         if not rules:
-            _module_logger.info(
-                "[331刀1][absorb] delivered=0 categorized=0 tier_checked=0 applied=0 "
-                "reason=%s", _st["reason"])
+            _m49471_emit_e = True
+            _m49471_ie = None
+            try:
+                from nucleus.observability import noise_throttle as _m49471_nta
+                if _m49471_nta.is_noise_throttle_on():
+                    _g = self._m49471_noise_gate()
+                    if _g is not None:
+                        _m49471_emit_e, _m49471_ie = _g.hit(
+                            ("absorb_empty", _st["reason"].get("no_category_match", 0),
+                             _st["reason"].get("empty", 0)))
+            except Exception as _e49471na:
+                silent_exc(_e49471na, "self_inspector.absorb_noise.empty", level="debug")
+            if _m49471_emit_e:
+                _m49471_ce = (f" 累计={(_m49471_ie or {}).get('total', 1)}"
+                              f" 抑制={(_m49471_ie or {}).get('suppressed', 0)}"
+                              if isinstance(_m49471_ie, dict) and _m49471_ie else "")
+                _module_logger.info(
+                    "[331刀1][absorb] delivered=0 categorized=0 tier_checked=0 applied=0 "
+                    "reason=%s%s", _st["reason"], _m49471_ce)
             return 0
         _st["delivered"] += len(rules)
         _absorbed = 0
@@ -1145,12 +1161,46 @@ class SelfInspector(SilentLogMixin):
                 self._lesson_fix_strategies[_issue_type] = _strategy
                 _absorbed += 1
         _st["applied"] += _absorbed
-        _module_logger.info(
-            "[331刀1][absorb] delivered=%d categorized=%d tier_checked=%d applied=%d "
-            "reason=%s tier_filters_active=%s",
-            _st["delivered"], _st["categorized"], _st["tier_checked"], _st["applied"],
-            _st["reason"], _st["tier_filters_active"])
+        _m49471_emit_a = True
+        _m49471_ia = None
+        try:
+            from nucleus.observability import noise_throttle as _m49471_nta2
+            if _m49471_nta2.is_noise_throttle_on():
+                _g2 = self._m49471_noise_gate()
+                if _g2 is not None:
+                    _m49471_emit_a, _m49471_ia = _g2.hit(
+                        ("absorb", _st["delivered"], _st["categorized"],
+                         _st["tier_checked"], _st["applied"],
+                         tuple(sorted((_st["reason"] or {}).items()))))
+        except Exception as _e49471na2:
+            silent_exc(_e49471na2, "self_inspector.absorb_noise.main", level="debug")
+        if _m49471_emit_a:
+            _m49471_ca = (f" 累计={(_m49471_ia or {}).get('total', 1)}"
+                          f" 抑制={(_m49471_ia or {}).get('suppressed', 0)}"
+                          if isinstance(_m49471_ia, dict) and _m49471_ia else "")
+            _module_logger.info(
+                "[331刀1][absorb] delivered=%d categorized=%d tier_checked=%d applied=%d "
+                "reason=%s tier_filters_active=%s%s",
+                _st["delivered"], _st["categorized"], _st["tier_checked"], _st["applied"],
+                _st["reason"], _st["tier_filters_active"], _m49471_ca)
         return _absorbed
+
+    def _m49471_noise_gate(self):
+        try:
+            from nucleus.observability.noise_throttle import NoiseGate as _NG
+            _g = getattr(self, "_m49471_noise_gate_obj", None)
+            if not isinstance(_g, _NG):
+                _g = _NG()
+                self._m49471_noise_gate_obj = _g
+            return _g
+        except Exception as _e:
+            silent_exc(_e, "self_inspector._m49471_noise_gate", level="debug")
+            return None
+
+    def m49471_noise_stats(self) -> dict:
+        _g = getattr(self, "_m49471_noise_gate_obj", None)
+        return _g.stats() if _g is not None else {"keys": 0, "total": 0,
+                                                   "suppressed": 0, "items": {}}
 
     # ========== 配置加载 ==========
     def _load_config(self):
