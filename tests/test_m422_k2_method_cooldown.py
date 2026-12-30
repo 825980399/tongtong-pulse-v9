@@ -238,10 +238,14 @@ class TestF_Wiring(unittest.TestCase):
         _ped._m422_note_method_ok = lambda p, **k: _seen.append(("ok", p.get("id")))
         _ped._m331_note_blocked = lambda *a, **k: 0
         _ped._m326_reset_fail_ledger = lambda *a, **k: 0
+        import config as _cfg
+        _orig_tok = _cfg.M49474_REQUIRE_CONFIRMATION_TOKEN
+        _cfg.M49474_REQUIRE_CONFIRMATION_TOKEN = False  # ★493.474 旧写回口径对照（仅测试）
         try:
             _ped._write_back(_patch(pid="w1"), {"success": False, "error": "boom"})
             _ped._write_back(_patch(pid="w2"), {"success": True})
         finally:
+            _cfg.M49474_REQUIRE_CONFIRMATION_TOKEN = _orig_tok
             _ped._m422_note_method_fail = _orig_f
             _ped._m422_note_method_ok = _orig_o
             _ped._m331_note_blocked = _orig_b

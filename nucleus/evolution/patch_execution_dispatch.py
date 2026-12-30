@@ -3271,8 +3271,59 @@ def verify_ast_delete(patch: dict, project_root: str | None = None) -> dict:
             "orphan_refs": _orphan}
 
 
+def _m49474_require_confirmation_on() -> bool:
+    """★493.474 D7a：补丁执行/回写人工一次性确认令牌硬门（默认开；关仅测试对照）。"""
+    try:
+        import config as _c49474
+        return bool(getattr(_c49474, "M49474_REQUIRE_CONFIRMATION_TOKEN", True))
+    except Exception as _e49474:
+        silent_exc(_e49474, where="patch_execution_dispatch._m49474_require_confirmation_on",
+                   level="debug")
+        return True
+
+
+def _m49474_patch_token(patch: Any) -> str:
+    """从补丁记录取一次性确认令牌明文（仅内存传递；消费后立即从记录剔除）。"""
+    if not isinstance(patch, dict):
+        return ""
+    for _k in ("confirmation_token", "m49474_confirmation_token"):
+        _v = patch.get(_k)
+        if isinstance(_v, str) and _v.strip():
+            return _v.strip()
+    return ""
+
+
+def _m49474_scrub_patch_token(patch: Any) -> None:
+    """消费/拒绝后剔除补丁记录里的令牌明文（不随记录落盘）。"""
+    if isinstance(patch, dict):
+        patch.pop("confirmation_token", None)
+        patch.pop("m49474_confirmation_token", None)
+
+
+def _m49474_consume_for_patch(patch: Any, token: str) -> tuple[bool, str]:
+    """对指定补丁消费一次性确认令牌；异常 fail-closed。"""
+    _pid = str(patch.get("id") or "").strip() if isinstance(patch, dict) else ""
+    if not _pid:
+        return False, "missing_patch_id"
+    _tok = str(token or "").strip()
+    if not _tok:
+        return False, "missing_token"
+    try:
+        from nucleus.evolution.confirmation_token import consume_confirmation_token as _consume
+        _ok = bool(_consume(_pid, _tok))
+    except Exception as _e:
+        silent_exc(_e, where="patch_execution_dispatch._m49474_consume_for_patch",
+                   level="warning")
+        return False, "token_store_error"
+    if not _ok:
+        return False, "token_invalid_or_expired_or_used"
+    return True, "confirmed"
+
+
 def dispatch_and_verify(sandbox: Any, patch: dict,
-                        project_root: str | None = None) -> dict:
+                        project_root: str | None = None,
+                        confirmation_token: str | None = None,
+                        token: str | None = None) -> dict:
     """把补丁 modified_code 路由 sandbox 执行，返回执行结论（不落盘，由调用方回写）。
 
     执行走 PulseCodeSandbox.on_pulse(MotorEvent.EXECUTE)，命中其 DANGEROUS_KEYWORDS
@@ -3282,14 +3333,52 @@ def dispatch_and_verify(sandbox: Any, patch: dict,
     所以改走 `verify_ast_delete`（存在性＋删除后语法完整＋孤儿引用告警）。
     这是语义修正，不是给失败找台阶 —— 判据仍然是"验证通过/不通过"，
     落盘字段与常规完全同构（`runtime_verified` / `runtime_verify_result`）。
+
+    ★493.474 D7a：`M49474_REQUIRE_CONFIRMATION_TOKEN=True`（默认）时，任何执行/校验
+    之前必须持有该 patch_id 的一次性人工确认令牌（参数或补丁 `confirmation_token` 字段），
+    消费成功后放行；无/错/过期/已用 ⇒ 不进入沙箱/不做 ast_delete，返回
+    `execution_confirmation="未获确认"`、`confirmation_reason` 明确原因。
     """
+    _conf_on = _m49474_require_confirmation_on()
+    if _conf_on:
+        _tok = (str(confirmation_token or "").strip()
+                or str(token or "").strip()
+                or _m49474_patch_token(patch))
+        if not _tok:
+            _conf_ok, _conf_reason = False, "missing_token"
+        else:
+            _conf_ok, _conf_reason = _m49474_consume_for_patch(patch, _tok)
+        _m49474_scrub_patch_token(patch)
+        if not _conf_ok:
+            _pid = str(patch.get("id") or "unknown") if isinstance(patch, dict) else "unknown"
+            _module_logger.warning(
+                "[493.474][D7a] 执行前拒绝（未获确认）: patch=%s reason=%s",
+                _pid[:64], _conf_reason)
+            return {"patch_id": _pid, "success": False,
+                    "error": f"confirmation_required:{_conf_reason}",
+                    "confirmation_required": True,
+                    "confirmation_verified": False,
+                    "execution_confirmation": "未获确认",
+                    "confirmation_reason": _conf_reason}
+    _conf_meta = ({"confirmation_required": True, "confirmation_verified": True,
+                   "execution_confirmation": "已确认", "confirmation_reason": "confirmed"}
+                  if _conf_on else {})
     if _m344_is_o3_delete(patch):
-        return verify_ast_delete(patch, project_root=project_root)
+        _v = verify_ast_delete(patch, project_root=project_root)
+        if _conf_meta:
+            _v = dict(_v) if isinstance(_v, dict) else {
+                "patch_id": str(patch.get("id") or "unknown"), "success": False,
+                "error": "ast_delete_invalid_result"}
+            _v.update(_conf_meta)
+        return _v
     _pid = patch.get("id", "unknown")
     _code = patch.get("modified_code") or patch.get("original_code") or ""
     _lang = patch.get("language", "python")
     if not _code:
-        return {"patch_id": _pid, "success": False, "error": "empty_code"}
+        _d = {"patch_id": _pid, "success": False, "error": "empty_code"}
+        if _conf_meta:
+            _d.update(_conf_meta)
+        return _d
     try:
         _res = sandbox.on_pulse({
             "event_type": "motor.execute",  # 等价 MotorEvent.EXECUTE
@@ -3298,15 +3387,52 @@ def dispatch_and_verify(sandbox: Any, patch: dict,
         })
     except Exception as e:
         silent_exc(e, where="nucleus.evolution.patch_execution_dispatch::dispatch_and_verify sandbox", level="debug")
-        return {"patch_id": _pid, "success": False,
-                "error": f"sandbox_exc:{type(e).__name__}"}
+        _d = {"patch_id": _pid, "success": False,
+              "error": f"sandbox_exc:{type(e).__name__}"}
+        if _conf_meta:
+            _d.update(_conf_meta)
+        return _d
     _ok = bool(isinstance(_res, dict) and _res.get("success"))
     _err = "" if _ok else ((_res or {}).get("error", "") if isinstance(_res, dict) else str(_res))
-    return {"patch_id": _pid, "success": _ok, "error": _err}
+    _out = {"patch_id": _pid, "success": _ok, "error": _err}
+    if _conf_meta:
+        _out.update(_conf_meta)
+    return _out
 
 
 def _write_back(patch: dict, verdict: dict) -> None:
-    """刀3：把执行结果回写补丁字段（内存态；落盘由调用方统一原子写）。"""
+    """刀3：把执行结果回写补丁字段（内存态；落盘由调用方统一原子写）。
+
+    ★493.474 D7a：默认要求一次性确认令牌；未获确认时**不写** `executed=1` /
+    `runtime_verified=True`，只写 `execution_confirmation="未获确认"` 与 `confirmation_reason`，
+    不覆盖历史 `runtime_verified` 统计，也不计入执行尝试侧账。
+    """
+    if _m49474_require_confirmation_on():
+        _conf_ok = bool(isinstance(verdict, dict)
+                        and verdict.get("confirmation_verified") is True)
+        _conf_reason = (str(verdict.get("confirmation_reason") or "")
+                        if isinstance(verdict, dict) else "")
+        if not _conf_ok:
+            _tok = _m49474_patch_token(patch)
+            if _tok:
+                _consumed, _creason = _m49474_consume_for_patch(patch, _tok)
+                _m49474_scrub_patch_token(patch)
+                if _consumed:
+                    _conf_ok = True
+                    _conf_reason = "confirmed"
+                else:
+                    _conf_reason = _creason
+        if not _conf_ok:
+            patch["execution_confirmation"] = "未获确认"
+            patch["confirmation_reason"] = _conf_reason or "missing_confirmation_token"
+            patch["confirmation_checked_at"] = time.time()
+            _module_logger.warning(
+                "[493.474][D7a] 回写拒绝（未获确认，不写 executed/runtime_verified）: "
+                "patch=%s reason=%s",
+                str(patch.get("id") or "")[:64], patch["confirmation_reason"])
+            return
+        patch["execution_confirmation"] = "已确认"
+        patch["confirmation_reason"] = "confirmed"
     _ok = bool(verdict.get("success"))
     _err = verdict.get("error", "")
     # ★344批刀1②：删除动作的校验来源是 ast_delete，不是 motor.execute。
@@ -3632,8 +3758,20 @@ def dispatch_runtime_verified_patches(limit: int = 1, framework: Any = None) -> 
             continue
         _dispatchable.append(_p)
     _results = []
+    _conf_blocked_n = 0
     for _p in _dispatchable:
         _v = dispatch_and_verify(_sandbox, _p)
+        if (_v.get("confirmation_required") is True
+                and _v.get("confirmation_verified") is not True):
+            _conf_blocked_n += 1
+            _blocked.append({
+                "patch_id": str(_p.get("id", ""))[:32],
+                "reason": "confirmation_required:"
+                + str(_v.get("confirmation_reason") or "missing_token")})
+            _module_logger.warning(
+                "[493.474][D7a] 无有效确认令牌 ⇒ 不派单/不改写记录: patch=%s reason=%s",
+                str(_p.get("id") or "")[:24], _v.get("confirmation_reason"))
+            continue
         _write_back(_p, _v)
         # ★430批刀1：**派单标记**。成功/失败都记次数（可看出重试了几轮），
         #   成功另记 `dispatched_ok`（供 `_m324_blocked_reason` 的同一条不重复派闸读取）。
@@ -3664,7 +3802,9 @@ def dispatch_runtime_verified_patches(limit: int = 1, framework: Any = None) -> 
                     _M372_SANDBOX_ONLY["n"])
         _results.append(_v)
     # 落盘（原子写；失败只 warning 不影响调度主流程）——有标记或有执行结果即落盘
-    if _results or _suspect_n:
+    # ★493.474 D7a：若本轮仅有「未获确认」被拦（无任何执行结果），不写回历史记录
+    #   （历史存量保留原样，不因无令牌派单而被改写）。
+    if _results or (_suspect_n and not _conf_blocked_n):
         try:
             _tmp = _hp + ".m295.tmp"
             with open(_tmp, "w", encoding="utf-8") as _f:
@@ -4145,6 +4285,8 @@ def dispatch_o3_approved(limit: int = 1, framework: Any = None,
     _rej = {"not_o3": 0, "not_confirmed": 0,
             "still_requires_confirmation": 0, "applied": 0,
             "expired": 0, "cap": 0, "pending_cleared": 0,
+            # ★493.474 D7a：无有效一次性确认令牌被拦条数（不执行/不写回）
+            "confirmation_required": 0,
             # ★422刀2：方法级冷却拦下的条数（与 cap 分开计数，便于分辨卡在哪一层）
             "cooldown_24h": 0,
             # # ★378刀2（T-378-沙箱TTL冻结-1）：沙箱成功后在 TTL 内被冻结的条数（
@@ -4251,6 +4393,14 @@ def dispatch_o3_approved(limit: int = 1, framework: Any = None,
     _verdicts = verify_patches_concurrent(_sb, _batch, max_workers=_M345_VERIFY_WORKERS,
                                          project_root=project_root)
     for _p, _v in zip(_batch, _verdicts):
+        if (_v.get("confirmation_required") is True
+                and _v.get("confirmation_verified") is not True):
+            _rej["confirmation_required"] = int(
+                _rej.get("confirmation_required", 0)) + 1
+            _module_logger.warning(
+                "[493.474][D7a] O3 无有效确认令牌 ⇒ 不执行/不改写: patch=%s reason=%s",
+                str(_p.get("id") or "")[:24], _v.get("confirmation_reason"))
+            continue
         _write_back(_p, _v)
         _p["o3_dispatched_at"] = time.time()
         _p["o3_dispatch_attempts"] = int(_p.get("o3_dispatch_attempts") or 0) + 1

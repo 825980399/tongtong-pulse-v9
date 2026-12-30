@@ -74,6 +74,8 @@ class TestM493128SilentP0(unittest.TestCase):
             with mock.patch.object(_WC_MOD.os.path, "dirname",
                                    side_effect=_dirname_stub(_td)), \
                     mock.patch.object(config, "ENABLE_SANDBOX_ADJUDICATE_WIRE",
+                                      True, create=True), \
+                    mock.patch.object(config, "ENABLE_M49474_WHITE_CELL_APPLY",
                                       True, create=True):
                 _r = _o._apply_attribute_init_patch({
                     "file": "target_mod.py", "attribute": "z",
@@ -94,7 +96,9 @@ class TestM493128SilentP0(unittest.TestCase):
             with mock.patch.object(_WC_MOD.os.path, "dirname",
                                    side_effect=_dirname_stub(_td)), \
                     mock.patch.object(config, "ENABLE_SANDBOX_ADJUDICATE_WIRE",
-                                      False, create=True):
+                                      False, create=True), \
+                    mock.patch.object(config, "ENABLE_M49474_WHITE_CELL_APPLY",
+                                      True, create=True):
                 _r = _o._apply_attribute_init_patch({
                     "file": "target_mod.py",
                     "attribute": "bad", "default_value": "("})

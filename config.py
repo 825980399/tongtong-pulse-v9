@@ -11029,3 +11029,16 @@ ENABLE_M49468_DEDUP_OWNER_TOKEN = False
 ENABLE_M49468_DEDUP_RERUN = False
 # A199 WP1 参数硬边界（纯收紧默认 True；关=旧逻辑逐字）
 ENABLE_M49468_PARAM_HARD_BOUND = True
+
+
+# ===== ★493.474 D11 写盘/执行入口禁入与 ScriptExecutor 观察 + D7a 人工一次性确认令牌 =====
+# D11a PatchAutoApprover 写盘（默认关；关=apply_patch 与 scan_pending(apply_approved=True) 写盘拒绝）
+ENABLE_M49474_PATCH_AUTO_APPLY = False
+# D11b PulseWhiteCell 写源码（默认关；关=apply_patch/_apply_attribute_init_patch 拒绝写盘）
+ENABLE_M49474_WHITE_CELL_APPLY = False
+# D11c ScriptExecutor 运行期观察（默认开，仅线程安全计数；关=零埋点；不默认禁用 execute）
+ENABLE_M49474_SCRIPT_OBSERVE = True
+# D7a 补丁执行/回写人工一次性确认令牌硬门（生产默认 True；关仅旧测对照）
+M49474_REQUIRE_CONFIRMATION_TOKEN = True
+# D7a 确认令牌存储路径（空=默认 data/patches/confirmation_tokens.json；测试注入 tmp）
+M49474_CONFIRMATION_TOKEN_PATH = ""

@@ -129,6 +129,8 @@ def _dispatch(tmp_path, monkeypatch, patches, verdict=None):
     """跑一次派单；返回 (结果, 沙箱被调用次数)。"""
     _pend = tmp_path / "pending_patches.json"
     _pend.write_text(json.dumps(patches, ensure_ascii=False), encoding="utf-8")
+    # ★493.474 适配：本文件验证 TTL 等旧 O3 派单口径，显式关闭新令牌门（仅测试对照）
+    monkeypatch.setattr(config, "M49474_REQUIRE_CONFIRMATION_TOKEN", False)
     _calls = []
 
     def _fake(_sb, _batch, **_kw):

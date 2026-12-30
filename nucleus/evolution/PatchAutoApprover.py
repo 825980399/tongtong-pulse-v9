@@ -78,6 +78,11 @@ def _stale_days() -> float:
     return float(_cfg("PATCH_AUTO_APPROVE_STALE_DAYS", STALE_DAYS_DEFAULT))
 
 
+def _m49474_apply_gate_on() -> bool:
+    """★493.474 D11a：自动应用写盘开关（默认关；关=拒绝任何源码写盘）。"""
+    return bool(_cfg("ENABLE_M49474_PATCH_AUTO_APPLY", False))
+
+
 AUDIT_FILE = "auto_approved.json"
 PENDING_FILE = "pending_patches.json"
 
@@ -395,8 +400,15 @@ class PatchAutoApprover:
         """应用补丁（original_code → modified_code 文本替换），前先备份。
 
         仅在 classify() 判定为 auto_approve 后调用；失败绝不上抛。
+        ★493.474 D11a：写盘开关默认关；关时拒绝写盘、不触碰源码/补丁文件并记录原因。
         """
         _rel = patch.get("file") or ""
+        if not _m49474_apply_gate_on():
+            _logger.warning(
+                "[493.474][D11a] 自动应用写盘被拒（ENABLE_M49474_PATCH_AUTO_APPLY=False）: "
+                "patch_id=%s file=%s reason=patch_auto_apply_disabled",
+                str(patch.get("id") or "")[:64], str(_rel)[:160])
+            return False
         _orig = patch.get("original_code") or ""
         _new = patch.get("modified_code") or ""
         if not _rel or not _orig:
@@ -488,12 +500,24 @@ class PatchAutoApprover:
                 else:
                     _seen.add(_key)
             _applied = False
+            _apply_blocked_reason = ""
             if _dec == DECISION_APPROVE and apply_approved:
-                _applied = self.apply_patch(_p)
+                if not _m49474_apply_gate_on():
+                    _apply_blocked_reason = ("写盘拒绝: ENABLE_M49474_PATCH_AUTO_APPLY=False"
+                                             "（未触碰源码/补丁文件）")
+                    _reason = f"{_reason}；{_apply_blocked_reason}"
+                    _logger.warning(
+                        "[493.474][D11a] scan_pending 写盘路径被拒: patch_id=%s file=%s",
+                        str(_p.get("id") or "")[:64], str(_p.get("file") or "")[:160])
+                else:
+                    _applied = self.apply_patch(_p)
             self.record_decision(_p, _dec, _reason, _applied)
             _by[_dec] = _by.get(_dec, 0) + 1
-            _detail.append({"file": _p.get("file"), "decision": _dec,
-                            "reason": _reason, "applied": _applied})
+            _item = {"file": _p.get("file"), "decision": _dec,
+                     "reason": _reason, "applied": _applied}
+            if _apply_blocked_reason:
+                _item["apply_blocked_reason"] = _apply_blocked_reason
+            _detail.append(_item)
 
         _approved = _by.get(DECISION_APPROVE, 0)
         _logger.info(

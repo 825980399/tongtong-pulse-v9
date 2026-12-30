@@ -39,8 +39,14 @@ def _core(verdict="passed", reason=""):
 
 
 def _switch(value):
-    return mock.patch.object(config, "ENABLE_SANDBOX_ADJUDICATE_WIRE", value,
-                             create=True)
+    import contextlib as _cl
+    _st = _cl.ExitStack()
+    _st.enter_context(mock.patch.object(config, "ENABLE_SANDBOX_ADJUDICATE_WIRE",
+                                        value, create=True))
+    # ★493.474 适配：旧白细胞写盘/裁决用例显式打开新写盘开关（仅测试对照，不改生产默认）
+    _st.enter_context(mock.patch.object(config, "ENABLE_M49474_WHITE_CELL_APPLY",
+                                        True, create=True))
+    return _st
 
 
 def _confirm_token(code: str) -> str:

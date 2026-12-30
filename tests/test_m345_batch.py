@@ -327,9 +327,12 @@ def test_d6_a18_caps_are_real_variables():
     assert "hard_cap=%d blast_cap=%d" in _src
 
 
-def test_d6_concurrent_verify_keeps_order_and_ledger(tmp_path):
+def test_d6_concurrent_verify_keeps_order_and_ledger(tmp_path, monkeypatch):
     """并发验证：结果按传入序返回、台账按 patch_id+attempt 双键、串并结论一致"""
     from nucleus.evolution import patch_execution_dispatch as d
+    import config as _cfg345
+    # ★493.474 适配：本用例验证旧无令牌执行通道，显式关闭新令牌门（仅测试对照）
+    monkeypatch.setattr(_cfg345, "M49474_REQUIRE_CONFIRMATION_TOKEN", False)
 
     class _SB:
         is_running = True

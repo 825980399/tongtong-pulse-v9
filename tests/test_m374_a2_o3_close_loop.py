@@ -70,6 +70,9 @@ def _spy(monkeypatch):
 def _run(tmp_path, monkeypatch, patches, verdict):
     _pend = tmp_path / "pending_patches.json"
     _pend.write_text(json.dumps(patches, ensure_ascii=False), encoding="utf-8")
+    import config as _cfg374
+    # ★493.474 适配：本文件验证旧 O3 闭环通道，显式关闭新令牌门（仅测试对照）
+    monkeypatch.setattr(_cfg374, "M49474_REQUIRE_CONFIRMATION_TOKEN", False)
     monkeypatch.setattr(mod, "verify_patches_concurrent",
                         lambda _sb, _batch, **_kw: [dict(verdict) for _ in _batch])
     # ★数据面隔离：这两条路径都按**模块文件位置**解析（不吃 project_root），

@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -26,6 +27,18 @@ from nucleus.logger import get_module_logger
 from nucleus.security.sandbox_limits import execute_code_in_subprocess
 
 _logger = get_module_logger("ScriptExecutor")
+
+# ★493.474 D11c：ScriptExecutor 运行期观察（线程安全聚合计数；只计数量/时间，不含命令/参数）
+_M49474_OBS_LOCK = threading.Lock()
+
+
+def _m49474_script_observe_on() -> bool:
+    try:
+        import config as _c49474
+        return bool(getattr(_c49474, "ENABLE_M49474_SCRIPT_OBSERVE", True))
+    except Exception as _e49474:
+        silent_exc(_e49474, where="ScriptExecutor._m49474_script_observe_on", level="debug")
+        return True
 
 
 @dataclass
@@ -149,7 +162,43 @@ class ScriptExecutor:
         #   一旦有调用方接线即 100% 触发，故在此先行修正。
         self._script_cache: dict = {}
         self._execution_history: list = []
+        # ★493.474 D11c：运行期观察计数（仅总调用/成功/失败/最近时间；默认开，开关关零埋点）
+        self._m49474_obs = {
+            "total_calls": 0,
+            "success_calls": 0,
+            "failed_calls": 0,
+            "last_call_ts": 0.0,
+        }
         _logger.info(f"脚本执行引擎初始化: 脚本库={self.script_library_dir}")
+
+    def _m49474_observe(self, success: bool) -> None:
+        """★493.474 D11c：线程安全计数（只记聚合数量与时间，不记录命令全文/敏感参数）。"""
+        if not _m49474_script_observe_on():
+            return
+        with _M49474_OBS_LOCK:
+            _o = getattr(self, "_m49474_obs", None)
+            if not isinstance(_o, dict):
+                _o = {"total_calls": 0, "success_calls": 0,
+                      "failed_calls": 0, "last_call_ts": 0.0}
+                self._m49474_obs = _o
+            _o["total_calls"] = int(_o.get("total_calls") or 0) + 1
+            if success:
+                _o["success_calls"] = int(_o.get("success_calls") or 0) + 1
+            else:
+                _o["failed_calls"] = int(_o.get("failed_calls") or 0) + 1
+            _o["last_call_ts"] = time.time()
+
+    def _m49474_observe_snapshot(self) -> dict:
+        with _M49474_OBS_LOCK:
+            _o = getattr(self, "_m49474_obs", None)
+            _o = dict(_o) if isinstance(_o, dict) else {}
+        return {
+            "enabled": bool(_m49474_script_observe_on()),
+            "total_calls": int(_o.get("total_calls") or 0),
+            "success_calls": int(_o.get("success_calls") or 0),
+            "failed_calls": int(_o.get("failed_calls") or 0),
+            "last_call_ts": float(_o.get("last_call_ts") or 0.0),
+        }
 
     def generate_script(self, task_description: str, template: str | None = None,
                         input_params: dict | None = None) -> str:
@@ -297,6 +346,7 @@ if __name__ == "__main__":
         validation = self.validate_script(script_code)
         if not validation["valid"]:
             result.error = f"脚本验证失败: {'; '.join(validation['errors'])}"
+            self._m49474_observe(False)
             # ★T4修复（P2，星轨 N3）：安全门拒绝高危脚本是**预期业务行为**，
             #   不是系统错误。原用 ERROR 级别，导致两个后果：
             #   1) 污染错误统计（50分钟运行出现 4 个 ERROR，全是本处拦截日志）；
@@ -389,6 +439,7 @@ if __name__ == "__main__":
         else:
             _logger.warning(f"脚本执行失败: {result.error or result.stderr[:100]}")
 
+        self._m49474_observe(bool(result.success))
         return result
 
     def save_to_library(self, script_code: str, name: str, description: str = "",
@@ -505,6 +556,7 @@ if __name__ == "__main__":
             "success_rate": success / max(total, 1),
             "avg_execution_time": avg_time,
             "library_size": len(os.listdir(self.script_library_dir)),
+            "script_observe": self._m49474_observe_snapshot(),
         }
 
 

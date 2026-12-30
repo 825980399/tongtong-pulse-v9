@@ -14,9 +14,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
+import config
 from nucleus.evolution import patch_execution_dispatch as ped
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+@pytest.fixture(autouse=True)
+def _m49474_legacy_write_back_token_off(monkeypatch):
+    """★493.474 适配：本文件验证旧 _write_back 字段口径，显式关闭新令牌门（仅测试对照）。"""
+    monkeypatch.setattr(config, "M49474_REQUIRE_CONFIRMATION_TOKEN", False)
 
 
 class TestWriteBack:

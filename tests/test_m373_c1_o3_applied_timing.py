@@ -55,6 +55,9 @@ def _patch(**over):
 def _run(tmp_path, monkeypatch, patches, verdict):
     _pend = tmp_path / "pending_patches.json"
     _pend.write_text(json.dumps(patches, ensure_ascii=False), encoding="utf-8")
+    import config as _cfg373
+    # ★493.474 适配：本文件验证旧 O3 通道字段口径，显式关闭新令牌门（仅测试对照）
+    monkeypatch.setattr(_cfg373, "M49474_REQUIRE_CONFIRMATION_TOKEN", False)
     monkeypatch.setattr(mod, "verify_patches_concurrent",
                         lambda _sb, _batch, **_kw: [dict(verdict) for _ in _batch])
     return mod.dispatch_o3_approved(

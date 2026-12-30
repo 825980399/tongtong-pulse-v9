@@ -64,6 +64,16 @@ _M49469_CLASS_INDEX_LOCK = threading.Lock()
 _M49469_LOG_FILE_PATH = ""
 
 
+def _m49474_white_cell_apply_on() -> bool:
+    """★493.474 D11b：白细胞写源码开关（默认关；关=拒绝写盘，只读分析保留）。"""
+    try:
+        import config as _c49474
+        return bool(getattr(_c49474, "ENABLE_M49474_WHITE_CELL_APPLY", False))
+    except Exception as _e49474:
+        silent_exc(_e49474, where="PulseWhiteCell._m49474_white_cell_apply_on", level="debug")
+        return False
+
+
 def _m49469_project_root() -> str:
     return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -735,7 +745,18 @@ class PulseWhiteCell(BasePulseOrgan):
         return list(self._pending_patches)
 
     def apply_patch(self, patch_id: str) -> dict[str, Any]:
-        """应用指定的待修复补丁。"""
+        """应用指定的待修复补丁。★493.474 D11b：写盘开关默认关，关时拒绝写源码。"""
+        if not _m49474_white_cell_apply_on():
+            _cnt = int(getattr(self, "_m49474_apply_blocked_count", 0) or 0) + 1
+            self._m49474_apply_blocked_count = _cnt
+            self._log(LogLevel.WARNING,
+                      f"[493.474][D11b] 白细胞写盘拒绝（ENABLE_M49474_WHITE_CELL_APPLY=False）: "
+                      f"patch_id={str(patch_id or '')[:64]} reason=white_cell_apply_disabled "
+                      f"blocked_count={_cnt}")
+            return {"success": False,
+                    "error": "写盘已禁用（ENABLE_M49474_WHITE_CELL_APPLY=False）: 未获写源码许可",
+                    "blocked_reason": "white_cell_apply_disabled",
+                    "patch_id": str(patch_id or "")}
         for _i, _patch in enumerate(self._pending_patches):
             if _patch.get("id") == patch_id:
                 if _patch.get("type") == "attribute_initialization":
@@ -747,7 +768,18 @@ class PulseWhiteCell(BasePulseOrgan):
         return {"success": False, "error": "补丁不存在"}
 
     def _apply_attribute_init_patch(self, patch: dict) -> dict[str, Any]:
-        """应用属性初始化补丁。"""
+        """应用属性初始化补丁。★493.474 D11b：写盘开关默认关，关时拒绝写源码。"""
+        if not _m49474_white_cell_apply_on():
+            _cnt = int(getattr(self, "_m49474_apply_blocked_count", 0) or 0) + 1
+            self._m49474_apply_blocked_count = _cnt
+            self._log(LogLevel.WARNING,
+                      f"[493.474][D11b] 白细胞写盘拒绝（ENABLE_M49474_WHITE_CELL_APPLY=False）: "
+                      f"patch_id={str(patch.get('id') or '')[:64]} "
+                      f"reason=white_cell_apply_disabled blocked_count={_cnt}")
+            return {"success": False,
+                    "error": "写盘已禁用（ENABLE_M49474_WHITE_CELL_APPLY=False）: 未获写源码许可",
+                    "blocked_reason": "white_cell_apply_disabled",
+                    "patch_id": str(patch.get("id") or "")}
         import re as _re_aap
         _project_root = os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(__file__))))
