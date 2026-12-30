@@ -39,13 +39,9 @@ def ppm_iso(tmp_path, monkeypatch):
                                     "OTHER": {"keep": 1}}), encoding="utf-8")
     monkeypatch.setattr(ppm, "_PATCH_HISTORY_PATH", str(hist))
     monkeypatch.setattr(ppm, "_CONFIG_OVERRIDE_PATH", str(override))
-    saved_ranges = {k: tuple(v) for k, v in ppm._PARAM_SAFE_RANGES.items()}
     mgr = ppm.ParamPatchManager()
-    try:
-        yield mgr, hist, override
-    finally:
-        ppm._PARAM_SAFE_RANGES.clear()
-        ppm._PARAM_SAFE_RANGES.update(saved_ranges)
+    # ★493.473补正 P2-1：_PARAM_SAFE_RANGES 为运行期只读视图，不再 clear/update 恢复
+    yield mgr, hist, override
 
 
 def _run_with_timeout(fn, timeout=2.5):

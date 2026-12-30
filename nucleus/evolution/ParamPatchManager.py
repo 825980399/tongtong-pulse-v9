@@ -15,6 +15,7 @@ import json
 import os
 import threading
 import time
+from types import MappingProxyType
 from typing import Any
 
 from config import TIMEOUT_CONFIG
@@ -49,7 +50,7 @@ _M421_MAX_UNJUDGED_RETRY = 3
 # ★A-9死参数清理（2026-09-08，内部协作者拍板）：移除 search_quality_threshold /
 #   search_low_overlap_threshold / innerworld_search_quality_threshold /
 #   stomach_min_keywords 的安全范围项（参数本体已从 RUNTIME_PARAMS 删除）
-_PARAM_SAFE_RANGES = {
+_PARAM_SAFE_RANGES_DATA = {
     # 搜索参数
     "search_cooldown_seconds": (1, 300),
     "search_max_per_hour": (1, 200),
@@ -188,6 +189,105 @@ _PARAM_SAFE_RANGES = {
     "file_digester_max_recent": (10, 200),
 }
 
+# ★493.473补正 P2-1：对外只读视图（MappingProxyType）；底层仅 approve_safe_range_update 审核后更新
+_PARAM_SAFE_RANGES = MappingProxyType(_PARAM_SAFE_RANGES_DATA)
+
+# ★493.473 A199-WP1：参数硬边界（纯收紧，默认 True；关=旧逻辑逐字）
+_M49473_RANGE_UPDATE_WHITELIST: set = set()   # 显式白名单/审核后才可更新基线范围（默认为空）
+
+
+def _m49473_hard_bound_on() -> bool:
+    try:
+        import config as _c
+        return bool(getattr(_c, "ENABLE_M49468_PARAM_HARD_BOUND", True))
+    except Exception as _e:
+        silent_exc(_e, where="ParamPatchManager._m49473_hard_bound_on", level="debug")
+        return True
+
+
+def _m49473_validate_bounds(param_name: str, old_value: Any,
+                            new_value: Any) -> list:
+    """返回硬边界校验问题列表（空=通过；表外 fail-closed/old==0 绝对上限/符号方向）。"""
+    if not _m49473_hard_bound_on():
+        return []
+    _issues: list = []
+    _rng = _PARAM_SAFE_RANGES.get(param_name)
+    if _rng is None:
+        _issues.append(f"参数{param_name}不在安全范围表白名单（fail-closed 拒绝）")
+        return _issues
+    if new_value is None:
+        return _issues
+    if isinstance(new_value, bool) or not isinstance(new_value, (int, float)):
+        _issues.append(f"参数{param_name}新值类型非法: {type(new_value).__name__}")
+        return _issues
+    try:
+        import math as _math
+        if isinstance(new_value, float) and not _math.isfinite(new_value):
+            _issues.append(f"参数{param_name}新值非有限数: {new_value}")
+            return _issues
+    except Exception as _e:
+        silent_exc(_e, where="ParamPatchManager._m49473_validate_bounds.math", level="debug")
+    _min_val, _max_val = _rng
+    if float(new_value) < float(_min_val) or float(new_value) > float(_max_val):
+        _issues.append(
+            f"参数{param_name}={new_value}超出安全范围[{_min_val},{_max_val}]")
+    # 符号/方向检查：非负参数不得变负；非正参数不得变正
+    try:
+        if float(_min_val) >= 0.0 and float(new_value) < 0.0:
+            _issues.append(f"参数{param_name}符号非法（非负参数不得为负）: {new_value}")
+        if float(_max_val) <= 0.0 and float(new_value) > 0.0:
+            _issues.append(f"参数{param_name}符号非法（非正参数不得为正）: {new_value}")
+    except Exception as _e2:
+        silent_exc(_e2, where="ParamPatchManager._m49473_validate_bounds.sign", level="debug")
+    # old == 0：使用绝对上限（防百分比/相对基数绕过）
+    try:
+        if isinstance(old_value, (int, float)) and not isinstance(old_value, bool) \
+                and float(old_value) == 0.0:
+            _abs_cap = max(abs(float(_min_val)), abs(float(_max_val)))
+            if abs(float(new_value)) > _abs_cap:
+                _issues.append(
+                    f"参数{param_name} old==0 时超过绝对上限 {_abs_cap:g}: {new_value}")
+    except Exception as _e3:
+        silent_exc(_e3, where="ParamPatchManager._m49473_validate_bounds.old0", level="debug")
+    return _issues
+
+
+def _m49473_range_diff() -> list:
+    """返回 RUNTIME_PARAMS 中不在安全范围表的参数（差集）。"""
+    try:
+        from config import RUNTIME_PARAMS as _rp
+        return sorted(str(k) for k in (_rp or {}) if k not in _PARAM_SAFE_RANGES)
+    except Exception as _e:
+        silent_exc(_e, where="ParamPatchManager._m49473_range_diff", level="debug")
+        return []
+
+
+def _m49473_log_param_range_diff() -> list:
+    """启动时对参数表差集打 ERROR（不阻塞启动）。"""
+    _missing = _m49473_range_diff()
+    if _m49473_hard_bound_on() and _missing:
+        try:
+            _module_logger.error(
+                "[493.473][A199-WP1] 参数硬边界启动差集: RUNTIME_PARAMS 有 %d 个参数无安全范围"
+                "（表外默认 fail-closed 拒绝）: %s",
+                len(_missing), ",".join(_missing[:20]))
+        except Exception as _e:
+            silent_exc(_e, where="ParamPatchManager._m49473_log_param_range_diff", level="debug")
+    return _missing
+
+
+def approve_safe_range_update(param_name: str, new_min: float, new_max: float,
+                              *, approved_by: str = "") -> bool:
+    """显式白名单/审核入口：只有列入白名单才允许更新基线范围表。"""
+    if param_name not in _M49473_RANGE_UPDATE_WHITELIST:
+        _module_logger.warning(
+            "[493.473][A199] 拒绝更新安全范围（未在白名单）: %s approved_by=%s",
+            param_name, approved_by)
+        return False
+    _PARAM_SAFE_RANGES_DATA[param_name] = (new_min, new_max)
+    return True
+
+
 # 热加载黑名单（不允许参数补丁修改的配置块）
 _PATCH_BLACKLIST = {
     "REMOTE_API_CONFIG",
@@ -265,7 +365,16 @@ class ParamPatchManager:
             补丁字典，或None（安全检查失败）
         """
         # 1. 安全范围检查
-        if param_name in _PARAM_SAFE_RANGES:
+        if _m49473_hard_bound_on():
+            _hb_issues = _m49473_validate_bounds(
+                param_name, self._get_current_value(param_name), new_value)
+            if _hb_issues:
+                return {
+                    "status": "rejected",
+                    "reason": "参数硬边界拒绝: " + "; ".join(_hb_issues),
+                    "param": param_name,
+                }
+        elif param_name in _PARAM_SAFE_RANGES:
             min_val, max_val = _PARAM_SAFE_RANGES[param_name]
             if isinstance(new_value, (int, float)):
                 if new_value < min_val or new_value > max_val:
@@ -344,6 +453,11 @@ class ParamPatchManager:
                 if not (isinstance(old_value, (int, float)) and isinstance(new_value, (int, float))):
                     result["issues"].append(
                         f"类型不匹配: old={type(old_value).__name__}, new={type(new_value).__name__}")
+
+        if _m49473_hard_bound_on():
+            for _hb_i in _m49473_validate_bounds(param_name, old_value, new_value):
+                if _hb_i not in result["issues"]:
+                    result["issues"].append(_hb_i)
 
         # 3. 检查调整幅度（单次不超过50%）
         if (isinstance(old_value, (int, float)) and isinstance(new_value, (int, float))
@@ -1484,7 +1598,10 @@ class ParamPatchManager:
                     else:
                         new_min = max(0.0, current_min - expansion)
                         new_max = current_max + expansion
-                    _PARAM_SAFE_RANGES[param] = (new_min, new_max)
+                    # ★493.473补正 P2-1：范围表只读；扩张/收缩只写 proposed 不改表
+                    result.setdefault("proposed", []).append(
+                        {"param": param, "action": "expand",
+                         "new_range": [new_min, new_max]})
                     result["expanded"].append({
                         "param": param,
                         "old_range": [current_min, current_max],
@@ -1503,7 +1620,10 @@ class ParamPatchManager:
                     else:
                         new_min = current_min + contraction
                         new_max = max(new_min + 0.01, current_max - contraction)
-                    _PARAM_SAFE_RANGES[param] = (new_min, new_max)
+                    # ★493.473补正 P2-1：范围表只读；扩张/收缩只写 proposed 不改表
+                    result.setdefault("proposed", []).append(
+                        {"param": param, "action": "contract",
+                         "new_range": [new_min, new_max]})
                     result["contracted"].append({
                         "param": param,
                         "old_range": [current_min, current_max],
@@ -1823,3 +1943,10 @@ def get_param_patch_manager() -> ParamPatchManager:
         if _param_patch_manager is None:
             _param_patch_manager = ParamPatchManager()
         return _param_patch_manager
+
+
+# ★493.473 A199-WP1：启动时参数表差集 ERROR（不阻塞启动）
+try:
+    _m49473_log_param_range_diff()
+except Exception as _m49473_boot_e:
+    silent_exc(_m49473_boot_e, where="ParamPatchManager module boot range diff", level="debug")

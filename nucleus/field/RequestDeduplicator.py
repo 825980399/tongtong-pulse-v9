@@ -46,12 +46,13 @@ from typing import Any
 
 from nucleus._silent_except import silent_exc
 
-__all__ = ["RequestDeduplicator", "get_request_deduplicator", "reset_request_deduplicator"]
+__all__ = ["RequestDeduplicator", "get_request_deduplicator", "reset_request_deduplicator", "RERUN"]
 
 # try_claim 的三种返回值
 CLAIMED = "claimed"      # 本调用成为 owner（新建，或超时接管）
 WAITING = "waiting"      # 已有 owner 且等待者已满，本调用未等到结果（调用方应按新请求处理或放弃）
 DUPLICATE = "duplicate"  # 已有可用结果，直接复用（get_result 可取到）
+RERUN = "rerun"          # ★493.473 A198-WP3：COMPLETED+None 视为失败，调用方可重跑（仅开关开）
 
 # 条目状态
 _PROCESSING = "processing"
@@ -70,6 +71,7 @@ class _Entry:
         "status",
         "takeovers",
         "waiters",
+        "generation",
     )
 
     def __init__(self, request_id: str) -> None:
@@ -80,6 +82,7 @@ class _Entry:
         self.completed_at = 0.0
         self.waiters = 0
         self.takeovers = 0
+        self.generation = 0
 
 
 class RequestDeduplicator:
@@ -145,96 +148,132 @@ class RequestDeduplicator:
             "completed": 0,
             "cancelled": 0,
             "expired": 0,
+            # ★493.473 A198-WP2/WP3 additive
+            "stale_complete": 0, "stale_cancel": 0,
+            "stale_unsafe_complete": 0, "stale_unsafe_cancel": 0,
+            "rerun": 0,
         }
 
     # ---------------- 核心 API ----------------
 
+    @staticmethod
+    def _m49473_owner_token_on() -> bool:
+        try:
+            import config as _c
+            return bool(getattr(_c, "ENABLE_M49468_DEDUP_OWNER_TOKEN", False))
+        except Exception as _e:
+            silent_exc(_e, "RequestDeduplicator._m49473_owner_token_on", level="debug")
+            return False
+
+    @staticmethod
+    def _m49473_rerun_on() -> bool:
+        try:
+            import config as _c
+            return bool(getattr(_c, "ENABLE_M49468_DEDUP_RERUN", False))
+        except Exception as _e:
+            silent_exc(_e, "RequestDeduplicator._m49473_rerun_on", level="debug")
+            return False
+
     def try_claim(self, request_id: str) -> str:
-        """认领一次请求。
+        """认领一次请求（返回状态字符串；旧调用方兼容）。"""
+        _state, _gen = self._m49473_claim_impl(request_id)
+        return _state
 
-        Returns:
-            ``"claimed"``   —— 本调用成为 owner，应**真实执行**业务；
-            ``"duplicate"`` —— 已存在可用结果，**不要再执行**，直接 ``get_result()``；
-            ``"waiting"``   —— 等待者已满或等待被中断，调用方应按新请求处理或放弃。
-        """
+    def claim(self, request_id: str):
+        """★493.473 A198-WP2：返回 (状态, generation token)。"""
+        return self._m49473_claim_impl(request_id)
+
+    def try_claim_with_token(self, request_id: str):
+        return self._m49473_claim_impl(request_id)
+
+    def _m49473_claim_impl(self, request_id: str):
+        _token_on = self._m49473_owner_token_on()
+        _rerun_on = self._m49473_rerun_on()
         if not request_id:
-            # 无 key 时不做去重（保守降级，绝不改变行为）
-            return CLAIMED
-
+            return CLAIMED, None
         with self._cv:
             self._sweep()
             _e = self._entries.get(request_id)
-
-            # ① 无条目 → 成为首个 owner
             if _e is None:
-                self._entries[request_id] = _Entry(request_id)
+                _e = _Entry(request_id)
+                if _token_on:
+                    _e.generation = 1
+                self._entries[request_id] = _e
                 self._stats["claimed"] += 1
-                return CLAIMED
-
-            # ② 已完成且在复用窗口内 → 直接复用
+                return CLAIMED, (_e.generation if _token_on else None)
+            # ★493.473 WP3：COMPLETED+None 语义
+            if _e.status == _COMPLETED and _e.result is None:
+                if _rerun_on:
+                    self._stats["rerun"] += 1
+                    return RERUN, None
+                self._stats["waiting"] += 1
+                return WAITING, None
             if _e.status == _COMPLETED and (
                     time.time() - _e.completed_at) < self._reuse_ttl:
                 self._stats["duplicate"] += 1
-                return DUPLICATE
-
-            # ③ 处理中（或已过期/已放弃）→ 判定是否接管
+                return DUPLICATE, None
             _expired = (time.time() - _e.owner_started) > self._timeout
             if _expired or _e.status == _ABANDONED:
-                # 超时/已放弃 → 本调用接管成为新 owner
                 _e.status = _PROCESSING
                 _e.owner_started = time.time()
                 _e.result = None
                 _e.completed_at = 0.0
                 _e.takeovers += 1
+                if _token_on:
+                    _e.generation += 1
                 if _expired:
                     self._stats["expired"] += 1
                 self._stats["takeover"] += 1
                 self._cv.notify_all()
-                return CLAIMED
-
-            # ④ 处理中且未超时 → 等待（等待者超限则不再等待）
+                return CLAIMED, (_e.generation if _token_on else None)
             if _e.waiters >= self._max_wait:
                 self._stats["waiting"] += 1
-                return WAITING
-
+                return WAITING, None
             _e.waiters += 1
             try:
-                # 等待完成 或 超时（wait 会释放锁，不阻塞 owner）
                 _deadline = _e.owner_started + self._timeout
                 _remain = max(0.0, _deadline - time.time())
                 self._cv.wait(_remain)
             finally:
                 _e.waiters -= 1
-
-            # 醒来后：成功拿到结果 → 复用；否则（超时/被放弃）→ 本调用接管
+            if _e.status == _COMPLETED and _e.result is None:
+                if _rerun_on:
+                    self._stats["rerun"] += 1
+                    return RERUN, None
+                self._stats["waiting"] += 1
+                return WAITING, None
             if _e.status == _COMPLETED and _e.result is not None:
                 self._stats["duplicate"] += 1
-                return DUPLICATE
-
+                return DUPLICATE, None
             if (time.time() - _e.owner_started) > self._timeout or _e.status == _ABANDONED:
                 _e.status = _PROCESSING
                 _e.owner_started = time.time()
                 _e.result = None
                 _e.completed_at = 0.0
                 _e.takeovers += 1
+                if _token_on:
+                    _e.generation += 1
                 self._stats["takeover"] += 1
                 self._cv.notify_all()
-                return CLAIMED
-
+                return CLAIMED, (_e.generation if _token_on else None)
             self._stats["waiting"] += 1
-            return WAITING
+            return WAITING, None
 
-    def complete(self, request_id: str, result: Any) -> bool:
-        """标记请求完成并缓存结果，唤醒所有等待者。
-
-        Returns: True 表示确实完成了一个在途请求；False 表示无此在途条目。
-        """
+    def complete(self, request_id: str, result: Any, generation=None) -> bool:
+        """标记请求完成并缓存结果（★493.473 WP2：owner token 校验）。"""
         if not request_id:
             return False
+        _token_on = self._m49473_owner_token_on()
         with self._cv:
             _e = self._entries.get(request_id)
             if _e is None or _e.status != _PROCESSING:
                 return False
+            if _token_on:
+                if generation is None:
+                    self._stats["stale_unsafe_complete"] += 1
+                elif generation != _e.generation:
+                    self._stats["stale_complete"] += 1
+                    return False
             _e.status = _COMPLETED
             _e.result = result
             _e.completed_at = time.time()
@@ -252,14 +291,21 @@ class RequestDeduplicator:
                 return None
             return _e.result
 
-    def cancel(self, request_id: str) -> bool:
-        """放弃一个在途请求（owner 异常退出时调用），唤醒等待者让其接管。"""
+    def cancel(self, request_id: str, generation=None) -> bool:
+        """放弃一个在途请求（★493.473 WP2：owner token 校验）。"""
         if not request_id:
             return False
+        _token_on = self._m49473_owner_token_on()
         with self._cv:
             _e = self._entries.get(request_id)
             if _e is None or _e.status != _PROCESSING:
                 return False
+            if _token_on:
+                if generation is None:
+                    self._stats["stale_unsafe_cancel"] += 1
+                elif generation != _e.generation:
+                    self._stats["stale_cancel"] += 1
+                    return False
             _e.status = _ABANDONED
             _e.result = None
             self._stats["cancelled"] += 1
@@ -309,6 +355,7 @@ class RequestDeduplicator:
                 "waiters": _e.waiters,
                 "takeovers": _e.takeovers,
                 "has_result": _e.result is not None,
+                "generation": int(getattr(_e, "generation", 0) or 0),
             }
 
     def reset(self) -> None:

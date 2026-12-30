@@ -108,7 +108,10 @@ def rec():
     shutil.rmtree(d, ignore_errors=True)
 
 
-def test_record_materializes_success(rec):
+def test_record_materializes_success(rec, monkeypatch):
+    # 493.473 D2 拍板：默认隐私总门开且训练对默认关（不物化）。
+    # 本用例验证总门关时的旧物化路径，显式关总门恢复旧行为。
+    monkeypatch.setattr("config.M49471_LLM_TRACE_PRIVACY", False)
     tid = rec.record(origin="user_query", prompt="解释一下闭包",
                      response="闭包是……", model="gpt-x")
     # 返回值不变：仍是 m40-<hex12> 串

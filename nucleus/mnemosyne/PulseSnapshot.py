@@ -36,6 +36,10 @@ from nucleus.mnemosyne.pa_compat import table_from_rows
 _M196_LAST_M67_SKIP_STATE: list = [""]
 
 
+class _M49473BackupTooLarge(Exception):
+    """★493.473补正 P1-1：JSON 备份流式写超上限的内部中止信号。"""
+
+
 def _m67_incremental_supported(snapshot_path: str) -> tuple[bool, str]:
     """m67 增量日志是否可用；返回 (bool, reason)。
 
@@ -987,6 +991,13 @@ class PulseSnapshot:
         # ★425刀1：JSON 写盘单列计时。全量 13~24s 里这一步占大头（757MB 实测 11.29s），
         #   不做分解就只能看到「全量慢」而定位不到是谁慢。
         self._m425_last_json_write_sec = time.time() - _t_json0
+        # ★493.473 WP3 D8：JSON 备份（仅最近一份本批生成、单份≤64MB、原子写，失败不影响主保存）
+        if self._m68_json_backup_enabled():
+            try:
+                self._m49473_save_json_backup(snapshot, saved_nodes)
+            except Exception as _m49473_bk_e:
+                silent_exc(_m49473_bk_e, where="PulseSnapshot._full_save.m49473_backup",
+                           level="warning")
 
         # 更新状态
         self._last_saved_checksum = current_checksum
@@ -1265,8 +1276,30 @@ class PulseSnapshot:
         return os.path.join(_root, "snapshot_incremental_m183.jsonl")
 
     def _m183_clear_wal(self) -> None:
-        """★493.234A：全量检查点成功后归档清零 m183 WAL（保留最近一份 .cleared.*）。"""
+        """★493.234A：全量检查点成功后归档清零 m183 WAL（保留最近一份 .cleared.*）。
+
+        ★493.473 WP4：开关开时同时归档主 WAL 与 .1（不直接删）；失败保留原文件+WARNING。
+        """
         _path = self._m183_wal_path()
+        if self._m49473_wal_rotated_on():
+            _ts = time.strftime("%Y%m%d_%H%M%S")
+            for _wp in (_path, _path + ".1"):
+                if not os.path.exists(_wp):
+                    continue
+                try:
+                    _n = sum(1 for _ in open(_wp, encoding="utf-8", errors="replace"))
+                    _dst = _wp + f".cleared.{_ts}"
+                    _i = 1
+                    while os.path.exists(_dst):
+                        _dst = f"{_wp}.cleared.{_ts}_{_i}"
+                        _i += 1
+                    os.rename(_wp, _dst)
+                    self._log(LogLevel.INFO,
+                              f"[493.473][WP4] m183 WAL 归档消费: {os.path.basename(_wp)} ({_n} 行) -> {os.path.basename(_dst)}")
+                except Exception as _e4:
+                    self._log(LogLevel.WARNING,
+                              f"[493.473][WP4] WAL 归档失败（保留原文件）: {_wp}: {type(_e4).__name__}: {_e4}")
+            return
         try:
             if os.path.exists(_path):
                 _n = sum(1 for _ in open(_path, encoding="utf-8", errors="replace"))
@@ -1290,6 +1323,18 @@ class PulseSnapshot:
                       f"[493.234A] m183 WAL 归档清零失败（不崩溃）: {type(_e).__name__}: {_e}")
 
     def _m183_append_wal(self, saved_nodes: list):
+        """★493.473 WP1：开关开时用 atomic_io 路径锁串行化追加/轮转。"""
+        if not self._m49473_wal_rotated_on():
+            return self._m49473_append_wal_impl(saved_nodes)
+        try:
+            from nucleus.data.atomic_io import lock_for as _m49473_lf
+            with _m49473_lf(self._m183_wal_path()):
+                return self._m49473_append_wal_impl(saved_nodes)
+        except Exception as _e_wl:
+            silent_exc(_e_wl, where="PulseSnapshot._m183_append_wal.lock", level="warning")
+            return 0, {}
+
+    def _m49473_append_wal_impl(self, saved_nodes: list):
         """★493.183C：把本轮变更节点追加进 WAL（JSONL）并 fsync。
 
         文件复用 _m183_wal_path()（★493.185B-1 起与 m67 分家）；格式自成一体，
@@ -1311,7 +1356,15 @@ class PulseSnapshot:
                 if _sz > self.INCREMENTAL_WAL_MAX_BYTES or _lines > self.INCREMENTAL_WAL_MAX_LINES:
                     _rot = _path + ".1"
                     if os.path.exists(_rot):
-                        os.remove(_rot)
+                        if self._m49473_wal_rotated_on():
+                            _arch = _rot + ".archived." + time.strftime("%Y%m%d_%H%M%S")
+                            _i = 1
+                            while os.path.exists(_arch):
+                                _arch = _rot + ".archived." + time.strftime("%Y%m%d_%H%M%S") + f"_{_i}"
+                                _i += 1
+                            os.rename(_rot, _arch)
+                        else:
+                            os.remove(_rot)
                     os.rename(_path, _rot)
                     self._log(LogLevel.WARNING,
                               f"[493.185B-3] WAL 超限轮转: {_sz}B/{_lines}行 → .1")
@@ -1341,8 +1394,287 @@ class PulseSnapshot:
                   f"[493.183C] WAL 已追加 {_n} 行(fsync) → {os.path.basename(_path)}")
         return _n, _written
 
+    def _m49473_json_backup_path(self) -> str:
+        """★493.473 WP3 D8：本批生成的唯一 JSON 备份路径（不覆盖主快照/历史 .bak_m231*）。"""
+        return str(self.snapshot_path) + ".m49473_json_bak"
+
+    def _m49473_replace_backup(self, tmp_path: str, target_path: str) -> None:
+        """★493.473补正 P1-1：流式备份临时文件原子替换（独立方法便于失败注入测试）。"""
+        os.replace(tmp_path, target_path)
+
+    def _m49473_save_json_backup(self, snapshot: dict, saved_nodes: list) -> bool:
+        """★493.473补正 P1-1：流式写最近一份 JSON 备份（硬上限 64MB，超限中止删临时文件+WARNING）。
+
+        不再先构建全量 nodes list 或整份 JSON 字符串；逐节点序列化写入同目录临时文件，
+        超限立即中止、删临时文件、旧备份保持完整；成功后才原子替换目标备份。
+        """
+        _tmp_path = None
+        try:
+            try:
+                import config as _c49473
+                _max_mb = float(getattr(_c49473, "M49468_JSON_BACKUP_MAX_MB", 64) or 64)
+            except Exception as _e_mb:
+                silent_exc(_e_mb, where="PulseSnapshot._m49473_save_json_backup.max_mb", level="debug")
+                _max_mb = 64.0
+            _max_bytes = int(_max_mb * 1048576)
+            _wp = self._m49473_json_backup_path()
+            _meta = dict(snapshot) if isinstance(snapshot, dict) else {}
+            _src_nodes = _meta.pop("nodes", None)
+            if _src_nodes is None:
+                _src_nodes = saved_nodes or []
+            _dir = os.path.dirname(os.path.abspath(_wp)) or "."
+            os.makedirs(_dir, exist_ok=True)
+            from nucleus.data.atomic_io import lock_for as _m49473_lf
+            with _m49473_lf(_wp):
+                _fd, _tmp_path = tempfile.mkstemp(
+                    prefix=os.path.basename(_wp) + ".", suffix=".tmp", dir=_dir)
+                _total = 0
+
+                def _write_chunk(_fh, _chunk: bytes) -> None:
+                    nonlocal _total
+                    if _total + len(_chunk) > _max_bytes:
+                        raise _M49473BackupTooLarge()
+                    _fh.write(_chunk)
+                    _total += len(_chunk)
+
+                try:
+                    with os.fdopen(_fd, "wb") as _fh:
+                        _write_chunk(_fh, b"{")
+                        _first_meta = True
+                        for _k, _v in _meta.items():
+                            _piece = (b"," if not _first_meta else b"") + json.dumps(
+                                _k, ensure_ascii=False).encode("utf-8") + b":" + json.dumps(
+                                _v, ensure_ascii=False, default=str).encode("utf-8")
+                            _write_chunk(_fh, _piece)
+                            _first_meta = False
+                        _write_chunk(_fh, (b"," if not _first_meta else b"") + b'"nodes":[')
+                        _first_node = True
+                        for _item in _src_nodes:
+                            _nd = _item if isinstance(_item, dict) else _item.to_dict()
+                            _piece = (b"," if not _first_node else b"") + json.dumps(
+                                _nd, ensure_ascii=False, default=str).encode("utf-8")
+                            _write_chunk(_fh, _piece)
+                            _first_node = False
+                        _write_chunk(_fh, b"]}")
+                        _fh.flush()
+                        os.fsync(_fh.fileno())
+                except _M49473BackupTooLarge:
+                    self._log(LogLevel.WARNING,
+                              f"[493.473][WP3] JSON 备份超上限 {_max_mb:g}MB"
+                              f"（已写 {_total}B），跳过备份（不写半文件）")
+                    return False
+                _last_err = None
+                for _attempt in range(3):
+                    try:
+                        self._m49473_replace_backup(_tmp_path, _wp)
+                        _tmp_path = None
+                        _last_err = None
+                        break
+                    except OSError as _re:
+                        _last_err = _re
+                        silent_exc(_re, where="PulseSnapshot._m49473_replace_backup.retry",
+                                   level="debug")
+                        if _attempt < 2:
+                            time.sleep(0.05 * (2 ** _attempt))
+                if _tmp_path is not None:
+                    self._log(LogLevel.WARNING,
+                              f"[493.473][WP3] JSON 备份原子替换失败（旧备份保持/无半文件）: "
+                              f"{type(_last_err).__name__ if _last_err else 'unknown'}: {_last_err}")
+                    return False
+                return True
+        except Exception as _e:
+            silent_exc(_e, where="PulseSnapshot._m49473_save_json_backup", level="warning")
+            try:
+                self._log(LogLevel.WARNING,
+                          f"[493.473][WP3] JSON 备份写入异常（不影响主保存）: {type(_e).__name__}: {_e}")
+            except Exception as _e_lg2:
+                silent_exc(_e_lg2, where="PulseSnapshot._m49473_save_json_backup.log", level="debug")
+            return False
+        finally:
+            if _tmp_path:
+                try:
+                    os.remove(_tmp_path)
+                except FileNotFoundError as _nf:
+                    silent_exc(_nf, where="PulseSnapshot._m49473_save_json_backup.cleanup",
+                               level="debug")
+                except Exception as _ce:
+                    silent_exc(_ce, where="PulseSnapshot._m49473_save_json_backup.cleanup",
+                               level="warning")
+
+    def _m49473_handle_checksum_mismatch(self, data: dict, restored_nodes: list,
+                                         expected_checksum: str,
+                                         actual_checksum: str) -> bool:
+        """★493.473 WP3：损坏副本 + JSON 备份自动恢复 + 无备份明确 WARNING。"""
+        self._log(LogLevel.WARNING,
+                  f"[493.473][WP3] 节点校验和不匹配: 预期{expected_checksum}, 实际{actual_checksum}"
+                  f"（算法 v{CHECKSUM_ALGO_VERSION}）")
+        _ts = time.strftime("%Y%m%d_%H%M%S")
+        try:
+            _cp = f"{self.snapshot_path}.corrupt.{_ts}"
+            _i = 1
+            while os.path.exists(_cp):
+                _cp = f"{self.snapshot_path}.corrupt.{_ts}_{_i}"
+                _i += 1
+            try:
+                if os.path.isfile(self.snapshot_path):
+                    with open(self.snapshot_path, "rb") as _sf:
+                        _raw = _sf.read()
+                else:
+                    _raw = json.dumps(data, ensure_ascii=False, default=str).encode("utf-8")
+                from nucleus.data.atomic_io import atomic_write_bytes as _m49473_awb2
+                _wr = _m49473_awb2(_cp, _raw, fsync=True, explicit=True,
+                                   component="PulseSnapshot._m49473_corrupt_copy")
+                if getattr(_wr, "ok", False):
+                    self._log(LogLevel.WARNING,
+                              f"[493.473][WP3] 损坏副本已保存: {os.path.basename(_cp)}")
+            except Exception as _ce:
+                silent_exc(_ce, where="PulseSnapshot._m49473_handle_checksum_mismatch.copy",
+                           level="warning")
+        except Exception as _ce2:
+            silent_exc(_ce2, where="PulseSnapshot._m49473_handle_checksum_mismatch.copy_outer",
+                       level="warning")
+        _bp = self._m49473_json_backup_path()
+        if os.path.isfile(_bp):
+            try:
+                with open(_bp, encoding="utf-8") as _bf:
+                    _bdata = json.load(_bf)
+                _bnodes = []
+                for _nd in (_bdata.get("nodes") or []):
+                    try:
+                        _bnodes.append(PulseNode.from_dict(_nd))
+                    except Exception as _e_nd:
+                        silent_exc(_e_nd, where="PulseSnapshot._m49473_handle_checksum_mismatch.node",
+                                   level="debug")
+                        continue
+                if _bnodes:
+                    restored_nodes[:] = _bnodes
+                    if isinstance(_bdata, dict):
+                        self._last_saved_checksum = str(_bdata.get("node_list_checksum") or "")
+                        self.inference_cache = _bdata.get("inference_cache", {}) or {}
+                        self._extra_state = _bdata.get("extra_state", {}) or {}
+                    self._log(LogLevel.WARNING,
+                              f"[493.473][WP3] 已从 JSON 备份恢复: {len(_bnodes)} 节点 "
+                              f"path={os.path.basename(_bp)}")
+                    return True
+            except Exception as _be:
+                silent_exc(_be, where="PulseSnapshot._m49473_handle_checksum_mismatch.restore",
+                           level="warning")
+        self._log(LogLevel.WARNING,
+                  f"[493.473][WP3] JSON 备份恢复失败：无备份可用（path={os.path.basename(_bp)}），"
+                  f"继续以已加载 {len(restored_nodes)} 节点软启动")
+        return True
+
     def _m183_replay_wal(self, nodes: list) -> int:
-        """★493.183C：把 WAL 重放到 nodes（原地追加/覆盖，按 node_id 去重）。
+        """★493.473 WP1：开关开时持路径锁按 `.1` 先/主 WAL 后合并回放。"""
+        if not self._m49473_wal_rotated_on():
+            return self._m49473_replay_wal_legacy(nodes)
+        try:
+            from nucleus.data.atomic_io import lock_for as _m49473_lf2
+            with _m49473_lf2(self._m183_wal_path()):
+                return self._m49473_replay_wal_rotated_locked(nodes)
+        except Exception as _e_rl:
+            self._log(LogLevel.WARNING,
+                      f"[493.473][WP1] WAL 回放锁/执行失败（保留原文件）: {type(_e_rl).__name__}: {_e_rl}")
+            return 0
+
+    def _m49473_replay_wal_rotated_locked(self, nodes: list) -> int:
+        """★493.473 WP1：`.1` 先/主 WAL 后合并回放，去重键 (node_id, checksum)。"""
+        _main = self._m183_wal_path()
+        _rot = _main + ".1"
+        _files = [_p for _p in (_rot, _main) if os.path.exists(_p)]
+        if not _files:
+            return 0
+        _by_id = {}
+        for _n in nodes:
+            _nid = getattr(_n, "node_id", "")
+            if _nid:
+                _by_id[_nid] = (_n, str(getattr(_n, "checksum", "") or ""))
+        _n = 0
+        _bad_total = 0
+        for _path in _files:
+            _rows = []
+            _bad = 0
+            try:
+                with open(_path, encoding="utf-8", errors="replace") as _fh:
+                    for _line in _fh:
+                        _line = _line.strip()
+                        if not _line:
+                            continue
+                        try:
+                            _rec = json.loads(_line)
+                        except Exception as _be:
+                            silent_exc(_be, where="PulseSnapshot._m183_replay_wal[WP1 bad_line]", level="debug")
+                            _bad += 1
+                            continue
+                        if not isinstance(_rec, dict) or _rec.get("op") != "upsert":
+                            continue
+                        _nd = _rec.get("node") or {}
+                        _nid = _nd.get("node_id") or _rec.get("node_id")
+                        if not _nid:
+                            continue
+                        try:
+                            _node = PulseNode.from_dict(_nd)
+                        except Exception as _e:
+                            silent_exc(_e, where="PulseSnapshot._m183_replay_wal[WP1 from_dict]", level="debug")
+                            _bad += 1
+                            continue
+                        _cs = str(_rec.get("checksum") or getattr(_node, "checksum", "") or "")
+                        _rows.append((_nid, _node, _cs))
+            except OSError as _oe:
+                self._log(LogLevel.WARNING,
+                          f"[493.473][WP1] 读 WAL 失败（保留原文件）: {_path}: {type(_oe).__name__}: {_oe}")
+                continue
+            _consumed = 0
+            for _nid, _node, _cs in _rows:
+                _ex = _by_id.get(_nid)
+                if _ex is not None and str(_ex[1]) == _cs:
+                    _consumed += 1
+                    continue
+                if _ex is None:
+                    # 墓碑 id 不复活（沿用 493.234B）
+                    try:
+                        _tomb = getattr(self, "_m234_tomb_cache", None)
+                        if not isinstance(_tomb, set):
+                            _tp = os.path.join(
+                                os.path.dirname(self._m183_wal_path()) or ".",
+                                "cold.tombstone.json")
+                            _tomb = set()
+                            if os.path.isfile(_tp):
+                                with open(_tp, encoding="utf-8") as _tf:
+                                    _tomb = set((json.load(_tf) or {}).keys())
+                            self._m234_tomb_cache = _tomb
+                        if _nid in _tomb:
+                            _consumed += 1
+                            continue
+                    except Exception as _te:
+                        silent_exc(_te, where="PulseSnapshot._m183_replay_wal[234B]", level="debug")
+                _by_id[_nid] = (_node, _cs)
+                _consumed += 1
+                _n += 1
+            _bad_total += _bad
+            # 单份 WAL 回放完成才 rename 作为提交点；rename 失败保留原文件
+            if _consumed > 0:
+                try:
+                    _ts = time.strftime("%Y%m%d_%H%M%S")
+                    _dst = _path + f".replayed.{_ts}"
+                    _i = 1
+                    while os.path.exists(_dst):
+                        _dst = f"{_path}.replayed.{_ts}_{_i}"
+                        _i += 1
+                    os.rename(_path, _dst)
+                except Exception as _rp_e:
+                    self._log(LogLevel.WARNING,
+                              f"[493.473][WP1] WAL 回放归档失败（保留原文件）: {_path}: "
+                              f"{type(_rp_e).__name__}: {_rp_e}")
+        nodes.clear()
+        nodes.extend(x[0] for x in _by_id.values())
+        if _bad_total:
+            self._log(LogLevel.WARNING,
+                      f"[493.473][WP1] WAL 坏行跳过: {_bad_total} 行（其余继续回放）")
+        return _n
+
+    def _m49473_replay_wal_legacy(self, nodes: list) -> int:
+        """★493.183C：把 WAL 重放到 nodes（旧逻辑；开关关逐字保持）。
 
         只认 op=upsert；坏行/无 node_id 行跳过；返回合并节点数。
         """
@@ -1844,6 +2176,15 @@ class PulseSnapshot:
                   f"[A案dual] parquet={_pc} json={_jc} 合并={len(_merged)} "
                   f"flag冲突取非clean={_flag_conflict}")
         return _merged
+
+    @staticmethod
+    def _m49473_wal_rotated_on() -> bool:
+        try:
+            import config as _c
+            return bool(getattr(_c, "ENABLE_M49468_WAL_REPLAY_ROTATED", False))
+        except Exception as _e:
+            silent_exc(_e, where="PulseSnapshot._m49473_wal_rotated_on", level="debug")
+            return False
 
     def _m68_json_backup_enabled(self) -> bool:
         """★T1：是否仍写 JSON 兼容备份。
@@ -3518,6 +3859,16 @@ class PulseSnapshot:
             return self._load_from_backup()
 
         restored = self._restore_from_data(data, start_time)
+        if self._m49473_wal_rotated_on():
+            try:
+                _m49473_replayed = self._m183_replay_wal(restored)
+                if _m49473_replayed:
+                    self._log(LogLevel.INFO,
+                              f"[493.473][WP2] JSON 回退路径 WAL 回放: {_m49473_replayed} 个节点已合并")
+            except Exception as _m49473_e:
+                self._log(LogLevel.WARNING,
+                          f"[493.473][WP2] JSON 回退 WAL 回放失败（跳过，不影响启动）: "
+                          f"{type(_m49473_e).__name__}: {_m49473_e}")
 
         # ★v24.0新增：如果主快照恢复的节点数远小于保存时记录的数量，尝试从备份中加载更大的快照
         expected_count = data.get("node_count_at_save", 0)
@@ -3747,13 +4098,18 @@ class PulseSnapshot:
             else:
                 actual_checksum = self._compute_node_list_checksum(restored_nodes)
                 if actual_checksum != expected_checksum:
-                    _lvl = (LogLevel.DEBUG if _checksum_debug_mode()
-                            else LogLevel.WARNING)
-                    self._log(_lvl,
-                              f"节点校验和不匹配（可能因校验和方法升级，"
-                              f"算法版本 v{CHECKSUM_ALGO_VERSION}）。"
-                              f"预期{expected_checksum}, 实际{actual_checksum}。"
-                              f"允许继续启动。")
+                    if self._m68_json_backup_enabled():
+                        # ★493.473 WP3：mismatch 升 WARNING + 损坏副本 + JSON 备份恢复
+                        self._m49473_handle_checksum_mismatch(
+                            data, restored_nodes, expected_checksum, actual_checksum)
+                    else:
+                        _lvl = (LogLevel.DEBUG if _checksum_debug_mode()
+                                else LogLevel.WARNING)
+                        self._log(_lvl,
+                                  f"节点校验和不匹配（可能因校验和方法升级，"
+                                  f"算法版本 v{CHECKSUM_ALGO_VERSION}）。"
+                                  f"预期{expected_checksum}, 实际{actual_checksum}。"
+                                  f"允许继续启动。")
 
         self._log(LogLevel.INFO,
                   f"快照完整性校验完成 ({len(restored_nodes)}个节点，软校验)")

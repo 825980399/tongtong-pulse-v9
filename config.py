@@ -7195,7 +7195,7 @@ SNAPSHOT_LOAD_SOURCE = "parquet"
 #   tests/ 里 `test_incremental_checkpoint_m81b2.py` / `test_parquet_cold_json_m68.py`
 #   都用 `_CfgSwitch` 显式设定本键 ⇒ **不受默认值改动影响**。
 #   回退：把下面这一行改回 True 即可（代码路径一字未删）。
-SNAPSHOT_SAVE_JSON_BACKUP = False
+SNAPSHOT_SAVE_JSON_BACKUP = True
 
 # ===== ★436批：并行化第二阶段收尾（3刀）灰度开关 =====
 # 刀1（AST 扫描缓存）：总闸 False ⇒ `_m436_memo` 直接 compute（逐字回退改前行为）。
@@ -10980,9 +10980,9 @@ PULSE_PAIRS_RETENTION_DAYS = 14
 M49471_PULSE_PAIRS_APPLY = False
 M49471_PULSE_PAIRS_HASH_SALT = "m49471_pairs_salt_v1"
 # A200 WP4 LLM_TRACE 隐私边界（总门默认关；保留期/既有 LLM_TRACE_* 默认不改）
-M49471_LLM_TRACE_PRIVACY = False
+M49471_LLM_TRACE_PRIVACY = True
 ENABLE_LLM_TRACE_MATERIALIZE_PAIR = False
-M49471_LLM_TRACE_RETENTION_DAYS_OVERRIDE = 0
+M49471_LLM_TRACE_RETENTION_DAYS_OVERRIDE = 30
 M49471_LLM_TRACE_PII_PATTERNS = None
 
 # ===== ★493.472 A196 WP1–WP8 原子写与文件锁统一治理（新开关；不改既有默认）=====
@@ -11012,3 +11012,20 @@ ENABLE_M49470_GUARD_INNER_FAIL_CLOSED = False
 # WP8 路径归一判据与核心名单含 organs/（行为变更默认 False）
 ENABLE_M49470_PATH_RESOLVE = False
 ENABLE_M49470_CORE_INCLUDE_ORGANS = False
+
+
+# ===== ★493.473 A197/A198/A199 + D2 止血（新开关；除拍板项外不改既有默认）=====
+# A197 WP1/WP2/WP4：.1 WAL 回放顺序/幂等去重/JSON 回退接回放/clear 归档 .1（默认关=旧逻辑逐字）
+ENABLE_M49468_WAL_REPLAY_ROTATED = False
+# A197 WP3 D8：JSON 备份单份上限 64MB（超限跳过+WARNING）
+M49468_JSON_BACKUP_MAX_MB = 64
+# A198 WP1 InfoField 原子 claim（行为变更默认关）
+ENABLE_M49468_DEDUP_ATOMIC_CLAIM = False
+# D9：去重双写观测只记聚合计数/限频摘要，默认开观测不拦截业务（可关）
+ENABLE_M49468_DEDUP_SHADOW_OBS = True
+# A198 WP2 RequestDeduplicator owner token（默认关）
+ENABLE_M49468_DEDUP_OWNER_TOKEN = False
+# A198 WP3 空结果 COMPLETED+None 返回 RERUN（默认关=旧 WAITING）
+ENABLE_M49468_DEDUP_RERUN = False
+# A199 WP1 参数硬边界（纯收紧默认 True；关=旧逻辑逐字）
+ENABLE_M49468_PARAM_HARD_BOUND = True

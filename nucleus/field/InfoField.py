@@ -495,6 +495,10 @@ class InfoField(SilentLogMixin):
         self._processed_pulses: OrderedDict = OrderedDict()
         self._max_processed_cache = 5000
         self._processed_ttl_seconds = 5.0
+        # ★493.473 A198 WP1：原子 claim 占位 + D9 双写影子观测（仅聚合计数，无正文/PII）
+        self._m49473_claims: dict = {}
+        self._m49473_obs: dict = {"would_claim": 0, "would_dup": 0,
+                                  "claimed": 0, "rollback": 0, "confirmed": 0}
 
         # ===== v9.5: 脉冲风暴检测 =====
         self._pulse_rate_window: deque = deque()
@@ -1237,14 +1241,29 @@ class InfoField(SilentLogMixin):
             except Exception as _e168:
                 silent_exc(_e168, where="nucleus/field/InfoField.py::publish.1226", level="warning")
                 _dedup_key = pulse_id
-        if self._is_duplicate(_dedup_key, event_type):
+        _m49473_claim_on = self._m49473_claim_on()
+        _m49473_claim_token = None
+        if _m49473_claim_on:
+            _m49473_claim_ok, _m49473_claim_token = self._m49473_try_claim(
+                _dedup_key, event_type)
+            if not _m49473_claim_ok:
+                with self._lock:
+                    self._total_duplicated += 1
+                _trace_route_matched(pulse_id, 0, 0, False, "duplicate")
+                return {"status": "duplicate", "pulse_id": pulse_id, "reason": "已处理过"}
+        elif self._is_duplicate(_dedup_key, event_type):
             with self._lock:
                 self._total_duplicated += 1
             _trace_route_matched(pulse_id, 0, 0, False, "duplicate")
             return {"status": "duplicate", "pulse_id": pulse_id, "reason": "已处理过"}
 
         # === 步骤2: 脉冲风暴检测 ===
-        storm_result = self._check_pulse_storm()
+        try:
+            storm_result = self._check_pulse_storm()
+        except BaseException:
+            if _m49473_claim_on and _m49473_claim_token is not None:
+                self._m49473_rollback_claim(_dedup_key, _m49473_claim_token)
+            raise
         if storm_result["in_storm"]:
             action = self._storm_action
             if action == _STORM_REJECT:
@@ -1252,6 +1271,8 @@ class InfoField(SilentLogMixin):
                     self._total_storm_blocked += 1
                 self._m488_record_drop(event_type, "storm")
                 _trace_route_matched(pulse_id, 0, 0, False, "storm_blocked")
+                if _m49473_claim_on and _m49473_claim_token is not None:
+                    self._m49473_rollback_claim(_dedup_key, _m49473_claim_token)
                 return {"status": "storm_blocked", "pulse_id": pulse_id, "reason": "脉冲风暴，已拒绝"}
             elif action == _STORM_AGGREGATE:
                 pulse["storm_aggregated"] = True
@@ -1263,6 +1284,8 @@ class InfoField(SilentLogMixin):
                         self._total_storm_blocked += 1
                     self._m488_record_drop(event_type, "storm")
                     _trace_route_matched(pulse_id, 0, 0, False, "storm_blocked")
+                    if _m49473_claim_on and _m49473_claim_token is not None:
+                        self._m49473_rollback_claim(_dedup_key, _m49473_claim_token)
                     return {"status": "storm_blocked", "pulse_id": pulse_id, "reason": "风暴聚合降载"}
             elif action == _STORM_THROTTLE:
                 pulse["storm_throttled"] = True
@@ -1272,10 +1295,17 @@ class InfoField(SilentLogMixin):
                         self._total_storm_blocked += 1
                     self._m488_record_drop(event_type, "storm")
                     _trace_route_matched(pulse_id, 0, 0, False, "storm_blocked")
+                    if _m49473_claim_on and _m49473_claim_token is not None:
+                        self._m49473_rollback_claim(_dedup_key, _m49473_claim_token)
                     return {"status": "storm_blocked", "pulse_id": pulse_id, "reason": "风暴限流降载"}
 
         # === 步骤3: 高负载自适应 ===
-        self._check_high_load()
+        try:
+            self._check_high_load()
+        except BaseException:
+            if _m49473_claim_on and _m49473_claim_token is not None:
+                self._m49473_rollback_claim(_dedup_key, _m49473_claim_token)
+            raise
 
         # === 步骤4: 记录历史 + 幂等标记 ===
         _lock_acquire_start = time.time()
@@ -1306,7 +1336,8 @@ class InfoField(SilentLogMixin):
                             else dict(pulse.get("payload", {}))),
             })
             self._total_published += 1
-            self._mark_processed(_dedup_key)
+            if not _m49473_claim_on:
+                self._mark_processed(_dedup_key)
             conditions_snapshot = tuple(self._conditions.items())  # ★PERF-2修复: 轻量元组快照替代整字典拷贝
 
         # ★FIX: 喂入事件流挖掘器，并周期性发现模式
@@ -1342,6 +1373,8 @@ class InfoField(SilentLogMixin):
                 priority, layer) == "defer":
             self._m49390_note_defer(event_type,
                                    str(pulse.get("source_organ", "") or ""))
+            if _m49473_claim_on and _m49473_claim_token is not None:
+                self._m49473_rollback_claim(_dedup_key, _m49473_claim_token)
             return {"status": "deferred", "pulse_id": pulse_id,
                     "reason": "l2_producer_budget"}
 
@@ -1353,50 +1386,56 @@ class InfoField(SilentLogMixin):
         # ★P1-2修复：按条件的 min_priority 降序排序，使只接受高优先级脉冲的关键器官
         # 优先分发（原实现按注册顺序，优先级字段完全不参与调度）。
         # 注：跨脉冲的严格优先级需线程池级优先队列，属 P3 架构改造，此处先闭合单脉冲内排序。
-        _sorted_conditions = sorted(
-            self._m490_match_items(event_type, conditions_snapshot),
-            key=lambda _kv: (_kv[1].get("condition", {}) or {}).get("min_priority", 0),
-            reverse=True,
-        )
+        try:
+            _sorted_conditions = sorted(
+                self._m490_match_items(event_type, conditions_snapshot),
+                key=lambda _kv: (_kv[1].get("condition", {}) or {}).get("min_priority", 0),
+                reverse=True,
+            )
 
-        for cond_id, cond_data in _sorted_conditions:
-            condition = cond_data.get("condition", {})
-            handler = cond_data.get("handler")
-            if self._match_condition(pulse, condition):
-                organ_name = condition.get("organ_name", "unknown")
-                if organ_name == "unknown":
-                    self._m340_unknown_cond_hits = int(
-                        getattr(self, "_m340_unknown_cond_hits", 0)) + 1
-                    if self._m340_unknown_cond_hits % 100 == 1:
-                        _module_logger.warning(
-                            "[493.340][unknown条件] 兜底累计=%d rule=%s",
-                            self._m340_unknown_cond_hits, cond_id)
-                matched_cond_ids.append(cond_id)  # ★审计：记录触发的条件（不受派发影响）
-                # ★493.64 刀5：per-organ 诊断计数（matched 在 handler/并发检查之前）
-                _d5 = self._m49364_d5_on()
-                _po = None
-                if _d5:
-                    _po = self._m49364_per_organ.setdefault(
-                        organ_name, {"matched": 0, "dispatched": 0,
-                                     "reject_none": 0, "reject_concurrency": 0})
-                    _po["matched"] += 1
-                # ★493.77 刀5（烛微 493.76，P0 幽灵点名）：**matched_organs 只在
-                #   真的会派发时才计**。旧实现 `matched_organs.append` 先于
-                #   handler/并发检查 ⇒ handler=None 或并发满时 matched+1 但永不 dispatch
-                #   ⇒ `ghost_loss = matched - handled - dropped` 恒涨 1（time.tick 每拍）。
-                #   任务书明确允许「无 handler 条件不计入 matched」；`ghost_loss` 公式本身未动。
-                if handler is not None:
-                    if self._check_organ_concurrency(organ_name):
-                        dispatches.append((layer, handler, organ_name, route_mode))
-                        matched_organs.append(organ_name)
-                        if _d5:
-                            _po["dispatched"] += 1
-                    elif _d5:
-                        _po["reject_concurrency"] += 1
-                else:
-                    # handler=None：不派发，且**不计入 matched**（根因点名在 per-organ 里）
+            for cond_id, cond_data in _sorted_conditions:
+                condition = cond_data.get("condition", {})
+                handler = cond_data.get("handler")
+                if self._match_condition(pulse, condition):
+                    organ_name = condition.get("organ_name", "unknown")
+                    if organ_name == "unknown":
+                        self._m340_unknown_cond_hits = int(
+                            getattr(self, "_m340_unknown_cond_hits", 0)) + 1
+                        if self._m340_unknown_cond_hits % 100 == 1:
+                            _module_logger.warning(
+                                "[493.340][unknown条件] 兜底累计=%d rule=%s",
+                                self._m340_unknown_cond_hits, cond_id)
+                    matched_cond_ids.append(cond_id)  # ★审计：记录触发的条件（不受派发影响）
+                    # ★493.64 刀5：per-organ 诊断计数（matched 在 handler/并发检查之前）
+                    _d5 = self._m49364_d5_on()
+                    _po = None
                     if _d5:
-                        _po["reject_none"] += 1
+                        _po = self._m49364_per_organ.setdefault(
+                            organ_name, {"matched": 0, "dispatched": 0,
+                                         "reject_none": 0, "reject_concurrency": 0})
+                        _po["matched"] += 1
+                    # ★493.77 刀5（烛微 493.76，P0 幽灵点名）：**matched_organs 只在
+                    #   真的会派发时才计**。旧实现 `matched_organs.append` 先于
+                    #   handler/并发检查 ⇒ handler=None 或并发满时 matched+1 但永不 dispatch
+                    #   ⇒ `ghost_loss = matched - handled - dropped` 恒涨 1（time.tick 每拍）。
+                    #   任务书明确允许「无 handler 条件不计入 matched」；`ghost_loss` 公式本身未动。
+                    if handler is not None:
+                        if self._check_organ_concurrency(organ_name):
+                            dispatches.append((layer, handler, organ_name, route_mode))
+                            matched_organs.append(organ_name)
+                            if _d5:
+                                _po["dispatched"] += 1
+                        elif _d5:
+                            _po["reject_concurrency"] += 1
+                    else:
+                        # handler=None：不派发，且**不计入 matched**（根因点名在 per-organ 里）
+                        if _d5:
+                            _po["reject_none"] += 1
+
+        except BaseException:
+            if _m49473_claim_on and _m49473_claim_token is not None:
+                self._m49473_rollback_claim(_dedup_key, _m49473_claim_token)
+            raise
 
         # ★相关任务：boot 脉冲派发时把「心脏」置顶——抢占 L0 唯一 worker，
         #   先于 L0 看门狗超时重建(cancel_futures)完成起搏，避免心脏 future 被连坐取消。
@@ -1643,6 +1682,8 @@ class InfoField(SilentLogMixin):
                 )
         except Exception as _e_k6:
             silent_exc(_e_k6, where="InfoField::publish:4925", level="debug")
+        if _m49473_claim_on and _m49473_claim_token is not None:
+            self._m49473_confirm_claim(_dedup_key, _m49473_claim_token)
         return {
             "status": "published",
             "pulse_id": pulse_id,
@@ -2068,6 +2109,97 @@ class InfoField(SilentLogMixin):
 
     # ========== v9.5: 幂等防重放 ==========
 
+    def _m49473_claim_on(self) -> bool:
+        try:
+            import config as _c
+            return bool(getattr(_c, "ENABLE_M49468_DEDUP_ATOMIC_CLAIM", False))
+        except Exception as _e:
+            silent_exc(_e, where="InfoField._m49473_claim_on", level="debug")
+            return False
+
+    def _m49473_shadow_on(self) -> bool:
+        try:
+            import config as _c
+            return bool(getattr(_c, "ENABLE_M49468_DEDUP_SHADOW_OBS", True))
+        except Exception as _e:
+            silent_exc(_e, where="InfoField._m49473_shadow_on", level="debug")
+            return True
+
+    def _m49473_obs_note(self, key: str) -> None:
+        try:
+            if not self._m49473_shadow_on():
+                return
+            _o = getattr(self, "_m49473_obs", None)
+            if isinstance(_o, dict):
+                _o[key] = int(_o.get(key, 0)) + 1
+        except Exception as _e:
+            silent_exc(_e, where="InfoField._m49473_obs_note", level="debug")
+
+    def m49468_dedup_obs_stats(self) -> dict:
+        """★493.473 D9：去重双写影子观测聚合计数（只读；无正文/PII）。"""
+        _o = dict(getattr(self, "_m49473_obs", {}) or {})
+        _o["claims_inflight"] = len(getattr(self, "_m49473_claims", {}) or {})
+        _o["shadow_enabled"] = self._m49473_shadow_on()
+        _o["claim_enabled"] = self._m49473_claim_on()
+        return _o
+
+    def _m49473_try_claim(self, key: str, event_type: str = ""):
+        """★493.473 A198-WP1：check+占位一次临界区（RLock；锁内不做 dispatch/回调）。"""
+        if not key:
+            return True, None
+        _ttl = self._m490_dedup_ttl(event_type)
+        if _ttl <= 0:
+            return True, None
+        _now = time.time()
+        with self._lock:
+            _ts = self._processed_pulses.get(key)
+            if _ts is not None:
+                if _now - _ts <= _ttl:
+                    return False, None
+                self._processed_pulses.pop(key, None)
+            _claims = getattr(self, "_m49473_claims", None)
+            if not isinstance(_claims, dict):
+                _claims = {}
+                self._m49473_claims = _claims
+            _ex = _claims.get(key)
+            if _ex is not None:
+                try:
+                    _ct = float(_ex[1])
+                except Exception as _e_ct:
+                    silent_exc(_e_ct, where="InfoField._m49473_try_claim.ct", level="debug")
+                    _ct = 0.0
+                if _now - _ct <= max(_ttl, 30.0):
+                    return False, None
+                _claims.pop(key, None)
+            _tok = (_now, id(_now), threading.get_ident())
+            _claims[key] = (_tok, _now)
+            self._m49473_obs_note("claimed")
+            return True, _tok
+
+    def _m49473_confirm_claim(self, key: str, token) -> None:
+        if not key or token is None:
+            return
+        with self._lock:
+            _claims = getattr(self, "_m49473_claims", None)
+            if isinstance(_claims, dict):
+                _ex = _claims.get(key)
+                if _ex is None or _ex[0] != token:
+                    return
+                _claims.pop(key, None)
+            self._mark_processed(key)
+            self._m49473_obs_note("confirmed")
+
+    def _m49473_rollback_claim(self, key: str, token) -> None:
+        if not key or token is None:
+            return
+        with self._lock:
+            _claims = getattr(self, "_m49473_claims", None)
+            if isinstance(_claims, dict):
+                _ex = _claims.get(key)
+                if _ex is not None and _ex[0] == token:
+                    _claims.pop(key, None)
+                    self._m49473_obs_note("rollback")
+
     def _m490_dedup_ttl(self, event_type: str) -> float:
         """★490-4：按事件类型查去重窗口；关开关时逐字返回旧全局值。"""
         if not getattr(_cfg, "ENABLE_M490_DEDUP_BY_EVENT", False):
@@ -2086,12 +2218,15 @@ class InfoField(SilentLogMixin):
         with self._lock:
             _ts = self._processed_pulses.get(pulse_id)
             if _ts is None:
+                self._m49473_obs_note("would_claim")
                 return False
             # ★P1-1修复：TTL 过期视为非重复并清理，避免 5000 条容量窗口内误杀
             # 同业务事件（原 TTL 5 秒定义从未生效，导致长窗口内被误判重复）
             if now - _ts > _ttl:
                 self._processed_pulses.pop(pulse_id, None)
+                self._m49473_obs_note("would_claim")
                 return False
+            self._m49473_obs_note("would_dup")
             return True
 
 

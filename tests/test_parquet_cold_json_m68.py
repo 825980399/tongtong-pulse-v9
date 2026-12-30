@@ -74,7 +74,7 @@ class TestParquetPrimary(unittest.TestCase):
         self.assertTrue(s._m68_parquet_dir().endswith("parquet"))
 
     def test_12_switches_default_on(self):
-        """Parquet 主存储默认开；★429 起 JSON 兼容备份默认**关**。
+        """Parquet 主存储默认开；★429 起 JSON 兼容备份默认关，★493.473 D8 拍板重开。
 
         · Parquet 主存储：第80批 T1 止血后默认开（G0 分层塌缩根因，第81批重开并
           星轨 2026-09-19 开启）—— 本条**未变**。
@@ -90,8 +90,8 @@ class TestParquetPrimary(unittest.TestCase):
         """
         s = _mk_snap(self._d())
         self.assertTrue(s._m68_parquet_primary_enabled())
-        # ★429：默认值由 True 改钉 False（规格断言改钉，非放水）
-        self.assertFalse(s._m68_json_backup_enabled())
+        # ★493.473 D8：默认值重新打开为 True（先开 JSON 备份）；回滚点=False
+        self.assertTrue(s._m68_json_backup_enabled())
 
     def test_13_switches_can_be_disabled(self):
         """两个开关均可关闭（回退 JSON 主存储）。"""

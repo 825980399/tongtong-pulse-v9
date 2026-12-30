@@ -77,6 +77,10 @@ def _a3_sample_rss_threads():
 
 _module_logger = get_module_logger("SelfAwarenessDailyScheduler")
 
+# ★493.473补正 P2-2：触发状态锁/钩子执行串行锁（模块级一次性建立，无懒初始化竞态）
+_M49387_STATE_LOCK = threading.RLock()
+_M49387_HOOK_EXEC_LOCK = threading.Lock()
+
 #: 默认轮询间隔（秒）。每轮醒来判断一次「今天是否已过调度点且尚未执行」。
 DEFAULT_CHECK_INTERVAL_SEC = 60.0
 
@@ -216,6 +220,9 @@ class SelfAwarenessDailyScheduler:
         self._last_result: dict[str, Any] | None = None
         # ★第200批 刀3：每日钩子扩展点（如离线对照拍件挂载）
         self._daily_hooks: list = []
+        # ★493.473补正 P2-2：模块级锁一次性赋值 + 待执行钩子计数（单一 worker 消费）
+        self._m49387_lock = _M49387_STATE_LOCK
+        self._m49387_pending = 0
 
     # ------------------------------------------------------------------ 配置
     def enabled(self) -> bool:
@@ -838,12 +845,15 @@ class SelfAwarenessDailyScheduler:
         `"fallback_poll"`（60s 轮询兜底）/ `"event"`（事件快速路径）。
         **不改既有轮询节奏**（`DEFAULT_CHECK_INTERVAL_SEC=60` 仍在），
         只是让日志/统计能回答「这次到底是事件驱动还是轮询兜底」。
+        ★493.473补正 P2-2：钩子执行串行（模块级执行锁，事件 worker 与轮询兜底不重叠）。
         """
-        for _name, _fn in list(getattr(self, "_tick_hooks", None) or []):
-            try:
-                _fn()
-            except Exception as _te:
-                silent_exc(_te, f"SelfAwarenessDailyScheduler._run_tick_hooks:{_name}", level="debug")
+        with _M49387_HOOK_EXEC_LOCK:
+            for _name, _fn in list(getattr(self, "_tick_hooks", None) or []):
+                try:
+                    _fn()
+                except Exception as _te:
+                    silent_exc(_te, f"SelfAwarenessDailyScheduler._run_tick_hooks:{_name}",
+                               level="debug")
 
     def trigger_tick_hooks(self, reason: str = "event") -> int:
         """★493.87 刀2：**事件驱动快速路径**——外部事件（如 `heart.beat`）可主动触发一次。
@@ -855,7 +865,10 @@ class SelfAwarenessDailyScheduler:
           * **节流**：默认最小间隔 `M49387_EVENT_MIN_INTERVAL_SEC`（5s），
             防止高频事件把钩子刷爆。
 
-        返回本次实际触发的钩子数（0 = 被节流/无钩子）。
+        ★493.473补正 P2-2：模块级状态锁一次性建立（无懒初始化竞态）；事件调用方只登记
+        待执行并由单一后台 worker 串行消费（不阻塞事件链，不在调用线程并发跑钩子）。
+
+        返回本次实际登记触发的钩子数（0 = 被节流/无钩子）。
         """
         import time as _t
         _min = 5.0
@@ -865,27 +878,64 @@ class SelfAwarenessDailyScheduler:
         except Exception as _e_cfg:  # noqa: BLE001
             silent_exc(_e_cfg, where="DailyScheduler::trigger_tick_hooks.cfg",
                        level="debug")
-        _now = _t.time()
-        _last = float(getattr(self, "_m49387_last_event_ts", 0.0) or 0.0)
-        if _now - _last < _min:
-            return 0
-        self._m49387_last_event_ts = _now
-        _hooks = list(getattr(self, "_tick_hooks", None) or [])
-        if not _hooks:
-            return 0
-        _bg = getattr(self, "_m49387_bg", None)
-        _stats = getattr(self, "_m49387_trigger_stats", None)
-        if _stats is None:
-            _stats = {"event": 0, "fallback_poll": 0}
-            self._m49387_trigger_stats = _stats
-        _stats["event"] = int(_stats.get("event") or 0) + 1
-        # 异步跑：事件驱动不该阻塞发出事件的那条链
-        import threading as _th
-        if _bg is None:
-            _bg = _th.Thread(target=self._run_tick_hooks, name="m49387-event-hooks",
-                             daemon=True)
-            self._m49387_bg = _bg
-            _bg.start()
+        _lock = getattr(self, "_m49387_lock", None)
+        if _lock is None:
+            _lock = _M49387_STATE_LOCK
+            self._m49387_lock = _lock
+        with _lock:
+            _now = _t.time()
+            _last = float(getattr(self, "_m49387_last_event_ts", 0.0) or 0.0)
+            if _now - _last < _min:
+                return 0
+            self._m49387_last_event_ts = _now
+            _hooks = list(getattr(self, "_tick_hooks", None) or [])
+            if not _hooks:
+                return 0
+            _stats = getattr(self, "_m49387_trigger_stats", None)
+            if _stats is None:
+                _stats = {"event": 0, "fallback_poll": 0}
+                self._m49387_trigger_stats = _stats
+            _stats["event"] = int(_stats.get("event") or 0) + 1
+            _stats["last_reason"] = str(reason or "")
+            _bg = getattr(self, "_m49387_bg", None)
+            if _bg is not None and not _bg.is_alive():
+                _bg = None
+                self._m49387_bg = None
+            _pending = int(getattr(self, "_m49387_pending", 0) or 0) + 1
+            self._m49387_pending = _pending
+            if _bg is None:
+                import threading as _th
+
+                def _m49473_run_bg(_self=self, _worker_lock=_lock):
+                    try:
+                        while True:
+                            with _worker_lock:
+                                _pend = int(getattr(_self, "_m49387_pending", 0) or 0)
+                                if _pend <= 0:
+                                    if getattr(_self, "_m49387_bg", None) is _th.current_thread():
+                                        _self._m49387_bg = None
+                                    return
+                                _self._m49387_pending = _pend - 1
+                            _self._run_tick_hooks()
+                    finally:
+                        try:
+                            with _worker_lock:
+                                if getattr(_self, "_m49387_bg", None) is _th.current_thread():
+                                    _self._m49387_bg = None
+                        except Exception as _e_fin:
+                            silent_exc(_e_fin, where="DailyScheduler._m49473_run_bg.finally",
+                                       level="debug")
+
+                _bg = _th.Thread(target=_m49473_run_bg, name="m49387-event-hooks", daemon=True)
+                self._m49387_bg = _bg
+                try:
+                    _bg.start()
+                except Exception as _e_start:
+                    silent_exc(_e_start, where="DailyScheduler.trigger_tick_hooks.start",
+                               level="warning")
+                    self._m49387_bg = None
+                    self._m49387_pending = max(0, _pending - 1)
+                    return 0
         _module_logger.debug("[自我认知调度] 节拍钩子触发源=event（%s），钩子 %d 个",
                              reason, len(_hooks))
         return len(_hooks)

@@ -50,11 +50,11 @@ def _bare_snapshot():
 
 class TestM429D1JsonBackupOff(unittest.TestCase):
     def test_01_config_default_is_false(self):
-        """★核心：默认必须是关 —— 这是本批的裁决落地。"""
+        """测试名保留历史语义；493.473 D8 拍板把默认重新打开为 True。"""
         self.assertIs(
-            getattr(config, "SNAPSHOT_SAVE_JSON_BACKUP", "<缺失>"), False,
-            "SNAPSHOT_SAVE_JSON_BACKUP 应为 False（429 裁决）；"
-            "回退方式：改回 True 即可，代码路径一字未删")
+            getattr(config, "SNAPSHOT_SAVE_JSON_BACKUP", "<缺失>"), True,
+            "SNAPSHOT_SAVE_JSON_BACKUP 应为 True（493.473 D8 拍板：先开 JSON 备份）；"
+            "回退方式：改回 False 即可，代码路径一字未删")
 
     def test_02_enabled_helper_follows_switch(self):
         """判定函数如实反映开关，两向都验（不是把返回值写死成 False）。"""
