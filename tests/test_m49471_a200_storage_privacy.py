@@ -18,6 +18,23 @@ import config
 from tools import m447_disk_cleanup as cleanup
 
 
+
+
+def _m49475_salt_file(tmp_path, name="salt_v1.bin", byte=b"S"):
+    _p = tmp_path / name
+    _b = byte if isinstance(byte, (bytes, bytearray)) else bytes([byte])
+    _p.write_bytes((bytes(_b) * 32)[:32])
+    return _p
+
+
+def _m49475_set_salt(monkeypatch, tmp_path, name="salt_v1.bin", byte=b"S"):
+    _p = _m49475_salt_file(tmp_path, name=name, byte=byte)
+    monkeypatch.setattr(config, "M49474_PAIRS_SALT_FILE", str(_p))
+    monkeypatch.setattr(config, "M49474_PAIRS_SALT_VERSION", "v1")
+    monkeypatch.setattr(config, "M49474_PAIRS_TIERING", False)
+    return _p
+
+
 def _now_20261229():
     return time.mktime((2026, 12, 29, 12, 0, 0, 0, 0, -1))
 
@@ -72,13 +89,13 @@ def test_wp3_plan_retention_window_and_boundary(monkeypatch, tmp_path):
 def test_wp3_dry_run_apply_sanitize_and_join(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "M49471_PULSE_PAIRS_CLEANUP", True)
     monkeypatch.setattr(config, "PULSE_PAIRS_RETENTION_DAYS", 14)
-    monkeypatch.setattr(config, "M49471_PULSE_PAIRS_HASH_SALT", "salt-test-v1")
+    _salt_path = _m49475_set_salt(monkeypatch, tmp_path)
     now = _now_20261229()
     in_win = _write_pairs(tmp_path, "20261229", [_pair_line(9)])
     out_win = _write_pairs(tmp_path, "20261201", [_pair_line(1), _pair_line(2)])
     out_text_before = open(out_win, encoding="utf-8").read()
 
-    # dry-run：只出计划，不压不删不写清单
+    # dry-run：只出计划，不压不删不写清单（APPLY 仍为默认 False 也可 dry-run）
     r_dry = cleanup.m49471_run_pairs_cleanup(
         now=now, apply=False, dry_run=True, root=str(tmp_path))
     assert r_dry["planned"] == 1 and r_dry["archived"] == 0
@@ -86,7 +103,8 @@ def test_wp3_dry_run_apply_sanitize_and_join(monkeypatch, tmp_path):
     assert os.path.isfile(in_win)
     assert r_dry["report"] == ""
 
-    # APPLY
+    # APPLY（★493.475补正：正例显式开 APPLY 闸；生产默认仍 False）
+    monkeypatch.setattr(config, "M49471_PULSE_PAIRS_APPLY", True)
     r = cleanup.m49471_run_pairs_cleanup(
         now=now, apply=True, dry_run=False, root=str(tmp_path))
     assert r["archived"] == 1 and r["failed"] == 0
@@ -113,9 +131,10 @@ def test_wp3_dry_run_apply_sanitize_and_join(monkeypatch, tmp_path):
         assert x["organ"] == "心脏" and x["ts"] > 0
     # 稳定盐：同值 hash 一致；不同盐不同
     assert raw_hashes[0] == cleanup.m49471_hash_text(
-        "我的手机号是多少 13800138000", salt="salt-test-v1")
+        "我的手机号是多少 13800138000", salt_file=str(_salt_path))
+    _salt2 = _m49475_salt_file(tmp_path, name="salt_v2.bin", byte=b"X")
     assert raw_hashes[0] != cleanup.m49471_hash_text(
-        "我的手机号是多少 13800138000", salt="other-salt")
+        "我的手机号是多少 13800138000", salt_file=str(_salt2))
     # 原明文文件内容已被消费（删除），且报告落 data/reports
     assert out_text_before.startswith("{")
     assert r["report"] and os.path.isfile(r["report"])
@@ -128,6 +147,8 @@ def test_wp3_dry_run_apply_sanitize_and_join(monkeypatch, tmp_path):
 def test_wp3_failure_keeps_plaintext_and_reports(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "M49471_PULSE_PAIRS_CLEANUP", True)
     monkeypatch.setattr(config, "PULSE_PAIRS_RETENTION_DAYS", 14)
+    monkeypatch.setattr(config, "M49471_PULSE_PAIRS_APPLY", True)
+    _m49475_set_salt(monkeypatch, tmp_path)
     now = _now_20261229()
     out_win = _write_pairs(tmp_path, "20261201", [_pair_line(1)])
     real_replace = cleanup.os.replace
@@ -156,13 +177,11 @@ def test_wp3_gate_off_old_plan_and_daily_entry(monkeypatch, tmp_path):
     for day in ("20261102", "20261201", "20261229"):
         _write_pairs(tmp_path, day, [_pair_line()])
     items = cleanup.plan(now=now, root=str(tmp_path))
+    # ★493.475 WP-A 适配：总门关时旧 PAIRS_KEEP 删除分支 fail-closed，pairs 不进删除计划
     pairs = [it for it in items if it["category"] == "pulse_pairs"]
-    rels = sorted(it["rel"] for it in pairs)
-    assert rels == [
-        "data/monitor/pulse_pairs_20261201.jsonl",
-        "data/monitor/pulse_pairs_20261229.jsonl",
-    ]  # 旧 PAIRS_KEEP 名单仍生效（20261102 被跳过）；无新 category/字段
-    assert all("retention_days" not in it for it in pairs)
+    assert pairs == []
+    assert not any(it["category"] in ("pulse_pairs", "pulse_pairs_archive",
+                                      "pulse_pairs_keep") for it in items)
     assert not any(it["category"] == "pulse_pairs_archive" for it in items)
     d = cleanup.m49471_daily_entry(now=now, root=str(tmp_path))
     assert d["enabled"] is False and d["status"] == "disabled"
@@ -300,6 +319,7 @@ def test_wp4_retention_override_and_rotate_tmp_only(monkeypatch, tmp_path):
 def test_wp3_gate_off_direct_entry_refuses(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "M49471_PULSE_PAIRS_CLEANUP", False)
     monkeypatch.setattr(config, "M49471_PULSE_PAIRS_APPLY", True)
+    _m49475_set_salt(monkeypatch, tmp_path)
     now = _now_20261229()
     p = _write_pairs(tmp_path, "20261201", [_pair_line(1)])
     before = open(p, encoding="utf-8").read()

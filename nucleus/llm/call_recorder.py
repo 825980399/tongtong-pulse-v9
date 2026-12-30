@@ -720,6 +720,8 @@ class LLMCallRecorder:
         self._materialized = 0
         self._materialized_failed = 0
         self._last_rotate_day = ""
+        # ★493.475 D2b：最近一次清理审计（只含文件数/字节/dry-run 标记，不含全文/PII）
+        self._m49474_last_cleanup_audit: dict = {}
         # ★493.471 WP4：隐私总门开且 MATERIALIZE False 时的抑制计数（审计元数据）
         self._materialized_suppressed = 0
         self._last_suppressed_pair_meta: dict = {}
@@ -866,51 +868,182 @@ class LLMCallRecorder:
             _s = sanitize_text(_s)
         return _truncate(_s, self.max_text_len())
 
-    def _rotate(self, now: float) -> None:
-        """滚窗清理：删除超过 ``retention_days`` 的 ``calls_*.jsonl``。
+    def _m49474_trainpair_retention_days(self) -> int:
+        """★493.475 D2b：training_pairs_*.jsonl 保留天数（默认 30；<=0 不清理）。"""
+        try:
+            _d = int(_cfg("M49474_LLM_TRACE_TRAINPAIR_RETENTION_DAYS", 30) or 0)
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="call_recorder._m49474_trainpair_retention_days",
+                       level="debug")
+            _d = 30
+        return _d
 
-        每天最多执行一次（按日期串去重），避免热路径反复列目录。
+    def _m49474_trace_cleanup_dry_run(self) -> bool:
+        """★493.475 D2b：训练对清理 dry-run 开关（默认 True：只计数不删）。"""
+        try:
+            return bool(_cfg("M49474_TRACE_CLEANUP_DRY_RUN", True))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="call_recorder._m49474_trace_cleanup_dry_run",
+                       level="debug")
+            return True
+
+    @staticmethod
+    def _m49474_safe_size(path: str) -> int:
+        try:
+            return int(os.path.getsize(path))
+        except OSError as _e:  # noqa: BLE001
+            silent_exc(_e, where="call_recorder._m49474_safe_size", level="debug")
+            return 0
+
+    def _m49474_rotate_calls(self, base_dir: str, now: float, days: int) -> dict:
+        """旧 calls_*.jsonl 滚窗分支（行为保持不变，独立异常域不饿死训练对分支）。"""
+        _out = {"deleted": 0, "bytes": 0, "failed": 0}
+        _cutoff = now - days * 86400.0
+        for _fn in os.listdir(base_dir):
+            if not _fn.startswith("calls_") or not _fn.endswith(".jsonl"):
+                continue
+            _fp = os.path.join(base_dir, _fn)
+            try:
+                if os.path.getmtime(_fp) < _cutoff:
+                    _sz = self._m49474_safe_size(_fp)
+                    os.remove(_fp)
+                    _out["deleted"] += 1
+                    _out["bytes"] += _sz
+            except OSError as _rm_e:
+                _out["failed"] += 1
+                silent_exc(_rm_e, where="nucleus.llm.call_recorder::_rotate remove",
+                           level="debug")
+                continue
+        return _out
+
+    def _m49474_rotate_training_pairs(self, base_dir: str, now: float) -> dict:
+        """★493.475 D2b：training_pairs_*.jsonl 按 30 天保留；仅总门开+dry_run=False 实删。"""
+        _days = self._m49474_trainpair_retention_days()
+        _gate = _m49471_privacy_gate_on()
+        _dry = self._m49474_trace_cleanup_dry_run()
+        _out = {
+            "retention_days": _days, "gate": bool(_gate), "dry_run": bool(_dry),
+            "candidates": 0, "candidate_bytes": 0,
+            "deleted": 0, "deleted_bytes": 0, "failed": 0,
+        }
+        if _days <= 0:
+            return _out
+        _cutoff = now - _days * 86400.0
+        for _fn in os.listdir(base_dir):
+            if not (_fn.startswith("training_pairs_") and _fn.endswith(".jsonl")):
+                continue
+            _fp = os.path.join(base_dir, _fn)
+            try:
+                _mtime = os.path.getmtime(_fp)
+            except OSError as _mt_e:
+                silent_exc(_mt_e, where="call_recorder._m49474_rotate_tp.mtime",
+                           level="debug")
+                _out["failed"] += 1
+                continue
+            if _mtime >= _cutoff:
+                continue
+            _sz = self._m49474_safe_size(_fp)
+            _out["candidates"] += 1
+            _out["candidate_bytes"] += _sz
+            if not _gate or _dry:
+                continue
+            try:
+                os.remove(_fp)
+                _out["deleted"] += 1
+                _out["deleted_bytes"] += _sz
+            except OSError as _rm_e:
+                _out["failed"] += 1
+                silent_exc(_rm_e, where="call_recorder._m49474_rotate_tp.remove",
+                           level="debug")
+        return _out
+
+    def _rotate(self, now: float) -> None:
+        """滚窗清理：删除超过 ``retention_days`` 的 ``calls_*.jsonl``；
+        ★493.475 D2b：同时按 training_pairs 保留期（30 天）处理训练对（仅总门开+非 dry-run 实删）。
+
+        每天最多执行一次（按日期串去重）；calls 与 training_pairs 两分支互不饿死；
+        任一分支硬异常回滚当日去重标记（371A5），单个文件失败只计数。
         """
         _days = self.retention_days()
-        if _days <= 0:
-            return
         _today = self._day_str(now)
         if self._last_rotate_day == _today:
             return
-        # ★371A5：留旧值以便失败回滚。原实现在 try **之前**就把「今天已轮转」置位，
-        #   清理一旦抛异常，当天后续调用会被 `_last_rotate_day == _today` 直接挡掉 ⇒
-        #   注释所称「下一次触发会重试」**并不成立**（当天永不重试）。
         _prev_day = self._last_rotate_day
         self._last_rotate_day = _today
-        _rm_failed = 0
+        _hard_err = False
         try:
             _d = self.base_dir()
-            if not os.path.isdir(_d):
-                return
-            _cutoff = now - _days * 86400.0
-            for _fn in os.listdir(_d):
-                if not _fn.startswith("calls_") or not _fn.endswith(".jsonl"):
-                    continue
-                _fp = os.path.join(_d, _fn)
-                try:
-                    if os.path.getmtime(_fp) < _cutoff:
-                        os.remove(_fp)
-                except OSError as _rm_e:
-                    # ★371A5：单个过期文件删不掉不足以让整轮失败，但要计数出声
-                    _rm_failed += 1
-                    silent_exc(_rm_e, where="nucleus.llm.call_recorder::_rotate remove", level="debug")
-                    continue
         except Exception as e:
-            # ★371A5：回滚「今天已轮转」标记，让下一次调用真的重试；并升 WARNING。
             self._last_rotate_day = _prev_day
             silent_exc(e, where="nucleus.llm.call_recorder::_rotate L346", level="warning")
             _module_logger.warning(
                 f"[调用留存] 滚窗清理失败（已回滚当天去重标记，下次调用重试）: "
                 f"{type(e).__name__}: {e} [371A5]")
             return
-        if _rm_failed:
+        if not os.path.isdir(_d):
+            return
+        _calls = {"deleted": 0, "bytes": 0, "failed": 0}
+        _tp = {"retention_days": self._m49474_trainpair_retention_days(),
+               "gate": bool(_m49471_privacy_gate_on()),
+               "dry_run": bool(self._m49474_trace_cleanup_dry_run()),
+               "candidates": 0, "candidate_bytes": 0,
+               "deleted": 0, "deleted_bytes": 0, "failed": 0}
+        try:
+            if _days > 0:
+                _calls = self._m49474_rotate_calls(_d, now, _days)
+            # ★493.475补正 P2-1：calls 保留天数为 0 仅表示 calls 不清理，
+            #   不得在 training_pairs 分支之前整段 return（否则训练对分支被饿死）。
+        except Exception as e:
+            _hard_err = True
+            silent_exc(e, where="nucleus.llm.call_recorder::_rotate.calls",
+                       level="warning")
             _module_logger.warning(
-                f"[调用留存] 滚窗清理有 {_rm_failed} 个过期文件未能删除（保留待下次）[371A5]")
+                f"[调用留存] calls 滚窗清理失败（训练对分支继续，已回滚当天去重标记）: "
+                f"{type(e).__name__}: {e} [371A5]")
+        try:
+            _tp = self._m49474_rotate_training_pairs(_d, now)
+        except Exception as e:
+            _hard_err = True
+            silent_exc(e, where="nucleus.llm.call_recorder::_rotate.training_pairs",
+                       level="warning")
+            _module_logger.warning(
+                f"[493.475][D2b] training_pairs 清理失败（calls 分支不受影响）: "
+                f"{type(e).__name__}: {e}")
+        if _hard_err:
+            self._last_rotate_day = _prev_day
+        if _calls.get("failed"):
+            _module_logger.warning(
+                f"[调用留存] 滚窗清理有 {_calls['failed']} 个过期文件未能删除（保留待下次）[371A5]")
+        if _tp.get("failed"):
+            _module_logger.warning(
+                f"[493.475][D2b] training_pairs 清理有 {_tp['failed']} 个文件未能删除（保留待下次）")
+        _audit = {
+            "at": now, "today": _today,
+            "calls_deleted": int(_calls.get("deleted") or 0),
+            "calls_bytes": int(_calls.get("bytes") or 0),
+            "calls_failed": int(_calls.get("failed") or 0),
+            "trainpair_retention_days": int(_tp.get("retention_days") or 0),
+            "trainpair_gate": bool(_tp.get("gate")),
+            "trainpair_dry_run": bool(_tp.get("dry_run")),
+            "trainpair_candidates": int(_tp.get("candidates") or 0),
+            "trainpair_candidate_bytes": int(_tp.get("candidate_bytes") or 0),
+            "trainpair_deleted": int(_tp.get("deleted") or 0),
+            "trainpair_deleted_bytes": int(_tp.get("deleted_bytes") or 0),
+            "trainpair_failed": int(_tp.get("failed") or 0),
+        }
+        self._m49474_last_cleanup_audit = _audit
+        try:
+            _module_logger.info(
+                "[493.475][D2b] 清理审计: calls_deleted=%d calls_bytes=%d "
+                "trainpair_gate=%s dry_run=%s candidates=%d candidate_bytes=%d "
+                "deleted=%d deleted_bytes=%d failed=%d retention_days=%d",
+                _audit["calls_deleted"], _audit["calls_bytes"],
+                _audit["trainpair_gate"], _audit["trainpair_dry_run"],
+                _audit["trainpair_candidates"], _audit["trainpair_candidate_bytes"],
+                _audit["trainpair_deleted"], _audit["trainpair_deleted_bytes"],
+                _audit["trainpair_failed"], _audit["trainpair_retention_days"])
+        except Exception as _e_aud:  # noqa: BLE001
+            silent_exc(_e_aud, where="call_recorder._rotate.audit_log", level="debug")
 
     def record(self, *, origin: str, prompt: Any, response: Any,
                prompt_version: str = "", channel: str = "", model: str = "",
@@ -1147,6 +1280,8 @@ class LLMCallRecorder:
             "error_max_len": self.error_max_len(),
             "materialized": self._materialized,
             "materialized_failed": self._materialized_failed,
+            "m49474_cleanup_audit": dict(
+                getattr(self, "_m49474_last_cleanup_audit", {}) or {}),
         }
         if _m49471_privacy_gate_on():
             _st["privacy_gate"] = True

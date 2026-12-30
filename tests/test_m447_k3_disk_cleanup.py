@@ -8,6 +8,8 @@ import os
 import sys
 import time
 
+import config
+
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
@@ -65,13 +67,13 @@ def test_plan_orphan_threshold(tmp_path):
     assert not any("snapshot_bbbb2222" in r for r in _rels2), "缺省阈值下小孤儿不删"
 
 
-def test_plan_keeps_three_days_of_pairs(tmp_path):
+def test_plan_keeps_three_days_of_pairs(tmp_path, monkeypatch):
+    # ★493.475 WP-A 适配：旧 PAIRS_KEEP 删除分支已 fail-closed，门关时 pairs 不进删除计划
+    monkeypatch.setattr(config, "M49471_PULSE_PAIRS_CLEANUP", False)
     _root = _tree(tmp_path)
     _rels = [i["rel"] for i in plan(root=_root)]
     _pairs = [r for r in _rels if "pulse_pairs_2026" in r and "trim" not in r]
-    assert len(_pairs) == 2, _pairs          # 10-31 / 11-01 两天该删
-    assert not any("20261102" in r or "20261103" in r or "20261104" in r
-                   for r in _pairs), _pairs
+    assert _pairs == [], _pairs
 
 
 def test_plan_never_touches_knowledge_main_file(tmp_path):

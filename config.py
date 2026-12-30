@@ -11042,3 +11042,16 @@ ENABLE_M49474_SCRIPT_OBSERVE = True
 M49474_REQUIRE_CONFIRMATION_TOKEN = True
 # D7a 确认令牌存储路径（空=默认 data/patches/confirmation_tokens.json；测试注入 tmp）
 M49474_CONFIRMATION_TOKEN_PATH = ""
+
+
+# ===== ★493.475 D1/D4 pairs 清理安全与专属盐 + D2b 训练对 30 天 =====
+# D4a 专属盐：config 只存路径（空=未配置，fail-closed），不存盐值；生产推荐仓外路径
+M49474_PAIRS_SALT_FILE = ""
+M49474_PAIRS_SALT_VERSION = "v1"
+# D1a/D1b 三档保留期与总门（默认关；新三档/白名单/聚合逻辑仅 TIERING 开时进入）
+M49474_PAIRS_TIER1_DAYS = 7
+M49474_PAIRS_TIER2_DAYS = 14
+M49474_PAIRS_TIERING = False
+# D2b training_pairs_*.jsonl 保留期与 dry-run（默认 True：只计数不删）
+M49474_LLM_TRACE_TRAINPAIR_RETENTION_DAYS = 30
+M49474_TRACE_CLEANUP_DRY_RUN = True
