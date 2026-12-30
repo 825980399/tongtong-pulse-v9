@@ -30,10 +30,12 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import threading
 import time
 from typing import Any
 
+from nucleus._env import is_test_env
 from nucleus._silent_except import silent_exc
 from nucleus.logger import get_module_logger
 
@@ -119,7 +121,12 @@ class AnalyzerCache:
     def __init__(self, path: str | None = None,
                  ttl_sec: float | None = None) -> None:
         self._lock = threading.RLock()
-        self._path = path or os.path.join(_project_root(), _CACHE_RELPATH)
+        if path is None and is_test_env():
+            _path = os.path.join(tempfile.gettempdir(),
+                                 f"pulse_test_analyzer_cache_{os.getpid()}.json")
+        else:
+            _path = path or os.path.join(_project_root(), _CACHE_RELPATH)
+        self._path = _path
         self._ttl = float(ttl_sec if ttl_sec is not None
                           else _cache_ttl_sec(_DEFAULT_TTL_SEC))
         #: key -> {"sig": [mtime_ns, size], "ts": float, "value": Any}
@@ -377,16 +384,27 @@ def reset_analyzer_cache(cache: AnalyzerCache | None = None) -> None:
 # 运行账本
 # ----------------------------------------------------------------------
 def _runs_dir() -> str:
-    """运行账本目录（读 ``config.SELF_AWARENESS_OUTPUT_DIR``）。"""
+    """运行账本目录（读 ``config.SELF_AWARENESS_OUTPUT_DIR``；pytest 默认隔离到 tmp）。"""
     try:
         import config
-        return os.path.join(
+        _d = os.path.join(
             _project_root(),
             str(getattr(config, "SELF_AWARENESS_OUTPUT_DIR",
                         _RUNS_RELDIR)).replace("/", os.sep))
     except Exception as _e:
         silent_exc(_e, where="AnalyzerCache::_runs_dir", level="debug")
-        return os.path.join(_project_root(), _RUNS_RELDIR)
+        _d = os.path.join(_project_root(), _RUNS_RELDIR)
+    try:
+        if is_test_env():
+            _prod = os.path.join(_project_root(), "data", "self_awareness")
+            if os.path.realpath(_d).startswith(os.path.realpath(_prod)):
+                _alt = os.path.join(tempfile.gettempdir(),
+                                    f"pulse_test_self_awareness_{os.getpid()}")
+                os.makedirs(_alt, exist_ok=True)
+                return _alt
+    except Exception as _e_iso:
+        silent_exc(_e_iso, where="AnalyzerCache::_runs_dir.iso", level="debug")
+    return _d
 
 
 def log_analyzer_run(name: str, elapsed_ms: float, shards: int = 0,

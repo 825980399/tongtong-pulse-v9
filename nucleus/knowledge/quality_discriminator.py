@@ -5,11 +5,16 @@
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
 import time
 from typing import Any
 
 from nucleus._silent_except import silent_exc
+from nucleus.logger import get_module_logger
+
+_logger = get_module_logger("QualityDiscriminator")
 
 FEATURE_NAMES = [
     "trust_score", "abstraction", "freq_sig_len", "hebbian_weight",
@@ -122,13 +127,113 @@ def score_nodes(nodes: list, model, now: float | None = None) -> list[dict]:
     return out
 
 
-def load_model(path: str):
-    """★493.224：加载模型；文件缺失/损坏返回 None（调用方回退规则）。"""
+def _m49476_project_root() -> str:
+    return os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))
+
+
+def _m49476_cfg(name: str, default):
     try:
-        if not path or not os.path.isfile(path):
-            return None
+        import config as _c
+        return getattr(_c, name, default)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where=f"quality_discriminator._m49476_cfg:{name}", level="debug")
+        return default
+
+
+def _m49476_reject(reason: str):
+    try:
+        _logger.warning("[493.476][WP7] 模型加载被拒（fail-closed）: reason=%s", reason)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="quality_discriminator._m49476_reject", level="debug")
+    return None
+
+
+def load_model(path: str, *, expected_sha256: str | None = None,
+               allowed_root: str | None = None, max_bytes: int | None = None):
+    """★493.476 WP7：校验路径/大小/摘要后再加载模型；任何校验失败 fail-closed 返回 None。
+
+    允许目录：默认 `<project_root>/data/models`；显式配置的
+    `P0_DISCRIMINATOR_MODEL_PATH` 文件路径（或 `allowed_root` 注入）。
+    必须提供 `<path>.sha256` sidecar 或 expected_sha256，缺失/不匹配不调用 joblib.load。
+    """
+    try:
+        if not path:
+            return _m49476_reject("missing_path")
+        _path = str(path)
+        if os.path.islink(_path):
+            return _m49476_reject("symlink_rejected")
+        _abs = os.path.abspath(_path)
+        _real = os.path.realpath(_abs)
+        _roots = [os.path.realpath(os.path.join(
+            _m49476_project_root(), "data", "models"))]
+        _cand_roots = []
+        try:
+            import config as _cfg7
+            _cmpath = str(getattr(_cfg7, "P0_DISCRIMINATOR_MODEL_PATH", "") or "").strip()
+            if _cmpath:
+                _cmp_real = os.path.realpath(os.path.abspath(_cmpath))
+            else:
+                _cmp_real = ""
+        except Exception as _e_cfg:  # noqa: BLE001
+            silent_exc(_e_cfg, where="quality_discriminator._m49476.cfg_path", level="debug")
+            _cmpath = ""
+            _cmp_real = ""
+        if allowed_root:
+            _cand_roots.append(os.path.realpath(str(allowed_root)))
+        _allowed = False
+        for _r in _roots + _cand_roots:
+            if _real == _r or _real.startswith(_r + os.sep):
+                _allowed = True
+                break
+        if _cmpath and _real == _cmp_real:
+            _allowed = True
+        if not _allowed:
+            return _m49476_reject("path_out_of_allowed_dir")
+        if not os.path.isfile(_real):
+            return _m49476_reject("file_missing")
+        # 大小上限（默认 16MB 可配）
+        _max_b = int(max_bytes) if max_bytes is not None else int(
+            float(_m49476_cfg("M49474_QUALITY_MODEL_MAX_MB", 16) or 16) * 1048576)
+        try:
+            _sz = os.path.getsize(_real)
+        except OSError as _e_sz:  # noqa: BLE001
+            silent_exc(_e_sz, where="quality_discriminator._m49476.size", level="debug")
+            return _m49476_reject("size_unreadable")
+        if _sz <= 0 or (_max_b > 0 and _sz > _max_b):
+            return _m49476_reject("size_limit")
+        # 摘要校验（sidecar 或显式 expected）
+        _exp = str(expected_sha256 or "").strip().lower()
+        if not _exp:
+            _side = _real + ".sha256"
+            if os.path.islink(_side) or not os.path.isfile(_side):
+                return _m49476_reject("sha256_missing")
+            try:
+                with open(_side, encoding="utf-8") as _sf:
+                    _parts = _sf.read().strip().split()
+                _exp = (_parts[0] if _parts else "").strip().lower()
+            except OSError as _e_sp:  # noqa: BLE001
+                silent_exc(_e_sp, where="quality_discriminator._m49476.sidecar",
+                           level="debug")
+                return _m49476_reject("sha256_unreadable")
+            if len(_exp) != 64 or any(c not in "0123456789abcdef" for c in _exp):
+                return _m49476_reject("sha256_invalid")
+        try:
+            _h = hashlib.sha256()
+            with open(_real, "rb") as _mf:
+                while True:
+                    _chunk = _mf.read(1024 * 1024)
+                    if not _chunk:
+                        break
+                    _h.update(_chunk)
+            _got = _h.hexdigest()
+        except OSError as _e_h:  # noqa: BLE001
+            silent_exc(_e_h, where="quality_discriminator._m49476.sha", level="debug")
+            return _m49476_reject("sha256_read_failed")
+        if len(_exp) != 64 or not hmac.compare_digest(_exp, _got):
+            return _m49476_reject("sha256_mismatch")
         import joblib
-        return joblib.load(path)
+        return joblib.load(_real)
     except Exception as _e:
         silent_exc(_e, where="quality_discriminator.load_model", level="debug")
         return None

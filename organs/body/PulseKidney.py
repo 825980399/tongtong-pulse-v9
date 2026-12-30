@@ -467,6 +467,7 @@ class PulseKidney(BasePulseOrgan):
 
     def _m224_shadow_pass(self, nodes_to_remove, all_nodes) -> None:
         """★493.224D：判别器旁路。开关关 → 零开销；只记录，不执行任何动作。"""
+        self._m224_last_batch_size = len(all_nodes or [])
         import config as _c224
         if not bool(getattr(_c224, "ENABLE_P0_QUALITY_DISCRIMINATOR", False)):
             return
@@ -505,8 +506,13 @@ class PulseKidney(BasePulseOrgan):
                   "（仅记录，不执行）")
         self._m224_maybe_retrain()
 
-    def _m224_maybe_retrain(self) -> None:
-        """★493.227C：样本增量≥500 或距上次全量≥24h 触发后台全量重训（取消 1h 档）。"""
+    def _m224_maybe_retrain(self, n_samples: int | None = None,
+                            *, samples: int | None = None) -> None:
+        """★493.227C：本轮样本增量 ≥500 或距上次全量 ≥24h 触发后台全量重训（取消 1h 档）。
+
+        ★493.476 WP7：`_m224_new_samples` 按本轮 len(all_nodes) 累计（不再每调用 +1）；
+        首轮仅初始化 `_m224_last_full_ts`；累计达 500/24h 触发后清零。
+        """
         try:
             import config as _c224
             if not bool(getattr(_c224, "ENABLE_P0_QUALITY_DISCRIMINATOR", False)):
@@ -516,7 +522,18 @@ class PulseKidney(BasePulseOrgan):
             if float(getattr(self, "_m224_last_full_ts", 0.0) or 0.0) <= 0:
                 self._m224_last_full_ts = _now224
                 return
-            _pending224 = getattr(self, "_m224_new_samples", 0) + 1
+            if n_samples is not None:
+                _add224 = n_samples
+            elif samples is not None:
+                _add224 = samples
+            else:
+                _add224 = int(getattr(self, "_m224_last_batch_size", 0) or 0)
+            try:
+                _add224 = max(0, int(_add224 or 0))
+            except (TypeError, ValueError) as _e_add:
+                silent_exc(_e_add, where="PulseKidney._m224_maybe_retrain.add", level="debug")
+                _add224 = 0
+            _pending224 = int(getattr(self, "_m224_new_samples", 0) or 0) + _add224
             self._m224_new_samples = _pending224
             _lastfull224 = float(getattr(self, "_m224_last_full_ts", 0.0) or 0.0)
             # ★493.227C：只剩「样本≥500」与「距上次全量≥24h」两档，1h 档删除

@@ -29,8 +29,10 @@
 """
 from __future__ import annotations
 
+import datetime
 import datetime as _dt
 import functools
+import hashlib
 import json
 import os
 import re
@@ -957,6 +959,425 @@ class LLMCallRecorder:
                            level="debug")
         return _out
 
+    # ===== ★493.476 WP-F：D2c 元数据 180 天 + 审计账本 + 重试 =====
+    _M49474_META_FIELDS = (
+        "trace_id", "ts", "origin", "prompt_version", "channel", "model",
+        "duration", "tokens", "usage", "cost_estimate", "status", "feedback",
+        "correlation_id", "sanitize_enabled",
+    )
+
+    def _m49476_meta_enabled(self) -> bool:
+        try:
+            return bool(_cfg("M49474_LLM_TRACE_META_ENABLED", False))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="call_recorder._m49476_meta_enabled", level="debug")
+            return False
+
+    def _m49476_meta_retention_days(self) -> int:
+        try:
+            return int(_cfg("M49474_LLM_TRACE_META_RETENTION_DAYS", 180) or 0)
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="call_recorder._m49476_meta_retention_days",
+                       level="debug")
+            return 180
+
+    def _m49476_meta_dir(self) -> str:
+        """元数据目录：必须 realpath 落在 base_dir（data/llm_traces）之下，越界拒绝。"""
+        _base = os.path.realpath(self.base_dir())
+        try:
+            _raw = str(_cfg("M49474_LLM_TRACE_META_DIR",
+                            "data/llm_traces/_meta") or "").strip()
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="call_recorder._m49476_meta_dir.cfg", level="debug")
+            _raw = "data/llm_traces/_meta"
+        if self._base_dir_override is not None and (
+                not _raw or _raw.replace("\\", "/") == "data/llm_traces/_meta"):
+            _cand = os.path.join(self.base_dir(), "_meta")
+        elif not _raw:
+            _cand = os.path.join(self.base_dir(), "_meta")
+        else:
+            if os.path.isabs(_raw):
+                _cand = _raw
+            else:
+                _root = os.path.dirname(os.path.dirname(os.path.dirname(
+                    os.path.abspath(__file__))))
+                _cand = os.path.join(_root, _raw.replace("/", os.sep))
+        _real = os.path.realpath(_cand)
+        if not (_real == _base or _real.startswith(_base + os.sep)):
+            raise ValueError("meta_dir_out_of_bounds")
+        return _real
+
+    def _m49476_ledger_path(self) -> str:
+        try:
+            _raw = str(_cfg("M49474_CLEANUP_AUDIT_LEDGER",
+                            "data/audit/cleanup_ledger.jsonl") or "").strip()
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="call_recorder._m49476_ledger_path.cfg", level="debug")
+            _raw = "data/audit/cleanup_ledger.jsonl"
+        if os.path.isabs(_raw):
+            _p = _raw
+        else:
+            _root = os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))))
+            _p = os.path.join(_root, _raw.replace("/", os.sep))
+        # 测试隔离：显式 base_dir 注入且未改账本路径时，不写生产账本
+        if (self._base_dir_override is not None and _in_test_env()
+                and _raw.replace("\\", "/") == "data/audit/cleanup_ledger.jsonl"):
+            _p = os.path.join(self.base_dir(), "_audit_ledger.jsonl")
+        return _p
+
+    def _m49476_ledger_entries(self) -> list[dict]:
+        _p = self._m49476_ledger_path()
+        if not os.path.isfile(_p):
+            return []
+        _out: list[dict] = []
+        try:
+            with open(_p, encoding="utf-8") as _f:
+                for _ln in _f:
+                    _s = _ln.strip()
+                    if not _s:
+                        continue
+                    try:
+                        _d = json.loads(_s)
+                    except (ValueError, TypeError) as _e_lj:
+                        silent_exc(_e_lj, where="call_recorder._m49476_ledger_entries.json",
+                                   level="debug")
+                        continue
+                    if isinstance(_d, dict):
+                        _out.append(_d)
+        except OSError as _e:  # noqa: BLE001
+            silent_exc(_e, where="call_recorder._m49476_ledger_entries", level="debug")
+        return _out
+
+    def _m49476_ledger_append(self, *, kind: str, file_rel: str, bytes_n: int,
+                              lines: int, sha256: str, action: str,
+                              status: str, error: str = "", retry: int = 0,
+                              entries: list | None = None) -> dict:
+        _rec = {
+            "ts": time.time(), "kind": str(kind), "file_rel": str(file_rel),
+            "bytes": int(bytes_n), "lines": int(lines),
+            "sha256": str(sha256), "action": str(action),
+            "status": str(status), "error": str(error or "")[:200],
+            "retry": int(retry),
+        }
+        try:
+            _entries = entries if entries is not None else self._m49476_ledger_entries()
+            if _rec["status"] == "success":
+                for _old in _entries:
+                    if (isinstance(_old, dict)
+                            and _old.get("status") == "success"
+                            and str(_old.get("file_rel")) == _rec["file_rel"]
+                            and str(_old.get("sha256")) == _rec["sha256"]):
+                        return {"appended": False, "record": _rec}
+            _p = self._m49476_ledger_path()
+            from nucleus.data.atomic_io import atomic_append_line as _aal
+            _wr = _aal(_p, json.dumps(_rec, ensure_ascii=False, default=str),
+                       fsync=True, explicit=True,
+                       component="call_recorder.cleanup_ledger")
+            if not getattr(_wr, "ok", False):
+                _module_logger.warning(
+                    "[493.476][WP-F] 审计账本追加失败（不阻塞主链）: %s",
+                    getattr(_wr, "error", "unknown"))
+            else:
+                if entries is not None:
+                    entries.append(_rec)
+            return {"appended": bool(getattr(_wr, "ok", False)), "record": _rec}
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="call_recorder._m49476_ledger_append", level="warning")
+            return {"appended": False, "record": _rec}
+
+    @staticmethod
+    def _m49476_file_info(path: str) -> tuple[str, int, int]:
+        _h = hashlib.sha256()
+        _lines = 0
+        _bytes = 0
+        with open(path, "rb") as _f:
+            for _raw in _f:
+                _lines += 1
+                _bytes += len(_raw)
+                _h.update(_raw)
+        return _h.hexdigest(), _lines, _bytes
+
+    def _m49476_extract_meta_file(self, src: str, meta_dir: str) -> dict:
+        """流式抽取元数据到 meta_dir；损坏行/写失败抛异常（调用方保留源+记账 failed）。"""
+        _bn = os.path.basename(src)
+        _day = _bn[len("calls_"):-len(".jsonl")] if _bn.startswith("calls_") else _bn
+        _dst = os.path.join(meta_dir, f"calls_meta_{_day}.jsonl")
+        os.makedirs(meta_dir, exist_ok=True)
+        _tmp = _dst + f".tmp.{os.getpid()}.{threading.get_ident()}"
+        _src_sha = hashlib.sha256()
+        _src_lines = 0
+        _src_bytes = 0
+        try:
+            with open(src, "rb") as _in, open(_tmp, "w", encoding="utf-8",
+                                              newline="\n") as _out:
+                for _raw in _in:
+                    _src_lines += 1
+                    _src_bytes += len(_raw)
+                    _src_sha.update(_raw)
+                    _s = _raw.decode("utf-8", errors="replace").strip()
+                    if not _s:
+                        _out.write("\n")
+                        continue
+                    _row = json.loads(_s)
+                    if not isinstance(_row, dict):
+                        raise ValueError("meta_source_line_not_object")
+                    _meta = {k: _row[k] for k in self._M49474_META_FIELDS
+                             if k in _row}
+                    _out.write(json.dumps(_meta, ensure_ascii=False, default=str) + "\n")
+                _out.flush()
+                os.fsync(_out.fileno())
+            # 写后校验：可解析 + 行数 == 源行数
+            _check_n = 0
+            with open(_tmp, encoding="utf-8") as _chk:
+                for _ln in _chk:
+                    _check_n += 1
+                    if _ln.strip():
+                        _d = json.loads(_ln)
+                        if not isinstance(_d, dict):
+                            raise ValueError("meta_line_not_object")
+                        for _bad in ("prompt", "response", "error"):
+                            if _bad in _d:
+                                raise ValueError("meta_forbidden_field")
+            if _check_n != _src_lines:
+                raise ValueError(f"meta_line_count_mismatch:{_check_n}!={_src_lines}")
+            os.replace(_tmp, _dst)
+        except Exception:
+            try:
+                if os.path.isfile(_tmp):
+                    os.remove(_tmp)
+            except OSError as _e_rm:  # noqa: BLE001
+                silent_exc(_e_rm, where="call_recorder._m49476_extract_meta.cleanup",
+                           level="debug")
+            raise
+        return {"meta_path": _dst, "meta_rel": os.path.join("_meta", os.path.basename(_dst)),
+                "lines": _src_lines, "bytes": _src_bytes,
+                "src_sha256": _src_sha.hexdigest(), "status": "verified"}
+
+    def _m49476_rotate_calls_meta(self, base_dir: str, now: float,
+                                  days: int) -> dict:
+        """META_ENABLED=True 的 calls 清理：先 extract+校验→删源；失败保留并记账。"""
+        _out = {"deleted": 0, "bytes": 0, "failed": 0,
+                "meta_planned": 0, "meta_extracted": 0, "meta_failed": 0,
+                "would_delete": 0}
+        _dry = self._m49474_trace_cleanup_dry_run()
+        _cutoff = now - days * 86400.0
+        try:
+            _meta_dir = self._m49476_meta_dir()
+        except ValueError as _e_md:
+            silent_exc(_e_md, where="call_recorder._m49476_rotate_calls_meta.meta_dir",
+                       level="warning")
+            _out["meta_error"] = "meta_dir_out_of_bounds"
+            return _out
+        _entries = self._m49476_ledger_entries()
+        _attempted: set[str] = set()
+        # 先重试历史 failed（每个 file_rel 只看最新一条；retry < 3）
+        _latest_by_rel: dict = {}
+        for _r0 in _entries:
+            if isinstance(_r0, dict) and str(_r0.get("kind")) == "meta_extract":
+                _rel0 = str(_r0.get("file_rel") or "")
+                if _rel0:
+                    _latest_by_rel[_rel0] = _r0
+        for _rec in list(_latest_by_rel.values()):
+            if _rec.get("status") != "failed" or str(_rec.get("kind")) != "meta_extract":
+                continue
+            try:
+                _rty = int(_rec.get("retry") or 0)
+            except (TypeError, ValueError) as _e_ry:
+                silent_exc(_e_ry, where="call_recorder._m49476_rotate_calls_meta.retry",
+                           level="debug")
+                _rty = 0
+            if _rty >= 3:
+                continue
+            _rel = str(_rec.get("file_rel") or "")
+            _fp = os.path.join(base_dir, _rel)
+            if not _rel or not os.path.isfile(_fp):
+                continue
+            _attempted.add(_rel)
+            _out["meta_failed"] += 1 if _dry else 0
+            try:
+                _sha, _ln, _bt = self._m49476_file_info(_fp)
+            except OSError as _e_inf:  # noqa: BLE001
+                silent_exc(_e_inf, where="call_recorder._m49476.retry_info", level="debug")
+                continue
+            if _dry:
+                self._m49476_ledger_append(
+                    kind="meta_extract", file_rel=_rel, bytes_n=_bt, lines=_ln,
+                    sha256=_sha, action="dry_run", status="dry_run", retry=_rty,
+                    entries=_entries)
+                continue
+            try:
+                self._m49476_extract_meta_file(_fp, _meta_dir)
+            except Exception as _e_rt:  # noqa: BLE001
+                silent_exc(_e_rt, where="call_recorder._m49476.retry_fail", level="warning")
+                self._m49476_ledger_append(
+                    kind="meta_extract", file_rel=_rel, bytes_n=_bt, lines=_ln,
+                    sha256=_sha, action="extract_delete", status="failed",
+                    error=f"{type(_e_rt).__name__}: {_e_rt}", retry=_rty + 1,
+                    entries=_entries)
+                _out["failed"] += 1
+                _out["meta_failed"] += 1
+                continue
+            # 抽取校验通过 → 删源 → 仅删除成功后记 success；删除失败保留源记 failed
+            try:
+                os.remove(_fp)
+            except OSError as _e_rm_rt:  # noqa: BLE001
+                silent_exc(_e_rm_rt, where="call_recorder._m49476.retry_remove",
+                           level="warning")
+                self._m49476_ledger_append(
+                    kind="meta_extract", file_rel=_rel, bytes_n=_bt, lines=_ln,
+                    sha256=_sha, action="extract_delete", status="failed",
+                    error=f"delete_plaintext_failed:{type(_e_rm_rt).__name__}: {_e_rm_rt}",
+                    retry=_rty + 1, entries=_entries)
+                _out["failed"] += 1
+                _out["meta_failed"] += 1
+                continue
+            self._m49476_ledger_append(
+                kind="meta_extract", file_rel=_rel, bytes_n=_bt, lines=_ln,
+                sha256=_sha, action="extract_delete", status="success",
+                retry=_rty + 1, entries=_entries)
+            _out["deleted"] += 1
+            _out["bytes"] += _bt
+            _out["meta_extracted"] += 1
+            _out["meta_planned"] += 1
+        # 当前超期 calls
+        for _fn in os.listdir(base_dir):
+            if not _fn.startswith("calls_") or not _fn.endswith(".jsonl"):
+                continue
+            _fp = os.path.join(base_dir, _fn)
+            if _fn in _attempted:
+                continue
+            try:
+                if os.path.getmtime(_fp) >= _cutoff:
+                    continue
+            except OSError as _e_mt:  # noqa: BLE001
+                silent_exc(_e_mt, where="call_recorder._m49476.mtime", level="debug")
+                continue
+            try:
+                _sha, _ln, _bt = self._m49476_file_info(_fp)
+            except OSError as _e_inf2:  # noqa: BLE001
+                silent_exc(_e_inf2, where="call_recorder._m49476.info", level="debug")
+                _out["failed"] += 1
+                continue
+            # 已成功过同文件同 sha ⇒ 幂等跳过；retry>=3 失败 ⇒ 不再自动重试
+            _skip = False
+            for _old in _entries:
+                if not isinstance(_old, dict):
+                    continue
+                if (str(_old.get("file_rel")) == _fn
+                        and str(_old.get("sha256")) == _sha):
+                    if _old.get("status") == "success":
+                        _skip = True
+                        break
+                    if (str(_old.get("kind")) == "meta_extract"
+                            and _old.get("status") == "failed"
+                            and int(_old.get("retry") or 0) >= 3):
+                        _skip = True
+                        break
+            if _skip:
+                continue
+            _out["meta_planned"] += 1
+            _out["would_delete"] += 1
+            if _dry:
+                self._m49476_ledger_append(
+                    kind="meta_extract", file_rel=_fn, bytes_n=_bt, lines=_ln,
+                    sha256=_sha, action="dry_run", status="dry_run", retry=0,
+                    entries=_entries)
+                continue
+            try:
+                self._m49476_extract_meta_file(_fp, _meta_dir)
+                os.remove(_fp)
+                self._m49476_ledger_append(
+                    kind="meta_extract", file_rel=_fn, bytes_n=_bt, lines=_ln,
+                    sha256=_sha, action="extract_delete", status="success",
+                    retry=0, entries=_entries)
+                _out["deleted"] += 1
+                _out["bytes"] += _bt
+                _out["meta_extracted"] += 1
+            except Exception as _e_ex:  # noqa: BLE001
+                silent_exc(_e_ex, where="call_recorder._m49476.extract", level="warning")
+                self._m49476_ledger_append(
+                    kind="meta_extract", file_rel=_fn, bytes_n=_bt, lines=_ln,
+                    sha256=_sha, action="extract_delete", status="failed",
+                    error=f"{type(_e_ex).__name__}: {_e_ex}", retry=0,
+                    entries=_entries)
+                _out["failed"] += 1
+                _out["meta_failed"] += 1
+        return _out
+
+    def _m49476_rotate_meta(self, base_dir: str, now: float) -> dict:
+        """元数据自身保留期裁剪（默认 180 天；dry-run 只记账；当日文件跳过）。"""
+        _out = {"retention_days": self._m49476_meta_retention_days(),
+                "checked": 0, "would_delete": 0, "deleted": 0,
+                "deleted_bytes": 0, "failed": 0, "dry_run": True}
+        _days = int(_out["retention_days"])
+        _dry = self._m49474_trace_cleanup_dry_run()
+        _out["dry_run"] = bool(_dry)
+        if _days <= 0:
+            return _out
+        try:
+            _m_dir = self._m49476_meta_dir()
+        except ValueError as _e_md:  # noqa: BLE001
+            silent_exc(_e_md, where="call_recorder._m49476_rotate_meta.dir", level="warning")
+            _out["error"] = "meta_dir_out_of_bounds"
+            return _out
+        if not os.path.isdir(_m_dir):
+            return _out
+        _entries = self._m49476_ledger_entries()
+        _today = datetime.datetime.fromtimestamp(now).date()
+        for _fn in sorted(os.listdir(_m_dir)):
+            if not (_fn.startswith("calls_meta_") and _fn.endswith(".jsonl")):
+                continue
+            _fp = os.path.join(_m_dir, _fn)
+            _day_s = _fn[len("calls_meta_"):-len(".jsonl")]
+            try:
+                _dt = datetime.datetime.strptime(_day_s, "%Y%m%d").date()
+                _age = (_today - _dt).days
+            except (ValueError, TypeError):
+                try:
+                    _age = int((now - os.path.getmtime(_fp)) // 86400)
+                except OSError as _e_mt:  # noqa: BLE001
+                    silent_exc(_e_mt, where="call_recorder._m49476_rotate_meta.mtime",
+                               level="debug")
+                    continue
+            if _age <= 0:
+                continue
+            _out["checked"] += 1
+            if _age < _days:
+                continue
+            _out["would_delete"] += 1
+            _rel = os.path.join("_meta", _fn).replace("\\", "/")
+            try:
+                _sha, _ln, _bt = self._m49476_file_info(_fp)
+            except OSError as _e_inf:  # noqa: BLE001
+                silent_exc(_e_inf, where="call_recorder._m49476_rotate_meta.info",
+                           level="debug")
+                _out["failed"] += 1
+                continue
+            if _dry:
+                self._m49476_ledger_append(
+                    kind="meta_trim", file_rel=_rel, bytes_n=_bt, lines=_ln,
+                    sha256=_sha, action="dry_run", status="dry_run",
+                    entries=_entries)
+                continue
+            try:
+                os.remove(_fp)
+                self._m49476_ledger_append(
+                    kind="meta_trim", file_rel=_rel, bytes_n=_bt, lines=_ln,
+                    sha256=_sha, action="trim_delete", status="success",
+                    entries=_entries)
+                _out["deleted"] += 1
+                _out["deleted_bytes"] += _bt
+            except OSError as _e_rm:  # noqa: BLE001
+                silent_exc(_e_rm, where="call_recorder._m49476_rotate_meta.remove",
+                           level="warning")
+                self._m49476_ledger_append(
+                    kind="meta_trim", file_rel=_rel, bytes_n=_bt, lines=_ln,
+                    sha256=_sha, action="trim_delete", status="failed",
+                    error=f"{type(_e_rm).__name__}: {_e_rm}", entries=_entries)
+                _out["failed"] += 1
+        return _out
+
     def _rotate(self, now: float) -> None:
         """滚窗清理：删除超过 ``retention_days`` 的 ``calls_*.jsonl``；
         ★493.475 D2b：同时按 training_pairs 保留期（30 天）处理训练对（仅总门开+非 dry-run 实删）。
@@ -965,6 +1386,8 @@ class LLMCallRecorder:
         任一分支硬异常回滚当日去重标记（371A5），单个文件失败只计数。
         """
         _days = self.retention_days()
+        if self._base_dir_override is None and _in_test_env() and _is_production_trace_dir(self.base_dir()):
+            return
         _today = self._day_str(now)
         if self._last_rotate_day == _today:
             return
@@ -988,9 +1411,14 @@ class LLMCallRecorder:
                "dry_run": bool(self._m49474_trace_cleanup_dry_run()),
                "candidates": 0, "candidate_bytes": 0,
                "deleted": 0, "deleted_bytes": 0, "failed": 0}
+        _meta_audit: dict = {}
+        _meta_on = self._m49476_meta_enabled()
         try:
             if _days > 0:
-                _calls = self._m49474_rotate_calls(_d, now, _days)
+                if _meta_on:
+                    _calls = self._m49476_rotate_calls_meta(_d, now, _days)
+                else:
+                    _calls = self._m49474_rotate_calls(_d, now, _days)
             # ★493.475补正 P2-1：calls 保留天数为 0 仅表示 calls 不清理，
             #   不得在 training_pairs 分支之前整段 return（否则训练对分支被饿死）。
         except Exception as e:
@@ -1009,6 +1437,16 @@ class LLMCallRecorder:
             _module_logger.warning(
                 f"[493.475][D2b] training_pairs 清理失败（calls 分支不受影响）: "
                 f"{type(e).__name__}: {e}")
+        if _meta_on:
+            try:
+                _meta_audit = self._m49476_rotate_meta(_d, now)
+            except Exception as e:
+                _hard_err = True
+                silent_exc(e, where="nucleus.llm.call_recorder::_rotate.meta",
+                           level="warning")
+                _module_logger.warning(
+                    f"[493.476][WP-F] 元数据裁剪失败（不阻塞主链）: "
+                    f"{type(e).__name__}: {e}")
         if _hard_err:
             self._last_rotate_day = _prev_day
         if _calls.get("failed"):
@@ -1030,6 +1468,11 @@ class LLMCallRecorder:
             "trainpair_deleted": int(_tp.get("deleted") or 0),
             "trainpair_deleted_bytes": int(_tp.get("deleted_bytes") or 0),
             "trainpair_failed": int(_tp.get("failed") or 0),
+            "meta_enabled": bool(_meta_on),
+            "meta_planned": int(_calls.get("meta_planned") or 0),
+            "meta_extracted": int(_calls.get("meta_extracted") or 0),
+            "meta_failed": int(_calls.get("meta_failed") or 0),
+            "meta_trim": dict(_meta_audit or {}),
         }
         self._m49474_last_cleanup_audit = _audit
         try:
@@ -1282,6 +1725,11 @@ class LLMCallRecorder:
             "materialized_failed": self._materialized_failed,
             "m49474_cleanup_audit": dict(
                 getattr(self, "_m49474_last_cleanup_audit", {}) or {}),
+            "m49476_meta_cleanup": {
+                "meta_enabled": self._m49476_meta_enabled(),
+                "meta_retention_days": self._m49476_meta_retention_days(),
+                "cleanup_dry_run": self._m49474_trace_cleanup_dry_run(),
+            },
         }
         if _m49471_privacy_gate_on():
             _st["privacy_gate"] = True

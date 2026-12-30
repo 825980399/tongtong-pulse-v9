@@ -27,9 +27,11 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import time
 from typing import Any
 
+from nucleus._env import is_test_env
 from nucleus.logger import get_module_logger
 
 _module_logger = get_module_logger("UnresolvedSamples")
@@ -47,7 +49,22 @@ _TRIPLE = ("file", "line", "call_expr")
 
 
 def _dir_of(project_root: str | None = None) -> str:
-    return os.path.join(project_root or os.getcwd(), "data", "call_graph")
+    _d = os.path.join(project_root or os.getcwd(), "data", "call_graph")
+    try:
+        if is_test_env():
+            _repo = os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))))
+            _prod = os.path.join(_repo, "data", "call_graph")
+            if (os.path.realpath(_d) == os.path.realpath(_prod)
+                    or os.path.realpath(_d).startswith(os.path.realpath(_prod) + os.sep)):
+                _alt = os.path.join(tempfile.gettempdir(),
+                                    f"pulse_test_call_graph_{os.getpid()}")
+                os.makedirs(_alt, exist_ok=True)
+                return _alt
+    except Exception as _e_iso:  # noqa: BLE001
+        from nucleus._silent_except import silent_exc
+        silent_exc(_e_iso, where="unresolved_samples._dir_of.iso", level="debug")
+    return _d
 
 
 def _normalize(row: Any) -> dict:

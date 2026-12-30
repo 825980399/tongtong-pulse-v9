@@ -38,6 +38,7 @@ import time
 from typing import Any
 from concurrent.futures import ThreadPoolExecutor  # ★405刀1：分片并行
 
+from nucleus._env import is_test_env
 from nucleus._silent_except import silent_exc  # ★326批刀5：A5 异常口径与全项目一致
 from nucleus.proc_gen import proc_gen_str as _m335_pg
 from nucleus.data.exclude_dirs import CALL_GRAPH_EXCLUDED  # ★第49批 T5
@@ -65,6 +66,41 @@ _M323_SYS_PATH_PRUNED = _sanitize_sys_path()
 #: ★第313批 刀2：本进程内已完成「存量合成图隔离清扫」的目录
 #: （每目录只扫一次 —— 清扫要逐份解析整图，不能挂在每次落盘的热路径上反复付费）
 _M313_PRUNED_DIRS: set = set()
+
+
+# ★493.476 A198-WP5：协作取消注入 token（属性 aborted / is_cancelled / cancelled 皆兼容）
+class _AnalyzerAborted(Exception):
+    """分析器线程被协作取消（旧线程不再写缓存/图/样本）。"""
+
+
+def _m49476_is_aborted(abort: Any) -> bool:
+    if abort is None:
+        return False
+    try:
+        _a = getattr(abort, "aborted", None)
+        if callable(_a):
+            _a = _a()
+        if _a:
+            return True
+        if isinstance(_a, bool) and _a:
+            return True
+        _c = getattr(abort, "cancelled", None)
+        if callable(_c):
+            _c = _c()
+        if _c:
+            return True
+        _ic = getattr(abort, "is_cancelled", None)
+        if callable(_ic):
+            return bool(_ic())
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="CallGraphAnalyzer._m49476_is_aborted", level="debug")
+        return False
+    return False
+
+
+def _m49476_check_abort(abort: Any) -> None:
+    if _m49476_is_aborted(abort):
+        raise _AnalyzerAborted()
 
 
 # ----------------------------------------------------------------------
@@ -809,6 +845,8 @@ class CallGraphAnalyzer:
         self._m416_namevalref_cache = None
 
         self._graph_data: dict = {}      # analyze() 结果缓存
+        # ★493.476 A198-WP5：当前分析器线程的取消 token（None=直调旧行为）
+        self._m49476_abort: Any = None
         self._unresolved = 0
         self._cross_file = 0
         self._total_calls = 0
@@ -820,8 +858,10 @@ class CallGraphAnalyzer:
     # ------------------------------------------------------------------
     # 主入口
     # ------------------------------------------------------------------
-    def analyze(self) -> dict:
+    def analyze(self, abort: Any = None) -> dict:
         """执行全量分析，返回调用图数据（nodes / edges / stats）。"""
+        self._m49476_abort = abort
+        _m49476_check_abort(abort)
         if not _scan_enabled():
             _logger.debug("调用图分析开关关闭，返回空图")
             self._graph_data = {"nodes": [], "edges": [],
@@ -836,12 +876,14 @@ class CallGraphAnalyzer:
         self._reset()
         _collectors: list = []
         for _rel in _files:
+            _m49476_check_abort(abort)
             _c = self._collect_file(_rel)
             if _c is not None:
                 _collectors.append(_c)
             else:
                 self._parse_errors.append(_rel)
-        self._pass2_resolve(_collectors)
+        self._pass2_resolve(_collectors, abort=abort)
+        _m49476_check_abort(abort)
         _nodes = [dict(v) for v in self._defs.values()]
         _edges = []
         for _caller, _targets in self._graph.items():
@@ -1031,7 +1073,7 @@ class CallGraphAnalyzer:
         return _snap
 
     def analyze_sharded(self, shard_size: int = 120, parallel: int = 2,
-                        cache: Any = None) -> dict:
+                        cache: Any = None, abort: Any = None) -> dict:
         """分片 + 缓存 + 片间并行地建图，输出与 `analyze()` 完全同构。
 
         ★405刀1 实测口径（勿再猜）：
@@ -1053,10 +1095,12 @@ class CallGraphAnalyzer:
             与 `analyze()` 同构的 dict；`stats` 额外多 `shards` 与
             `cache_hit_files` 两个键（只增不改，按名取值的下游不受影响）。
         """
+        self._m49476_abort = abort
         if not _scan_enabled():
             # 开关关闭：完全复用原短路路径，不引入第二条"关闭"分支
-            return self.analyze()
+            return self.analyze(abort=abort)
 
+        _m49476_check_abort(abort)
         _t0 = time.perf_counter()
         _files = _iter_py_files(self.project_root, self.scan_dirs)
         self._reset()
@@ -1073,6 +1117,7 @@ class CallGraphAnalyzer:
             _hit = 0
             _bad: list = []
             for _rel in _group:
+                _m49476_check_abort(abort)
                 _sig = None
                 if cache is not None:
                     _sig = _file_sig(os.path.join(
@@ -1092,6 +1137,7 @@ class CallGraphAnalyzer:
                 _out.append((_rel, _snap))
             return _out, _hit, _bad
 
+        _m49476_check_abort(abort)
         _par = int(parallel or 1)
         if _par > 1 and len(_shards) > 1:
             with ThreadPoolExecutor(max_workers=_par,
@@ -1100,6 +1146,7 @@ class CallGraphAnalyzer:
         else:
             _results = [_do_shard(_g) for _g in _shards]
 
+        _m49476_check_abort(abort)
         _pass1_ms = round((time.perf_counter() - _t_pass1) * 1000.0, 2)
         # merge = 主线程按文件顺序合并分片结果
         _t_merge = time.perf_counter()
@@ -1111,11 +1158,14 @@ class CallGraphAnalyzer:
             self._parse_errors.extend(_bad)
         # 主线程按文件顺序合并：`_defs` 首次命中口径与 `analyze()` 逐文件合并完全一致
         for _rel, _snap in _pairs:
+            _m49476_check_abort(abort)
             self._merge_snapshot(_rel, _snap)
+        _m49476_check_abort(abort)
         _merge_ms = round((time.perf_counter() - _t_merge) * 1000.0, 2)
         # pass2 = 全库跨文件解析
         _t_pass2 = time.perf_counter()
-        self._pass2_resolve([])
+        self._pass2_resolve([], abort=abort)
+        _m49476_check_abort(abort)
         _pass2_ms = round((time.perf_counter() - _t_pass2) * 1000.0, 2)
         # materialize = 物化 nodes/edges
         _t_materialize = time.perf_counter()
@@ -1408,7 +1458,22 @@ class CallGraphAnalyzer:
     _M119_CACHE_REL = os.path.join("data", "call_graph", "pass2_cache.json")
 
     def _m119_cache_path(self) -> str:
-        return os.path.join(str(self.project_root or "."), self._M119_CACHE_REL)
+        _p = os.path.join(str(self.project_root or "."), self._M119_CACHE_REL)
+        try:
+            if is_test_env():
+                import tempfile as _tf
+                _repo = os.path.dirname(os.path.dirname(os.path.dirname(
+                    os.path.abspath(__file__))))
+                _prod = os.path.join(_repo, "data", "call_graph")
+                if (os.path.realpath(_p).startswith(os.path.realpath(_prod) + os.sep)
+                        or os.path.realpath(_p) == os.path.realpath(_prod)):
+                    _alt = os.path.join(_tf.gettempdir(),
+                                        f"pulse_test_call_graph_{os.getpid()}")
+                    os.makedirs(_alt, exist_ok=True)
+                    return os.path.join(_alt, "pass2_cache.json")
+        except Exception as _e_iso:  # noqa: BLE001
+            silent_exc(_e_iso, where="CallGraphAnalyzer._m119_cache_path.iso", level="debug")
+        return _p
 
     def _m119_sig(self, module_names: set) -> str:
         """缓存有效性签名（模块集合 + **def id 集合哈希** + 调用数）。
@@ -1489,6 +1554,8 @@ class CallGraphAnalyzer:
         `{"sig": sig, "entries": {}}`（下次建图 miss 全量属正常，最坏退化为无缓存）。
         红线：超限**不得**让建图失败；不删 `pass2_cache.json` 之外的任何文件。
         """
+        if _m49476_is_aborted(getattr(self, "_m49476_abort", None)):
+            return
         _p = self._m119_cache_path()
         _max_n = 200000
         try:
@@ -1521,8 +1588,11 @@ class CallGraphAnalyzer:
             silent_exc(_e_sv, where="CallGraphAnalyzer::_m119_save_resolve_cache",
                        level="debug")
 
-    def _pass2_resolve(self, collectors: list) -> None:
-        """把原始调用名解析为边。"""
+    def _pass2_resolve(self, collectors: list, abort: Any = None) -> None:
+        """把原始调用名解析为边（★493.476：每 5000 条检查 abort；取消则不写缓存/样本）。"""
+        if abort is None:
+            abort = getattr(self, "_m49476_abort", None)
+        _m49476_check_abort(abort)
         _module_names = set(self._by_module.keys())
         # ★493.119 刀1：缓存装载（sig 不匹配 ⇒ 空表 ⇒ 全量重算）
         _m119_sig = self._m119_sig(_module_names)
@@ -1531,7 +1601,9 @@ class CallGraphAnalyzer:
         # 计数器在本轮入口清零（`_reset` 之前可能已跑过 analyze，不能靠 getattr 累积）
         self._m119_cache_hit = 0
         self._m119_cache_miss = 0
-        for _rc in self._raw_calls:
+        for _idx_rc, _rc in enumerate(self._raw_calls):
+            if _idx_rc and (_idx_rc % 5000) == 0:
+                _m49476_check_abort(abort)
             self._total_calls += 1
             if _rc.get("dynamic"):
                 self._dynamic += 1
@@ -1615,12 +1687,16 @@ class CallGraphAnalyzer:
                                                       or _rc.get("kind") or "static")
             if self._callee_module(_callee) != _caller_mod:
                 self._cross_file += 1
+        # ★493.476 A198-WP5：取消后禁止写回 pass2 缓存 / 未解析样本
+        _m49476_check_abort(abort)
         # ★493.119 刀1：写回缓存（含本轮命中与新增的条目；sig 变了下次整表失效重写）
         self._m119_save_resolve_cache(_m119_sig, _m119_cache)
+        _m49476_check_abort(abort)
+        _m49476_check_abort(abort)
         # ★第306批刀1：静态解析完成后补两类反射边（event / entry）
         self._pass2_reflect(_module_names)
         # ★318批刀0（R3）：未解析样本落盘（滚动 7 份，与 312 同规格）
-        if getattr(self, "_m318_samples", None):
+        if not _m49476_is_aborted(abort) and getattr(self, "_m318_samples", None):
             try:
                 from nucleus.self_awareness.unresolved_samples import dump_samples
                 # ★401批刀3：传 cap 让落盘侧能把「是否截断」写进 meta
@@ -2413,6 +2489,8 @@ class CallGraphAnalyzer:
         生产调用方为本类的 `dump_graph_snapshot()`；此前全库唯一调用方是测试
         ⇒ 图本体（nodes/edges）每次分析完即弃，从未落盘。
         """
+        if _m49476_is_aborted(getattr(self, "_m49476_abort", None)):
+            return 0
         _data = data if isinstance(data, dict) else self._ensure()
         _dir = os.path.dirname(os.path.abspath(path))
         if _dir and not os.path.isdir(_dir):
@@ -2455,6 +2533,9 @@ class CallGraphAnalyzer:
         Returns: 落盘绝对路径；失败返回空串（绝不阻断调用方）。
         """
         import time as _time
+        _dg_abort = getattr(self, "_m49476_abort", None)
+        if _m49476_is_aborted(_dg_abort):
+            return ""
         try:
             _cg = graph if isinstance(graph, dict) else self._ensure()
             if not isinstance(_cg, dict):
@@ -2538,7 +2619,17 @@ class CallGraphAnalyzer:
             #   ★必须 `setdefault`：将来某处若已写入同名键，不能被这里覆盖。
             _payload.setdefault("version", _payload["code_version"])
             _payload.setdefault("generated_at", _payload["dumped_at"])
+            if _m49476_is_aborted(_dg_abort):
+                return ""
             self.export_json(_tmp, data=_payload)
+            if _m49476_is_aborted(_dg_abort):
+                try:
+                    if os.path.isfile(_tmp):
+                        os.remove(_tmp)
+                except OSError as _e_ab_rm:  # noqa: BLE001
+                    silent_exc(_e_ab_rm, where="CallGraphAnalyzer.dump_graph_snapshot.abort_cleanup",
+                               level="debug")
+                return ""
             os.replace(_tmp, _path)
             # ★401批刀3（L1 常驻副本）：另存一份 `graph_latest.json`，**不占滚动 7 份的配额**。
             #   为什么需要：`keep=7` 按小时轮转会冲掉历史对比基线（烛微401 §风险②），

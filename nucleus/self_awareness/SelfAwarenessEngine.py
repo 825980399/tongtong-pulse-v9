@@ -50,6 +50,41 @@ _logger = get_module_logger("SelfAwarenessEngine")
 #: 分析器签名：接收引擎，返回该维度的分析结果 dict。
 AnalyzerFunc = Callable[["SelfAwarenessEngine"], dict]
 
+
+# ★493.476 A198-WP5：协作取消 token + 开关 + 模块级单飞锁
+def _m49476_cancel_enabled() -> bool:
+    try:
+        import config as _c
+        return bool(getattr(_c, "ENABLE_M49468_ENGINE_CANCEL", False))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="SelfAwarenessEngine._m49476_cancel_enabled", level="debug")
+        return False
+
+
+class _AbortToken:
+    """轻量协作取消 token（属性 `aborted`；超时/新一代/取消后旧线程失效）。"""
+
+    def __init__(self, engine: Any = None, gen: int = 0) -> None:
+        self.engine = engine
+        self.gen = int(gen)
+        self._evt = threading.Event()
+        self.reason = ""
+
+    @property
+    def aborted(self) -> bool:
+        if self._evt.is_set():
+            return True
+        if self.engine is not None and int(getattr(self.engine, "_run_gen", self.gen)) != self.gen:
+            return True
+        return False
+
+    def cancel(self, reason: str = "") -> None:
+        self.reason = str(reason or "")
+        self._evt.set()
+
+
+_M49468_INTEGRATE_LOCK = threading.RLock()
+
 #: ★第307批 刀2：全局认知刷新的**器官来源注册表**（与
 #: `patch_execution_dispatch.set_dispatch_framework` 同范式——装配层注入一次）。
 _AWARENESS_ORGANS: Any = None
@@ -688,6 +723,15 @@ class SelfAwarenessEngine:
         self._run_count = 0
         self._skipped_off = 0
         self._timeout_sec = timeout_sec
+        # ★493.476 A198-WP5：generation / cancel event / live threads / 影子计数
+        self._run_gen = 0
+        self._cancel_evt = threading.Event()
+        self._live_threads: dict = {}
+        self._m49476_tls = threading.local()
+        self._m49468_shadow = {
+            "would_cancel": 0, "thread_end_delta_ms": 0.0,
+            "cancelled_writes": 0, "cancelled_runs": 0,
+        }
         # ★405刀1：异步化 —— 最近一次**成功**完成的画像 + 完成时刻。
         #   口径刻意分开存：`_profile` 是「最后一次跑的结果」（可能全超时），
         #   `_last_success_*` 才是 get_portrait() 该读的东西。两者混淆会让
@@ -761,26 +805,78 @@ class SelfAwarenessEngine:
     # 执行
     # ------------------------------------------------------------------
     def _run_with_timeout(self, name: str, func: AnalyzerFunc,
-                          timeout: float) -> tuple[Any, str | None]:
+                          timeout: float, gen: int | None = None,
+                          token: Any = None) -> tuple[Any, str | None]:
         """在独立 daemon 线程中执行分析器；超时返回 (None, "timeout")。
 
-        ★真正的 Python 单线程无法被外部中断，故采用「放弃等待」语义：
-        超时后不再取用该线程结果（线程为 daemon，不阻塞进程退出）。
+        ★493.476 A198-WP5：`ENABLE_M49468_ENGINE_CANCEL=True` 时超时递增 generation、
+        置 `_cancel_evt` 并协作取消（token.aborted），不 join 阻塞主链、不中断主链；
+        关态逐字旧行为（仅记录 would_cancel / thread_end_delta_ms 影子计数）。
         """
+        _cancel_on = _m49476_cancel_enabled()
+        _gen = int(self._run_gen if gen is None else gen)
+        _tok = token if token is not None else _AbortToken(self, _gen)
         _box: dict[str, Any] = {}
         _err: dict[str, Any] = {}
+        _deadline: list = [0.0]
+        try:
+            from nucleus.self_awareness.CallGraphAnalyzer import _AnalyzerAborted
+        except Exception as _e_imp:  # noqa: BLE001
+            silent_exc(_e_imp, where="SelfAwarenessEngine._run_with_timeout.import",
+                       level="debug")
+            _AnalyzerAborted = Exception  # type: ignore
 
         def _target() -> None:
+            self._m49476_tls.token = _tok
             try:
-                _box["value"] = func(self)
+                if _cancel_on and _tok.aborted:
+                    self._m49468_shadow["cancelled_writes"] = int(
+                        self._m49468_shadow.get("cancelled_writes") or 0) + 1
+                    return
+                _val = func(self)
+                if _cancel_on and _tok.aborted:
+                    self._m49468_shadow["cancelled_writes"] = int(
+                        self._m49468_shadow.get("cancelled_writes") or 0) + 1
+                    return
+                _box["value"] = _val
+            except _AnalyzerAborted as _e_ab:
+                silent_exc(_e_ab, where="SelfAwarenessEngine._run_with_timeout.aborted",
+                           level="debug")
+                self._m49468_shadow["cancelled_writes"] = int(
+                    self._m49468_shadow.get("cancelled_writes") or 0) + 1
             except Exception as e:  # 单分析器失败不得影响整体
                 _err["error"] = e
+            finally:
+                _dl = float(_deadline[0] or 0.0)
+                if _dl > 0:
+                    _delta = round((time.perf_counter() - _dl) * 1000.0, 2)
+                    self._m49468_shadow["thread_end_delta_ms"] = _delta
+                try:
+                    self._live_threads.pop(id(threading.current_thread()), None)
+                except Exception as _e_pop:  # noqa: BLE001
+                    silent_exc(_e_pop, where="SelfAwarenessEngine._run.live_threads",
+                               level="debug")
 
         _t = threading.Thread(target=_target, name=f"SelfAwareness-{name}",
                               daemon=True)
+        try:
+            self._live_threads[id(_t)] = _t
+        except Exception as _e_reg:  # noqa: BLE001
+            silent_exc(_e_reg, where="SelfAwarenessEngine._run.register", level="debug")
         _t.start()
         _t.join(max(0.001, float(timeout)))
         if _t.is_alive():
+            _deadline[0] = time.perf_counter()
+            if _cancel_on:
+                with self._lock:
+                    self._run_gen = int(self._run_gen) + 1
+                    self._cancel_evt.set()
+                    self._m49468_shadow["cancelled_runs"] = int(
+                        self._m49468_shadow.get("cancelled_runs") or 0) + 1
+                if hasattr(_tok, "cancel"):
+                    _tok.cancel("timeout")
+            self._m49468_shadow["would_cancel"] = int(
+                self._m49468_shadow.get("would_cancel") or 0) + 1
             return None, "timeout"
         if "error" in _err:
             _e = _err["error"]
@@ -1613,6 +1709,15 @@ class SelfAwarenessEngine:
                 "skipped_off": self._skipped_off,
                 "last_run": {k: dict(v) for k, v in self._last_run.items()},
                 "profile_timestamp": self._profile.timestamp,
+                "would_cancel": int(self._m49468_shadow.get("would_cancel") or 0),
+                "thread_end_delta_ms": float(
+                    self._m49468_shadow.get("thread_end_delta_ms") or 0.0),
+                "cancelled_writes": int(
+                    self._m49468_shadow.get("cancelled_writes") or 0),
+                "cancelled_runs": int(
+                    self._m49468_shadow.get("cancelled_runs") or 0),
+                "live_threads": len(self._live_threads),
+                "engine_cancel_enabled": _m49476_cancel_enabled(),
             }
 
     # ------------------------------------------------------------------
@@ -1880,7 +1985,15 @@ class SelfAwarenessEngine:
 
             _allow_write = (baseline_path is not None
                             or os.environ.get("PULSE_TEST_MODE") != "1")
-            _written = _m443_save_baseline(_bp, _base, allow_write=bool(_measured) and _allow_write)
+            _tok_pb = getattr(self._m49476_tls, "token", None)
+            if (_m49476_cancel_enabled() and _tok_pb is not None
+                    and getattr(_tok_pb, "aborted", False)):
+                self._m49468_shadow["cancelled_writes"] = int(
+                    self._m49468_shadow.get("cancelled_writes") or 0) + 1
+                _written = False
+            else:
+                _written = _m443_save_baseline(_bp, _base,
+                                               allow_write=bool(_measured) and _allow_write)
 
             _cmp = [k for k, v in _out.items() if v.get("ratio") is not None]
             if not _cmp:
@@ -2127,7 +2240,8 @@ class SelfAwarenessEngine:
     # ★主线第21批 T3：跨文件调用图整合（P3-3）
     # ------------------------------------------------------------------
     def integrate_call_graph(self, project_root: str | None = None,
-                             scan_dirs: list | None = None) -> dict:
+                             scan_dirs: list | None = None,
+                             abort: Any = None) -> dict:
         """接入 `CallGraphAnalyzer` → `call_graph_health` 维度（代码结构健康度）。
 
         纯静态 AST 分析（不执行任何代码），产出孤立/热点/循环/深度/耦合五维
@@ -2143,9 +2257,21 @@ class SelfAwarenessEngine:
         if not _integration_enabled("ENABLE_CALL_GRAPH_ANALYSIS"):
             _logger.debug("调用图分析开关关闭，跳过")
             return {}
+        _cancel_on = _m49476_cancel_enabled()
+        _tok = abort if abort is not None else getattr(
+            self._m49476_tls, "token", None)
+        if _cancel_on and _tok is not None and getattr(_tok, "aborted", False):
+            return {"status": "cancelled"}
+        _m49476_locked = False
+        if _cancel_on:
+            if not _M49468_INTEGRATE_LOCK.acquire(blocking=False):
+                _logger.info("[493.476][A198-WP5] integrate_call_graph 单飞占用中 ⇒ busy")
+                return {"status": "busy"}
+            _m49476_locked = True
         try:
             from nucleus.self_awareness.CallGraphAnalyzer import CallGraphAnalyzer
             _cg = CallGraphAnalyzer(project_root=project_root, scan_dirs=scan_dirs)
+            _cg._m49476_abort = _tok if _cancel_on else None
             # ★405刀1：走分片+缓存路径（默认开）。判据见 CallGraphAnalyzer.analyze_sharded：
             #   输出与 analyze() **完全同构等值**，热缓存实测 20.7s → 11.6s（-44%）。
             #   关闭开关即退回原来的单次全量 analyze()，零行为差异。
@@ -2156,15 +2282,20 @@ class SelfAwarenessEngine:
                     _graph = _cg.analyze_sharded(
                         shard_size=int(getattr(_cfg405, "ANALYZER_SHARD_SIZE", 120)),
                         parallel=int(getattr(_cfg405, "ANALYZER_SHARD_PARALLEL", 2)),
-                        cache=get_analyzer_cache())
+                        cache=get_analyzer_cache(),
+                        abort=_tok if _cancel_on else None)
                 except Exception as _se:
                     # 分片路径的任何异常都退回全量路径 —— 分析结果不能因为
                     # 优化路径出错而丢掉（两者输出等值，退回是免费的）。
                     _logger.warning("[405刀1] 分片建图失败，退回全量 analyze(): %s: %s",
                                     type(_se).__name__, _se)
                     _graph = None
+            if _cancel_on and _tok is not None and getattr(_tok, "aborted", False):
+                return {"status": "cancelled"}
             if _graph is None:
-                _graph = _cg.analyze()
+                _graph = _cg.analyze(abort=_tok if _cancel_on else None)
+            if _cancel_on and _tok is not None and getattr(_tok, "aborted", False):
+                return {"status": "cancelled"}
             _health = _cg.analyze_health(_graph)
             # ★第304批 刀1：图**本体**落盘。此前 integrate 只回传 health + stats 摘要，
             #   nodes/edges 用完即弃 ⇒ 下游（dead_code 判据、派单牵连查询）无图可查。
@@ -2172,10 +2303,13 @@ class SelfAwarenessEngine:
             # ★493.102 刀1（M1-0）：dump_ms 序列化落盘在调用方计时并回写 stats。
             #   仅当 stats 已含分片分段字段（analyze_sharded 路径）才回写，analyze() 短路路径保持原样。
             _t_dump = time.perf_counter()
-            try:
-                _health["graph_dump"] = _cg.dump_graph_snapshot(_graph)
-            except Exception as _de:
-                _logger.debug("调用图落盘异常已忽略: %s: %s", type(_de).__name__, _de)
+            if not (_cancel_on and _tok is not None and getattr(_tok, "aborted", False)):
+                try:
+                    _health["graph_dump"] = _cg.dump_graph_snapshot(_graph)
+                except Exception as _de:
+                    _logger.debug("调用图落盘异常已忽略: %s: %s", type(_de).__name__, _de)
+            else:
+                _health["graph_dump"] = ""
             _dump_ms = round((time.perf_counter() - _t_dump) * 1000.0, 2)
             _gstats = _graph.get("stats") or {}
             if isinstance(_gstats, dict) and "pass1_ms" in _gstats:
@@ -2186,6 +2320,13 @@ class SelfAwarenessEngine:
             _logger.warning("调用图分析整合失败（返回空 dict）: %s: %s",
                             type(e).__name__, e)
             return {}
+        finally:
+            if _m49476_locked:
+                try:
+                    _M49468_INTEGRATE_LOCK.release()
+                except RuntimeError as _e_rel:
+                    silent_exc(_e_rel, where="SelfAwarenessEngine.integrate_call_graph.release",
+                               level="debug")
 
     def integrate_global_awareness(self, organs: Any = None,
                                    info_field: Any = None) -> dict:

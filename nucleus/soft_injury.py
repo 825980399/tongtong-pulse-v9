@@ -29,15 +29,44 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tempfile
 import time
 from typing import Any
 
+from nucleus._env import is_test_env
 from nucleus._silent_except import silent_exc
 
 SCHEMA = "49388.soft_injury.v1"
 _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ROWS = os.path.join(_BASE, "data", "monitor", "soft_injuries.jsonl")
 _STATE = os.path.join(_BASE, "data", "monitor", "soft_injury_state.json")
+_DEFAULT_ROWS = _ROWS
+_DEFAULT_STATE = _STATE
+
+
+def _m49476_test_iso_dir() -> str:
+    _d = os.path.join(tempfile.gettempdir(), f"pulse_test_monitor_{os.getpid()}")
+    os.makedirs(_d, exist_ok=True)
+    return _d
+
+
+def _rows_path() -> str:
+    """测试环境（含活体进程运行时 pytest）默认写口重定向到 tmp；显式 monkeypatch 的路径保留。"""
+    try:
+        if is_test_env() and os.path.abspath(_ROWS) == os.path.abspath(_DEFAULT_ROWS):
+            return os.path.join(_m49476_test_iso_dir(), "soft_injuries.jsonl")
+    except Exception as _e_iso:  # noqa: BLE001
+        silent_exc(_e_iso, where="soft_injury._rows_path.iso", level="debug")
+    return _ROWS
+
+
+def _state_path() -> str:
+    try:
+        if is_test_env() and os.path.abspath(_STATE) == os.path.abspath(_DEFAULT_STATE):
+            return os.path.join(_m49476_test_iso_dir(), "soft_injury_state.json")
+    except Exception as _e_iso:  # noqa: BLE001
+        silent_exc(_e_iso, where="soft_injury._state_path.iso", level="debug")
+    return _STATE
 _RETAIN = 500
 _TTL_SEC = 7 * 86400
 
@@ -185,7 +214,7 @@ def report() -> dict:
 
 def _load_state() -> dict:
     try:
-        _p = _STATE
+        _p = _state_path()
         if os.path.isfile(_p):
             with open(_p, encoding="utf-8", errors="replace") as _f:
                 _d = json.load(_f)
@@ -199,7 +228,7 @@ def _load_state() -> dict:
 def _save_state(_st: dict) -> None:
     try:
         from nucleus.data.DataAccessLayer import safe_write_json
-        _p = _STATE
+        _p = _state_path()
         safe_write_json(_p, _st, indent=1)
     except Exception as _e:  # noqa: BLE001
         silent_exc(_e, where="soft_injury::_save_state", level="warning")
@@ -207,7 +236,7 @@ def _save_state(_st: dict) -> None:
 
 def _append(_row: dict) -> None:
     try:
-        _p = _ROWS
+        _p = _rows_path()
         os.makedirs(os.path.dirname(_p), exist_ok=True)
         with open(_p, "a", encoding="utf-8") as _f:
             _f.write(json.dumps({"schema": SCHEMA, "ts": round(time.time(), 3),
