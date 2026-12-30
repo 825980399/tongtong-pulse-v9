@@ -1017,7 +1017,7 @@ def render_switches_md(data: dict) -> str:
         f"| D2 死标记常量（config 注释） | {len(s['d2_marks'])}（死开关 {len(s['d2_dead_switches'])} / 待实装 {len(s['d2_pending_implement'])}） |",
         "",
         f"> 读取口径：{s['read_method']}（含字符串字面量精确命中，覆盖 getattr/setattr 动态读取）；"
-        f"完整 568 项开关（默认值/行号/读取点样本/关联批次）见 JSON `switches.switches`。",
+        f"完整 {s['total']} 项开关（默认值/行号/读取点样本/关联批次）见 JSON `switches.switches`。",
         "",
         f"## 二、0 读取候选清单（{len(s['dead_candidates'])} 个）",
         "",
