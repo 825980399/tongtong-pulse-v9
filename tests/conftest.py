@@ -12,12 +12,18 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-# ★第158批 N-8（P1）：pytest 运行期框架日志重定向到 logs/pytest.log，
+# ★第158批 N-8（P1）：pytest 运行期框架日志重定向到独立测试日志文件
+#   （★493.477 补正 P1-1 起默认落系统临时目录，禁止默认写生产 logs/pytest.log），
 #   避免测试专用日志（VectorStore 模拟磁盘写满 / 进程池「模拟重建失败」等）
 #   污染生产 pulse.log。复用 logger.py 既有 PULSE_LOG_FILE 隔离机制
 #   （子进程通过环境变量指定独立日志文件）。仅当未由父进程显式指定时设置，
 #   以尊重 PeriodicTestScheduler 自身可能注入的隔离日志路径。
-os.environ.setdefault("PULSE_LOG_FILE", os.path.join(ROOT, "logs", "pytest.log"))
+# ★493.477 补正 P1-1：测试默认日志落系统临时目录（禁止默认写生产 logs/）；
+#   仅在调用方显式设置 PULSE_LOG_FILE 时尊重显式路径。
+if not os.environ.get("PULSE_LOG_FILE"):
+    import tempfile as _tempfile_49477
+    os.environ["PULSE_LOG_FILE"] = os.path.join(
+        _tempfile_49477.gettempdir(), f"pulse_pytest_{os.getpid()}.log")
 
 import numpy as np
 import pytest
@@ -84,8 +90,9 @@ def _mute_project_logs_handlers():
 
     ★N-8 修正：原实现对所有 logs/ 下的 FileHandler 一律丢弃（保 pulse.log 干净但
     一并丢失测试日志）。现改为「允许 logs/pytest.log 写出」——因为 pytest 运行期
-    框架根日志器（经 PULSE_LOG_FILE 环境变量）即落 logs/pytest.log，
-    该文件本就是 N-8 规定的测试面日志归集点，不应被丢弃。
+    框架根日志器（经 PULSE_LOG_FILE 环境变量）落测试面日志文件（★493.477 补正 P1-1
+    起默认落系统临时目录，仅在调用方显式指定 logs/pytest.log 时才是该文件），
+    测试面日志不应被丢弃。
     """
     import logging
 
@@ -144,9 +151,10 @@ def _isolate_project_log_files():
     logs/pulse.log，淹没真实故障线索。
 
     做法（第158批 N-8 演进）：
-      - pytest 启动期由本 conftest 顶部设置 ``PULSE_LOG_FILE=logs/pytest.log``，
-        框架根日志器（含 VectorStore / 进程池）在 pytest 运行期即直接落
-        ``logs/pytest.log``，``pulse.log`` 只收真实运行事件；
+      - pytest 启动期由本 conftest 顶部设置 ``PULSE_LOG_FILE=<系统临时目录>/pulse_pytest_<pid>.log``
+        （★493.477 补正 P1-1：未显式指定时不写生产 logs/），
+        框架根日志器（含 VectorStore / 进程池）在 pytest 运行期即直接落该临时日志，
+        ``pulse.log`` 只收真实运行事件；
       - 仅对指向生产 ``pulse.log`` 的 FileHandler 挂丢弃过滤器（不替换 handler 结构），
         ``logs/pytest.log`` 目标被显式放行（见 ``_mute_project_logs_handlers``），
         故 caplog / assertLogs 等测试内捕获能力完全不受影响。

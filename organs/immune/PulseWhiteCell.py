@@ -5,6 +5,7 @@
 日期: 2026年9月9日
 """
 
+import json
 import os
 import sys
 
@@ -62,6 +63,13 @@ _M49469_CLASS_INDEX_ROOT = ""
 _M49469_CLASS_INDEX_LOCK = threading.Lock()
 # 可供测试/诊断覆盖的日志路径（生产保持空串=默认 logs/pulse.log）
 _M49469_LOG_FILE_PATH = ""
+
+# ★493.477 WP5-a：免疫记忆持久化（测试可 monkeypatch 下列路径常量到 tmp）
+_M49477_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_M49477_IMMUNE_PATH = os.path.join(_M49477_ROOT, "data", "immune", "immune_memory.json")
+_M49477_CORRUPT_DIR = os.path.join(_M49477_ROOT, "data", "corrupted")
+_M49477_SAVE_EVERY = 10
+_M49477_SAVE_INTERVAL = 300.0
 
 
 def _m49474_white_cell_apply_on() -> bool:
@@ -550,6 +558,119 @@ class PulseWhiteCell(BasePulseOrgan):
         return self.get_stats()
     # ========== 统计信息 ==========
 
+    # ===== ★493.477 WP5-a：免疫记忆落盘/恢复（默认关=纯内存旧行为） =====
+    def _m49477_immune_on(self) -> bool:
+        try:
+            import config as _c
+            return bool(getattr(_c, "ENABLE_M49474_IMMUNE_PERSIST", False))
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseWhiteCell._m49477_immune_on", level="debug")
+            return False
+
+    def _m49477_archive_corrupt(self, path: str, why: str) -> str:
+        try:
+            os.makedirs(_M49477_CORRUPT_DIR, exist_ok=True)
+            _base = os.path.basename(path)
+            _ts = time.strftime("%Y%m%d_%H%M%S")
+            _dst = os.path.join(_M49477_CORRUPT_DIR, f"{_base}.{_ts}.corrupted")
+            _i = 1
+            while os.path.exists(_dst):
+                _dst = os.path.join(_M49477_CORRUPT_DIR, f"{_base}.{_ts}_{_i}.corrupted")
+                _i += 1
+            import shutil as _sh
+            _sh.copy2(path, _dst)
+            try:
+                os.remove(path)
+            except OSError as _e_rm:  # noqa: BLE001
+                silent_exc(_e_rm, where="PulseWhiteCell._m49477_archive.rm",
+                           level="warning")
+            self._log(LogLevel.WARNING,
+                      f"[493.477][WP5-a] 免疫记忆文件损坏（{why}）已归档: {os.path.basename(_dst)}，空态启动")
+            return _dst
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseWhiteCell._m49477_archive_corrupt", level="warning")
+            self._log(LogLevel.WARNING,
+                      f"[493.477][WP5-a] 免疫记忆损坏归档失败（空态继续）: {type(_e).__name__}")
+            return ""
+
+    def _m49477_load_persist(self) -> None:
+        if not self._m49477_immune_on():
+            return
+        _path = _M49477_IMMUNE_PATH
+        if not os.path.isfile(_path):
+            return
+        try:
+            with open(_path, encoding="utf-8") as _f:
+                _d = json.load(_f)
+            if not isinstance(_d, dict):
+                raise ValueError("not_dict")
+            _entries = _d.get("entries")
+            if not isinstance(_entries, dict):
+                raise ValueError("entries_not_dict")
+            _clean = {}
+            for _sig, _v in _entries.items():
+                if not isinstance(_v, dict):
+                    continue
+                _clean[str(_sig)] = {
+                    "strategy": str(_v.get("strategy", "") or ""),
+                    "fail_count": int(_v.get("fail_count", 0) or 0),
+                    "success_count": int(_v.get("success_count", 0) or 0),
+                    "first_seen": float(_v.get("first_seen", 0.0) or 0.0),
+                    "last_seen": float(_v.get("last_seen", 0.0) or 0.0),
+                }
+            self._immune_memory = _clean
+            self._cleanup_immune_memory()
+            self._m49477_dirty_n = 0
+            self._m49477_last_save_ts = time.time()
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseWhiteCell._m49477_load_persist", level="warning")
+            self._m49477_archive_corrupt(_path, type(_e).__name__)
+            self._immune_memory = {}
+
+    def _m49477_save_persist(self) -> bool:
+        if not self._m49477_immune_on():
+            return False
+        try:
+            self._cleanup_immune_memory()
+            _entries = {}
+            for _sig, _v in self._immune_memory.items():
+                if not isinstance(_v, dict):
+                    continue
+                _entries[str(_sig)] = {
+                    "strategy": str(_v.get("strategy", "") or ""),
+                    "fail_count": int(_v.get("fail_count", 0) or 0),
+                    "success_count": int(_v.get("success_count", 0) or 0),
+                    "first_seen": float(_v.get("first_seen", 0.0) or 0.0),
+                    "last_seen": float(_v.get("last_seen", 0.0) or 0.0),
+                }
+            _payload = {"version": 1, "saved_at": time.time(),
+                        "ttl_sec": int(self._immune_memory_ttl),
+                        "entries": _entries}
+            from nucleus.data.atomic_io import atomic_write_json as _awj
+            _wr = _awj(_M49477_IMMUNE_PATH, _payload, fsync=True, explicit=True,
+                       component="PulseWhiteCell._m49477_save_persist")
+            if not getattr(_wr, "ok", False):
+                self._log(LogLevel.WARNING,
+                          f"[493.477][WP5-a] 免疫记忆落盘失败（不阻塞）: {getattr(_wr, 'error', 'unknown')}")
+                return False
+            self._m49477_dirty_n = 0
+            self._m49477_last_save_ts = time.time()
+            return True
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseWhiteCell._m49477_save_persist", level="warning")
+            return False
+
+    def _m49477_dirty(self) -> None:
+        if not self._m49477_immune_on():
+            return
+        try:
+            self._m49477_dirty_n = int(getattr(self, "_m49477_dirty_n", 0) or 0) + 1
+            _last = float(getattr(self, "_m49477_last_save_ts", 0.0) or 0.0)
+            if self._m49477_dirty_n >= _M49477_SAVE_EVERY or (time.time() - _last) >= _M49477_SAVE_INTERVAL:
+                self._m49477_save_persist()
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="PulseWhiteCell._m49477_dirty", level="debug")
+
     def get_stats(self) -> dict[str, Any]:
         return {
             "organ": self.organ_name,
@@ -863,6 +984,7 @@ class PulseWhiteCell(BasePulseOrgan):
             self._success_count += 1
             memory["success_count"] += 1
             memory["last_seen"] = time.time()
+            self._m49477_dirty()
             return {
                 "success": True,
                 "method": f"免疫记忆: {memory['strategy']}",
@@ -894,6 +1016,7 @@ class PulseWhiteCell(BasePulseOrgan):
             "last_seen": time.time(),
         }
         # ★v25.0治理：每次添加新条目后检查是否需要清理
+        self._m49477_dirty()
         if len(self._immune_memory) > self._max_immune_memory:
             self._cleanup_immune_memory()
 
@@ -967,6 +1090,7 @@ class PulseWhiteCell(BasePulseOrgan):
             self._immune_memory[signature]["success_count"] += 1
 
         # ★v25.0治理：安全事件签名也可能积累，定期清理
+        self._m49477_dirty()
         if len(self._immune_memory) > self._max_immune_memory * 1.5:
             self._cleanup_immune_memory()
 

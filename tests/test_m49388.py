@@ -14,6 +14,15 @@ def _read(_rel: str) -> str:
     return io.open(os.path.join(_ROOT, _rel), encoding="utf-8").read()
 
 
+def _fp_monitor(_name: str):
+    """★493.477 补正2 P1-2：生产 monitor 文件指纹（不存在→None），断言用例不写生产 data。"""
+    _p = os.path.join(_ROOT, "data", "monitor", _name)
+    if not os.path.isfile(_p):
+        return None
+    return (os.path.getsize(_p), os.stat(_p).st_mtime_ns,
+            hashlib.sha256(open(_p, "rb").read()).hexdigest())
+
+
 # ══════════ 刀1（P0）：E1-A 多步链验证（只加日志） ══════════
 
 def test_m49388_knife1_detect_entry_logged():
@@ -122,18 +131,25 @@ def test_m49388_knife3_single_choke_point():
 
 
 def test_m49388_knife4_audit_written(monkeypatch, tmp_path):
-    """开启后审计必须落盘（含 before/after hash + verdict）。"""
+    """开启后审计必须落盘（含 before/after hash + verdict）。
+
+    ★493.477 补正2 P1-2：落盘根 monkeypatch 到 tmp_path，禁止写生产 data/monitor。
+    """
     import config
     monkeypatch.setattr(config, "ENABLE_M49388_SELF_REFUTATION", True, raising=False)
     _m = _sr()
+    _prod_before = _fp_monitor("self_refute_49388.jsonl")
+    monkeypatch.setattr(_m, "_root", lambda: str(tmp_path))
     _m.audit("2+2 等于几", "2+2=5", "2+2=5\n（已修正）",
              {"verdict": "refuted", "risk_score": 4, "evidence": "算式 2+2=4"})
-    _p = os.path.join(_ROOT, "data", "monitor", "self_refute_49388.jsonl")
+    _p = os.path.join(str(tmp_path), "data", "monitor", "self_refute_49388.jsonl")
     assert os.path.isfile(_p)
     _last = [json.loads(l) for l in io.open(_p, encoding="utf-8").read().strip().splitlines()[-3:]]
     assert any(r.get("verdict") == "refuted" for r in _last)
     for _k in ("answer_hash_before", "answer_hash_after", "changed"):
         assert _k in _last[-1]
+    assert _fp_monitor("self_refute_49388.jsonl") == _prod_before, (
+        "不得写生产 data/monitor/self_refute_49388.jsonl")
 
 
 # ══════════ 刀5/6/7：E3 主动联想（默认关，只入队） ══════════
@@ -162,10 +178,14 @@ def test_m49388_knife5_three_conditions(monkeypatch):
     assert _c.should_generate(10000, 0, 9990, 0, 0)[0] is False   # idle
 
 
-def test_m49388_knife6_value_and_dup_gate(monkeypatch):
+def test_m49388_knife6_value_and_dup_gate(monkeypatch, tmp_path):
+    """★493.477 补正2 P1-2：落盘根 monkeypatch 到 tmp_path，禁止写生产 data/monitor。"""
     import config
     monkeypatch.setattr(config, "ENABLE_M49388_CREATIVE_LOOP", True, raising=False)
     _c = _cl()
+    _prod_before = {_n: _fp_monitor(_n) for _n in (
+        "creative_candidates.jsonl", "creative_audit_49388.jsonl")}
+    monkeypatch.setattr(_c, "_root", lambda: str(tmp_path))
     _good = {"topic": "微服务架构与单体架构的取舍权衡", "source": "s1",
              "evidence": ["n1"], "goal": "架构"}
     _ok, _why, _score = _c.value_gate(_good)
@@ -175,6 +195,13 @@ def test_m49388_knife6_value_and_dup_gate(monkeypatch):
     _c.enqueue(_good)
     _r2 = _c.enqueue(_good)
     assert _r2["enqueued"] is False and "dup" in str(_r2["reason"])
+    _audit_p = os.path.join(str(tmp_path), "data", "monitor",
+                            "creative_audit_49388.jsonl")
+    assert os.path.isfile(_audit_p)
+    _rows = [json.loads(l) for l in io.open(_audit_p, encoding="utf-8").read().splitlines() if l.strip()]
+    assert any("dup" in str(r.get("reason")) for r in _rows)
+    for _n, _fp in _prod_before.items():
+        assert _fp_monitor(_n) == _fp, f"不得写生产 data/monitor/{_n}"
 
 
 def test_m49388_knife7_no_direct_speak(monkeypatch):

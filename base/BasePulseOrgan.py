@@ -621,9 +621,25 @@ class BasePulseOrgan(ABC):
         """启动器官。子类可覆盖，但必须调用 super().start()。"""
         self.is_running = True
         self.status = OrganStatus.RUNNING
+        # ★493.477 A199-WP5：start 末尾加载持久化状态（子类按开关实现；失败不崩）
+        _ld = getattr(self, "_m49477_load_persist", None)
+        if callable(_ld):
+            try:
+                _ld()
+            except Exception as _e_ld:  # noqa: BLE001
+                silent_exc(_e_ld, where="BasePulseOrgan.start.m49477_load",
+                           level="warning")
 
     def stop(self):
         """停止器官。子类可覆盖，但必须调用 super().stop()。"""
+        # ★493.477 A199-WP5：stop 保存持久化状态（子类按开关实现；失败不崩）
+        _sv = getattr(self, "_m49477_save_persist", None)
+        if callable(_sv):
+            try:
+                _sv()
+            except Exception as _e_sv:  # noqa: BLE001
+                silent_exc(_e_sv, where="BasePulseOrgan.stop.m49477_save",
+                           level="warning")
         self.is_running = False
         self.status = OrganStatus.STOPPED
 

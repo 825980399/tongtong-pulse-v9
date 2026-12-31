@@ -4,7 +4,9 @@
 设计边界：
   * 明文 token 只在 `issue_confirmation_token` 返回一次，不落盘；
     磁盘只存 sha256 哈希与掩码、operator、issued_at、expires_at、used/used_at。
-  * 写盘复用 `nucleus/data/atomic_io.py` 的 `lock_for` 文件锁 + 原子写。
+  * 写盘复用 `nucleus/data/atomic_io.py` 的 `lock_for` 文件锁 +
+    `nucleus/data/secure_acl.py` 统一权限收紧（Windows icacls 仅当前用户+SYSTEM /
+    POSIX 0600；临时文件写内容前先收紧、替换后复核、失败 fail-closed 不损坏旧存储）。
   * 校验 patch_id、未过期、未使用，常量时间比较哈希；成功后在同一文件锁内原子标记 used；
     缺令牌/错误/过期/重复/异常一律 fail-closed 返回 False。
   * 最小人工入口：`python -m nucleus.evolution.confirmation_token issue --patch-id <id>
@@ -24,6 +26,7 @@ import time
 from typing import Any
 
 from nucleus._silent_except import silent_exc
+from nucleus.data import secure_acl as _secure_acl
 from nucleus.logger import get_module_logger
 
 _module_logger = get_module_logger("ConfirmationToken")
@@ -117,11 +120,8 @@ def issue_confirmation_token(patch_id: str, operator: str,
                 _recs = []
                 _tokens[_pid] = _recs
             _recs.append(_rec)
-            _wr = _aio.atomic_write_json(
-                _path, _data, fsync=True, explicit=True,
-                component="confirmation_token.issue")
-            if not getattr(_wr, "ok", False):
-                raise OSError(f"token_store_write_failed:{getattr(_wr, 'error', 'unknown')}")
+            if not _secure_acl.secure_write_json(_path, _data):
+                raise OSError("token_store_write_failed:secure_write_failed")
     except Exception as _e:
         silent_exc(_e, where="confirmation_token.issue_confirmation_token", level="warning")
         _module_logger.warning(
@@ -173,10 +173,7 @@ def consume_confirmation_token_detail(patch_id: str, token: str,
                 return False, "token_expired"
             _matched["used"] = True
             _matched["used_at"] = _now
-            _wr = _aio.atomic_write_json(
-                _path, _data, fsync=True, explicit=True,
-                component="confirmation_token.consume")
-            if not getattr(_wr, "ok", False):
+            if not _secure_acl.secure_write_json(_path, _data):
                 return False, "token_store_write_failed"
             return True, "consumed"
     except Exception as _e:

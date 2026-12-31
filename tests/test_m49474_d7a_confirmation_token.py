@@ -95,20 +95,18 @@ def test_d7a_confirmation_token_issue_consume_once_and_storage(token_store, caps
     _bad = _store.parent / "bad_tokens.json"
     _bad.write_text("{broken", encoding="utf-8")
     assert CT.consume_confirmation_token("patch_A", _tok, path=str(_bad)) is False
-    # 原子写异常 fail-closed（消费不成功）
+    # 原子写异常 fail-closed（消费不成功；★493.477 补正3 P2-5：写盘走 secure_acl，注入安全写失败）
     _tok3 = CT.issue_confirmation_token("patch_D", "operator_d", ttl_sec=60,
                                         path=str(_store), now=3000.0)
-    from nucleus.data import atomic_io as _aio
-    _orig_awj = _aio.atomic_write_json
-
-    def _fake_awj(*a, **k):
-        return SimpleNamespace(ok=False, error="disk full")
-
-    _aio.atomic_write_json = _fake_awj
+    from nucleus.data import secure_acl as _sa
+    _orig_swj = _sa.secure_write_json
+    _store_before_fail = _store.read_bytes()
+    _sa.secure_write_json = lambda *a, **k: False
     try:
         assert CT.consume_confirmation_token("patch_D", _tok3, path=str(_store), now=3001.0) is False
+        assert _store.read_bytes() == _store_before_fail, "写盘失败不得标记 used"
     finally:
-        _aio.atomic_write_json = _orig_awj
+        _sa.secure_write_json = _orig_swj
     # 最小人工 CLI 入口（本地、仅 tmp 路径）
     _cli_store = _store.parent / "cli_tokens.json"
     _rc = CT._main(["issue", "--patch-id", "cli_patch", "--operator", "cli_op",
@@ -247,3 +245,96 @@ def test_d7a_legacy_switch_off_and_historical_records_readonly(token_store, monk
     assert _sb2.calls == 0 and _res["dispatched"] == 0
     assert "confirmation_required" in str(_res.get("blocked_reason") or "")
     assert _hist_path.read_bytes() == _before, "无令牌不得改写历史 records"
+
+
+
+def test_d7a_confirmation_token_storage_acl_and_fail_closed(tmp_path, monkeypatch):
+    """★493.477 补正3 P2-5：令牌存储 ACL 收紧（Windows icacls / POSIX 0600）+ 写失败 fail-closed。"""
+    import subprocess
+    from nucleus.data import secure_acl
+
+    prod_store = os.path.join(_ROOT, "data", "patches", "confirmation_tokens.json")
+    prod_patches = os.path.join(_ROOT, "data", "patches")
+    prod_before_exist = os.path.exists(prod_store)
+    prod_before_list = sorted(os.listdir(prod_patches)) if os.path.isdir(prod_patches) else []
+
+    store = tmp_path / "confirmation_tokens_acl.json"
+    restrict_sizes = []
+    orig_restrict = secure_acl.restrict_to_current_user
+
+    def spy_restrict(_path):
+        try:
+            _sz = os.path.getsize(_path) if os.path.exists(_path) else -1
+        except OSError as _e_sz:
+            from nucleus._silent_except import silent_exc as _se
+            _se(_e_sz, where="test_m49474_d7a.spy_restrict", level="debug")
+            _sz = -1
+        restrict_sizes.append((os.path.basename(_path), _sz))
+        return orig_restrict(_path)
+
+    monkeypatch.setattr(secure_acl, "restrict_to_current_user", spy_restrict)
+    _tok = CT.issue_confirmation_token("patch_acl", "op_acl", ttl_sec=60,
+                                       path=str(store), now=5000.0)
+    assert isinstance(_tok, str) and len(_tok) >= 32
+    _info = secure_acl.inspect_acl(str(store))
+    assert _info["ok"] is True, (str(store), _info.get("reason"))
+    if sys.platform == "win32":
+        _r = subprocess.run(["icacls", str(store)], capture_output=True, timeout=30)
+        _out = _r.stdout.decode("mbcs", errors="replace")
+        assert _r.returncode == 0, _out
+        _low = _out.lower()
+        assert "(I)" not in _out, _out
+        assert "everyone" not in _low, _out
+        assert "builtin\\users" not in _low, _out
+        assert "authenticated users" not in _low, _out
+        assert os.environ.get("USERNAME", "").lower() in _low, _out
+    # POSIX 0600 常量/语义
+    assert secure_acl._M49477_POSIX_FILE_MODE == 0o600
+    if sys.platform != "win32":
+        assert (os.stat(str(store)).st_mode & 0o777) == 0o600
+    # 临时文件首次收紧时 size==0（先收紧 ACL 再写 JSON/token_hash）
+    _tmp_sizes = [sz for _n, sz in restrict_sizes if ".tmp." in _n]
+    assert _tmp_sizes and all(sz == 0 for sz in _tmp_sizes), restrict_sizes
+    # 不落明文 token（断言不读取/不打印明文）
+    assert _tok not in store.read_text(encoding="utf-8")
+    # consume 成功后 ACL 仍保持收紧
+    _ok, _why = CT.consume_confirmation_token_detail(
+        "patch_acl", _tok, path=str(store), now=5001.0)
+    assert (_ok, _why) == (True, "consumed")
+    assert secure_acl.inspect_acl(str(store))["ok"] is True
+    # 失败路径：ACL 收紧失败 ⇒ issue 抛错、旧存储字节不变、无 .tmp. 残留
+    _old_bytes = store.read_bytes()
+    monkeypatch.setattr(secure_acl, "restrict_to_current_user", lambda _p: False)
+    with pytest.raises(RuntimeError):
+        CT.issue_confirmation_token("patch_fail", "op_fail", ttl_sec=60,
+                                    path=str(store), now=5002.0)
+    assert store.read_bytes() == _old_bytes, "issue 失败不得损坏旧存储"
+    assert not list(store.parent.glob("*.tmp.*"))
+    # 首次创建即失败 ⇒ 不产生存储文件/明文/临时残留
+    _new_store = tmp_path / "new_tokens_fail.json"
+    with pytest.raises(RuntimeError):
+        CT.issue_confirmation_token("patch_new", "op_new", ttl_sec=60,
+                                    path=str(_new_store), now=5003.0)
+    assert not _new_store.exists()
+    assert not list(tmp_path.glob("new_tokens_fail.json.tmp.*"))
+    # consume 失败路径：ACL 收紧失败 ⇒ 返回失败且旧存储不变（未标记 used）
+    monkeypatch.setattr(secure_acl, "restrict_to_current_user", orig_restrict)
+    _tok2 = CT.issue_confirmation_token("patch_consume_fail", "op_cf", ttl_sec=60,
+                                        path=str(store), now=5004.0)
+    _before_cf = store.read_bytes()
+    monkeypatch.setattr(secure_acl, "restrict_to_current_user", lambda _p: False)
+    _ok2, _why2 = CT.consume_confirmation_token_detail(
+        "patch_consume_fail", _tok2, path=str(store), now=5005.0)
+    assert _ok2 is False and _why2 in ("token_store_write_failed", "token_store_error"), _why2
+    assert store.read_bytes() == _before_cf, "consume 写失败不得把 used 写成半截"
+    assert not list(store.parent.glob("*.tmp.*"))
+    # 恢复 ACL 后同一令牌仍可成功消费（证明未误标 used）
+    monkeypatch.setattr(secure_acl, "restrict_to_current_user", orig_restrict)
+    _ok3, _why3 = CT.consume_confirmation_token_detail(
+        "patch_consume_fail", _tok2, path=str(store), now=5006.0)
+    assert (_ok3, _why3) == (True, "consumed")
+    # 生产 data/patches/confirmation_tokens.json 不存在/无新增；全程仅用 tmp_path
+    assert os.path.exists(prod_store) == prod_before_exist
+    prod_after_list = sorted(os.listdir(prod_patches)) if os.path.isdir(prod_patches) else []
+    assert prod_after_list == prod_before_list, (prod_before_list, prod_after_list)
+    assert _tok not in _before_cf.decode("utf-8", errors="replace")
