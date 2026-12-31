@@ -10445,6 +10445,8 @@ M49397_READ_PILOT_EMIT = False
 M49397_OPEN_URL_TERMINAL_ONLY = True
 # ★493.375 刀2(A127 第一步)：open_url 异步化灰度开关（默认 False，不启用）
 A127_ASYNC_OPEN_URL = False
+# ★493.479 D5a：open_url 请求级 hash 分桶百分比（0=关闭采样；1..100 采样比例；非法/越界按 0 fail-closed；本批保持 0，不开启灰度）
+A127_ASYNC_OPEN_URL_PERCENT = 0
 # ★493.382 刀1(A127 第二步)：select_model 异步化灰度开关（默认 False，不启用）
 A127_ASYNC_SELECT_MODEL = False
 A127_SELECT_DEADLINE_SEC = 55  # 秒；异步 select_model 单请求超时上限

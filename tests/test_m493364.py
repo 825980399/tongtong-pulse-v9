@@ -55,6 +55,10 @@ def _sem():
 
 def test_a65_latency_recorded(tmp_path, monkeypatch):
     import config
+    from nucleus.data import write_guard as _WG
+    # ★493.478 D10：PATH_RESOLVE=True 下跨盘 tmp_path（C:）相对项目根（D:）被 fail-closed
+    # 判为生产 data 而拒写；本用例把临时根注入为 project_root（同盘等价夹具），断言不变。
+    monkeypatch.setattr(_WG, "project_root", lambda: str(tmp_path))
     monkeypatch.setattr(config, "ENABLE_M486_DIALOG_TRACE", True)
     monkeypatch.setenv("PULSE_DIALOG_LATENCY_DIR", str(tmp_path))
     o = _sem()

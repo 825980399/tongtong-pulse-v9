@@ -236,6 +236,55 @@ def has_content(result) -> bool:
     return bool(result.get("content"))
 
 
+
+
+# ===========================================================================
+# ★493.479 D5a：A127 open_url 请求级百分比分桶（纯函数，无共享可变状态/无锁/无缓存）
+# ===========================================================================
+_M49479_PERCENT_MAX = 100
+
+
+def _m49479_open_url_percent(value):
+    """★493.479 D5a：规范化 A127_ASYNC_OPEN_URL_PERCENT（非法/越界按 0 fail-closed）。
+
+    合法：非 bool 的 int 且 0 <= value <= 100；其余（bool/str/None/float/越界）→ 0。
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    if value < 0 or value > _M49479_PERCENT_MAX:
+        return 0
+    return int(value)
+
+
+def _m49479_open_url_bucket(payload, url) -> int:
+    """★493.479 D5a：请求级稳定分桶（sha256 前 8 hex % 100；跨调用/线程/进程稳定）。
+
+    种子优先级：search_correlation_id → correlation_id → url（取第一个非空；strip 判空）；
+    不使用内置 hash()/随机数/时间戳/pid。
+    """
+    import hashlib as _m49479_hashlib
+    _p = payload if isinstance(payload, dict) else {}
+    _seed = (str(_p.get("search_correlation_id") or "").strip()
+             or str(_p.get("correlation_id") or "").strip()
+             or str(url or ""))
+    return int(_m49479_hashlib.sha256(_seed.encode("utf-8")).hexdigest()[:8], 16) % 100
+
+
+def _m49479_open_url_async_decision(flag, percent_raw, payload, url):
+    """★493.479 D5a：返回 (use_async, need_sampled_log, bucket, percent)。
+
+    * flag=True（A127_ASYNC_OPEN_URL）：100% 异步，既有语义不变；不产生新采样日志；
+    * flag=False 且 percent=0/非法：同步旧行为逐字；不产生新采样日志（bucket=-1）；
+    * flag=False 且 1<=percent<=100：按 bucket < percent 命中 → 异步；需打一条采样日志。
+    """
+    if bool(flag):
+        return True, False, -1, 0
+    _pct = _m49479_open_url_percent(percent_raw)
+    if _pct <= 0:
+        return False, False, -1, 0
+    _bucket = _m49479_open_url_bucket(payload, url)
+    return (_bucket < _pct), True, _bucket, _pct
+
 class PulseController(BasePulseOrgan):
     """脉冲驱动控制器（v9.5 分层脉冲版）"""
 
@@ -3055,14 +3104,24 @@ class PulseController(BasePulseOrgan):
         self._url_open_hour_count += 1
         self._last_url_open_time = now
 
-        # ★493.375 刀2(A127 第一步)：灰度开 ⇒ 配额后提交共享异步池并立即返回
+        # ★493.375 刀2(A127 第一步) / ★493.479 D5a：布尔总开关 100% 异步优先；
+        #   总闸关时可叠加请求级百分比分桶（1..100；0/非法=同步旧行为逐字）。
         try:
             import config as _c375a
             _m375_async_on = bool(getattr(_c375a, "A127_ASYNC_OPEN_URL", False))
+            _m49479_pct_raw = getattr(_c375a, "A127_ASYNC_OPEN_URL_PERCENT", 0)
         except Exception as _e375a:
             silent_exc(_e375a, "PulseController._on_open_url.a127_flag", level="debug")
             _m375_async_on = False
-        if _m375_async_on:
+            _m49479_pct_raw = 0
+        _m49479_async, _m49479_log, _m49479_bucket, _m49479_pct = (
+            _m49479_open_url_async_decision(_m375_async_on, _m49479_pct_raw, payload, url))
+        if _m49479_log:
+            self._log(
+                LogLevel.INFO,
+                f"[493.479 A127] open_url 分桶 bucket={_m49479_bucket} "
+                f"percent={_m49479_pct} sampled={'true' if _m49479_async else 'false'}")
+        if _m49479_async:
             return self._m375_submit_async_open_url(url, reason, payload)
 
         # ══════════════════════════════════════════════════════════════
