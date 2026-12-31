@@ -85,15 +85,27 @@ class TestNormalize:
 
 class TestPorts:
     def test_06_save_patch_list_normalizes(self, tmp_path):
-        _pm = PatchManager(str(tmp_path / "patches"))
-        _hp = _pm.get_history_file()
-        _rows = [{"id": "a", "applied_at": 0}, {"id": "b", "applied_at": ""},
-                 {"id": "c", "applied_at": 1792740262.0651288}]
-        _pm._save_patch_list(_hp, _rows)
-        with open(_hp, encoding="utf-8-sig") as _f:
-            _back = {r["id"]: r.get("applied_at") for r in json.load(_f)}
-        assert _back["a"] is None and _back["b"] is None
-        assert _back["c"] == 1792740262.0651288
+        # ★493.478 D10：ENABLE_M49470_PATH_RESOLVE=True 下跨盘 tmp_path（C:）相对项目根（D:）
+        # 被 fail-closed 判为生产 data 路径而拒写；改用项目同盘 tmp/ 下临时目录（非 data/），
+        # 保留原断言（写盘/归一/读回值不变）。
+        import shutil
+        import tempfile
+        _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        _tmp_dir = os.path.join(_root, "tmp")
+        os.makedirs(_tmp_dir, exist_ok=True)
+        _tmp_root = tempfile.mkdtemp(prefix="m433_ports_", dir=_tmp_dir)
+        try:
+            _pm = PatchManager(os.path.join(_tmp_root, "patches"))
+            _hp = _pm.get_history_file()
+            _rows = [{"id": "a", "applied_at": 0}, {"id": "b", "applied_at": ""},
+                     {"id": "c", "applied_at": 1792740262.0651288}]
+            _pm._save_patch_list(_hp, _rows)
+            with open(_hp, encoding="utf-8-sig") as _f:
+                _back = {r["id"]: r.get("applied_at") for r in json.load(_f)}
+            assert _back["a"] is None and _back["b"] is None
+            assert _back["c"] == 1792740262.0651288
+        finally:
+            shutil.rmtree(_tmp_root, ignore_errors=True)
 
     def test_07_load_patch_list_normalizes(self, tmp_path):
         _pm = PatchManager(str(tmp_path / "patches"))

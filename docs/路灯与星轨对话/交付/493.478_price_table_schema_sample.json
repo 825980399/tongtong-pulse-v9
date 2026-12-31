@@ -1,0 +1,34 @@
+{
+  "schema_version": "evolution_price_table_schema_v1",
+  "note": "493.478 D3c 价格表 schema/样例（仅 schema 与占位样例；非真实价格表，不写生产 data/，严禁猜价或编造官方价）。生产价格表仍为 config.EVOLUTION_LLM_PRICE_TABLE，本批未改动。",
+  "fields": {
+    "model": "str：调用侧 model 名",
+    "price_per_1k": "float|None：¥/1K tokens；无官方价必须为 null（禁止猜价/编造）",
+    "state": "enum(priced/free_zero/unpriced)：priced=有官方正价；free_zero=有官方 0 元免费档；unpriced=无官方价（null）",
+    "confidence": "enum(high/low/unknown)：high=官方核验；low=估算（需标注来源）；unknown=未核到",
+    "source": "str：官方文档/控制台账单溯源；未核到写 unverified（不编造）"
+  },
+  "samples": [
+    {
+      "model": "glm-4.7-flash",
+      "price_per_1k": null,
+      "state": "unpriced",
+      "confidence": "unknown",
+      "source": "unverified（实测在用但未核到官方价，只标 UNPRICED，不猜价）"
+    },
+    {
+      "model": "example-free-zero-model",
+      "price_per_1k": 0.0,
+      "state": "free_zero",
+      "confidence": "high",
+      "source": "schema-sample-placeholder（0.0=官方免费档语义，非真实模型价格）"
+    },
+    {
+      "model": "example-priced-model",
+      "price_per_1k": null,
+      "state": "priced",
+      "confidence": "low",
+      "source": "schema-sample-placeholder：priced 样例不填假数值，生产须填官方核验价（price_per_1k > 0）"
+    }
+  ]
+}

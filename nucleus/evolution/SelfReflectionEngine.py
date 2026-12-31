@@ -59,6 +59,25 @@ class SelfReflectionEngine:
                 _model = _tgt.get("model") or "deepseek-flash"
                 # ★340批刀4：实际请求模型回写取数口（此前恒空 ⇒ 费用恒 null）。
                 self._m44_last_model = str(_model or "")
+                # ★493.478 D3b：请求发起前次数闸（影子默认只观察不拦；总闸开+shadow关拦截）
+                try:
+                    from nucleus.evolution.evolution_budget import check_call_gate as _m49478_gate
+                    _m49478_g = _m49478_gate(model=_model, origin="evolution_task")
+                except Exception as _m49478_ge:
+                    silent_exc(_m49478_ge, where="SelfReflectionEngine._call_llm.m49478_gate", level="debug")
+                    _m49478_g = {"allowed": True}
+                if not _m49478_g.get("allowed", True):
+                    self._m44_last_error = f"call_gate_blocked: {_m49478_g.get('reason')}"
+                    self._m49478_gate_blocked_once = True
+                    try:
+                        import logging as _lg_gate
+                        _lg_gate.getLogger("pulse").warning(
+                            "[493.478][D3b] 调用前次数闸拦截: engine=reflection model=%s reason=%s",
+                            _model, _m49478_g.get("reason"))
+                    except Exception as _e_glog:
+                        silent_exc(_e_glog, where="SelfReflectionEngine._call_llm.m49478_gate_log",
+                                   level="debug")
+                    return None
                 # ★352刀9⑨：路由留痕（同进化引擎，便于 grep 出实际走的渠道）
                 try:
                     _host = _api_url.split("//", 1)[-1].split("/", 1)[0]

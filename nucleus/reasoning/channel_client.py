@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 import urllib.error
 import urllib.request
 
@@ -124,6 +125,19 @@ def call_channel(channel: dict, prompt: str, *, api_key: str | None = None,
         _L.warning("[channel_client] 渠道 %s %s", _name, _out["error"])
         return _out
 
+    # ★493.478 D3b：请求发起前次数闸（SSRF 校验后；影子默认只观察不拦）
+    try:
+        from nucleus.evolution.evolution_budget import check_call_gate as _m49478_gate
+        _m49478_g = _m49478_gate(model=_model, origin="system_internal")
+    except Exception as _m49478_ge:
+        silent_exc(_m49478_ge, where="channel_client::call_channel.m49478_gate", level="debug")
+        _m49478_g = {"allowed": True}
+    if not _m49478_g.get("allowed", True):
+        _out["error"] = "call_gate_blocked:%s" % _m49478_g.get("reason", "")
+        _L.warning("[493.478][D3b] 调用前次数闸拦截: channel=%s model=%s reason=%s",
+                   _name, _model, _m49478_g.get("reason"))
+        return _out
+
     # 适配器：与主进程同一注册表（未知类型回落 openai_compatible）
     try:
         from nucleus.llm.adapter_registry import get_adapter_registry
@@ -154,6 +168,27 @@ def call_channel(channel: dict, prompt: str, *, api_key: str | None = None,
         silent_exc(exc, where="channel_client::call_channel", level="debug")
         _out["error"] = "build_request 失败: %s" % type(exc).__name__
         return _out
+
+    # ★493.478 D3a：子代理单次出口接入 call_recorder（唯一记账链 → coverage.calls 全量分母）
+    _m49478_t0 = time.time()
+
+    def _m49478_rec(_ok, _err="", _usage=None, _resp_text=""):
+        try:
+            from nucleus.llm.call_recorder import get_call_recorder as _m49478_get_rec
+            _rec = _m49478_get_rec()
+            if _rec is None:
+                return
+            _u = _usage if isinstance(_usage, dict) else {}
+            _toks = int(_u.get("total_tokens", 0) or 0)
+            _rec.record(
+                origin="system_internal", prompt=prompt,
+                response=str(_resp_text or ""), prompt_version="channel_client.v1",
+                channel=_name, model=_model,
+                duration=max(0.0, time.time() - _m49478_t0),
+                tokens=_toks, status=("success" if _ok else "failed"),
+                error=str(_err or ""), usage=(_u if _u else None))
+        except Exception as _e_rec:
+            silent_exc(_e_rec, where="channel_client::call_channel.m49478_recorder", level="debug")
 
     _payload = json.dumps(_body, ensure_ascii=False).encode("utf-8")
     _req = urllib.request.Request(
@@ -231,6 +266,7 @@ def call_channel(channel: dict, prompt: str, *, api_key: str | None = None,
                 silent_exc(_e491s, where="channel_client::call_channel:491state",
                            level="debug")
             _report_health(_name, False, 0.0, _out)
+        _m49478_rec(False, _err=_out.get("error") or "")
         return _out
     except Exception as exc:
         if _m360_rid:
@@ -242,6 +278,7 @@ def call_channel(channel: dict, prompt: str, *, api_key: str | None = None,
         silent_exc(exc, where="channel_client::call_channel", level="debug")
         _out["error"] = "%s: %s" % (type(exc).__name__, exc)
         _report_health(_name, False, 0.0, _out)
+        _m49478_rec(False, _err=_out.get("error") or "")
         return _out
 
     try:
@@ -250,6 +287,7 @@ def call_channel(channel: dict, prompt: str, *, api_key: str | None = None,
         silent_exc(exc, where="channel_client::call_channel", level="debug")
         _out["error"] = "parse_response 失败: %s" % type(exc).__name__
         _report_health(_name, False, 0.0, _out)
+        _m49478_rec(False, _err=_out.get("error") or "")
         return _out
     try:
         _usage = _adapter.extract_usage(_data) or {}
@@ -266,8 +304,10 @@ def call_channel(channel: dict, prompt: str, *, api_key: str | None = None,
             silent_exc(_m360fe, where="channel_client::call_channel 埋点 finish", level="debug")
     if not _text:
         _out["error"] = "响应无有效内容"
+        _m49478_rec(False, _err=_out.get("error") or "")
         return _out
     _out.update({"ok": True, "text": _text, "usage": _usage})
+    _m49478_rec(True, _usage=_usage, _resp_text=_text)
     return _out
 
 

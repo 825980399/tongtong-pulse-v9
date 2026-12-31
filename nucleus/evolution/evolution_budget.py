@@ -296,6 +296,12 @@ def _m343_touch_coverage(d: dict, day_key: str, cost, basis: str, model: str,
         # basis 缺失（老调用方）⇒ 按 cost 是否可判补一次
         _bump = "priced" if cost is not None else "unpriced"
     _cov[_bump] = int(_cov.get(_bump) or 0) + 1
+    if _m49478_gate_or_shadow():
+        _bm = _cov.get("by_model")
+        if not isinstance(_bm, dict):
+            _bm = {}
+        _bm[str(model or "<empty>")] = int(_bm.get(str(model or "<empty>")) or 0) + 1
+        _cov["by_model"] = _bm
     # ★343刀3 核心口径：0 单价与未定价**都**进 calls_unpriced（计数不计费）
     if _bump in ("free_zero", "unpriced"):
         _cov["calls_unpriced"] = int(_cov.get("calls_unpriced") or 0) + 1
@@ -376,11 +382,13 @@ def _m49472_record_cost_locked(cost, ts: float | None = None,
         # 缺口记账：金额累不了，但**为什么累不了**必须落盘（否则 coverage 永远空）
         _d0 = load_budget(path, project_root)
         _dk0 = _m335_day_key(float(ts if ts is not None else time.time()))
+        _m49478_settle_prev(_d0, _dk0, path, project_root)
         try:
             _cov0 = _m343_touch_coverage(_d0, _dk0, None, basis, model,
                                          path, project_root)
             # ★343刀3：没钱可累也要进分账（条数不能漏，金额记 0.0）
             _m343_touch_books(_d0, _dk0, origin, 0.0)
+            _m49478_note_day_calls(_d0, _dk0, _cov0)
             _d0["version"] = _M335_BUDGET_VERSION
             _d0["updated_at"] = float(ts if ts is not None else time.time())
             save_budget(_d0, path, project_root)
@@ -399,6 +407,7 @@ def _m49472_record_cost_locked(cost, ts: float | None = None,
     _d = load_budget(path, project_root)
     _dk = _m335_day_key(_t)
     _wk = _m335_week_key(_t)
+    _m49478_settle_prev(_d, _dk, path, project_root)
     # ★343刀5：三本分账（source 维度）——每本独立 used/calls，互不污染。
     #   结构：{"version": "343.1", "day_key": "...", "evolution": {...},
     #          "dialog": {...}, "tool": {...}, "other": {...}}
@@ -423,6 +432,7 @@ def _m49472_record_cost_locked(cost, ts: float | None = None,
             0.0, ("%.2f" % _lim340["week"]) if _lim340["week"] is not None else "None",
             _old_week_key or "-", _old_week_used, _m335_pg())
     _cov = _m343_touch_coverage(_d, _dk, cost, basis, model, path, project_root)
+    _m49478_note_day_calls(_d, _dk, _cov)
     _d["day"]["used"] = round(float(_d["day"].get("used") or 0.0) + _c, 6)
     _d["day"]["calls"] = int(_d["day"].get("calls") or 0) + 1
     _d["week"]["used"] = round(float(_d["week"].get("used") or 0.0) + _c, 6)
@@ -545,3 +555,439 @@ def note_tripped(reason: str, where: str = "") -> None:
         "[335刀6][费用熔断] %s ⇒ 进化通道降级：**只发现不修复 / 不派单**"
         "（只读巡检 / 心跳 / W1 不受影响）｜where=%s proc_gen=%s",
         reason or "预算超限", where or "-", _m335_pg())
+
+
+# ===========================================================================
+# ★493.478 D3/A200-WP2：调用前次数闸（影子优先，默认不拦）+ 影子观测/报表
+# ===========================================================================
+_M49478_SHADOW_SCHEMA = "evolution_call_gate_shadow_v1"
+_M49478_CALL_GATE_SCHEMA = "evolution_call_gate_state_v1"
+_M49478_GATE_ERROR_MEM = {"n": 0}
+_M49478_TOOL_EXIT_OUTLETS = (
+    {"path": "tools/ci/live_gold9_148.py", "bucket": "tool_exit", "counted_in_coverage": False},
+    {"path": "tools/m49333_*", "bucket": "tool_exit", "counted_in_coverage": False},
+    {"path": "tools/m49379_channel_smoke.py", "bucket": "tool_exit", "counted_in_coverage": False},
+    {"path": "tools/m49380_channel_smoke.py", "bucket": "tool_exit", "counted_in_coverage": False},
+    {"path": "tools/probe_free_channels.py", "bucket": "tool_exit", "counted_in_coverage": False},
+)
+
+
+def _m49478_cfg(name: str, default):
+    try:
+        import config as _c
+        return getattr(_c, name, default)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="evolution_budget::_m49478_cfg:" + str(name), level="debug")
+        return default
+
+
+def _m49478_gate_on() -> bool:
+    try:
+        return bool(_m49478_cfg("ENABLE_M49476_CALL_GATE", False))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="evolution_budget::_m49478_gate_on", level="debug")
+        return False
+
+
+def _m49478_shadow_on() -> bool:
+    try:
+        return bool(_m49478_cfg("ENABLE_M49476_CALL_GATE_SHADOW", True))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="evolution_budget::_m49478_shadow_on", level="debug")
+        return True
+
+
+def _m49478_gate_or_shadow() -> bool:
+    return bool(_m49478_gate_on() or _m49478_shadow_on())
+
+
+def _m49478_day_limit() -> int:
+    try:
+        return int(_m49478_cfg("M49476_CALL_GATE_DAY_LIMIT", 500) or 500)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="evolution_budget::_m49478_day_limit", level="debug")
+        return 500
+
+
+def _m49478_week_limit() -> int:
+    try:
+        return int(_m49478_cfg("M49476_CALL_GATE_WEEK_LIMIT", 2000) or 2000)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="evolution_budget::_m49478_week_limit", level="debug")
+        return 2000
+
+
+def _m49478_in_test_env() -> bool:
+    try:
+        import sys as _sys
+        return bool("pytest" in _sys.modules
+                    or os.environ.get("PYTEST_CURRENT_TEST")
+                    or os.environ.get("PULSE_TEST_MODE") not in (None, "", "0"))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="evolution_budget::_m49478_in_test_env", level="debug")
+        return False
+
+
+def _m49478_is_prod_data_path(_path: str) -> bool:
+    try:
+        _root = os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))))
+        _p = os.path.abspath(str(_path)).replace("\\", "/").lower()
+        _r = _root.replace("\\", "/").lower() + "/data/"
+        return _p.startswith(_r)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="evolution_budget::_m49478_is_prod_data_path", level="debug")
+        return True
+
+
+def tool_exit_buckets() -> list:
+    """★493.478 D3a：工具/CI/探针出口清单（显式排除，不接闸、不计入 coverage.calls 全量分母）。"""
+    return [dict(_x) for _x in _M49478_TOOL_EXIT_OUTLETS]
+
+
+def _m49478_blank_call_gate(day_key: str = "") -> dict:
+    return {"schema": _M49478_CALL_GATE_SCHEMA, "day_key": str(day_key or ""),
+            "would_block": 0, "blocked_calls": 0, "gate_errors": 0, "days": {}}
+
+
+def _m49478_day_agg(_d: dict, day_key: str) -> dict:
+    _cg = _d.get("call_gate") if isinstance(_d.get("call_gate"), dict) else None
+    if _cg is None:
+        return {"calls": 0, "would_block": 0, "blocked_calls": 0}
+    _days = _cg.get("days") if isinstance(_cg.get("days"), dict) else {}
+    _it = _days.get(day_key) if isinstance(_days.get(day_key), dict) else {}
+    return {"calls": int(_it.get("calls") or 0),
+            "would_block": int(_it.get("would_block") or 0),
+            "blocked_calls": int(_it.get("blocked_calls") or 0)}
+
+
+def _m49478_note_day_calls(_d: dict, day_key: str, _cov: dict) -> None:
+    """调用后记账（record_cost 内）：更新 call_gate.days[day].calls（仅闸/影子任一开时埋点）。"""
+    try:
+        if not _m49478_gate_or_shadow():
+            return
+        _cg = _d.get("call_gate")
+        if not isinstance(_cg, dict):
+            _cg = _m49478_blank_call_gate(day_key)
+        if not isinstance(_cg.get("days"), dict):
+            _cg["days"] = {}
+        _day = _cg["days"].get(day_key)
+        if not isinstance(_day, dict):
+            _day = {"calls": 0, "would_block": 0, "blocked_calls": 0}
+        _day["calls"] = int((_cov or {}).get("calls") or 0)
+        _day.setdefault("would_block", 0)
+        _day.setdefault("blocked_calls", 0)
+        _cg["days"][day_key] = _day
+        if str(_cg.get("day_key") or "") != day_key:
+            _cg["day_key"] = day_key
+            _cg.setdefault("would_block", 0)
+            _cg.setdefault("blocked_calls", 0)
+            _cg.setdefault("gate_errors", 0)
+        _cg["days"] = dict(sorted(_cg["days"].items())[-14:])
+        _d["call_gate"] = _cg
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="evolution_budget::_m49478_note_day_calls", level="debug")
+
+
+def check_call_gate(model: str | None = None, *, path: str | None = None,
+                    project_root: str | None = None,
+                    now: float | None = None,
+                    origin: str = "") -> dict:
+    """★493.478 D3b：调用前次数闸（全量口径 coverage.calls vs 日/周阈值）。
+
+    开关矩阵（出厂默认：总闸 False + SHADOW True）：
+      * 总闸 False + shadow True ：不拦；超阈只记 would_block（影子观测）；
+      * 总闸 False + shadow False：立即返回 disabled（零埋点零写盘，旧行为逐字）；
+      * 总闸 True  + shadow False：超阈 allowed=False 拦截（blocked_calls 单列，不计入
+        coverage.calls，不扣费；写 gate_blocked 日志 trace）；
+      * 总闸 True  + shadow True ：影子优先不拦；超阈只记 would_block。
+    闸自身异常：fail-open（allowed=True）+ gate_errors 计数 + WARNING。
+    被拦/影子计数在路径锁内读-改-写（复用 atomic_io.lock_for），不丢账不双计。
+    """
+    _gate = _m49478_gate_on()
+    _shadow = _m49478_shadow_on()
+    _resp = {"allowed": True, "reason": "disabled", "would_block": False,
+             "shadow": bool(_shadow), "gate_error": False}
+    if not _gate and not _shadow:
+        return _resp
+    try:
+        _now = float(now if now is not None else time.time())
+        _dk = _m335_day_key(_now)
+        _wk = _m335_week_key(_now)
+        _dlim = max(0, int(_m49478_day_limit()))
+        _wlim = max(0, int(_m49478_week_limit()))
+        _bp = _m335_budget_path(path, project_root)
+        _d = load_budget(path, project_root)
+        _cov = _d.get("coverage") if isinstance(_d.get("coverage"), dict) else {}
+        _cov_ok = str(_cov.get("day_key") or "") == _dk
+        _day_calls = int(_cov.get("calls") or 0) if _cov_ok else 0
+        _wkd = _d.get("week") if isinstance(_d.get("week"), dict) else {}
+        _week_calls = int(_wkd.get("calls") or 0) if str(_wkd.get("key") or "") == _wk else 0
+        _over_day = bool(_dlim > 0 and _day_calls >= _dlim)
+        _over_week = bool(_wlim > 0 and _week_calls >= _wlim)
+        _would = bool(_over_day or _over_week)
+        _block = bool(_gate and not _shadow and _would)
+        _why = "day_limit" if _over_day else ("week_limit" if _over_week else "ok")
+        _reason = ("blocked:" + _why) if _block else (("would_block:" + _why) if _would else "ok")
+        _resp.update({"allowed": not _block, "reason": _reason,
+                      "would_block": _would, "shadow": bool(_shadow),
+                      "day_key": _dk, "day_calls": _day_calls, "day_limit": _dlim,
+                      "week_calls": _week_calls, "week_limit": _wlim,
+                      "model": str(model or "")})
+        if _would or _block:
+            _prod_guard = (path is None and project_root is None
+                           and _m49478_in_test_env() and _m49478_is_prod_data_path(_bp))
+            if not _prod_guard:
+                from nucleus.data.atomic_io import lock_for as _m49478_lf
+                with _m49478_lf(_bp):
+                    _d2 = load_budget(path, project_root)
+                    _cg = _d2.get("call_gate")
+                    if not isinstance(_cg, dict):
+                        _cg = _m49478_blank_call_gate(_dk)
+                    if not isinstance(_cg.get("days"), dict):
+                        _cg["days"] = {}
+                    if str(_cg.get("day_key") or "") != _dk:
+                        _cg["day_key"] = _dk
+                        _cg["would_block"] = 0
+                        _cg["blocked_calls"] = 0
+                        _cg["gate_errors"] = int(_cg.get("gate_errors") or 0)
+                    _day = _cg["days"].get(_dk)
+                    if not isinstance(_day, dict):
+                        _day = {"calls": 0, "would_block": 0, "blocked_calls": 0}
+                    _day.setdefault("calls", 0)
+                    _day.setdefault("would_block", 0)
+                    _day.setdefault("blocked_calls", 0)
+                    if _block:
+                        _cg["blocked_calls"] = int(_cg.get("blocked_calls") or 0) + 1
+                        _day["blocked_calls"] = int(_day.get("blocked_calls") or 0) + 1
+                    else:
+                        _cg["would_block"] = int(_cg.get("would_block") or 0) + 1
+                        _day["would_block"] = int(_day.get("would_block") or 0) + 1
+                    _cg["days"][_dk] = _day
+                    _cg["days"] = dict(sorted(_cg["days"].items())[-14:])
+                    _d2["call_gate"] = _cg
+                    _d2.setdefault("version", _M335_BUDGET_VERSION)
+                    _d2["updated_at"] = _now
+                    save_budget(_d2, path, project_root)
+            if _block:
+                _module_logger.warning(
+                    "[493.478][D3b] gate_blocked model=%s day_key=%s week_key=%s "
+                    "day_calls=%d day_limit=%d week_calls=%d week_limit=%d "
+                    "reason=%s proc_gen=%s",
+                    str(model or "")[:64], _dk, _wk, _day_calls, _dlim,
+                    _week_calls, _wlim, _why, _m335_pg())
+        return _resp
+    except Exception as _e:  # noqa: BLE001
+        try:
+            _M49478_GATE_ERROR_MEM["n"] = int(_M49478_GATE_ERROR_MEM.get("n") or 0) + 1
+        except Exception as _e2:  # noqa: BLE001
+            silent_exc(_e2, where="evolution_budget::check_call_gate.err_mem", level="debug")
+        silent_exc(_e, where="evolution_budget::check_call_gate", level="warning")
+        _module_logger.warning(
+            "[493.478][D3b] gate_error fail-open: model=%s err=%s proc_gen=%s",
+            str(model or "")[:64], type(_e).__name__, _m335_pg())
+        try:
+            _bp_e = _m335_budget_path(path, project_root)
+            _guard_e = (path is None and project_root is None
+                        and _m49478_in_test_env() and _m49478_is_prod_data_path(_bp_e))
+            if not _guard_e:
+                from nucleus.data.atomic_io import lock_for as _m49478_lf2
+                with _m49478_lf2(_bp_e):
+                    _de = load_budget(path, project_root)
+                    _cge = _de.get("call_gate")
+                    if not isinstance(_cge, dict):
+                        _cge = _m49478_blank_call_gate(_m335_day_key(time.time()))
+                    _cge["gate_errors"] = int(_cge.get("gate_errors") or 0) + 1
+                    _de["call_gate"] = _cge
+                    _de.setdefault("version", _M335_BUDGET_VERSION)
+                    save_budget(_de, path, project_root)
+        except Exception as _e3:  # noqa: BLE001
+            silent_exc(_e3, where="evolution_budget::check_call_gate.gate_error_record", level="debug")
+        _resp.update({"allowed": True, "reason": "gate_error", "would_block": False,
+                      "shadow": bool(_shadow), "gate_error": True})
+        return _resp
+
+
+def call_gate_stats(path: str | None = None,
+                    project_root: str | None = None) -> dict:
+    """只读：账本 call_gate 段 + 模块级 gate_errors 内存计数。"""
+    _d = load_budget(path, project_root)
+    _cg = _d.get("call_gate") if isinstance(_d.get("call_gate"), dict) else {}
+    _out = dict(_cg) if _cg else {}
+    _out.setdefault("would_block", 0)
+    _out.setdefault("blocked_calls", 0)
+    _out.setdefault("gate_errors", 0)
+    _out.setdefault("days", {})
+    _out["gate_errors_mem"] = int(_M49478_GATE_ERROR_MEM.get("n") or 0)
+    return _out
+
+
+def call_gate_shadow_path(day_key: str | None = None, *,
+                          project_root: str | None = None) -> str:
+    """影子报表路径：<root>/data/evolution/call_gate_shadow_<YYYYMMDD>.json。"""
+    _day = str(day_key or _m335_day_key(time.time()))
+    _root = project_root or os.path.dirname(os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))))
+    return os.path.join(_root, "data", "evolution",
+                        f"call_gate_shadow_{_day}.json")
+
+
+def _m49478_p95(_vals: list):
+    _xs = sorted(float(x) for x in _vals if isinstance(x, (int, float)))
+    if not _xs:
+        return None
+    import math as _math
+    _k = max(0, min(len(_xs) - 1, int(_math.ceil(0.95 * len(_xs))) - 1))
+    return _xs[_k]
+
+
+def build_call_gate_shadow_report(day_key: str | None = None, *,
+                                  path: str | None = None,
+                                  project_root: str | None = None,
+                                  now: float | None = None,
+                                  shadow_mode: bool | None = None) -> dict:
+    """构造 evolution_call_gate_shadow_v1 影子报表（纯读，不写盘）。"""
+    _now = float(now if now is not None else time.time())
+    _day = str(day_key or _m335_day_key(_now))
+    _d = load_budget(path, project_root)
+    _cov = _d.get("coverage") if isinstance(_d.get("coverage"), dict) else {}
+    _detail = bool(str(_cov.get("day_key") or "") == _day)
+    _agg = _m49478_day_agg(_d, _day)
+    _cg = _d.get("call_gate") if isinstance(_d.get("call_gate"), dict) else {}
+    _cg_day = _cg.get("days") if isinstance(_cg.get("days"), dict) else {}
+    if _detail:
+        _calls = int(_cov.get("calls") or 0)
+        _priced = int(_cov.get("priced") or 0)
+        _unpriced = int(_cov.get("unpriced") or 0)
+        _free_zero = int(_cov.get("free_zero") or 0)
+        _no_model = int(_cov.get("no_model") or 0)
+        _no_tokens = int(_cov.get("no_tokens") or 0)
+        _table_missing = int(_cov.get("table_missing") or 0)
+        _calls_unp = int(_cov.get("calls_unpriced") or 0)
+        _ratio = _cov.get("calls_unpriced_ratio")
+        _bm_raw = _cov.get("by_model") if isinstance(_cov.get("by_model"), dict) else {}
+        _day_used = float(_d["day"].get("used") or 0.0) if isinstance(_d.get("day"), dict) else None
+    else:
+        _calls = int(_agg.get("calls") or 0)
+        _priced = _unpriced = _free_zero = _no_model = None
+        _no_tokens = _table_missing = _calls_unp = None
+        _ratio = None
+        _bm_raw = {}
+        _day_used = None
+    _by_model = []
+    for _m, _n in sorted(_bm_raw.items(), key=lambda kv: (-int(kv[1] or 0), str(kv[0])))[:10]:
+        _st = "unknown"
+        try:
+            from nucleus.llm.call_recorder import _m343_price_state as _ps
+            _st = str((_ps(str(_m)) or {}).get("state") or "unknown")
+        except Exception as _e:  # noqa: BLE001
+            silent_exc(_e, where="evolution_budget::shadow_report.price_state", level="debug")
+        _by_model.append({"model": str(_m), "calls": int(_n or 0), "state": _st})
+    _days_calls = []
+    for _dk7 in sorted(_cg_day.keys())[-7:]:
+        _it7 = _cg_day.get(_dk7)
+        if isinstance(_it7, dict) and int(_it7.get("calls") or 0) > 0:
+            _days_calls.append(int(_it7.get("calls") or 0))
+    _p95 = _m49478_p95(_days_calls) if len(_days_calls) >= 7 else None
+    _dlim = _m49478_day_limit()
+    _wlim = _m49478_week_limit()
+    _lim = _m335_limits()
+    _wb = int(_agg.get("would_block") or 0)
+    _bc = int(_agg.get("blocked_calls") or 0)
+    _ge = int((_cg.get("gate_errors") or 0) if isinstance(_cg, dict) else 0)
+    _rep = {
+        "schema_version": _M49478_SHADOW_SCHEMA,
+        "day": _day,
+        "interval": (f"{_day[:4]}-{_day[4:6]}-{_day[6:8]}T00:00:00+08:00/"
+                     f"{_day[:4]}-{_day[4:6]}-{_day[6:8]}T23:59:59+08:00"),
+        "coverage_calls": _calls,
+        "priced": _priced,
+        "unpriced": _unpriced,
+        "free_zero": _free_zero,
+        "no_model": _no_model,
+        "no_tokens": _no_tokens,
+        "table_missing": _table_missing,
+        "calls_unpriced": _calls_unp,
+        "calls_unpriced_ratio": _ratio,
+        "unpriced_ratio": _ratio,
+        "would_block": _wb,
+        "blocked_calls": _bc,
+        "gate_errors": _ge,
+        "by_model": _by_model,
+        "by_model_top10": _by_model,
+        "day_used": _day_used,
+        "day_used_cny": _day_used,
+        "day_used_calls": _calls,
+        "day_limit": _dlim,
+        "week_limit": _wlim,
+        "day_limit_cny": _lim.get("day"),
+        "daily_budget_cny": _lim.get("day"),
+        "weekly_budget_cny": _lim.get("week"),
+        "daily_calls_gate": _dlim,
+        "weekly_calls_gate": _wlim,
+        "p95_daily_calls": _p95,
+        "p95_daily_calls_7d": _p95,
+        "shadow_mode": bool(_m49478_shadow_on() if shadow_mode is None else shadow_mode),
+        "detail_available": bool(_detail),
+        "gate_errors_mem": int(_M49478_GATE_ERROR_MEM.get("n") or 0),
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S+08:00", time.localtime(_now)),
+    }
+    return _rep
+
+
+def write_call_gate_shadow_report(day_key: str | None = None, *,
+                                  path: str | None = None,
+                                  project_root: str | None = None,
+                                  out_path: str | None = None,
+                                  now: float | None = None) -> str | None:
+    """生成并原子写影子报表（同日幂等覆盖；失败保留旧文件返回 None）。"""
+    try:
+        _now = float(now if now is not None else time.time())
+        _day = str(day_key or _m335_day_key(_now))
+        if out_path:
+            _out = str(out_path)
+        elif project_root:
+            _out = call_gate_shadow_path(_day, project_root=project_root)
+        elif path:
+            _out = os.path.join(os.path.dirname(os.path.abspath(path)),
+                                f"call_gate_shadow_{_day}.json")
+        else:
+            _out = call_gate_shadow_path(_day)
+        _guard = (path is None and project_root is None and out_path is None
+                  and _m49478_in_test_env() and _m49478_is_prod_data_path(_out))
+        if _guard:
+            return None
+        _rep = build_call_gate_shadow_report(_day, path=path, project_root=project_root,
+                                            now=_now)
+        from nucleus.data.atomic_io import atomic_write_json as _m49478_awj
+        _wr = _m49478_awj(_out, _rep, indent=2, ensure_ascii=False,
+                          fsync=True, explicit=True,
+                          component="evolution_budget.call_gate_shadow")
+        if not getattr(_wr, "ok", False):
+            _module_logger.warning(
+                "[493.478][D3b] 影子报表写失败（保留旧文件）: day=%s err=%s proc_gen=%s",
+                _day, getattr(_wr, "error", "unknown"), _m335_pg())
+            return None
+        return _out
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="evolution_budget::write_call_gate_shadow_report", level="warning")
+        return None
+
+
+def _m49478_settle_prev(_d: dict, day_key: str, path: str | None = None,
+                        project_root: str | None = None) -> None:
+    """record_cost 日切前：为上一日生成影子报表（best-effort）。"""
+    try:
+        if not _m49478_gate_or_shadow():
+            return
+        _old = ""
+        _cov = _d.get("coverage") if isinstance(_d.get("coverage"), dict) else {}
+        if isinstance(_cov, dict) and _cov.get("day_key"):
+            _old = str(_cov.get("day_key") or "")
+        if not _old and isinstance(_d.get("day"), dict):
+            _old = str(_d["day"].get("key") or "")
+        if not _old or _old == day_key:
+            return
+        write_call_gate_shadow_report(_old, path=path, project_root=project_root)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="evolution_budget::_m49478_settle_prev", level="debug")

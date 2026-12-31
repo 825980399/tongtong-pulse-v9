@@ -310,7 +310,7 @@ def test_54_trip_only_at_or_above_limit(tmp_path):
 
 
 def test_55_budget_consumers_are_only_dispatch_and_recorder():
-    """只读巡检 / 心跳 / W1 结构上不受影响：业务码里只有 2 个 import 消费点。
+    """只读巡检 / 心跳 / W1 结构上不受影响：import 消费点 = 调用后记账 2 处 + 493.478 D3b 调用前闸 4 出口。
 
     ★为什么用 AST 判 import 面而不是 grep 子串（铁律154）：`config.py` 里
     `# 侧账：data/evolution/evolution_budget.json` 只是注释，子串扫会误判成消费点。
@@ -344,7 +344,12 @@ def test_55_budget_consumers_are_only_dispatch_and_recorder():
         return False
 
     _allow = {"nucleus/evolution/patch_execution_dispatch.py",
-              "nucleus/llm/call_recorder.py"}
+              "nucleus/llm/call_recorder.py",
+              # ★493.478 D3b：调用前次数闸 4 个生产出口（check_call_gate）接入预算
+              "nucleus/evolution/LLMEvolutionEngine.py",
+              "nucleus/evolution/SelfReflectionEngine.py",
+              "nucleus/reasoning/channel_client.py",
+              "organs/body/PulseLung.py"}
     _scan_dirs = ["base", "functions", "hardware", "nucleus", "organs",
                   "pulses", "somatics", "utils"]
     _found = set()

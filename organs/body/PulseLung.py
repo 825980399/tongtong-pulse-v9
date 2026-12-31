@@ -1792,6 +1792,18 @@ class PulseLung(BasePulseOrgan):
         if not _allowed:
             self._log(LogLevel.WARNING, f"[渠道] {_name} 被SSRF防护拦截: {_reason}")
             return None
+        # ★493.478 D3b：调用前次数闸（SSRF 校验后、请求发起前；影子默认只观察不拦）
+        try:
+            from nucleus.evolution.evolution_budget import check_call_gate as _m49478_gate
+            _m49478_g = _m49478_gate(model=_model)
+        except Exception as _m49478_ge:
+            silent_exc(_m49478_ge, where="PulseLung._call_channel.m49478_gate", level="debug")
+            _m49478_g = {"allowed": True}
+        if not _m49478_g.get("allowed", True):
+            self._log(LogLevel.WARNING,
+                      f"[493.478][D3b] 调用前次数闸拦截: channel={_name} model={_model} "
+                      f"reason={_m49478_g.get('reason')}")
+            return None
 
         # 经注册表取适配器（未知类型回落 OpenAI 兼容）
         try:
@@ -3664,6 +3676,18 @@ class PulseLung(BasePulseOrgan):
             _allowed, _reason = is_safe_http_url(api_url)
             if not _allowed:
                 self._log(LogLevel.WARNING, f"SSRF防护拦截远程模型接口: {_reason}")
+                return None
+            # ★493.478 D3b：单端点请求发起前次数闸（SSRF 校验后；影子默认只观察不拦）
+            try:
+                from nucleus.evolution.evolution_budget import check_call_gate as _m49478_gate2
+                _m49478_g2 = _m49478_gate2(model=model)
+            except Exception as _m49478_ge2:
+                silent_exc(_m49478_ge2, where="PulseLung._call_remote_api.m49478_gate", level="debug")
+                _m49478_g2 = {"allowed": True}
+            if not _m49478_g2.get("allowed", True):
+                self._log(LogLevel.WARNING,
+                          f"[493.478][D3b] 调用前次数闸拦截: remote model={model} "
+                          f"reason={_m49478_g2.get('reason')}")
                 return None
 
             payload_data = {

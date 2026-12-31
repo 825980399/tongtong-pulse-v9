@@ -47,12 +47,16 @@ def test_wp7_guard_inner_fail_closed_and_status(monkeypatch):
 
 
 def test_wp7_guard_write_json_combined(monkeypatch, tmp_path):
+    # ★493.478 D10：ENABLE_M49470_PATH_RESOLVE=True 下跨盘 tmp_path（C:）相对项目根（D:）被
+    # fail-closed 判为生产 data 路径；本用例把临时根注入为 project_root（同盘等价夹具），
+    # 保持"tmp 可写 + 生产 data 拒写"断言不变。
+    monkeypatch.setattr(WG, "project_root", lambda: str(tmp_path))
     p = str(tmp_path / "ok.json")
     r = WG.guard_write_json(p, {"a": 1}, indent=2, component="UT_WP7")
     assert r["ok"] is True
     assert json.load(open(p, encoding="utf-8")) == {"a": 1}
     # 生产 data 路径在 pytest 下被 policy 拒绝，不写盘
-    prod = os.path.join(WG.project_root(), "data", "_m49472_should_not_write.json")
+    prod = os.path.join(str(tmp_path), "data", "_m49472_should_not_write.json")
     r2 = WG.guard_write_json(prod, {"x": 1}, component="UT_WP7")
     assert r2["ok"] is False and r2["guard"] == "refused_by_guard"
     assert not os.path.exists(prod)

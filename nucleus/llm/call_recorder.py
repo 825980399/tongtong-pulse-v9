@@ -1939,8 +1939,17 @@ def trace_evolution_call(prompt_pos: int = 2, version: str = ""):
             _resp = None
             _err = ""
             _status = STATUS_SUCCESS
+            # ★493.478 D3b：调用前次数闸拦截（blocked_calls 已单列）不计入 coverage.calls → 跳过留存/记账
+            _m49478_gate_skip = False
             try:
                 _resp = fn(*args, **kwargs)
+                if getattr(_self, "_m49478_gate_blocked_once", False):
+                    _m49478_gate_skip = True
+                    try:
+                        _self._m49478_gate_blocked_once = False
+                    except Exception as _e_gb:
+                        silent_exc(_e_gb, where="nucleus.llm.call_recorder::_wrapper.m49478_gate_reset", level="debug")
+                    return None
                 if not _resp:
                     _status = STATUS_FAILED
                     _err = str(getattr(_self, "_m44_last_error", "") or "")
@@ -1964,18 +1973,19 @@ def trace_evolution_call(prompt_pos: int = 2, version: str = ""):
                     _m94_usage = getattr(_self, "_last_llm_usage", None)
                     if _m94_usage is None:
                         _m94_usage = getattr(_self, "_m44_last_usage", None)
-                    record_evolution_call(
-                        prompt=_prompt if _prompt is not None else "",
-                        response=_resp if _resp else "",
-                        status=_status, error=_err,
-                        prompt_version=version,
-                        # ★第360批 刀0-3：带上**实际命中的渠道名**。
-                        #   此前恒为空 ⇒ 进化链调用在 daily_tokens 里全归 "unknown"，
-                        #   付费渠道用量被计成 free（paid/free 按 channel 判定）。
-                        channel=str(getattr(_self, "_m44_last_channel", "") or ""),
-                        model=str(getattr(_self, "_m44_last_model", "") or ""),
-                        duration=time.time() - _t0,
-                        usage=_m94_usage if isinstance(_m94_usage, dict) else None)
+                    if not _m49478_gate_skip:
+                        record_evolution_call(
+                            prompt=_prompt if _prompt is not None else "",
+                            response=_resp if _resp else "",
+                            status=_status, error=_err,
+                            prompt_version=version,
+                            # ★第360批 刀0-3：带上**实际命中的渠道名**。
+                            #   此前恒为空 ⇒ 进化链调用在 daily_tokens 里全归 "unknown"，
+                            #   付费渠道用量被计成 free（paid/free 按 channel 判定）。
+                            channel=str(getattr(_self, "_m44_last_channel", "") or ""),
+                            model=str(getattr(_self, "_m44_last_model", "") or ""),
+                            duration=time.time() - _t0,
+                            usage=_m94_usage if isinstance(_m94_usage, dict) else None)
                     if _self is not None:
                         _self._last_llm_usage = None
                         if hasattr(_self, "_m44_last_usage"):

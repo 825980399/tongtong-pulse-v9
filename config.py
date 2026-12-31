@@ -11009,9 +11009,9 @@ ENABLE_M49470_TRACER_TRIM_LOCK = True
 M49470_FSYNC_TELEMETRY = False
 # WP7 write_guard 内部异常 fail-closed（行为变更默认 False；关=旧放行/记录）
 ENABLE_M49470_GUARD_INNER_FAIL_CLOSED = False
-# WP8 路径归一判据与核心名单含 organs/（行为变更默认 False）
-ENABLE_M49470_PATH_RESOLVE = False
-ENABLE_M49470_CORE_INCLUDE_ORGANS = False
+# WP8 路径归一判据与核心名单含 organs/（★493.478 D10 补启用：小林 2026-12-30 已拍板，仅影子）
+ENABLE_M49470_PATH_RESOLVE = True
+ENABLE_M49470_CORE_INCLUDE_ORGANS = True
 
 
 # ===== ★493.473 A197/A198/A199 + D2 止血（新开关；除拍板项外不改既有默认）=====
@@ -11072,3 +11072,11 @@ ENABLE_M49474_BOND_PERSIST = False
 ENABLE_M49474_CONSENT_PERSIST = False
 ENABLE_M49474_CONSENT_HMAC = False
 REQUIRE_CONSENT_HMAC = False
+
+# ===== ★493.478 D3/A200-WP2 次数闸影子批 + D10 补启用 =====
+# D3b 次数闸：总闸默认关（本批不硬拦，影子>=1周后另拍板）；影子默认开（只观察 would_block，不拦不扣费）
+ENABLE_M49476_CALL_GATE = False
+ENABLE_M49476_CALL_GATE_SHADOW = True
+# D3b 影子占位阈值（仅影子口径；7 天 p95>400/day 时只在报告给建议，不自行改）
+M49476_CALL_GATE_DAY_LIMIT = 500
+M49476_CALL_GATE_WEEK_LIMIT = 2000

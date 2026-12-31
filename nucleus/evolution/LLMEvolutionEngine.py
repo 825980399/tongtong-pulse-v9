@@ -234,6 +234,20 @@ class LLMEvolutionEngine(SilentLogMixin):
                     continue
                 _model = _tgt.get("model") or "deepseek-flash"
                 self._m44_last_model = str(_model or "")
+                # ★493.478 D3b：请求发起前次数闸（影子默认只观察不拦；总闸开+shadow关拦截）
+                try:
+                    from nucleus.evolution.evolution_budget import check_call_gate as _m49478_gate
+                    _m49478_g = _m49478_gate(model=_model, origin="evolution_task")
+                except Exception as _m49478_ge:
+                    silent_exc(_m49478_ge, where="LLMEvolutionEngine._call_llm.m49478_gate", level="debug")
+                    _m49478_g = {"allowed": True}
+                if not _m49478_g.get("allowed", True):
+                    self._m44_last_error = f"call_gate_blocked: {_m49478_g.get('reason')}"
+                    self._m49478_gate_blocked_once = True
+                    self._log(LogLevel.WARNING,
+                              f"[493.478][D3b] 调用前次数闸拦截: engine=evolution model={_model} "
+                              f"reason={_m49478_g.get('reason')}")
+                    return None
                 # ★352刀9⑧：路由留痕（验收要求"实际路由渠道可 grep"）。
                 #   「不再直连 api.deepseek.com」必须能从日志里看见，否则只是口头声明。
                 try:
