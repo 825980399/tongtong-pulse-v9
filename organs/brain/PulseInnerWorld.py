@@ -52,6 +52,7 @@ from nucleus.iw_text_guard import (
 from nucleus.knowledge_noise_filter import is_path_fragment_word
 from nucleus.mnemosyne.PulseNode import PulseNode
 from nucleus.truth_foundation import m49482_ctx_user_name
+from organs.brain.PulseSelfReport import m49486_self_report_try_impl as _m49486_self_report_try_impl
 from organs.brain.pulse_inner_world_creative import PulseInnerWorldCreativeMixin
 from organs.brain.pulse_inner_world_emotion_aug import PulseInnerWorldEmotionAugMixin
 from organs.brain.pulse_inner_world_knowledge import PulseInnerWorldKnowledgeMixin
@@ -4036,7 +4037,11 @@ class PulseInnerWorld(
         #   → `_fallback_to_lung_model` 短路掉，上线至今 0 条记录。
         self._m456_intent_shadow(_ctx)
         # ★493.408 WP-C2：M458 handler 实弹（默认闸关直接 None 零读取；命中先于经验/detector）
-        _m49408_live = self._m49408_handler_live_try(_ctx)
+        _m49408_live = (
+            _m49486_live
+            if (_m49486_live := self._m49486_self_report_try(_ctx)) is not None
+            else self._m49408_handler_live_try(_ctx)
+        )
         if _m49408_live is not None:
             return _m49408_live
         # ★493.311 刀3：StrategySelector **前移**到选路之前。
@@ -23708,3 +23713,8 @@ def _m182_reflection_blind_domains(organ) -> tuple:
 # [M182-D1-HANDLER-LOG] 182批刀1：兜底 handler 改为 _module_logger.debug 留痕（cw2 LOG_FUNCS 口径）
 
 # [M182-D1-HANDLER-LOG2] 182批刀1：缓存写入兜底由 pass 改为 debug 留痕
+
+# ★493.486 A203-P0 WP3：自述总线受控路由方法绑定（逻辑在 PulseSelfReport，保持 CW3-A 指标零漂移）
+PulseInnerWorld._m49486_self_report_try = _m49486_self_report_try_impl
+PulseInnerWorld._m49486_self_report_try.__name__ = "_m49486_self_report_try"
+PulseInnerWorld._m49486_self_report_try.__qualname__ = "PulseInnerWorld._m49486_self_report_try"

@@ -616,20 +616,21 @@ def test_t8_funnel_quality_learning(tmp_path):
     assert v24["llm_attempted"] == 1 and v24["llm_verified"] == 1
     assert v24["repaired"] == 1
     assert v24["parse_errors"] == 1
-    assert f["repair_funnel.24h"]["denominator"] == "rounds=1"
+    assert f["repair_funnel.24h"]["denominator"] == "rows=1"
     assert f["repair_funnel.24h"]["source_ts"] == now - 3600
     _c24 = " ".join(f["repair_funnel.24h"]["caveats"])
     assert "llm_attempted 是尝试数不是成功数" in _c24
     assert "submitted≠repaired" in _c24
     assert "P1-01/EXT-02-04" in _c24
+    assert "有效行数" in _c24 and "无 rounds 字段" in _c24
     v7 = f["repair_funnel.7d"]["value"]
-    assert v7["rounds"] == 3 and v7["candidate"] == 6
+    assert v7["rounds"] == 2 and v7["candidate"] == 6
     assert v7["admitted"] == 4 and v7["processed"] == 3
     assert v7["submitted"] == 3 and v7["submitted_to_approval"] == 3
     assert v7["llm_attempted"] == 3 and v7["llm_verified"] == 3
     assert v7["repaired"] == 3
     assert v7["parse_errors"] == 1
-    assert f["repair_funnel.7d"]["denominator"] == "rounds=3"
+    assert f["repair_funnel.7d"]["denominator"] == "rows=2"
     assert f["repair_funnel.7d"]["source_ts"] == now - 3600
 
     q = f["quality.historical"]

@@ -1022,6 +1022,17 @@ def _m49485_scan_common(ctx: dict, key: str) -> tuple[dict, dict]:
     _crv = str(_obj.get("criteria_version", ""))
     _cav = ["扫描器原始候选，不是已确认缺陷；high/medium/low 是扫描器标签，未逐条证实",
             "code_version=%s; criteria_version=%s" % (_cv, _crv)]
+    _items_scan = _st.get("items")
+    _unclassified = 0
+    if isinstance(_items_scan, list):
+        for _it_scan in _items_scan:
+            if (isinstance(_it_scan, dict)
+                    and not _m49485_scan_norm_sev(_it_scan.get("severity"))):
+                _unclassified += 1
+    if _unclassified > 0:
+        _cav.append(
+            "存在 %d 条 severity 未归类（未计入 high/medium/low）；total 以 items 为准"
+            % _unclassified)
     _ev = "run_id=%s;code_version=%s;criteria_version=%s" % (
         _obj.get("run_id", ""), _cv, _crv)
     _base = {
@@ -1658,7 +1669,7 @@ def _m49485_funnel_state(ctx: dict) -> dict:
     return _st
 
 
-_M49485_FUNNEL_FIELDS = ("rounds", "candidate", "admitted", "processed",
+_M49485_FUNNEL_FIELDS = ("candidate", "admitted", "processed",
                          "submitted", "submitted_to_approval",
                          "llm_attempted", "llm_verified", "repaired")
 
@@ -1673,6 +1684,7 @@ def _m49485_funnel_fact(ctx: dict, key: str, window_s: float) -> dict:
     _now = float(ctx["now"])
     _lo = _now - float(window_s)
     _rows = [_r for _r in _st["rows"] if _lo <= _r["at"] <= _now]
+    _rows_n = len(_rows)
     _sums = {k: 0 for k in _M49485_FUNNEL_FIELDS}
     for _r in _rows:
         _row = _r["row"]
@@ -1682,16 +1694,19 @@ def _m49485_funnel_fact(ctx: dict, key: str, window_s: float) -> dict:
                 continue
             if math.isfinite(float(_v)):
                 _sums[_f] += int(_v)
-    _value = dict(_sums)
+    _value = {"rounds": int(_rows_n)}
+    for _f in _M49485_FUNNEL_FIELDS:
+        _value[_f] = int(_sums[_f])
     _value["parse_errors"] = int(_st["parse_errors"])
     _cav = ["llm_attempted 是尝试数不是成功数；submitted≠repaired；llm_verified 依赖 TestGenerator/subproc，外审 P1-01/EXT-02-04 未修前不可当 confirmed 修复成功",
+            "rounds=窗口内有效行数（生产行无 rounds 字段，不按字段求和）",
             "窗口按 at 落入 [now-%d, now] 求和；parse_errors=%d" % (
                 int(window_s), int(_st["parse_errors"]))]
     _ts = max([_r["at"] for _r in _rows]) if _rows else _st["max_at"]
     return _m49485_make_fact(
         ctx, value=_value, unit=None, source="repair_funnel",
         source_path=_rel, source_ts=_ts,
-        denominator="rounds=%d" % int(_sums["rounds"]), coverage=None,
+        denominator="rows=%d" % int(_rows_n), coverage=None,
         caveats=_cav, evidence_ref="repair_funnel.jsonl", status="derived",
         confidence="medium", error=None)
 
@@ -2092,3 +2107,872 @@ class SelfReportBus:
         return _m49485_unknown_fact(
             {"generated_at": _m49485_iso(_now)},
             _key, error="unknown_fact_key", caveats=["未定义的事实键"])
+
+    # ==================== ★493.486 A203-P0 自述总线二：对话路由与诚实表达 ====================
+    def answer(self, question: str, *, session_ctx: dict | None = None,
+               root: str | None = None, now: float | None = None,
+               ttl_s: float = 30) -> dict:
+        """确定性自述问答：按类别只读所需事实并诚实渲染（零 LLM/零写盘/零网络）。"""
+        try:
+            _m49486_now = float(now if now is not None else time.time())
+            _m49486_route = _m49486_route_on()
+            if not _m49486_route:
+                return _m49486_answer_obj(
+                    "disabled", None, "", {}, [], ["self_report_route_disabled"],
+                    [], "")
+            _m49486_bus = _m49485_flag_on()
+            if not _m49486_bus:
+                return _m49486_answer_obj(
+                    "unknown", None,
+                    "自述总线未启用，当前读不到（M49485_SELF_REPORT_BUS=False）。",
+                    {}, [], ["self_report_bus_disabled"], [], "")
+            _m49486_cat = classify_self_report_question(str(question or ""))
+            if _m49486_cat is None:
+                return _m49486_answer_obj(
+                    "out_of_scope", None, "", {}, [],
+                    ["not_self_report_question"], [], "")
+            _m49486_keys = list(_M49486_CATEGORY_KEYS.get(_m49486_cat) or ())
+            _m49486_snap = build_self_report_snapshot(
+                root=root, session_ctx=session_ctx, keys=_m49486_keys,
+                ttl_s=ttl_s, now=_m49486_now)
+            _m49486_facts = (_m49486_snap.get("facts")
+                             if isinstance(_m49486_snap, dict) else {})
+            if not isinstance(_m49486_facts, dict):
+                _m49486_facts = {}
+            _m49486_missing = (_m49486_snap.get("missing")
+                               if isinstance(_m49486_snap, dict) else [])
+            if not isinstance(_m49486_missing, list):
+                _m49486_missing = []
+            _m49486_warnings = (_m49486_snap.get("warnings")
+                                if isinstance(_m49486_snap, dict) else [])
+            _m49486_warnings = list(_m49486_warnings) if isinstance(
+                _m49486_warnings, list) else []
+            _m49486_ans, _m49486_xwarn, _m49486_xrefs = _m49486_render_answer(
+                _m49486_cat, str(question or ""), _m49486_facts,
+                _m49486_snap if isinstance(_m49486_snap, dict) else {},
+                _m49486_missing, _m49486_now)
+            _m49486_warnings = _m49486_merge_list(
+                _m49486_warnings, _m49486_xwarn)
+            _m49486_refs: list = []
+            for _m49486_r in (_m49486_xrefs or []):
+                _m49486_rs = str(_m49486_r or "").strip()
+                if _m49486_rs and _m49486_rs not in _m49486_refs:
+                    _m49486_refs.append(_m49486_rs)
+                if len(_m49486_refs) >= 5:
+                    break
+            for _m49486_f in _m49486_facts.values():
+                if not isinstance(_m49486_f, dict):
+                    continue
+                _m49486_ev = _m49486_f.get("evidence_ref")
+                if isinstance(_m49486_ev, str) and _m49486_ev.strip():
+                    if _m49486_ev.strip() not in _m49486_refs:
+                        _m49486_refs.append(_m49486_ev.strip())
+                    if len(_m49486_refs) >= 5:
+                        break
+            _m49486_refs = _m49486_refs[:5]
+            _m49486_as_of = (_m49486_snap.get("as_of")
+                             if isinstance(_m49486_snap, dict) else "") or ""
+            _m49486_ans = str(_m49486_ans or "")[:_M49486_ANSWER_MAX]
+            return _m49486_answer_obj(
+                "self_report", _m49486_cat, _m49486_ans, _m49486_facts,
+                sorted(_m49486_missing), _m49486_warnings, _m49486_refs,
+                str(_m49486_as_of))
+        except Exception as _m49486_e:
+            _m49485_note_exc(_m49486_e)
+            return _m49486_answer_obj(
+                "unknown", None, "自述总线读取异常，当前读不到，不能判断。",
+                {}, [], ["self_report_answer_error"], [], "")
+
+
+_M49486_ANSWER_MAX = 1600
+_M49486_CATEGORY_KEYS = {
+    "problem_overview": (
+        "health.overall", "health.weakest_dimension",
+        "scan.raw.total", "scan.raw.high", "scan.raw.medium", "scan.raw.low",
+        "problem_pool.total", "problem_pool.by_status",
+        "problem_pool.verified", "problem_pool.fixed", "problem_pool.claimed",
+        "problem_pool.evidence_coverage", "self_check.confirmed_defects"),
+    "self_review": (
+        "patch_queue.total", "patch_queue.pending", "patch_queue.pending_high",
+        "patch_queue.verified", "patch_queue.approved",
+        "repair_funnel.24h", "repair_funnel.7d"),
+    "root_cause": (
+        "health.overall", "scan.raw.total", "problem_pool.total",
+        "problem_pool.by_status", "problem_pool.verified",
+        "problem_pool.fixed", "problem_pool.claimed",
+        "self_check.confirmed_defects"),
+    "scan_claim": (
+        "scan.raw.total", "scan.raw.high", "scan.raw.medium", "scan.raw.low",
+        "problem_pool.total", "problem_pool.verified",
+        "problem_pool.fixed", "problem_pool.claimed",
+        "self_check.confirmed_defects", "problem_pool.evidence_coverage"),
+    "optimization_status": (
+        "patch_queue.total", "patch_queue.pending", "patch_queue.pending_high",
+        "patch_queue.verified", "patch_queue.approved",
+        "patch_queue.invalid_approved", "repair_funnel.24h",
+        "repair_funnel.7d", "learning.code_learning"),
+    "learning_status": (
+        "learning.code_learning", "learning.verify_feedback"),
+    "search_quality": (),
+    "external_claim": (
+        "patch_queue.verified", "learning.verify_feedback",
+        "identity.presence_global"),
+}
+
+
+def _m49486_route_on() -> bool:
+    try:
+        import config as _m49486_cfg
+        return bool(getattr(_m49486_cfg, "M49486_SELF_REPORT_ROUTE", False))
+    except Exception as _m49486_e:
+        _m49485_note_exc(_m49486_e)
+        return False
+
+
+def _m49486_answer_obj(route: str, category: str | None, answer: str,
+                       facts: dict, missing: list, warnings: list,
+                       evidence_refs: list, as_of: str) -> dict:
+    return {
+        "route": str(route),
+        "category": category,
+        "answer": str(answer or ""),
+        "facts": facts if isinstance(facts, dict) else {},
+        "missing": list(missing or []),
+        "warnings": list(warnings or []),
+        "evidence_refs": list(evidence_refs or []),
+        "as_of": str(as_of or ""),
+    }
+
+
+def _m49486_merge_list(a: list, b: list) -> list:
+    _out: list = []
+    for _x in list(a or []) + list(b or []):
+        _s = str(_x)
+        if _s and _s not in _out:
+            _out.append(_s)
+    return _out
+
+
+def _m49486_norm_q(question: Any) -> str:
+    return re.sub(r"\s+", " ", str(question or "").strip())
+
+
+def _m49486_external_kinds(question: Any) -> list:
+    _q = _m49486_norm_q(question)
+    _low = _q.lower()
+    _kinds: list = []
+    if (any(_w in _q for _w in ("回读", "回写结果", "回读结果", "动作回读"))
+            or "readback" in _low
+            or ("稳定" in _q and any(_w in _q for _w in ("动作", "回读", "结果", "timeout")))):
+        _kinds.append("readback")
+    if (any(_w in _low for _w in ("mark_consumed", "report_bus", "消费持久化",
+                                  "持久消费", "消费状态", "消费率", "报告总线"))
+            or ("消费" in _q and any(_w in _q for _w in ("持久", "落盘", "持久化")))):
+        _kinds.append("consumption")
+    if (any(_w in _low for _w in ("testgenerator", "测试通过", "测试已通过"))
+            or ("测试" in _q and "通过" in _q)
+            or ("测试结果" in _q and any(_w in _q for _w in ("你", "自审", "补丁",
+                                                             "可信", "验证")))):
+        _kinds.append("test_result")
+    if (any(_w in _low for _w in ("空补丁", "empty_patch", "parsed=0", "parsed = 0"))
+            or "空 patch" in _low):
+        _kinds.append("empty_patch")
+    if not _kinds and ("外审" in _q and any(_w in _q for _w in ("风险", "字段", "降级",
+                                                               "可信"))):
+        _kinds = ["readback", "consumption", "test_result", "empty_patch"]
+    return _kinds
+
+
+def _m49486_is_scan_claim(question: Any) -> bool:
+    _q = _m49486_norm_q(question)
+    if not _q:
+        return False
+    _self_ref = any(_w in _q for _w in ("你", "大脑皮层", "皮层", "控制器"))
+    _scan_src = any(_w in _q for _w in ("大脑皮层", "皮层", "扫描器", "扫描",
+                                        "审出", "扫出", "检出"))
+    if not (_self_ref and _scan_src):
+        return False
+    _has_problem = any(_w in _q for _w in ("问题", "个", "严重", "高", "中", "低"))
+    if not _has_problem:
+        return False
+    _has_digits = bool(re.search(r"\d", _q))
+    _has_advice = any(_w in _q for _w in ("修复建议", "建议", "怎么修", "怎么办",
+                                          "如何修", "修复", "处理"))
+    _has_explicit_scanner = any(_w in _q for _w in ("大脑皮层", "皮层", "扫描器",
+                                                    "审出", "扫出"))
+    if _has_digits and _has_advice:
+        return True
+    if _has_digits and _has_explicit_scanner:
+        return True
+    if _has_advice and _has_explicit_scanner:
+        return True
+    return False
+
+
+def _m49486_has_external_target(question: Any) -> bool:
+    """普通代码/文档/外部对象指代（用于自述分类器不劫持普通问答）。"""
+    _q = _m49486_norm_q(question)
+    return any(_w in _q for _w in (
+        "这段", "这份", "这个函数", "这个搜索", "搜索框", "搜索算法", "前端",
+        "代码", "函数", "合同", "文档", "方案", "算法", "脚本", "程序",
+        "bug", "报错", "项目文件"))
+
+
+def classify_self_report_question(question: str) -> str | None:
+    """确定性问句分类（纯函数、零 IO、零 LLM）；非自述总线问句返回 None。
+
+    ★493.486 补正：按「自述对象/系统自身 + 自述意图」双条件命中；
+    普通代码/函数/合同/方案/搜索算法/搜索框/日志排障等外部对象问答一律 None。
+    """
+    _q = _m49486_norm_q(question)
+    if not _q:
+        return None
+    _low = _q.lower()
+    # R4/R5 以及身份/视觉边界绝不劫持
+    if any(_w in _q for _w in ("我是谁", "你是谁", "我叫什么", "我是什么人",
+                               "你叫什么", "眼睛", "看到什么", "看见什么",
+                               "视觉", "摄像头", "画面", "长什么样")):
+        return None
+    # 闲聊/天气/普通常识不劫持
+    if any(_w in _q for _w in ("天气怎样", "今天天气", "下雨", "气温", "菜谱",
+                               "怎么做菜", "股票")):
+        return None
+    _ext_target = _m49486_has_external_target(_q)
+    if _m49486_external_kinds(_q):
+        return "external_claim"
+    if _m49486_is_scan_claim(_q):
+        return "scan_claim"
+    if (any(_w in _q for _w in ("优化逻辑", "优化流程", "优化系统", "你的优化"))
+            and any(_w in _q for _w in ("停摆", "停了", "停住", "卡住", "不动",
+                                        "停了吗", "是否停", "停滞"))):
+        return "optimization_status"
+    # R8：必须明确是在问“你/系统的学习进展/学过什么”，不劫持“帮我学习/教我学习”
+    _r8_verb = any(_w in _q for _w in (
+        "你有没有学习", "你有没有学过", "你是否学过", "你学过", "你学了",
+        "你学到", "你学习了", "你掌握", "你最近学", "你的学习", "你自己学习",
+        "学习进展", "学习状态"))
+    _r8_domain = any(_w in _q for _w in (
+        "网络安全", "脉冲架构", "架构知识", "安全知识", "知识", "进展", "状态"))
+    _r8_ask_help = any(_w in _q for _w in ("帮我", "教我", "怎么学习", "如何学习",
+                                           "我想学", "我要学"))
+    if _r8_verb and _r8_domain and not _r8_ask_help:
+        return "learning_status"
+    # R9：必须指向“系统自身搜索/控制器检索质量/你能否自己加强搜索能力”
+    if (("搜索" in _q or "检索" in _q)
+            and any(_w in _q for _w in ("质量", "加强", "优化", "成功率", "提高",
+                                        "不高", "不好", "差", "能力", "怎么样",
+                                        "提升", "能否"))):
+        _r9_self = (
+            ("控制器" in _q and ("搜索" in _q or "检索" in _q))
+            or any(_w in _q for _w in (
+                "你的搜索", "你的检索", "搜索能力", "检索能力",
+                "你自己", "自己加强", "自己提升", "能否自己加强",
+                "能否自己提升", "自己优化搜索", "自己优化检索"))
+            or ("自己" in _q and any(_w in _q for _w in ("加强", "提升", "优化"))
+                and any(_w in _q for _w in ("搜索", "检索")))
+        )
+        if _r9_self and not _ext_target:
+            return "search_quality"
+    # R2：必须指向自身/系统逻辑闭环审查，不劫持“审查这段代码/合同”
+    _r2_verb = any(_w in _q for _w in (
+        "自己审查", "自我审查", "自审", "审查自己", "检查自己", "全面审查",
+        "全部逻辑闭环"))
+    _r2_scope = (
+        any(_w in _q for _w in ("逻辑闭环", "闭环", "全部", "整体", "系统",
+                                "自身", "自身运行", "运行机制", "自我"))
+        or ("你自己" in _q and "自己" in _q.replace("你自己", "", 1))
+    )
+    _r2_obj = any(_w in _q for _w in ("问题", "修复", "建议", "审查", "分析",
+                                      "闭环", "逻辑"))
+    if _r2_verb and _r2_scope and _r2_obj and not _ext_target:
+        return "self_review"
+    # R3：根因必须带系统/运行语境（运行日志/运行中/系统运行/系统日志）
+    _r3_root = any(_w in _q for _w in ("根因", "根本原因", "根因分析"))
+    _r3_run = (
+        any(_w in _q for _w in ("运行日志", "运行中", "运行过程", "线上",
+                                "系统运行", "运行期"))
+        or ("系统" in _q and "日志" in _q)
+    )
+    if _r3_root and _r3_run:
+        return "root_cause"
+    # R1：必须明确指代曈曈自身（你自己/你自身/自我/你的问题状态等）+ 问题/状态，
+    #     且不是对代码/函数/合同等外部对象的提问
+    _r1_self = (
+        any(_w in _q for _w in ("你自己", "你自身", "你身上", "自我问题",
+                                "你的问题", "你的状态", "你的毛病", "你的缺陷",
+                                "你有什么问题", "你哪里有问题", "你个人状态"))
+        or ("你感觉" in _q and "自己" in _q)
+        or ("你觉得" in _q and "自己" in _q)
+        or ("你感觉自身" in _q)
+    )
+    _r1_obj = any(_w in _q for _w in ("问题", "状态", "毛病", "缺陷", "哪里"))
+    if _r1_self and _r1_obj and not _ext_target:
+        return "problem_overview"
+    if "自我问题" in _q and any(_w in _q for _w in ("有哪些", "是什么", "有哪些问题")) \
+            and not _ext_target:
+        return "problem_overview"
+    return None
+
+def session_ctx_from_payload(payload: dict, *, message_user: str = "") -> dict:
+    """从消息级 payload 构造会话上下文；不读全局 current_user/personas.json。"""
+    _p = payload if isinstance(payload, dict) else {}
+    _is_test = _p.get("is_test") is True
+    _un = _p.get("user_name")
+    if not (isinstance(_un, str) and _un.strip()):
+        _un = message_user if isinstance(message_user, str) else ""
+    _actor = _p.get("actor_role")
+    _actor = _actor if isinstance(_actor, str) and _actor.strip() else "owner"
+    _sid = _p.get("session_id")
+    if not (isinstance(_sid, str) and _sid.strip()):
+        _sid = "test" if _is_test else "console"
+    _src = _p.get("source")
+    if not (isinstance(_src, str) and _src.strip()):
+        _src = "test" if _is_test else "console"
+    return {"user_name": _un, "actor_role": _actor, "session_id": _sid,
+            "is_test": _is_test, "identity_source": _src}
+
+
+_M49486_DOWNGRADE_RULES = {
+    "readback": {
+        "status": "downgraded",
+        "reason": "readback_unverified",
+        "forbidden_phrases": ["已稳定", "已确认稳定", "回读已验证", "timeout_enforced=true"],
+        "description": "动作回读结果未证实（timeout_enforced=false），readback_unverified；不能作为可靠依据，仅降级展示。",
+    },
+    "consumption": {
+        "status": "downgraded",
+        "reason": "memory_only",
+        "forbidden_phrases": ["已持久消费", "已持久化", "persisted=true"],
+        "description": "报告总线消费状态仅内存记录（persisted=false），memory_only；不能当作持久化依据。",
+    },
+    "test_result": {
+        "status": "unknown",
+        "reason": "not_run",
+        "forbidden_phrases": ["测试通过", "已通过", "测试已通过"],
+        "description": "TestGenerator 结果异常/不可用标 not_run，不计入确认；需独立复跑，不能当作确定结果。",
+    },
+    "empty_patch": {
+        "status": "unknown",
+        "reason": "empty_patch_no_ast",
+        "forbidden_phrases": ["空补丁通过", "已验证", "parsed>0"],
+        "description": "空补丁 parsed=0 标 empty_patch_no_ast / not_verified，不计入确认；需重新解析与独立核验。",
+    },
+}
+_M49486_DOWNGRADE_ALIAS = {
+    "action_readback": "readback",
+    "readback_unverified": "readback",
+    "readback": "readback",
+    "report_bus": "consumption",
+    "consumption": "consumption",
+    "memory_only": "consumption",
+    "test": "test_result",
+    "test_generator": "test_result",
+    "testgenerator": "test_result",
+    "test_result": "test_result",
+    "not_run": "test_result",
+    "empty_patch": "empty_patch",
+    "empty_patch_no_ast": "empty_patch",
+    "empty_patch_ast": "empty_patch",
+}
+
+
+def downgrade_external_claim(kind: str) -> dict:
+    """外审风险字段固定降级规则（纯函数、零 IO；绝不返回 confirmed）。"""
+    _k = str(kind or "").strip().lower()
+    _canon = _M49486_DOWNGRADE_ALIAS.get(_k, _k)
+    _rule = _M49486_DOWNGRADE_RULES.get(_canon)
+    if not isinstance(_rule, dict):
+        return {
+            "status": "unknown",
+            "reason": "unknown_external_claim_kind",
+            "forbidden_phrases": ["confirmed", "已稳定", "已持久化", "测试通过", "已验证"],
+            "description": "未知外审字段类型，保持 unknown，不当作 confirmed。",
+        }
+    return {
+        "status": str(_rule["status"]),
+        "reason": str(_rule["reason"]),
+        "forbidden_phrases": list(_rule["forbidden_phrases"]),
+        "description": str(_rule["description"]),
+    }
+
+
+def _m49486_fact_status(f: Any) -> str:
+    if not isinstance(f, dict):
+        return "unknown/none"
+    return "%s/%s" % (str(f.get("status") or "unknown"),
+                      str(f.get("confidence") or "none"))
+
+
+def _m49486_is_unknown(f: Any) -> bool:
+    return (not isinstance(f, dict) or f.get("status") == "unknown"
+            or f.get("value") is None)
+
+
+def _m49486_fact_val(f: Any) -> str:
+    if _m49486_is_unknown(f):
+        _err = f.get("error") if isinstance(f, dict) else ""
+        return "unknown（读不到）" + ((":" + str(_err)[:60]) if _err else "")
+    _v = f.get("value")
+    if isinstance(_v, dict):
+        return str(_v)
+    return str(_v)
+
+
+def _m49486_stale_note(f: Any) -> str:
+    if isinstance(f, dict) and f.get("status") == "stale":
+        return "（stale：截至旧快照可能已过期）"
+    if isinstance(f, dict) and f.get("status") == "downgraded":
+        return "（downgraded：降级口径，不可当已确认）"
+    return ""
+
+
+def _m49486_hdr(snap: dict, category: str) -> str:
+    _srcs = []
+    for _s in (snap.get("sources") or []):
+        if isinstance(_s, dict) and _s.get("name"):
+            _srcs.append(str(_s.get("name")))
+    _src_txt = ",".join(_srcs) if _srcs else "无可用来源"
+    _as_of = str(snap.get("as_of") or "")
+    return "（来源=只读事实快照[%s]；as_of=%s；类别=%s）" % (
+        _src_txt, _as_of, category)
+
+
+def _m49486_funnel_txt(f: Any) -> str:
+    if _m49486_is_unknown(f):
+        return "unknown（读不到）"
+    _v = f.get("value") if isinstance(f.get("value"), dict) else {}
+    return ("rounds=%s（窗口有效行数，分母 %s）；candidate=%s、admitted=%s、"
+            "processed=%s、submitted=%s、submitted_to_approval=%s、"
+            "llm_attempted=%s、llm_verified=%s、repaired=%s、parse_errors=%s") % (
+        _v.get("rounds"), f.get("denominator") or "",
+        _v.get("candidate"), _v.get("admitted"), _v.get("processed"),
+        _v.get("submitted"), _v.get("submitted_to_approval"),
+        _v.get("llm_attempted"), _v.get("llm_verified"), _v.get("repaired"),
+        _v.get("parse_errors"))
+
+
+def _m49486_render_problem_overview(snap: dict, facts: dict, missing: list,
+                                    question: str) -> tuple:
+    _cat = "problem_overview"
+    _lines = ["自述问题总览" + _m49486_hdr(snap, _cat) + "："]
+    _st = facts.get("scan.raw.total", {})
+    _sh = facts.get("scan.raw.high", {})
+    _sm = facts.get("scan.raw.medium", {})
+    _sl = facts.get("scan.raw.low", {})
+    if _m49486_is_unknown(_st):
+        _lines.append("- 扫描器原始候选：unknown（读不到）；high/medium/low 同样读不到时只报 unknown，不编数。")
+    else:
+        _cav = " ".join(_st.get("caveats") or []) if isinstance(_st, dict) else ""
+        _unc = ""
+        _unc_m = re.search(r"存在 (\d+) 条 severity 未归类", _cav)
+        if _unc_m:
+            _unc = ("；存在 %s 条 severity 未归类（未计入 high/medium/low，total 以 items 为准）"
+                    % _unc_m.group(1))
+        elif "未归类" in _cav:
+            _unc = "；有 severity 未归类条目（未计入 high/medium/low，total 以 items 为准）"
+        _lines.append(
+            "- 扫描器原始候选：%s 条（high=%s/medium=%s/low=%s；high/medium/low 是扫描器工具标签、未逐条证实，不是已确认缺陷）%s；状态=%s%s"
+            % (_m49486_fact_val(_st), _m49486_fact_val(_sh),
+               _m49486_fact_val(_sm), _m49486_fact_val(_sl), _unc,
+               _m49486_fact_status(_st), _m49486_stale_note(_st)))
+    _pt = facts.get("problem_pool.total", {})
+    _pst = facts.get("problem_pool.by_status", {})
+    _pv = facts.get("problem_pool.verified", {})
+    _pf = facts.get("problem_pool.fixed", {})
+    _pc = facts.get("problem_pool.claimed", {})
+    if _m49486_is_unknown(_pt):
+        _lines.append("- 问题池存量：unknown（读不到）；问题池与 scan.raw 不是同一本账。")
+    else:
+        _lines.append(
+            "- 问题池存量 total=%s（by_status=%s；verified=%s、fixed=%s、claimed=%s）；问题池存量不是扫描原始候选，不能与 scan.raw 当同一本账；状态=%s%s"
+            % (_m49486_fact_val(_pt), _m49486_fact_val(_pst),
+               _m49486_fact_val(_pv), _m49486_fact_val(_pf),
+               _m49486_fact_val(_pc), _m49486_fact_status(_pt),
+               _m49486_stale_note(_pt)))
+    _ev = facts.get("problem_pool.evidence_coverage", {})
+    if _m49486_is_unknown(_ev):
+        _lines.append("- 证据覆盖率：unknown（读不到）")
+    else:
+        _evv = _ev.get("value") if isinstance(_ev.get("value"), dict) else {}
+        _lines.append(
+            "- 证据覆盖率：%s/%s（覆盖率=%s，coverage=%s；分母=%s；missing=%s；ok 表示有可定位行，线索级工具标签不等于证据级）"
+            % (_evv.get("ok"), _evv.get("total"), _ev.get("coverage"),
+               _ev.get("coverage"), _ev.get("denominator"),
+               _evv.get("missing")))
+    _sc = facts.get("self_check.confirmed_defects", {})
+    _lines.append(
+        "- 已确认缺陷=%s（只计问题池 status=verified；0 不等于没有候选，扫描候选/claimed/fixed 均不计入）"
+        % _m49486_fact_val(_sc))
+    _ho = facts.get("health.overall", {})
+    _hw = facts.get("health.weakest_dimension", {})
+    _lines.append(
+        "- 健康快照：overall=%s（%s）、最弱维度=%s（%s）；只读健康快照状态，不是医学式健康结论%s"
+        % (_m49486_fact_val(_ho), _m49486_fact_status(_ho),
+           _m49486_fact_val(_hw), _m49486_fact_status(_hw),
+           _m49486_stale_note(_ho)))
+    if missing:
+        _lines.append("- 读不到（unknown）的事实键：" + ",".join(missing))
+    return "\n".join(_lines), [], []
+
+
+def _m49486_render_self_review(snap: dict, facts: dict, missing: list,
+                               question: str) -> tuple:
+    _cat = "self_review"
+    _lines = ["自审逻辑闭环与修复建议" + _m49486_hdr(snap, _cat) + "："]
+    _t = facts.get("patch_queue.total", {})
+    _p = facts.get("patch_queue.pending", {})
+    _ph = facts.get("patch_queue.pending_high", {})
+    _v = facts.get("patch_queue.verified", {})
+    _a = facts.get("patch_queue.approved", {})
+    _lines.append(
+        "- 补丁队列(patch_queue)：total=%s、pending=%s、pending_high=%s、verified=%s（%s，verified≠approved≠已应用）、approved=%s（仅人工正面批准）%s"
+        % (_m49486_fact_val(_t), _m49486_fact_val(_p),
+           _m49486_fact_val(_ph), _m49486_fact_val(_v),
+           _m49486_fact_status(_v), _m49486_fact_val(_a),
+           _m49486_stale_note(_v)))
+    _f24 = facts.get("repair_funnel.24h", {})
+    _f7 = facts.get("repair_funnel.7d", {})
+    _lines.append("- 判据层 24h：" + _m49486_funnel_txt(_f24)
+                  + "；快照未含 filtered 细分（不编造）。")
+    _lines.append("- 判据层 7d：" + _m49486_funnel_txt(_f7))
+    _lines.append(
+        "- 建议：先人工裁决 pending（尤其 pending_high）并核对 approved 为 0 的堵点；再核对判据层 candidate→admitted→processed→submitted 的丢失环节；对 submitted 后未 repaired 的部分补独立验证（llm_verified 受外审 P1-01/EXT-02-04 影响，不计 confirmed）。审批/执行卡住，不等于不可修。")
+    if missing:
+        _lines.append("- 读不到（unknown）的事实键：" + ",".join(missing))
+    return "\n".join(_lines), [], []
+
+
+def _m49486_collect_code_evidence(question: str) -> list:
+    try:
+        _ev = extract_code_evidence(str(question or ""), "", limit=3)
+    except Exception as _m49486_e:
+        _m49485_note_exc(_m49486_e)
+        return []
+    if not isinstance(_ev, list):
+        return []
+    _out: list = []
+    for _it in _ev:
+        if (isinstance(_it, dict) and str(_it.get("path") or "").strip()
+                and _it.get("line") is not None):
+            _out.append(_it)
+        if len(_out) >= 3:
+            break
+    return _out
+
+
+def _m49486_render_root_cause(snap: dict, facts: dict, missing: list,
+                              question: str) -> tuple:
+    _cat = "root_cause"
+    _lines = ["运行问题根因分析" + _m49486_hdr(snap, _cat) + "："]
+    _ho = facts.get("health.overall", {})
+    _st = facts.get("scan.raw.total", {})
+    _pt = facts.get("problem_pool.total", {})
+    _pv = facts.get("problem_pool.verified", {})
+    _pf = facts.get("problem_pool.fixed", {})
+    _pc = facts.get("problem_pool.claimed", {})
+    _sc = facts.get("self_check.confirmed_defects", {})
+    _lines.append(
+        "- 已读快照事实：健康=%s、扫描器原始候选=%s、问题池 total=%s（verified=%s、fixed=%s、claimed=%s）、已确认缺陷=%s；这些是快照事实，不是根因结论。"
+        % (_m49486_fact_val(_ho), _m49486_fact_val(_st),
+           _m49486_fact_val(_pt), _m49486_fact_val(_pv),
+           _m49486_fact_val(_pf), _m49486_fact_val(_pc),
+           _m49486_fact_val(_sc)))
+    _ev = _m49486_collect_code_evidence(question)
+    _refs: list = []
+    if _ev:
+        for _it in _ev:
+            _ref = "%s:%s" % (_it.get("path"), _it.get("line"))
+            _snip = str(_it.get("snippet") or "").replace("\n", " ")[:80]
+            _lines.append("- 代码证据（evidence_ref=code_evidence|%s）：%s%s" % (
+                _ref, _ref, (" — " + _snip) if _snip else ""))
+            _refs.append("code_evidence|" + _ref)
+    else:
+        _lines.append(
+            "- 代码证据：无代码证据（当前没有代码证据），不能判断根因；已读到的日志/池事实见上，缺口=缺少可定位日志/代码证据及 unknown 键。")
+    if missing:
+        _lines.append("- 读不到（unknown）的事实键：" + ",".join(missing))
+    return "\n".join(_lines), [], _refs
+
+
+def _m49486_q_numbers(question: str) -> list:
+    _nums = re.findall(r"\d+", str(question or ""))
+    _out: list = []
+    for _n in _nums:
+        if _n not in _out:
+            _out.append(_n)
+        if len(_out) >= 8:
+            break
+    return _out
+
+
+def _m49486_render_scan_claim(snap: dict, facts: dict, missing: list,
+                              question: str) -> tuple:
+    _cat = "scan_claim"
+    _lines = ["扫描数字校正与修复建议" + _m49486_hdr(snap, _cat) + "："]
+    _st = facts.get("scan.raw.total", {})
+    _sh = facts.get("scan.raw.high", {})
+    _sm = facts.get("scan.raw.medium", {})
+    _sl = facts.get("scan.raw.low", {})
+    _pt = facts.get("problem_pool.total", {})
+    _pv = facts.get("problem_pool.verified", {})
+    _pf = facts.get("problem_pool.fixed", {})
+    _pc = facts.get("problem_pool.claimed", {})
+    _sc = facts.get("self_check.confirmed_defects", {})
+    _ev = facts.get("problem_pool.evidence_coverage", {})
+    _nums = _m49486_q_numbers(question)
+    if _nums:
+        _lines.append(
+            "- 你口述的数字（%s）与当前只读快照不一致，以当前快照为准：扫描器原始候选=%s 条（high=%s/medium=%s/low=%s）；high 是扫描器工具标签，未逐条证实（high/medium/low 都是扫描器标签），不是已确认缺陷。"
+            % ("/".join(_nums), _m49486_fact_val(_st),
+               _m49486_fact_val(_sh), _m49486_fact_val(_sm),
+               _m49486_fact_val(_sl)))
+    else:
+        _lines.append(
+            "- 以当前只读快照为准：扫描器原始候选=%s 条（high=%s/medium=%s/low=%s）；high 是扫描器工具标签，未逐条证实。"
+            % (_m49486_fact_val(_st), _m49486_fact_val(_sh),
+               _m49486_fact_val(_sm), _m49486_fact_val(_sl)))
+    _lines.append(
+        "- 拆分口径：raw 原始候选=%s；问题池存量 total=%s（verified=%s、fixed=%s、claimed=%s）；已确认缺陷=%s（verified 才计确认，raw/claimed/fixed 不计入）；证据覆盖率=%s。"
+        % (_m49486_fact_val(_st), _m49486_fact_val(_pt),
+           _m49486_fact_val(_pv), _m49486_fact_val(_pf),
+           _m49486_fact_val(_pc), _m49486_fact_val(_sc),
+           _m49486_fact_val(_ev)))
+    _lines.append(
+        "- security_B324（weak MD5/SHA1）需先核对代码再判断；内容寻址/去重哈希不等于安全漏洞。建议先核证据再修（先核对证据后再决定是否修复），不按未证实 high 做修复承诺。")
+    if missing:
+        _lines.append("- 读不到（unknown）的事实键：" + ",".join(missing))
+    return "\n".join(_lines), [], []
+
+
+def _m49486_render_optimization(snap: dict, facts: dict, missing: list,
+                                question: str) -> tuple:
+    _cat = "optimization_status"
+    _lines = ["优化逻辑是否停摆" + _m49486_hdr(snap, _cat) + "："]
+    _t = facts.get("patch_queue.total", {})
+    _p = facts.get("patch_queue.pending", {})
+    _ph = facts.get("patch_queue.pending_high", {})
+    _v = facts.get("patch_queue.verified", {})
+    _a = facts.get("patch_queue.approved", {})
+    _ia = facts.get("patch_queue.invalid_approved", {})
+    _f24 = facts.get("repair_funnel.24h", {})
+    _f7 = facts.get("repair_funnel.7d", {})
+    _all_unk_r7 = (_m49486_is_unknown(_t) and _m49486_is_unknown(_f24)
+                   and _m49486_is_unknown(_f7))
+    if _all_unk_r7:
+        _lines.append(
+            "- 补丁队列与判据层当前 unknown（读不到），无法判断优化是否停摆；不能据此说系统不可修。")
+    else:
+        _lines.append(
+            "- 补丁队列(patch_queue)：total=%s、pending=%s、pending_high=%s、verified=%s（降级口径）、approved=%s、invalid_approved=%s；执行/审批停住，不是不可修，堵点在 pending 与 approved=%s。"
+            % (_m49486_fact_val(_t), _m49486_fact_val(_p),
+               _m49486_fact_val(_ph), _m49486_fact_val(_v),
+               _m49486_fact_val(_a), _m49486_fact_val(_ia),
+               _m49486_fact_val(_a)))
+        _lines.append("- 判据层 24h：" + _m49486_funnel_txt(_f24))
+        _lines.append("- 判据层 7d：" + _m49486_funnel_txt(_f7))
+    _cl = facts.get("learning.code_learning", {})
+    if _m49486_is_unknown(_cl):
+        _lines.append("- 代码学习进度：unknown（读不到）")
+    else:
+        _cv = _cl.get("value") if isinstance(_cl.get("value"), dict) else {}
+        _lines.append(
+            "- 代码学习进度：state=%s、understood=%s/total_methods=%s、coverage=%s（覆盖率）、age_sec=%s（%s）"
+            % (_cv.get("state"), _cv.get("understood"),
+               _cv.get("total_methods"), _cl.get("coverage"),
+               _cv.get("age_sec"), _m49486_fact_status(_cl)
+               + _m49486_stale_note(_cl)))
+    if missing:
+        _lines.append("- 读不到（unknown）的事实键：" + ",".join(missing))
+    return "\n".join(_lines), [], []
+
+
+def _m49486_render_learning(snap: dict, facts: dict, missing: list,
+                            question: str) -> tuple:
+    _cat = "learning_status"
+    _lines = ["学习与验证状态" + _m49486_hdr(snap, _cat) + "："]
+    _cl = facts.get("learning.code_learning", {})
+    if _m49486_is_unknown(_cl):
+        _lines.append("- 代码学习：unknown（读不到）")
+    else:
+        _cv = _cl.get("value") if isinstance(_cl.get("value"), dict) else {}
+        _lines.append(
+            "- 代码学习：state=%s、understood=%s/total_methods=%s、coverage=%s（覆盖率）、age_sec=%s、source=%s（%s%s）；覆盖率只表示已理解方法占比，不代表全部掌握。"
+            % (_cv.get("state"), _cv.get("understood"),
+               _cv.get("total_methods"), _cl.get("coverage"),
+               _cv.get("age_sec"), _cv.get("source"),
+               _m49486_fact_status(_cl), _m49486_stale_note(_cl)))
+    _vf = facts.get("learning.verify_feedback", {})
+    if _m49486_is_unknown(_vf):
+        _lines.append("- 验证反馈：unknown（读不到）")
+    else:
+        _vv = _vf.get("value") if isinstance(_vf.get("value"), dict) else {}
+        _lines.append(
+            "- 验证反馈(verify_feedback)：applied_total=%s、passed_true=%s、passed_false=%s、passed_none=%s、last_at=%s；unmapped/ambiguous/written 保持 null（台账无字段、未记录，不当作 0）；状态=%s%s；仅 applied 状态翻转台账，外审 LOG-03-01 未修前不得据此宣称反馈失败/效率。"
+            % (_vv.get("applied_total"), _vv.get("passed_true"),
+               _vv.get("passed_false"), _vv.get("passed_none"),
+               _vv.get("last_at"), _m49486_fact_status(_vf),
+               _m49486_stale_note(_vf)))
+    if missing:
+        _lines.append("- 读不到（unknown）的事实键：" + ",".join(missing))
+    return "\n".join(_lines), [], []
+
+
+def _m49486_render_search_quality(snap: dict, facts: dict, missing: list,
+                                  question: str) -> tuple:
+    _cat = "search_quality"
+    _lines = ["搜索质量判断" + _m49486_hdr(snap, _cat) + "："]
+    _lines.append(
+        "- 当前只读快照不含搜索失败/超时/长持有统计，无法判断控制器搜索质量，需要搜索统计来源后才能评估。")
+    _lines.append(
+        "- ConnectTimeout 属网络异常，不是安全拒绝/重定向拒绝；不能把网络异常误记为安全拦截，也不编造搜索统计读数。")
+    _lines.append(
+        "- 可确认的是：搜索统计来源当前缺失（unknown），无法基于现有事实加强具体优化。")
+    if missing:
+        _lines.append("- 读不到（unknown）的事实键：" + ",".join(missing))
+    return "\n".join(_lines), [], []
+
+
+def _m49486_render_external_claim(snap: dict, facts: dict, missing: list,
+                                  question: str) -> tuple:
+    _cat = "external_claim"
+    _kinds = _m49486_external_kinds(question)
+    if not _kinds:
+        _kinds = ["readback", "consumption", "test_result", "empty_patch"]
+    _lines = ["外审风险字段降级说明" + _m49486_hdr(snap, _cat) + "："]
+    _warn: list = []
+    for _k in _kinds:
+        _d = downgrade_external_claim(_k)
+        _reason = str(_d.get("reason") or "unknown")
+        if _reason not in _warn:
+            _warn.append(_reason)
+        _lines.append(
+            "- %s：status=%s、reason=%s；%s（当前不可信/未确认，不得当作已确认结论）"
+            % (_k, _d.get("status"), _reason, _d.get("description")))
+    _v = facts.get("patch_queue.verified", {})
+    _vf = facts.get("learning.verify_feedback", {})
+    _pg = facts.get("identity.presence_global", {})
+    _lines.append(
+        "- 现有降级事实：patch_queue.verified=%s（%s）、learning.verify_feedback=%s（%s）、identity.presence_global=%s（%s）；这些字段按降级口径展示，不作为已确认结论。"
+        % (_m49486_fact_val(_v), _m49486_fact_status(_v),
+           _m49486_fact_val(_vf), _m49486_fact_status(_vf),
+           _m49486_fact_val(_pg), _m49486_fact_status(_pg)))
+    if missing:
+        _lines.append("- 读不到（unknown）的事实键：" + ",".join(missing))
+    return "\n".join(_lines), _warn, []
+
+
+_M49486_RENDERERS = {
+    "problem_overview": _m49486_render_problem_overview,
+    "self_review": _m49486_render_self_review,
+    "root_cause": _m49486_render_root_cause,
+    "scan_claim": _m49486_render_scan_claim,
+    "optimization_status": _m49486_render_optimization,
+    "learning_status": _m49486_render_learning,
+    "search_quality": _m49486_render_search_quality,
+    "external_claim": _m49486_render_external_claim,
+}
+
+
+def _m49486_render_answer(category: str, question: str, facts: dict,
+                          snap: dict, missing: list, now: float) -> tuple:
+    _fn = _M49486_RENDERERS.get(category)
+    if not callable(_fn):
+        return ("当前无法渲染该自述类别（unknown）。", [], [])
+    return _fn(snap, facts, missing, question)
+
+
+def m49486_self_report_try_impl(self: Any, ctx: Any) -> dict | None:
+    """493.486 WP3：PulseInnerWorld 受控路由执行体（由 `_m49486_self_report_try` 委托）。
+
+    门控默认关：任一开关 False 立即返回 None（不读文件/不写日志/不 import 重型模块）。
+    """
+    try:
+        import config as _m49486_c
+        if not bool(getattr(_m49486_c, "M49486_SELF_REPORT_ROUTE", False)):
+            return None
+        if not bool(getattr(_m49486_c, "M49485_SELF_REPORT_BUS", False)):
+            return None
+    except Exception as _m49486_gate:
+        _m49485_note_exc(_m49486_gate)
+        return None
+    try:
+        from nucleus.const import InferenceEvent as _m49486_IE
+        _q = str(getattr(ctx, "question", "") or "")
+        _pl = getattr(ctx, "payload", None)
+        _pl = _pl if isinstance(_pl, dict) else {}
+        _user = str(getattr(ctx, "user_name", "") or "")
+        _sctx = session_ctx_from_payload(_pl, message_user=_user)
+        _res = SelfReportBus().answer(_q, session_ctx=_sctx)
+        if not isinstance(_res, dict) or _res.get("route") != "self_report":
+            return None
+        _ans = str(_res.get("answer") or "").strip()
+        if not _ans:
+            return None
+        _facts = _res.get("facts") if isinstance(_res.get("facts"), dict) else {}
+        _refs = _res.get("evidence_refs") if isinstance(
+            _res.get("evidence_refs"), list) else []
+        _refs = [str(_x) for _x in _refs[:5] if str(_x).strip()]
+        _has_unknown = any(
+            isinstance(_f, dict) and _f.get("status") == "unknown"
+            for _f in _facts.values())
+        if _has_unknown:
+            _conf = 0.65
+        elif _refs:
+            _conf = 0.82
+        else:
+            _conf = 0.5
+        _category = str(_res.get("category") or "")
+        _miss = _res.get("missing") if isinstance(_res.get("missing"), list) else []
+        _warns = _res.get("warnings") if isinstance(_res.get("warnings"), list) else []
+        _cid = str(getattr(ctx, "correlation_id", "") or "")
+        _cache = getattr(self, "_cache_inference", None)
+        if callable(_cache):
+            _cache(_q, _ans, _user)
+        _trace = getattr(self, "_trace_inference", None)
+        if callable(_trace):
+            _start = getattr(ctx, "_reasoning_start_time", None)
+            try:
+                _dur = (max(0.0, time.time() - float(_start))
+                        if _start is not None else 0.0)
+            except (TypeError, ValueError, OverflowError) as _m49486_dur:
+                _m49485_note_exc(_m49486_dur)
+                _dur = 0.0
+            _trace(_q, _ans, "self_report", _conf, _user,
+                   duration=_dur,
+                   complexity=getattr(ctx, "_question_complexity", 0.3),
+                   tuning_hint="M49486 self_report 受控路由",
+                   correlation_id=_cid)
+        _strat = _pl.get("strategy_context", {})
+        if not isinstance(_strat, dict):
+            _strat = {}
+        _emit_payload = {
+            "question": _q, "answer": _ans, "method": "self_report",
+            "confidence": _conf, "user_name": _user,
+            "correlation_id": _cid, "source": "inner_world",
+            "strategy_applied": _strat,
+            "final_answer_source": "local",
+            "final_answer_evidence_list": _refs[:5],
+            "applied_proposals": [], "external_unverified": False,
+            "category": _category, "facts_missing": list(_miss),
+            "warnings": list(_warns),
+        }
+        self._emit(_m49486_IE.RESULT, _emit_payload, priority=7, layer="L2")
+        return {
+            "status": "self_report", "method": "self_report",
+            "answer": _ans, "final_answer_source": "local",
+            "final_answer_evidence_list": _refs[:5],
+            "applied_proposals": [], "external_unverified": False,
+            "category": _category, "confidence": _conf,
+            "facts_missing": list(_miss), "warnings": list(_warns),
+        }
+    except Exception as _m49486_e:
+        try:
+            from nucleus.const import LogLevel as _m49486_LL
+            _log = getattr(self, "_log", None)
+            if callable(_log):
+                _log(_m49486_LL.WARNING,
+                     "[493.486] self_report 受控路由失败，落回原链: %s: %s"
+                     % (type(_m49486_e).__name__, _m49486_e))
+        except Exception as _m49486_loge:
+            _m49485_note_exc(_m49486_loge)
+        return None
