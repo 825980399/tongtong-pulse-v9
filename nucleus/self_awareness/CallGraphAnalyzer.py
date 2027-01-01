@@ -103,6 +103,16 @@ def _m49476_check_abort(abort: Any) -> None:
         raise _AnalyzerAborted()
 
 
+def _m49481_flag(name: str) -> bool:
+    """★493.481：调用时读 config 开关（禁止模块导入期缓存；读失败按 False=旧行为）。"""
+    try:
+        import config as _c
+        return bool(getattr(_c, name, False))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="CallGraphAnalyzer._m49481_flag", level="debug")
+        return False
+
+
 # ----------------------------------------------------------------------
 # 常量
 # ----------------------------------------------------------------------
@@ -911,6 +921,14 @@ class CallGraphAnalyzer:
             },
             "parse_error_files": list(self._parse_errors[:20]),
         }
+        # ★493.481 WP4①：观测字段仅在开关开时追加（关=stats 键集合与 HEAD 逐字一致）
+        if _m49481_flag("M49480_CACHE_BYTES_OBSERVE"):
+            try:
+                self._graph_data["stats"].update(
+                    self._m49481_cache_observe_stats(None))
+            except Exception as _e_obs0:  # noqa: BLE001
+                silent_exc(_e_obs0, where="CallGraphAnalyzer.analyze.observe",
+                           level="debug")
         _logger.info("调用图构建完成: %d 文件 / %d 函数 / %d 调用（跨文件 %d）耗时 %.2fs",
                      len(_files), len(_nodes), self._total_calls,
                      self._cross_file, _elapsed_ms / 1000.0)
@@ -1213,6 +1231,14 @@ class CallGraphAnalyzer:
             },
             "parse_error_files": list(self._parse_errors[:20]),
         }
+        # ★493.481 WP4①：观测字段仅在开关开时追加（关=stats 键集合与 HEAD 逐字一致）
+        if _m49481_flag("M49480_CACHE_BYTES_OBSERVE"):
+            try:
+                self._graph_data["stats"].update(
+                    self._m49481_cache_observe_stats(cache))
+            except Exception as _e_obs:  # noqa: BLE001
+                silent_exc(_e_obs, where="CallGraphAnalyzer.analyze_sharded.observe",
+                           level="debug")
         _logger.info("调用图构建完成（分片）: %d 文件 / %d 函数 / %d 调用"
                      "（跨文件 %d / %d 片 / 缓存命中 %d）耗时 %.2fs",
                      len(_files), len(_nodes), self._total_calls,
@@ -1493,6 +1519,395 @@ class CallGraphAnalyzer:
         _raw = "%s|%s|%d" % (_m, _defs_h, len(self._raw_calls))
         return _h119.sha256(_raw.encode("utf-8")).hexdigest()[:16]
 
+    def _m49481_sig_modules(self, base_names: set) -> set:
+        """★493.481 补正 P0-2：签名模块集合覆盖所有实际解析/扫描模块（含无 def 模块）。
+
+        `_by_module` 只在模块含 def 时登记，顶层只有调用/常量的模块会缺失；这里用
+        `_bindings`（每个已合并文件都会登记，无 def 也在）与 `_raw_calls` 的 module 补齐。
+        """
+        _mods = set(str(_x) for _x in (base_names or ()))
+        try:
+            if isinstance(self._bindings, dict):
+                for _rel in self._bindings:
+                    _m = _module_id(str(_rel))
+                    if _m:
+                        _mods.add(_m)
+        except Exception as _e_b:  # noqa: BLE001
+            silent_exc(_e_b, where="CallGraphAnalyzer._m49481_sig_modules.bindings",
+                       level="debug")
+        try:
+            for _rc in self._raw_calls:
+                _m = str(_rc.get("module") or "")
+                if _m:
+                    _mods.add(_m)
+        except Exception as _e_c:  # noqa: BLE001
+            silent_exc(_e_c, where="CallGraphAnalyzer._m49481_sig_modules.calls",
+                       level="debug")
+        return _mods
+
+    def _m119_sig_map(self, module_names: set,
+                      resolve_module_names: set | None = None) -> dict:
+        """★493.481 WP1（补正）：按模块签名 `{module: 16位hex}`。
+
+        模块签名覆盖两类集合：
+          · 本模块 caller 侧 def id 集合（def 增/删/改名 ⇒ 本模块 sig 变）；
+          · 本模块调用点**按当前解析链实际能解析到的 callee def id**（导入/别名/
+            类作用域/同文件/同模块/同目录/全库唯一等，仅取该模块可见链路的解析结果，
+            **不再按裸函数名/方法名映射全仓同名 def**）。被引用 callee def 改名/删除
+            ⇒ 引用方 sig 变；无关模块即使有同名 def，sig 也不变。
+        """
+        import hashlib as _h481
+        _mods = sorted(str(_x) for _x in (module_names or ()))
+        if not _mods:
+            return {}
+        _mod_set = set(_mods)
+        _resolve_mods = (set(str(_x) for _x in resolve_module_names)
+                         if resolve_module_names is not None else set(_mod_set))
+        _defs = self._defs
+        _hits_by_name = self._m318_name_index()
+        _defs_by_mod: dict = {}
+        _func_ids_by_name: dict = {}
+        for _id, _d in _defs.items():
+            if not isinstance(_d, dict):
+                continue
+            _m = str(_d.get("module") or "")
+            _defs_by_mod.setdefault(_m, []).append(str(_id))
+            if str(_d.get("type") or "") == "function":
+                _nm = str(_d.get("name") or "")
+                if _nm:
+                    _func_ids_by_name.setdefault(_nm, []).append(str(_id))
+        _scope_cache: dict = {}
+        _anc_cache: dict = {}
+
+        def _sig_by_name(name: str, caller_mod: str, caller_class: str,
+                         caller_file: str) -> str:
+            _hits = _hits_by_name.get(name) or []
+            if not _hits:
+                return ""
+            if len(_hits) == 1:
+                return str(_hits[0])
+            _sc = _scope_cache.get(name)
+            if _sc is None:
+                _qual: dict = {}
+                _file: dict = {}
+                _mod: dict = {}
+                _dir: dict = {}
+                for _id in _hits:
+                    _d = _defs.get(_id)
+                    if not isinstance(_d, dict):
+                        continue
+                    _q = str(_d.get("qualname") or "")
+                    if _q:
+                        _qual.setdefault(_q, []).append(str(_id))
+                    _f = str(_d.get("file") or "").replace("\\", "/")
+                    if _f:
+                        _file.setdefault(_f, []).append(str(_id))
+                        _dir.setdefault(_f.rsplit("/", 1)[0], []).append(str(_id))
+                    _dm = str(_d.get("module") or "")
+                    if _dm:
+                        _mod.setdefault(_dm, []).append(str(_id))
+                _sc = {"qual": _qual, "file": _file, "mod": _mod, "dir": _dir}
+                _scope_cache[name] = _sc
+            if caller_class:
+                _want = "%s.%s" % (caller_class, name)
+                _lst = _sc["qual"].get(_want) or []
+                if len(_lst) == 1:
+                    return _lst[0]
+                _ancs = _anc_cache.get(caller_class)
+                if _ancs is None:
+                    try:
+                        _ancs = self._m320_ancestors(caller_class)
+                    except Exception as _e_anc:  # noqa: BLE001
+                        silent_exc(_e_anc,
+                                   where="CallGraphAnalyzer._m119_sig_map.anc",
+                                   level="debug")
+                        _ancs = []
+                    _anc_cache[caller_class] = _ancs
+                for _anc in _ancs:
+                    _lst = _sc["qual"].get("%s.%s" % (_anc, name)) or []
+                    if len(_lst) == 1:
+                        return _lst[0]
+            if caller_file:
+                _cf = str(caller_file).replace("\\", "/")
+                _lst = _sc["file"].get(_cf) or []
+                if len(_lst) == 1:
+                    return _lst[0]
+            _lst = _sc["mod"].get(caller_mod) or []
+            if len(_lst) == 1:
+                return _lst[0]
+            if caller_file:
+                _cd = str(caller_file).replace("\\", "/").rsplit("/", 1)[0]
+                _lst = _sc["dir"].get(_cd) or []
+                if len(_lst) == 1:
+                    return _lst[0]
+            return ""
+
+        def _sig_resolve(rc: dict) -> str:
+            """与 `_resolve` 同链路的只读镜像（不写 `_m318_last_kind`/计数器）。"""
+            _parts = rc.get("parts") or []
+            if not _parts:
+                return ""
+            _cur_mod = str(rc.get("module") or "")
+            _head = str(_parts[0] or "")
+            if _head == "self" and len(_parts) >= 2 and rc.get("in_class"):
+                _q = "%s.%s" % (rc["in_class"], _parts[1])
+                _hit = (self._by_module.get(_cur_mod) or {}).get(_q)
+                if _hit:
+                    return str(_hit)
+                _hit2 = _sig_by_name(str(_parts[1]), _cur_mod,
+                                     str(rc.get("in_class") or ""),
+                                     str(rc.get("file") or ""))
+                return _hit2 or ""
+            _q = ".".join(str(_p) for _p in _parts)
+            _hit = (self._by_module.get(_cur_mod) or {}).get(_q)
+            if _hit:
+                return str(_hit)
+            _b = self._bindings.get(str(rc.get("file") or "")) or {}
+            if _head in _b:
+                _target = str(_b[_head])
+                _rest = _parts[1:]
+                if not _rest:
+                    _hit = self._lookup_in_module(_target, "")
+                    if _hit:
+                        return str(_hit)
+                    if "." in _target:
+                        _md, _sy = _target.rsplit(".", 1)
+                        _hit = self._lookup_in_module(_md, _sy)
+                        if _hit:
+                            return str(_hit)
+                    return ""
+                _hit = self._lookup_in_module(
+                    _target, ".".join(str(_p) for _p in _rest))
+                if _hit:
+                    return str(_hit)
+                _first = _target.rsplit(".", 1)[0] if "." in _target else ""
+                _sym = _target.rsplit(".", 1)[-1]
+                if _first and _sym:
+                    _hit = self._lookup_in_module(
+                        _first, "%s.%s" % (_sym, ".".join(str(_p) for _p in _rest)))
+                    if _hit:
+                        return str(_hit)
+                if _first in _resolve_mods and len(_rest) >= 1:
+                    _hit = self._lookup_in_module(_first, _sym)
+                    if _hit:
+                        return str(_hit)
+            if _head in _resolve_mods:
+                _hit = self._lookup_in_module(
+                    _head, ".".join(str(_p) for _p in _parts[1:]))
+                if _hit:
+                    return str(_hit)
+            if self._m322_typed_enabled():
+                _rt = str(rc.get("recv_type") or "")
+                if _rt:
+                    _hit_t = self._m321_typed_target(
+                        _rt, ".".join(str(_p) for _p in _parts[1:]))
+                    if _hit_t:
+                        return str(_hit_t)
+                if (self._m322_ret_enabled() and len(_parts) >= 2
+                        and _head not in ("self", "cls")):
+                    _cid = _qual_id(_cur_mod, str(rc.get("caller_qual") or ""))
+                    _hit_r = self._m322_var_target(
+                        _cid, _head, ".".join(str(_p) for _p in _parts[1:]))
+                    if _hit_r:
+                        return str(_hit_r)
+            if len(_parts) == 1:
+                _cands = _func_ids_by_name.get(_head) or []
+                if len(_cands) == 1:
+                    return _cands[0]
+            try:
+                _ext = self._is_external(rc, _resolve_mods)
+            except Exception as _e_ex:  # noqa: BLE001
+                silent_exc(_e_ex, where="CallGraphAnalyzer._m119_sig_map.ext",
+                           level="debug")
+                _ext = False
+            if _ext or self._m321_allowlisted(rc):
+                return ""
+            _cands2 = _hits_by_name.get(str(_parts[-1])) or []
+            if len(_cands2) == 1:
+                return str(_cands2[0])
+            return ""
+
+        _deps_by_mod: dict = {}
+        _vis_cache: dict = {}
+
+        def _sig_visible(rc: dict) -> tuple:
+            """★补正 P0-1：精确解析落空时，只用**本模块可见的导入/别名/类作用域**收窄候选。
+
+            不按裸名查全仓，避免 `get/get_stats/_log` 等同名 def 把无关模块牵连进来。
+            """
+            _file = str(rc.get("file") or "")
+            _parts = rc.get("parts") or []
+            if not _parts:
+                return ()
+            _cname = str(_parts[-1] or "")
+            if not _cname:
+                return ()
+            _rt = str(rc.get("recv_type") or "")
+            _suffix = ".".join(str(_p) for _p in _parts[1:]) or _cname
+            _key = (_file, _cname, _rt, _suffix)
+            if _key in _vis_cache:
+                return _vis_cache[_key]
+            _ids: set = set()
+            _b = self._bindings.get(_file) or {}
+            for _tg_raw in _b.values():
+                _tg = str(_tg_raw or "")
+                if not _tg:
+                    continue
+                _bm = self._by_module.get(_tg)
+                if _bm:
+                    # 模块级导入只认该模块顶层同名 def；类方法需调用方显式导入类（下支）
+                    _hid_top = _bm.get(_cname)
+                    if _hid_top:
+                        _ids.add(str(_hid_top))
+                    continue
+                if "." in _tg:
+                    _mod, _sym = _tg.rsplit(".", 1)
+                    _hid = (self._by_module.get(_mod) or {}).get(
+                        "%s.%s" % (_sym, _cname))
+                    if _hid:
+                        _ids.add(str(_hid))
+            if _rt:
+                try:
+                    _ct = self._m321_cls_tail_index().get(_rt) or ()
+                except Exception as _e_ct:  # noqa: BLE001
+                    silent_exc(_e_ct,
+                               where="CallGraphAnalyzer._m119_sig_map.vis_cls",
+                               level="debug")
+                    _ct = ()
+                if len(_ct) == 1:
+                    _cls, _mod = next(iter(_ct))
+                    _hid = (self._by_module.get(_mod) or {}).get(
+                        "%s.%s" % (_cls, _suffix))
+                    if _hid:
+                        _ids.add(str(_hid))
+            _out = tuple(sorted(_ids))
+            _vis_cache[_key] = _out
+            return _out
+
+        for _rc in self._raw_calls:
+            if _rc.get("dynamic"):
+                continue
+            _dm = str(_rc.get("module") or "")
+            if _dm not in _mod_set:
+                continue
+            _dep = _sig_resolve(_rc)
+            if _dep:
+                _deps_by_mod.setdefault(_dm, set()).add(_dep)
+            else:
+                for _vid in _sig_visible(_rc):
+                    _deps_by_mod.setdefault(_dm, set()).add(_vid)
+        _out: dict = {}
+        for _m in _mods:
+            _caller = sorted(set(_defs_by_mod.get(_m, [])))
+            _deps = sorted(_deps_by_mod.get(_m, ()))
+            _raw = "CALLER:" + "\n".join(_caller) + "\nCALLEE:" + "\n".join(_deps)
+            _out[_m] = _h481.sha256(_raw.encode("utf-8")).hexdigest()[:16]
+        return _out
+
+    @staticmethod
+    def _m119_sig_map_digest(sig_map: dict) -> str:
+        """★493.481 WP1：顶层 `sig` = sig_map 的稳定摘要（加载判定仍以 sig_map 为准）。"""
+        import hashlib as _h481
+        _raw = "\n".join("%s=%s" % (str(k), str(v))
+                         for k, v in sorted((sig_map or {}).items()))
+        return _h481.sha256(_raw.encode("utf-8")).hexdigest()[:16]
+
+    def _m49481_analyzer_cache_path(self, cache: Any = None) -> str:
+        """★493.481 WP4①：定位 analyzer_cache.json（只读观测用，不创建/不写）。"""
+        _p = str(getattr(cache, "_path", "") or "") if cache is not None else ""
+        if _p:
+            return _p
+        try:
+            from nucleus.self_awareness.AnalyzerCache import peek_analyzer_cache
+            _sing = peek_analyzer_cache()
+            if _sing is not None and getattr(_sing, "_path", ""):
+                return str(_sing._path)
+        except Exception as _e_pk:  # noqa: BLE001
+            silent_exc(_e_pk, where="CallGraphAnalyzer._m49481_analyzer_cache_path.peek",
+                       level="debug")
+        _p = os.path.join(str(self.project_root or "."), "data",
+                          "self_awareness", "analyzer_cache.json")
+        try:
+            if is_test_env():
+                import tempfile as _tf
+                _repo = os.path.dirname(os.path.dirname(os.path.dirname(
+                    os.path.abspath(__file__))))
+                _prod = os.path.join(_repo, "data", "self_awareness")
+                if (os.path.realpath(_p).startswith(os.path.realpath(_prod) + os.sep)
+                        or os.path.realpath(_p) == os.path.realpath(_prod)):
+                    _alt = os.path.join(_tf.gettempdir(),
+                                        f"pulse_test_self_awareness_{os.getpid()}")
+                    return os.path.join(_alt, "analyzer_cache.json")
+        except Exception as _e_iso:  # noqa: BLE001
+            silent_exc(_e_iso, where="CallGraphAnalyzer._m49481_analyzer_cache_path.iso",
+                       level="debug")
+        return _p
+
+    @staticmethod
+    def _m49481_file_entries(path: str) -> int:
+        """★493.481 WP4①：读缓存文件真实 entries 条数；不存在/坏文件 ⇒ 0。"""
+        try:
+            if not path or not os.path.isfile(path):
+                return 0
+            with open(path, encoding="utf-8") as _f:
+                _d = json.load(_f)
+            _ent = _d.get("entries") if isinstance(_d, dict) else None
+            return len(_ent) if isinstance(_ent, dict) else 0
+        except (OSError, ValueError) as _e_r:  # noqa: BLE001
+            silent_exc(_e_r, where="CallGraphAnalyzer._m49481_file_entries", level="debug")
+            return 0
+
+    def _m49481_cache_observe_stats(self, cache: Any = None) -> dict:
+        """★493.481 WP4①：仅在 `M49480_CACHE_BYTES_OBSERVE=True` 时追加到 stats。"""
+        _bytes = 0
+        _p2 = self._m119_cache_path()
+        _pa = self._m49481_analyzer_cache_path(cache)
+        for _p in (_p2, _pa):
+            try:
+                if _p and os.path.isfile(_p):
+                    _bytes += int(os.path.getsize(_p))
+            except OSError as _e_sz:  # noqa: BLE001
+                silent_exc(_e_sz, where="CallGraphAnalyzer._m49481_cache_observe_stats.size",
+                           level="debug")
+        _saved = getattr(self, "_m120_cache_entries", None)
+        if isinstance(_saved, int) and _saved >= 0:
+            _p2_entries = _saved
+        else:
+            _p2_entries = self._m49481_file_entries(_p2)
+        _ac_entries = 0
+        _ac_disk = self._m49481_file_entries(_pa)
+        if cache is not None and hasattr(cache, "stats"):
+            try:
+                _ac_mem = int((cache.stats() or {}).get("entries") or 0)
+            except Exception as _e_st:  # noqa: BLE001
+                silent_exc(_e_st, where="CallGraphAnalyzer._m49481_cache_observe_stats.ac",
+                           level="debug")
+                _ac_mem = 0
+            _ac_entries = max(_ac_mem, _ac_disk)
+        else:
+            try:
+                from nucleus.self_awareness.AnalyzerCache import peek_analyzer_cache
+                _sing = peek_analyzer_cache()
+                if _sing is not None and hasattr(_sing, "stats"):
+                    _ac_mem = int((_sing.stats() or {}).get("entries") or 0)
+                else:
+                    _ac_mem = _ac_disk
+            except Exception as _e_ac:  # noqa: BLE001
+                silent_exc(_e_ac, where="CallGraphAnalyzer._m49481_cache_observe_stats.ac2",
+                           level="debug")
+                _ac_mem = _ac_disk
+            _ac_entries = max(_ac_mem, _ac_disk)
+        _miss_map = getattr(self, "_m49481_miss_by_module", None)
+        if not isinstance(_miss_map, dict):
+            _miss_map = {}
+        _items = sorted(_miss_map.items(),
+                        key=lambda kv: (-int(kv[1] or 0), str(kv[0])))[:10]
+        return {
+            "cache_bytes": int(_bytes),
+            "cache_entries_total": int(_p2_entries + _ac_entries),
+            "miss_by_module": {str(_k): int(_v or 0) for _k, _v in _items},
+        }
+
     def _m119_file_hashes(self) -> dict:
         """caller 文件内容哈希表（每个文件读一次，异常 ⇒ 空串 ⇒ 该文件不命中）。"""
         import hashlib as _h119
@@ -1529,29 +1944,65 @@ class CallGraphAnalyzer:
         #   ckey 与 493.119 **逐字相同**，既有缓存命中率不退化（Q4 要求）。
         return _base if not _rt else ("%s|%s" % (_base, _rt))
 
-    def _m119_load_resolve_cache(self, module_names: set, sig: str) -> dict:
-        """读缓存；sig 不匹配 ⇒ 返回空 dict（全部 miss）。坏文件 ⇒ 空 dict，不抛。"""
+    def _m119_load_resolve_cache(self, module_names: set, sig: str,
+                                 sig_map: dict | None = None) -> dict:
+        """读缓存；sig 不匹配 ⇒ 返回空 dict（全部 miss）。坏文件 ⇒ 空 dict，不抛。
+
+        ★493.481 WP1：`M49480_PASS2_MODULE_SIG=True` 时按 `sig_map` 做**模块级**过滤：
+        只丢弃 sig 变化/不可解析模块的条目，其余命中模块条目保留；旧文件无
+        `sig_map` ⇒ 视为整表失效一次冷跑（不抛）。
+        """
         _p = self._m119_cache_path()
         try:
             if not os.path.isfile(_p):
                 return {}
             with open(_p, encoding="utf-8") as _f:
                 _d = json.load(_f) or {}
+            if _m49481_flag("M49480_PASS2_MODULE_SIG"):
+                if not isinstance(_d, dict):
+                    return {}
+                _saved = _d.get("sig_map")
+                if not isinstance(_saved, dict):
+                    return {}
+                _ent = _d.get("entries")
+                if not isinstance(_ent, dict):
+                    return {}
+                if not isinstance(sig_map, dict):
+                    sig_map = self._m119_sig_map(module_names)
+                _kept: dict = {}
+                for _k, _v in _ent.items():
+                    _ks = str(_k)
+                    _segs = _ks.split("|")
+                    if len(_segs) < 6:
+                        continue
+                    _mod = _segs[1]
+                    if not _mod:
+                        continue
+                    if _mod not in sig_map or _mod not in _saved:
+                        continue
+                    if str(_saved.get(_mod) or "") != str(sig_map.get(_mod) or ""):
+                        continue
+                    _kept[_k] = _v
+                return _kept
             if str(_d.get("sig") or "") != sig:
                 return {}
             _ent = _d.get("entries")
             return _ent if isinstance(_ent, dict) else {}
-        except (OSError, ValueError) as _e_ld:  # noqa: BLE001
+        except Exception as _e_ld:  # noqa: BLE001
             silent_exc(_e_ld, where="CallGraphAnalyzer::_m119_load_resolve_cache",
                        level="debug")
             return {}
 
-    def _m119_save_resolve_cache(self, sig: str, entries: dict) -> None:
+    def _m119_save_resolve_cache(self, sig: str, entries: dict,
+                                 sig_map: dict | None = None) -> None:
         """写缓存（.tmp → replace）；失败只留痕（下次全 miss，不影响建图）。
 
         ★493.120 刀5（P3）：**体积上限** —— 条目数超
         `M493120_PASS2_CACHE_MAX_ENTRIES`（默认 200000）⇒ **整表丢弃**，只落
         `{"sig": sig, "entries": {}}`（下次建图 miss 全量属正常，最坏退化为无缓存）。
+        ★493.481 WP1：`M49480_PASS2_MODULE_SIG=True` 且传入 `sig_map` 时 schema 扩为
+        `{"sig": str, "sig_map": {module: sig}, "entries": {...}}`；开关关/未传
+        `sig_map` 时逐字保持旧 schema（无 `sig_map`）。
         红线：超限**不得**让建图失败；不删 `pass2_cache.json` 之外的任何文件。
         """
         if _m49476_is_aborted(getattr(self, "_m49476_abort", None)):
@@ -1577,16 +2028,23 @@ class CallGraphAnalyzer:
         try:
             os.makedirs(os.path.dirname(_p) or ".", exist_ok=True)
             _tmp = _p + ".tmp"
+            _ent_out = {} if _drop else entries
+            if isinstance(sig_map, dict):
+                _payload = {"sig": sig, "sig_map": dict(sig_map),
+                            "entries": _ent_out}
+            else:
+                _payload = {"sig": sig, "entries": _ent_out}
             with open(_tmp, "w", encoding="utf-8") as _f:
-                json.dump({"sig": sig, "entries": {} if _drop else entries},
-                          _f, ensure_ascii=False)
+                json.dump(_payload, _f, ensure_ascii=False)
             os.replace(_tmp, _p)
             # ★493.120b 刀3b：把本轮**实际落盘**的条目数记下来给 stats
             #   （`-1` = 本轮超限丢弃，便于一眼看出退化）。
             self._m120_cache_entries = (-1 if _drop else len(entries))
-        except (OSError, ValueError) as _e_sv:  # noqa: BLE001
+        except Exception as _e_sv:  # noqa: BLE001
             silent_exc(_e_sv, where="CallGraphAnalyzer::_m119_save_resolve_cache",
                        level="debug")
+            _logger.warning("[493.481][WP1] pass2 缓存写入失败（旧缓存保留，不影响建图）: %s: %s",
+                            type(_e_sv).__name__, _e_sv)
 
     def _pass2_resolve(self, collectors: list, abort: Any = None) -> None:
         """把原始调用名解析为边（★493.476：每 5000 条检查 abort；取消则不写缓存/样本）。"""
@@ -1595,12 +2053,35 @@ class CallGraphAnalyzer:
         _m49476_check_abort(abort)
         _module_names = set(self._by_module.keys())
         # ★493.119 刀1：缓存装载（sig 不匹配 ⇒ 空表 ⇒ 全量重算）
-        _m119_sig = self._m119_sig(_module_names)
-        _m119_cache = self._m119_load_resolve_cache(_module_names, _m119_sig)
+        # ★493.481 WP1：模块级签名开关开时改用 sig_map（False=逐字旧全局 sig）
+        _m49481_mod_sig = _m49481_flag("M49480_PASS2_MODULE_SIG")
+        _m49481_observe = _m49481_flag("M49480_CACHE_BYTES_OBSERVE")
+        if _m49481_mod_sig:
+            try:
+                # ★493.481 补正 P0-2：签名覆盖全部已解析/扫描模块（含无 def 顶层模块）
+                _m119_sig_mods = self._m49481_sig_modules(_module_names)
+                _m119_sig_map = self._m119_sig_map(_m119_sig_mods, _module_names)
+                _m119_sig = self._m119_sig_map_digest(_m119_sig_map)
+                _m119_cache = self._m119_load_resolve_cache(
+                    _module_names, _m119_sig, _m119_sig_map)
+            except Exception as _e_ms:  # noqa: BLE001
+                silent_exc(_e_ms,
+                           where="CallGraphAnalyzer._pass2_resolve.module_sig",
+                           level="debug")
+                _logger.warning("[493.481][WP1] pass2 缓存读取异常（按冷跑处理，不影响建图）: %s: %s",
+                                type(_e_ms).__name__, _e_ms)
+                _m119_sig_map = None
+                _m119_sig = self._m119_sig(_module_names)
+                _m119_cache = {}
+        else:
+            _m119_sig_map = None
+            _m119_sig = self._m119_sig(_module_names)
+            _m119_cache = self._m119_load_resolve_cache(_module_names, _m119_sig)
         _m119_hashes = self._m119_file_hashes()
         # 计数器在本轮入口清零（`_reset` 之前可能已跑过 analyze，不能靠 getattr 累积）
         self._m119_cache_hit = 0
         self._m119_cache_miss = 0
+        self._m49481_miss_by_module = {}
         for _idx_rc, _rc in enumerate(self._raw_calls):
             if _idx_rc and (_idx_rc % 5000) == 0:
                 _m49476_check_abort(abort)
@@ -1641,6 +2122,10 @@ class CallGraphAnalyzer:
                 _m318_kind = self._m318_last_kind
                 self._m119_cache_miss = int(
                     getattr(self, "_m119_cache_miss", 0)) + 1
+                if _m49481_observe:
+                    _mm = str(_rc.get("module") or "") or "(unknown)"
+                    self._m49481_miss_by_module[_mm] = int(
+                        self._m49481_miss_by_module.get(_mm, 0)) + 1
                 _m119_cache[_m119_ck] = [_callee, _m318_kind]
             if not _callee:
                 # ★口径修正：区分「项目外调用」与「项目内疑似未解析」
@@ -1690,7 +2175,15 @@ class CallGraphAnalyzer:
         # ★493.476 A198-WP5：取消后禁止写回 pass2 缓存 / 未解析样本
         _m49476_check_abort(abort)
         # ★493.119 刀1：写回缓存（含本轮命中与新增的条目；sig 变了下次整表失效重写）
-        self._m119_save_resolve_cache(_m119_sig, _m119_cache)
+        try:
+            self._m119_save_resolve_cache(_m119_sig, _m119_cache,
+                                          sig_map=_m119_sig_map)
+        except Exception as _e_sv2:  # noqa: BLE001
+            silent_exc(_e_sv2,
+                       where="CallGraphAnalyzer._pass2_resolve.save_fail_open",
+                       level="debug")
+            _logger.warning("[493.481][WP1] pass2 缓存写入异常（不影响建图）: %s: %s",
+                            type(_e_sv2).__name__, _e_sv2)
         _m49476_check_abort(abort)
         _m49476_check_abort(abort)
         # ★第306批刀1：静态解析完成后补两类反射边（event / entry）

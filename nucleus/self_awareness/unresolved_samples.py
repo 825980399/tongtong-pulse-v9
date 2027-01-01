@@ -44,8 +44,22 @@ _PREFIX = "unresolved_samples_"
 #: ★401刀3：当日全量清单前缀（`unresolved_full_YYYYMMDD.jsonl`）
 _FULL_PREFIX = "unresolved_full_"
 _SCHEMA = "unresolved_full/v1"
+#: ★493.481 WP4③：紧凑格式（按归一化 call_expr 哈希分组）
+_COMPACT_SCHEMA = "unresolved_compact/v1"
+_COMPACT_SAMPLE_LIMIT = 200
 #: 回归三元组（缺哪个补 None，**绝不填 0**）
 _TRIPLE = ("file", "line", "call_expr")
+
+
+def _m49481_compact_on() -> bool:
+    """★493.481 WP4③：调用时读 config（禁止导入期缓存；读失败按旧全量格式）。"""
+    try:
+        import config as _c
+        return bool(getattr(_c, "M49480_SAMPLES_COMPACT", False))
+    except Exception as _e:  # noqa: BLE001
+        from nucleus._silent_except import silent_exc
+        silent_exc(_e, where="unresolved_samples._m49481_compact_on", level="debug")
+        return False
 
 
 def _dir_of(project_root: str | None = None) -> str:
@@ -115,9 +129,54 @@ def dump_samples(samples: list, project_root: str | None = None,
     _rows = [_normalize(_s) for _s in (samples or [])]
     _now = time.time()
     _lt = time.localtime(_now)
-    _p = os.path.join(_d, "%s%s.jsonl" % (_PREFIX, time.strftime("%Y%m%d_%H%M%S", _lt)))
-    _write_jsonl(_p, _rows)
     _cap = cap if isinstance(cap, int) and not isinstance(cap, bool) and cap > 0 else 0
+    _p = os.path.join(_d, "%s%s.jsonl" % (_PREFIX, time.strftime("%Y%m%d_%H%M%S", _lt)))
+    _fd = os.path.join(_d, "%s%s.jsonl" % (_FULL_PREFIX, time.strftime("%Y%m%d", _lt)))
+    # ★493.481 WP4③：开关开 ⇒ 快照与当日清单均写紧凑分组格式（meta `unresolved_compact/v1`）
+    if _m49481_compact_on():
+        import hashlib as _h481
+        _groups: dict = {}
+        for _r in _rows:
+            _expr = str(_r.get("call_expr") or "")
+            _g = _groups.get(_expr)
+            if _g is None:
+                _g = {
+                    "call_hash": _h481.sha256(_expr.encode("utf-8")).hexdigest()[:16],
+                    "count": 0,
+                    "samples": [],
+                }
+                _groups[_expr] = _g
+            _g["count"] = int(_g["count"]) + 1
+            if len(_g["samples"]) < _COMPACT_SAMPLE_LIMIT:
+                _g["samples"].append({
+                    "cat": _r.get("cat"),
+                    "file": _r.get("file"),
+                    "line": _r.get("line"),
+                    "call_expr": _expr,
+                })
+        _out_rows = [
+            _groups[_expr]
+            for _expr in sorted(_groups,
+                                key=lambda k: (-int(_groups[k]["count"]),
+                                               str(_groups[k]["call_hash"]), k))
+        ]
+        _meta_c = {
+            "_schema": _COMPACT_SCHEMA,
+            "schema": "compact",
+            "dumped_at": _now,
+            "rows": len(_rows),
+            "groups": len(_out_rows),
+            "cap": _cap or None,
+            "truncated": bool(_cap and len(_rows) >= _cap),
+            "triple": list(_TRIPLE),
+            "sample_limit": _COMPACT_SAMPLE_LIMIT,
+        }
+        _write_jsonl(_p, _out_rows, meta=_meta_c)
+        _write_jsonl(_fd, _out_rows, meta=_meta_c)
+        _roll(_d)
+        _roll_days(_d)
+        return _p
+    _write_jsonl(_p, _rows)
     _meta = {
         "_schema": _SCHEMA,
         "dumped_at": _now,
@@ -127,7 +186,6 @@ def dump_samples(samples: list, project_root: str | None = None,
         "truncated": bool(_cap and len(_rows) >= _cap),
         "triple": list(_TRIPLE),
     }
-    _fd = os.path.join(_d, "%s%s.jsonl" % (_FULL_PREFIX, time.strftime("%Y%m%d", _lt)))
     _write_jsonl(_fd, _rows, meta=_meta)
     _roll(_d)
     _roll_days(_d)

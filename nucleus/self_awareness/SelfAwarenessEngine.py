@@ -24,8 +24,10 @@ SelfAwarenessEngine.py —— PHASE18 阶段一：自我认知引擎核心
 
 from __future__ import annotations
 
+import copy
 import json
 import os
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -84,6 +86,201 @@ class _AbortToken:
 
 
 _M49468_INTEGRATE_LOCK = threading.RLock()
+
+
+# ★493.481 A198-WP6：开关读取 / .dirty 路径与原子读写工具（常见路径全在调用时读 config）
+def _m49481_cfg(name: str, default: Any = None) -> Any:
+    try:
+        import config as _c
+        return getattr(_c, name, default)
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="SelfAwarenessEngine._m49481_cfg", level="debug")
+        return default
+
+
+def _m49481_flag(name: str) -> bool:
+    try:
+        return bool(_m49481_cfg(name, False))
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="SelfAwarenessEngine._m49481_flag", level="debug")
+        return False
+
+
+def _m49481_dirty_root(engine: Any = None, project_root: str | None = None) -> str:
+    if project_root:
+        return os.path.abspath(str(project_root))
+    _inj = getattr(engine, "_m49481_project_root", None) if engine is not None else None
+    if _inj:
+        return os.path.abspath(str(_inj))
+    return os.path.abspath(_project_root())
+
+
+def _m49481_dirty_path(engine: Any = None, project_root: str | None = None) -> str:
+    """.dirty 标记路径：基于项目根/测试注入根解析；测试环境默认根命中生产区时重定向。"""
+    try:
+        _root = _m49481_dirty_root(engine, project_root)
+    except Exception as _e_r:  # noqa: BLE001
+        silent_exc(_e_r, where="SelfAwarenessEngine._m49481_dirty_path.root", level="debug")
+        _root = os.path.abspath(os.getcwd())
+    _p = os.path.join(_root, "data", "call_graph", ".dirty")
+    try:
+        from nucleus._env import is_test_env as _is_test
+        if _is_test():
+            _prod = os.path.join(_project_root(), "data", "call_graph")
+            _rp_p = os.path.realpath(_p)
+            _rp_prod = os.path.realpath(_prod)
+            if _rp_p == _rp_prod or _rp_p.startswith(_rp_prod + os.sep):
+                _alt = os.path.join(tempfile.gettempdir(),
+                                    f"pulse_test_call_graph_{os.getpid()}")
+                os.makedirs(_alt, exist_ok=True)
+                return os.path.join(_alt, ".dirty")
+    except Exception as _e_iso:  # noqa: BLE001
+        silent_exc(_e_iso, where="SelfAwarenessEngine._m49481_dirty_path.iso", level="debug")
+    return _p
+
+
+def _m49481_read_dirty(path: str) -> dict | None:
+    """读 .dirty：不存在 ⇒ None；存在但坏 ⇒ {}（仍视为有标记，交 tick 重建清掉）。"""
+    try:
+        if not os.path.isfile(path):
+            return None
+        with open(path, encoding="utf-8") as _f:
+            _d = json.load(_f)
+        return _d if isinstance(_d, dict) else {}
+    except ValueError as _e_v:  # noqa: BLE001
+        silent_exc(_e_v, where="SelfAwarenessEngine._m49481_read_dirty.json", level="debug")
+        return {}
+    except OSError as _e_o:  # noqa: BLE001
+        silent_exc(_e_o, where="SelfAwarenessEngine._m49481_read_dirty.os", level="debug")
+        return None
+
+
+def _m49481_dirty_payload(payload: dict, now: float) -> dict:
+    _pl = payload if isinstance(payload, dict) else {}
+    _paths: list = []
+    _raw_paths = _pl.get("changed_paths")
+    if isinstance(_raw_paths, list):
+        _paths = [str(_x) for _x in _raw_paths if str(_x)]
+    else:
+        for _k in ("changed_files", "added", "removed"):
+            for _x in (_pl.get(_k) or []):
+                _paths.append(str(_x))
+    _count = 0
+    for _k in ("changed_count", "added_count", "removed_count"):
+        try:
+            _count += int(_pl.get(_k) or 0)
+        except (TypeError, ValueError) as _e_c:  # noqa: BLE001
+            silent_exc(_e_c, where="SelfAwarenessEngine._m49481_dirty_payload.count",
+                       level="debug")
+    if _count <= 0:
+        try:
+            _count = int(_pl.get("count") or 0)
+        except (TypeError, ValueError) as _e_c2:  # noqa: BLE001
+            silent_exc(_e_c2, where="SelfAwarenessEngine._m49481_dirty_payload.count2",
+                       level="debug")
+            _count = 0
+    if _count <= 0:
+        _count = len(_paths)
+    return {"ts": float(now), "changed_paths": _paths[:50], "count": int(_count)}
+
+
+def _m49481_write_dirty_marker(engine: Any, payload: dict, now: float) -> dict:
+    """★493.481 WP3：只原子写 .dirty（不建图）；失败安全返回、不影响主链。"""
+    _path = _m49481_dirty_path(engine)
+    _doc = _m49481_dirty_payload(payload, now)
+    try:
+        from nucleus.data.atomic_io import atomic_write_json
+        _wr = atomic_write_json(_path, _doc, explicit=True,
+                                component="SelfAwarenessEngine.dirty_marker")
+        if not getattr(_wr, "ok", False):
+            _logger.warning("[493.481][WP3] 写 .dirty 失败（不影响主链）: %s",
+                            getattr(_wr, "error", "") or "write_failed")
+            return {"status": "dirty_failed", "count": int(_doc["count"])}
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="SelfAwarenessEngine._m49481_write_dirty_marker",
+                   level="debug")
+        _logger.warning("[493.481][WP3] 写 .dirty 异常（不影响主链）: %s: %s",
+                        type(_e).__name__, _e)
+        return {"status": "dirty_failed", "count": int(_doc["count"])}
+    return {"status": "dirty_marked", "count": int(_doc["count"]),
+            "changed_paths": len(_doc["changed_paths"])}
+
+
+def _m49481_rebuild_dirty_only(now: float, force: bool, interval_sec: float) -> dict:
+    """★493.481 WP3：dirty-only tick —— 有 .dirty 则建图并成功后删标记；无则跳过。"""
+    global _M324_GRAPH_REBUILD_TS
+    try:
+        _eng = get_self_awareness_engine()
+    except Exception as _e_ge:  # noqa: BLE001
+        silent_exc(_e_ge, where="SelfAwarenessEngine._m49481_rebuild_dirty_only.engine",
+                   level="debug")
+        _logger.warning("[493.481][WP3] 取自我认知引擎失败: %s: %s",
+                        type(_e_ge).__name__, _e_ge)
+        return {"status": "error",
+                "error": "%s: %s" % (type(_e_ge).__name__, str(_e_ge)[:160])}
+    _dpath = _m49481_dirty_path(_eng)
+    _mark = _m49481_read_dirty(_dpath)
+    if _mark is None:
+        _logger.debug("[493.481][WP3] 无 .dirty 标记，跳过建图")
+        return {"status": "skipped_no_dirty", "interval_sec": interval_sec}
+    _M324_GRAPH_REBUILD_TS = now
+    try:
+        _health = _eng.integrate_call_graph()
+    except Exception as e:  # noqa: BLE001
+        _logger.warning("[493.481][WP3] 图重建失败（保留 .dirty 待下轮）: %s: %s",
+                        type(e).__name__, e)
+        return {"status": "error",
+                "error": "%s: %s" % (type(e).__name__, str(e)[:160]),
+                "dirty": True}
+    _status = (str(_health.get("status") or "")
+               if isinstance(_health, dict) else "")
+    if _status in ("busy", "cancelled"):
+        _logger.info("[493.481][WP3] 图重建本轮 %s，保留 .dirty 待下轮", _status)
+        return {"status": _status, "dirty": True}
+    if not _health:
+        _logger.info("[493.481][WP3] 图重建返回空（保留 .dirty 待下轮）")
+        return {"status": "empty", "dirty": True}
+    _dump = str((_health.get("graph_dump") if isinstance(_health, dict) else "") or "")
+    if not _dump:
+        _logger.warning("[493.481][WP3] 图重建未产出落盘文件（保留 .dirty 待下轮）")
+        return {"status": "error", "error": "graph_dump_empty", "dirty": True}
+    _mtime = 0.0
+    if os.path.isfile(_dump):
+        try:
+            _mtime = float(os.path.getmtime(_dump))
+        except OSError as e:  # noqa: BLE001
+            silent_exc(e, where="SelfAwarenessEngine._m49481_rebuild_dirty_only.mtime",
+                       level="debug")
+            _logger.debug("[493.481][WP3] 图 mtime 读取失败: %s", e)
+    _gfile = os.path.basename(_dump) if _dump else ""
+    try:
+        from nucleus.self_inspector import update_review_graph_identity
+        update_review_graph_identity(graph_file=_gfile, graph_mtime=_mtime,
+                                     source="tick_rebuild")
+    except Exception as e:  # noqa: BLE001
+        silent_exc(e, where="SelfAwarenessEngine._m49481_rebuild_dirty_only.identity",
+                   level="debug")
+        _logger.debug("[493.481][WP3] 图身份回写失败: %s: %s",
+                      type(e).__name__, e)
+    _cleared = False
+    try:
+        os.remove(_dpath)
+        _cleared = True
+    except OSError as _e_rm:  # noqa: BLE001
+        silent_exc(_e_rm, where="SelfAwarenessEngine._m49481_rebuild_dirty_only.remove",
+                   level="debug")
+        _logger.warning("[493.481][WP3] .dirty 删除失败（下轮会重试）: %s: %s",
+                        type(_e_rm).__name__, _e_rm)
+    _stats = (dict(_health.get("graph_stats") or {})
+              if isinstance(_health, dict) else {})
+    _logger.info("[493.481][WP3] dirty 图重建完成 graph=%s mtime=%.0f edges_total=%s "
+                 "unresolved=%s external=%s 间隔=%.0fs dirty_cleared=%s",
+                 _gfile or "-", _mtime, _stats.get("total_calls", "?"),
+                 _stats.get("unresolved_calls", "?"),
+                 _stats.get("external_calls", "?"), interval_sec, _cleared)
+    return {"status": "rebuilt", "graph_file": _gfile, "graph_mtime": _mtime,
+            "interval_sec": interval_sec, "stats": _stats,
+            "dirty_cleared": _cleared}
 
 #: ★第307批 刀2：全局认知刷新的**器官来源注册表**（与
 #: `patch_execution_dispatch.set_dispatch_framework` 同范式——装配层注入一次）。
@@ -476,6 +673,9 @@ def rebuild_graph_snapshot(now: float | None = None, force: bool = False) -> dic
     global _M324_GRAPH_REBUILD_TS
     _now = float(time.time() if now is None else now)
     _iv = _graph_rebuild_interval()
+    # ★493.481 WP3：开关开 ⇒ 只消费 .dirty 标记；关 ⇒ 逐字旧路径（忽略遗留 .dirty 不删）
+    if _m49481_flag("M49480_STRUCT_CHANGE_DIRTY_ONLY"):
+        return _m49481_rebuild_dirty_only(_now, force, _iv)
     if not force and _M324_GRAPH_REBUILD_TS and (_now - _M324_GRAPH_REBUILD_TS) < _iv:
         return {"status": "skipped_not_due",
                 "elapsed_sec": round(_now - _M324_GRAPH_REBUILD_TS, 1),
@@ -488,6 +688,9 @@ def rebuild_graph_snapshot(now: float | None = None, force: bool = False) -> dic
         _logger.warning("[324刀1] 图重建失败（不影响节拍）: %s: %s",
                         type(e).__name__, e)
         return {"status": "error", "error": "%s: %s" % (type(e).__name__, str(e)[:160])}
+    if isinstance(_health, dict) and str(_health.get("status") or "") == "busy":
+        _logger.info("[324刀1/493.481] 图重建本轮 busy ⇒ 跳过（不记失败）")
+        return {"status": "busy"}
     if not _health:
         _logger.info("[324刀1] 图重建返回空（开关关闭或异常）")
         return {"status": "empty"}
@@ -743,6 +946,10 @@ class SelfAwarenessEngine:
         self._m311_consumer_cond = ""
         self._m311_last_rescan_ts = 0.0
         self._m311_rescan_count = 0
+        # ★493.481：WP2b 结果复用（内存）/ WP4② 分段计时 / 测试注入的项目根
+        self._m49481_project_root: str | None = None
+        self._m49481_last_split: dict | None = None
+        self._m49481_ttl_cache: dict = {}
         self._m311_ensure_structure_consumer()
         # ★第311批 刀2：传感端挂在**既有节拍**上（不新增定时器/不加 122s）——
         #   每轮自认知拍跑一次指纹差分（进程内 60s 合并窗口；稳态实测 48ms）。
@@ -951,7 +1158,18 @@ class SelfAwarenessEngine:
             self._m311_last_rescan_ts = _now
             _pl = pulse if isinstance(pulse, dict) else {}
             _payload = _pl.get("payload") or {}
+            # ★493.481 WP3：开关开 ⇒ 只原子写 .dirty（不直接建图）；关 ⇒ 逐字旧建图路径
+            if _m49481_flag("M49480_STRUCT_CHANGE_DIRTY_ONLY"):
+                _dres = _m49481_write_dirty_marker(self, _payload, _now)
+                _dres["elapsed_ms"] = round((time.perf_counter() - _m364_t0) * 1000.0, 2)
+                if _dres.get("status") == "dirty_marked":
+                    _logger.info("[493.481][WP3] 结构变化只置 dirty（未建图）: count=%s",
+                                 _dres.get("count"))
+                return _dres
             _health = self.integrate_call_graph()
+            if isinstance(_health, dict) and str(_health.get("status") or "") == "busy":
+                _logger.info("[311刀2/493.481] 图重扫本轮 busy ⇒ 跳过（不记失败）")
+                return {"status": "busy"}
             if not _health:
                 _logger.info("[311刀2] 图重扫返回空（开关关闭或异常）")
                 return {"status": "rescan_empty"}
@@ -1037,26 +1255,43 @@ class SelfAwarenessEngine:
                 _st = _value.get("graph_stats")
                 _shards = int(((_st or {}).get("shards") if isinstance(_st, dict)
                                else 0) or _value.get("shards") or 0)
+            _busy = (_err is None and isinstance(_value, dict)
+                     and str(_value.get("status") or "") == "busy")
             _runs[_name] = {
-                "status": "ok" if _err is None else _err,
+                "status": "busy" if _busy else ("ok" if _err is None else _err),
                 "elapsed_ms": _elapsed,
                 "field": _fld or _name,
                 "timeout_sec": round(float(_timeout), 1),
             }
             # ★405刀1：运行账本（任务书要求 {name, elapsed_ms, shards, cache_hit, ok}）
+            _m49481_extra = {"field": _fld or _name,
+                             "timeout_sec": round(float(_timeout), 1),
+                             "status": ("busy" if _busy else
+                                        ("ok" if _err is None else str(_err)[:120]))}
+            # ★493.481 WP4②：仅开关开时把 dump_ms/health_ms 写进当日 call_graph 账本条目
+            if (_name == "call_graph" and _err is None and isinstance(_value, dict)
+                    and _m49481_flag("M49480_DUMP_HEALTH_SPLIT_OBSERVE")):
+                _split = getattr(self, "_m49481_last_split", None)
+                if isinstance(_split, dict):
+                    for _k in ("dump_ms", "health_ms"):
+                        _sv = _split.get(_k)
+                        if (isinstance(_sv, (int, float))
+                                and not isinstance(_sv, bool)):
+                            _m49481_extra[_k] = round(float(_sv), 2)
             log_analyzer_run(
                 _name, _elapsed, shards=_shards,
                 cache_hit=bool(_hit_after > _hit_before), ok=(_err is None),
-                extra={"field": _fld or _name,
-                       "timeout_sec": round(float(_timeout), 1),
-                       "status": "ok" if _err is None else str(_err)[:120]})
-            if _err == "timeout":
+                extra=_m49481_extra)
+            if _busy:
+                _logger.info("[493.481] 分析器 %s 本轮 busy ⇒ 跳过（不记失败/不告警）",
+                             _name)
+            elif _err == "timeout":
                 _logger.warning(
                     "分析器 %s 超时(>%.1fs)已跳过（结果丢弃，不阻塞调用方）",
                     _name, _timeout)
             elif _err is not None:
                 _logger.warning("分析器 %s 执行失败: %s", _name, _err)
-            if _err is None and isinstance(_value, dict):
+            if _err is None and isinstance(_value, dict) and not _busy:
                 _key = _fld or _name
                 if _key in _PROFILE_DICT_FIELDS:
                     setattr(_profile, _key, dict(_value))
@@ -2258,12 +2493,57 @@ class SelfAwarenessEngine:
             _logger.debug("调用图分析开关关闭，跳过")
             return {}
         _cancel_on = _m49476_cancel_enabled()
+        # ★493.481 WP2：单飞判据解耦（新开关可单独开单飞）；abort 仍只受旧开关控制
+        _single_on = _cancel_on or _m49481_flag("M49480_CALL_GRAPH_SINGLE_FLIGHT")
+        _ttl_sec = 0.0
+        try:
+            _ttl_sec = float(_m49481_cfg("M49480_CALL_GRAPH_RESULT_TTL_SEC", 0) or 0)
+        except (TypeError, ValueError) as _e_ttl0:  # noqa: BLE001
+            silent_exc(_e_ttl0,
+                       where="SelfAwarenessEngine.integrate_call_graph.ttl_cfg",
+                       level="debug")
+            _ttl_sec = 0.0
+        if _ttl_sec < 0:
+            _ttl_sec = 0.0
+        _observe_split = _m49481_flag("M49480_DUMP_HEALTH_SPLIT_OBSERVE")
+        self._m49481_last_split = None
         _tok = abort if abort is not None else getattr(
             self._m49476_tls, "token", None)
         if _cancel_on and _tok is not None and getattr(_tok, "aborted", False):
             return {"status": "cancelled"}
+        # ★493.481 WP2b：仅 TTL>0 时窗口内复用上一份已完成 graph_health（不新增文件）
+        _ttl_key = ""
+        if _ttl_sec > 0:
+            try:
+                _ttl_root = (os.path.abspath(str(project_root))
+                             if project_root else _project_root())
+                _ttl_scan = (",".join(sorted(str(x) for x in scan_dirs))
+                             if scan_dirs else "")
+                _ttl_key = "%s|%s" % (_ttl_root, _ttl_scan)
+                _tm = getattr(self, "_m49481_ttl_cache", None)
+                if not isinstance(_tm, dict):
+                    _tm = {}
+                    self._m49481_ttl_cache = _tm
+                _ent = _tm.get(_ttl_key)
+                if isinstance(_ent, dict):
+                    _ts = float(_ent.get("ts") or 0.0)
+                    _age = time.time() - _ts
+                    if (0 <= _age <= _ttl_sec
+                            and isinstance(_ent.get("health"), dict)):
+                        _hit = copy.deepcopy(_ent["health"])
+                        _sp = _ent.get("split")
+                        if isinstance(_sp, dict):
+                            self._m49481_last_split = dict(_sp)
+                        _logger.debug(
+                            "[493.481][WP2b] call_graph 窗口内复用 age=%.2fs", _age)
+                        return _hit
+                    _tm.pop(_ttl_key, None)
+            except Exception as _e_ttl:  # noqa: BLE001
+                silent_exc(_e_ttl,
+                           where="SelfAwarenessEngine.integrate_call_graph.ttl_lookup",
+                           level="debug")
         _m49476_locked = False
-        if _cancel_on:
+        if _single_on:
             if not _M49468_INTEGRATE_LOCK.acquire(blocking=False):
                 _logger.info("[493.476][A198-WP5] integrate_call_graph 单飞占用中 ⇒ busy")
                 return {"status": "busy"}
@@ -2296,7 +2576,10 @@ class SelfAwarenessEngine:
                 _graph = _cg.analyze(abort=_tok if _cancel_on else None)
             if _cancel_on and _tok is not None and getattr(_tok, "aborted", False):
                 return {"status": "cancelled"}
+            # ★493.481 WP4②：health 阶段计时（仅观测；不写进 graph_*.json/health 返回）
+            _t_health = time.perf_counter()
             _health = _cg.analyze_health(_graph)
+            _health_ms = round((time.perf_counter() - _t_health) * 1000.0, 2)
             # ★第304批 刀1：图**本体**落盘。此前 integrate 只回传 health + stats 摘要，
             #   nodes/edges 用完即弃 ⇒ 下游（dead_code 判据、派单牵连查询）无图可查。
             #   落盘失败只留痕，绝不影响健康度维度产出。
@@ -2315,6 +2598,29 @@ class SelfAwarenessEngine:
             if isinstance(_gstats, dict) and "pass1_ms" in _gstats:
                 _gstats["dump_ms"] = _dump_ms
             _health["graph_stats"] = dict(_gstats)
+            # ★493.481 WP4②：分段耗时存引擎实例，由 run_all_analyses 写进 analyzer_runs
+            if _observe_split:
+                self._m49481_last_split = {"dump_ms": float(_dump_ms),
+                                           "health_ms": float(_health_ms)}
+            # ★493.481 WP2b：成功结果才进窗口缓存（busy/失败/取消已提前返回）
+            if _ttl_sec > 0 and _ttl_key:
+                try:
+                    _tm = getattr(self, "_m49481_ttl_cache", None)
+                    if not isinstance(_tm, dict):
+                        _tm = {}
+                        self._m49481_ttl_cache = _tm
+                    _tm[_ttl_key] = {
+                        "ts": time.time(),
+                        "health": copy.deepcopy(_health),
+                        "split": (dict(self._m49481_last_split)
+                                  if isinstance(self._m49481_last_split, dict)
+                                  else None),
+                    }
+                except Exception as _e_ts:  # noqa: BLE001
+                    silent_exc(
+                        _e_ts,
+                        where="SelfAwarenessEngine.integrate_call_graph.ttl_store",
+                        level="debug")
             return _health
         except Exception as e:  # 整合失败不影响引擎
             _logger.warning("调用图分析整合失败（返回空 dict）: %s: %s",

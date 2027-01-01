@@ -11095,3 +11095,13 @@ M49478_VERSION_HEAD_DIRECT = False
 M49478_HEALTH_SNAPSHOT_PATH = ""
 # 进程启动时 HEAD（默认空；由 main.py 启动时按实际结果写入，不猜工作树 HEAD）
 BOOT_HEAD = ""
+
+
+# ===== ★493.481 A198-WP6 call_graph 增量/缓存/观测（全部默认关，不改既有默认）=====
+M49480_PASS2_MODULE_SIG = False            # WP1：按模块签名+条目级失效（False=旧全局 sig）
+M49480_CALL_GRAPH_SINGLE_FLIGHT = False    # WP2：单飞解耦开关（False=不开；开需重启+拍板）
+M49480_CALL_GRAPH_RESULT_TTL_SEC = 0       # WP2b：结果复用秒数（0=不复用）
+M49480_STRUCT_CHANGE_DIRTY_ONLY = False    # WP3：结构变化只写 .dirty，等 tick 建图
+M49480_CACHE_BYTES_OBSERVE = False         # WP4①：stats 追加 cache_bytes/cache_entries_total/miss_by_module
+M49480_DUMP_HEALTH_SPLIT_OBSERVE = False   # WP4②：analyzer_runs 追加 dump_ms/health_ms
+M49480_SAMPLES_COMPACT = False             # WP4③：unresolved_samples 压缩格式
