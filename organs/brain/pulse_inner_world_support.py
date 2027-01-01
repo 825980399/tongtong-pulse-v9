@@ -37,6 +37,10 @@ from nucleus.honest_quad import (
     m49433_would_rewrite as _m49433_would_rewrite,
     normalize_gap as _m49433_normalize_gap,
 )
+from nucleus.truth_foundation import (
+    m49482_rule_reason_user_name,
+    m49482_who_display_name,
+)
 
 #: ★452刀2：寒暄/身份问候短语（判"不占环形缓冲"用，只做精确短语匹配）。
 #: 这些是 426 trace 实测里反复出现、且不含任何推理内容的问题。
@@ -383,6 +387,8 @@ class PulseInnerWorldSupportMixin:
 
     def _rule_reason(self, question: str, user_name: str = "", guidance: dict | None = None,
                      intent: str = "") -> str | None:
+        # ★493.483 A203-P0 S-03：消息级身份优先；test 会话不把「测试」当真实用户名输出
+        user_name = m49482_rule_reason_user_name(user_name)
         # ★493.461 补正 A182：真身份关系问句先查身份知识，避免被 /身份/家庭 泛称节点截胡
         # ★493.480 D13-3/4：Q2 真实自状态 / Q15 版本 HEAD 直答（与身份早退共用此出口；
         #   守卫/影子/异常回退逻辑集中在 nucleus.d13_guards，不新增受监控控制流计数）
@@ -1780,6 +1786,7 @@ class PulseInnerWorldSupportMixin:
         493.9-3：user_name 为空时不得输出「你是，我们正在对话中。」这种破碎句
         （rule_reason 公开封装默认 user_name="" ⇒ 直调必现），统一回落到「你」。
         """
+        user_name = m49482_who_display_name(user_name)
         _who = str(user_name or "").strip()
         user_name = _who or "你"
         if guidance is None:

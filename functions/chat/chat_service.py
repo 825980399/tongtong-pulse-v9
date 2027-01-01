@@ -13,6 +13,12 @@ from collections import deque
 from typing import Any
 
 from nucleus._silent_except import silent_exc  # 主线第78批 T2：静默异常可见化
+from nucleus.truth_foundation import (
+    m49482_console_message_user,
+    m49482_flag,
+    m49482_is_test_identity,
+    m49482_presence_guard_skip,
+)
 
 # ★第80批 T6：启动早期 stdout 重配置为 utf-8+replace，根治 GBK 重定向下 emoji/中文 print 崩溃
 try:
@@ -491,12 +497,17 @@ class ChatService:
 
         # 处理身份切换脉冲（来自自我认知的权威身份）
         if event_type == PersonaEvent.SWITCHED:
+            # ★493.483 A203-P0 S-02：guard 开时 test 作用域事件不得改写真实当前用户
+            if m49482_presence_guard_skip(payload):
+                return
             user_name = payload.get("current_user", "访客")  # ★T-115e R2：未知用户默认"访客"而非"小林"
             self._current_user_name = user_name
             return
 
         # 处理人脸检测事件（保留欢迎/告别打印）
         if event_type == ChatEvent.USER_PRESENCE_DETECTED:
+            if m49482_presence_guard_skip(payload):
+                return
             user_name = payload.get("user_name", "访客")  # ★T-118a 未知/访客占位
             if user_name and user_name not in ("用户", "访客"):
                 self._current_user_name = user_name
@@ -1488,8 +1499,20 @@ class ChatService:
                 self.info_field.publish(knowledge_pulse)
     # ========== 消息处理 (非阻塞) ==========
 
-    def _process_message(self, user_input: str, correlation_id: str = ""):
+    def _process_message(self, user_input: str, correlation_id: str = "",
+                         user_name: str | None = None, actor_role: str = "owner",
+                         is_test: bool = False, session_id: str = ""):
         """处理用户输入，但不等待结果（非阻塞）"""
+        # ★493.483 A203-P0 S-03：消息级身份（控制台不以 _current_user_name 残留测试名兜底）
+        _m49482_ident: dict[str, Any] = {}
+        if m49482_flag("M49482_MESSAGE_IDENTITY_CONTEXT"):
+            _m49482_ident = {
+                "user_name": m49482_console_message_user(
+                    user_name, getattr(self, "_current_user_name", ""), is_test),
+                "actor_role": str(actor_role or "owner"),
+                "is_test": bool(is_test),
+                "session_id": str(session_id or ("test" if is_test else "console")),
+            }
         # ★v17.0修复：清理超过5分钟的过期思考任务，防止内存泄漏
         _now = time.time()
         with self._thinking_lock:
@@ -1507,7 +1530,10 @@ class ChatService:
         #   非危机轮沿用同一 cid，不额外多造一条）。
         _m192_cid = str(correlation_id or "").strip() or self._new_correlation_id()
 
-        self._remember("user", text)
+        if _m49482_ident:
+            self._remember("user", text, user_name=_m49482_ident.get("user_name"))
+        else:
+            self._remember("user", text)
 
         # 169批停窗段：对话入口危机快检（命中即安抚 + 短路，不进认知链路）
         try:
@@ -1519,16 +1545,17 @@ class ChatService:
         if _m192_hit:
             return
 
+        _m49482_send_kw = dict(_m49482_ident)
         if self._is_simple_question(text):
             self._send_chat_message(text, user_input, is_complex=False,
                                     code_blocks=parsed.get("code_blocks", []),
                                     file_paths=parsed.get("file_paths", []),
-                                    correlation_id=_m192_cid)
+                                    correlation_id=_m192_cid, **_m49482_send_kw)
         else:
             self._send_chat_message(text, user_input, is_complex=True,
                                     code_blocks=parsed.get("code_blocks", []),
                                     file_paths=parsed.get("file_paths", []),
-                                    correlation_id=_m192_cid)
+                                    correlation_id=_m192_cid, **_m49482_send_kw)
             _m188_safe_print("💭 曈曈: 让我想想...")
 
         # ★493.466 A189-1：不再因输入含代码块自动执行；仅本地交互式显式
@@ -1628,7 +1655,9 @@ class ChatService:
 
     def _send_chat_message(self, text: str, original_input: str, is_complex: bool = False,
                            code_blocks: list | None = None, file_paths: list | None = None,
-                           is_synthetic: bool = False, correlation_id: str = ""):
+                           is_synthetic: bool = False, correlation_id: str = "",
+                           user_name: str | None = None, actor_role: str = "owner",
+                           is_test: bool = False, session_id: str = ""):
         """
         发射聊天消息脉冲（完全非阻塞，不等待回复）。
         """
@@ -1641,23 +1670,39 @@ class ChatService:
         #   而 QICA 回传的是空串 ⇒ `_pending_messages.pop("")` 恒 None ⇒ 落盘永不发生。
         # ★493.467 A192-1：调用方（_process_message）已定下本轮 cid 时直接沿用。
         _cid = str(correlation_id or "").strip() or self._new_correlation_id()
+        _m49482_payload = {
+            "content": text,
+            "original_input": original_input,
+            "user_name": (
+                m49482_console_message_user(None, "", False)
+                if (not m49482_flag("M49482_MESSAGE_IDENTITY_CONTEXT")
+                    and m49482_flag("M49482_TEST_PRESENCE_ISOLATED")
+                    and m49482_is_test_identity(self._current_user_name))
+                else self._current_user_name),
+            "is_complex": is_complex,
+            # ★487-3：合成流量标记（acc 测试桩置 True，统计时排除；真实用户消息为 False）
+            "is_synthetic": is_synthetic,
+            "code_blocks": code_blocks or [],
+            "file_paths": file_paths or [],
+            # ★432刀4：把 cid 塞进入口 payload —— 下游（QICA 分类 → 皮层 →
+            #   dialogue_process_trace）全靠它串起来，缺这一行整条记录链就是断的。
+            "correlation_id": _cid,
+        }
+        # ★493.483 A203-P0 S-03：开关开时消息级身份优先，不沿用全局可能残留的测试名
+        if m49482_flag("M49482_MESSAGE_IDENTITY_CONTEXT"):
+            _m49482_msg_user = m49482_console_message_user(
+                user_name, self._current_user_name, is_test)
+            _m49482_payload.update({
+                "user_name": _m49482_msg_user,
+                "actor_role": str(actor_role or "owner"),
+                "is_test": bool(is_test),
+                "session_id": str(session_id or ("test" if is_test else "console")),
+            })
 
         chat_pulse = self.pulse_core.emit(
             source_organ="对话模块",
             event_type=ChatEvent.MESSAGE,
-            payload={
-                "content": text,
-                "original_input": original_input,
-                "user_name": self._current_user_name,
-                "is_complex": is_complex,
-                # ★487-3：合成流量标记（acc 测试桩置 True，统计时排除；真实用户消息为 False）
-                "is_synthetic": is_synthetic,
-                "code_blocks": code_blocks or [],
-                "file_paths": file_paths or [],
-                # ★432刀4：把 cid 塞进入口 payload —— 下游（QICA 分类 → 皮层 →
-                #   dialogue_process_trace）全靠它串起来，缺这一行整条记录链就是断的。
-                "correlation_id": _cid,
-            },
+            payload=_m49482_payload,
             priority=5,
             layer="L1"
         )
@@ -1683,9 +1728,13 @@ class ChatService:
             }
     # ========== 短期记忆 ==========
 
-    def _remember(self, speaker: str, content: str):
+    def _remember(self, speaker: str, content: str, user_name: str | None = None):
         """记住对话内容 —— 按当前用户分区存储"""
-        user = self._current_user_name or "访客"
+        if (user_name is None
+                and m49482_flag("M49482_TEST_PRESENCE_ISOLATED")
+                and m49482_is_test_identity(self._current_user_name)):
+            user_name = m49482_console_message_user(None, "", False)
+        user = user_name or self._current_user_name or "访客"
         if user not in self._short_term_memory:
             self._short_term_memory[user] = deque(maxlen=self._max_memory_per_user)
 

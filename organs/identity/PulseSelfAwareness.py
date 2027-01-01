@@ -39,6 +39,10 @@ from nucleus.const import (
     SystemEvent,
 )
 from nucleus.mnemosyne.PulseNode import PulseNode  # noqa: F401
+from nucleus.truth_foundation import (
+    m49482_persona_payload,
+    m49482_presence_guard_skip,
+)
 
 
 def _evidence_conf(base: float, rtype: str = "generic", evidence=None) -> float:
@@ -815,6 +819,10 @@ class PulseSelfAwareness(BasePulseOrgan):
         }
     def _on_user_presence(self, payload: dict) -> dict[str, Any]:
         """摄像头检测到人脸出现，确认身份并发射SWITCHED"""
+        # ★493.483 A203-P0 S-02：开关开时 test 作用域 presence 不进入真实身份流程
+        if m49482_presence_guard_skip(payload):
+            return {"status": "ignored_test_presence",
+                    "user_name": str((payload or {}).get("user_name") or "")}
         user_name = payload.get("user_name", "访客")  # ★T-118a 未知用户默认访客
         if not user_name or user_name == "用户":
             user_name = "访客"  # ★T-118a "用户"占位或未知→访客
@@ -829,13 +837,14 @@ class PulseSelfAwareness(BasePulseOrgan):
         guidance = self.get_reply_guidance(user_name)
 
         # 发射身份切换脉冲，携带完整情境（所有需要身份的器官都从这里获取）
-        self._emit(PersonaEvent.SWITCHED, {
+        _m49482_sw_payload = m49482_persona_payload({
             "previous_user": "",
             "current_user": user_name,
             "sensor_type": "camera",
             "confidence": 0.95,
             "guidance": guidance,
-        }, priority=8, layer="L1")
+        }, payload)
+        self._emit(PersonaEvent.SWITCHED, _m49482_sw_payload, priority=8, layer="L1")
 
         return {
             "status": "user_present",

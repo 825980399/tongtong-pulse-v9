@@ -64,6 +64,7 @@ from nucleus.const import (
     WhiteCellEvent,
 )
 from nucleus.events.EventTap import tap_publish  # ★第17批 T2：旁路事件发布入口
+from nucleus.truth_foundation import m49482_cortex_user_name
 from utils.time_utils import get_current_datetime
 
 _module_logger = logging.getLogger("pulse").getChild(__name__)
@@ -1088,7 +1089,7 @@ class PulseCortex(BasePulseOrgan):
     def _on_chat_message(self, payload: dict) -> dict[str, Any]:
         """收到聊天消息，发射分类请求脉冲给QICA（L1实时交互层）"""
         content = payload.get("content", "")
-        user_name = payload.get("user_name", "用户")
+        user_name = m49482_cortex_user_name(payload)
         # ★493.11-2：稳定会话标识 —— 优先上游 session_id/user_id，否则用 user_name
         #   （跨轮稳定；绝不用每轮变化的 correlation_id 当会话键）。
         session_id = (payload.get("session_id") or payload.get("user_id")

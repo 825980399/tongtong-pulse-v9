@@ -11105,3 +11105,11 @@ M49480_STRUCT_CHANGE_DIRTY_ONLY = False    # WP3：结构变化只写 .dirty，�
 M49480_CACHE_BYTES_OBSERVE = False         # WP4①：stats 追加 cache_bytes/cache_entries_total/miss_by_module
 M49480_DUMP_HEALTH_SPLIT_OBSERVE = False   # WP4②：analyzer_runs 追加 dump_ms/health_ms
 M49480_SAMPLES_COMPACT = False             # WP4③：unresolved_samples 压缩格式
+
+
+# ===== ★493.483 A203-P0 真相地基一（全部默认关，不改既有默认）=====
+M49482_TEST_PRESENCE_ISOLATED = False     # WP1 S-01/S-04：is_test 不发真实全局 presence / 不污染真实身份
+M49482_PRESENCE_SCOPE_GUARD = False       # WP1 S-02：presence / persona 事件带作用域，test 不触发真实 SWITCHED
+M49482_MESSAGE_IDENTITY_CONTEXT = False   # WP1 S-03：消息级身份优先，控制台/未知用户不沿用 test 全局名
+M49482_ANTI_GREEN = False                 # WP2 总闸：TestGenerator 5 分支 + subproc 空补丁 + action_executor 回读预算
+M49482_RFL_LOG_TOPRATE = False            # WP3 D6：optimize_params 顶层补 success_rate，同行两个成功率一致

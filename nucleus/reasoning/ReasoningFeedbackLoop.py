@@ -18,6 +18,7 @@ from collections import deque
 from typing import Any, ClassVar
 
 from nucleus._silent_except import silent_exc
+from nucleus.truth_foundation import m49482_flag
 
 
 class ReasoningFeedbackLoop:
@@ -138,6 +139,9 @@ class ReasoningFeedbackLoop:
         _total = len(_window)
         _success_count = sum(1 for r in _window if r["success"])
         _success_rate = _success_count / _total if _total > 0 else 0.0
+        _m49482_sr_fmt = (round(_success_rate, 3)
+                          if m49482_flag("M49482_RFL_LOG_TOPRATE")
+                          else _success_rate)
         _avg_relevance = sum(r["relevance_score"] for r in _window) / _total if _total > 0 else 0.0
         _avg_latency = sum(r["latency_ms"] for r in _window) / _total if _total > 0 else 0.0
 
@@ -149,14 +153,14 @@ class ReasoningFeedbackLoop:
         if _success_rate >= self._success_threshold:
             _changes["top_k"] = -self._ADJUST_STEP["top_k"]
             _changes["confidence_threshold"] = self._ADJUST_STEP["confidence_threshold"]
-            _reasons.append(f"成功率{_success_rate:.2f}≥{self._success_threshold}，降低资源消耗")
+            _reasons.append(f"成功率{_m49482_sr_fmt:.2f}≥{self._success_threshold}，降低资源消耗")
 
         # 成功率低 → 需增加资源（增加候选数/降低阈值/加深推理）
         elif _success_rate < (self._success_threshold - 0.15):
             _changes["top_k"] = self._ADJUST_STEP["top_k"]
             _changes["resonance_threshold"] = -self._ADJUST_STEP["resonance_threshold"]
             _changes["reasoning_depth"] = self._ADJUST_STEP["reasoning_depth"]
-            _reasons.append(f"成功率{_success_rate:.2f}<{self._success_threshold - 0.15:.2f}，增加推理资源")
+            _reasons.append(f"成功率{_m49482_sr_fmt:.2f}<{self._success_threshold - 0.15:.2f}，增加推理资源")
 
         # 平均相关性低 → 降低共振阈值（召回更多）
         if _avg_relevance < 0.5:
@@ -198,6 +202,8 @@ class ReasoningFeedbackLoop:
             },
             "timestamp": time.time(),
         }
+        if m49482_flag("M49482_RFL_LOG_TOPRATE"):
+            _result["success_rate"] = round(_success_rate, 3)
         self._optimization_history.append(_result)
         # 限制历史长度
         if len(self._optimization_history) > 200:

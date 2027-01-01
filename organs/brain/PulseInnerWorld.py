@@ -51,6 +51,7 @@ from nucleus.iw_text_guard import (
 )
 from nucleus.knowledge_noise_filter import is_path_fragment_word
 from nucleus.mnemosyne.PulseNode import PulseNode
+from nucleus.truth_foundation import m49482_ctx_user_name
 from organs.brain.pulse_inner_world_creative import PulseInnerWorldCreativeMixin
 from organs.brain.pulse_inner_world_emotion_aug import PulseInnerWorldEmotionAugMixin
 from organs.brain.pulse_inner_world_knowledge import PulseInnerWorldKnowledgeMixin
@@ -751,7 +752,7 @@ class PulseInnerWorld(
     # ========== 事件处理 ==========
     def _ir_build_context(self, payload: dict):
         question = payload.get("question", "")
-        user_name = payload.get("user_name", "用户")
+        user_name = m49482_ctx_user_name(payload)
         correlation_id = payload.get("correlation_id", "")
         if not question:
             return None

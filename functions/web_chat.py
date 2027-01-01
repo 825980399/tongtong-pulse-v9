@@ -15,6 +15,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from nucleus._silent_except import silent_exc
 from nucleus.const import ChatEvent, EyeEvent
+from nucleus.truth_foundation import (
+    m49482_presence_payload,
+    m49482_skip_test_presence,
+    m49482_web_user_name,
+)
 
 FUNCTION_META = {
     "name": "Web对话窗口",
@@ -885,12 +890,11 @@ class WebChatHandler(BaseHTTPRequestHandler):
             _is_test = data.get('is_test') is True
             if _is_test and not _m420_is_loopback_addr(getattr(self, 'client_address', None)):
                 _is_test = False
-            if _is_test:
-                _user_name = _M420_TEST_ROLE_DISPLAY.get(_role, "测试")
-            elif _role_given:
-                _user_name = _M420_ROLE_DISPLAY.get(_role, "访客")
-            else:
-                _user_name = self._get_current_user_name()
+            _m49482_cur_user = ("" if (_is_test or _role_given)
+                                else self._get_current_user_name())
+            _user_name = m49482_web_user_name(
+                _is_test, _role_given, _role, _m49482_cur_user,
+                _M420_ROLE_DISPLAY, _M420_TEST_ROLE_DISPLAY)
             _session_id = (_session_in or (_user_name or "用户"))[:80]
             if message:
                 _m420_print_input(_user_name, _role, _session_id, message_id,
@@ -931,22 +935,26 @@ class WebChatHandler(BaseHTTPRequestHandler):
 
                 # ★286批刀5：用户通过 Web 对话出现 → 发射 presence（无摄像头时也"眼前有人"）。
                 #   节流：同一 user 在 60s 内只发一次，避免每条消息都刷 presence。
-                _m286_now = time.time()
-                _m286_last_ts = getattr(self.server, "_m286_last_presence_ts", 0.0)
-                _m286_last_user = getattr(self.server, "_m286_last_presence_user", "")
-                if user_name != _m286_last_user or (_m286_now - _m286_last_ts) >= 60.0:
-                    self.server._m286_last_presence_ts = _m286_now
-                    self.server._m286_last_presence_user = user_name
-                    self.server.info_field.publish(self.server.pulse_core.emit(
-                        source_organ="Web对话",
-                        event_type=ChatEvent.USER_PRESENCE_DETECTED,
-                        payload={
-                            "user_name": user_name,
-                            "detection_type": "web_chat_message",
-                        },
-                        priority=7,
-                        layer="L1"
-                    ))
+                # ★493.483 A203-P0：M49482_TEST_PRESENCE_ISOLATED 开时测试轮不发真实 presence、
+                #   不更新节流状态；M49482_PRESENCE_SCOPE_GUARD 开时 payload 带作用域字段。
+                if not m49482_skip_test_presence(_is_test):
+                    _m286_now = time.time()
+                    _m286_last_ts = getattr(self.server, "_m286_last_presence_ts", 0.0)
+                    _m286_last_user = getattr(self.server, "_m286_last_presence_user", "")
+                    if user_name != _m286_last_user or (_m286_now - _m286_last_ts) >= 60.0:
+                        self.server._m286_last_presence_ts = _m286_now
+                        self.server._m286_last_presence_user = user_name
+                        _m49482_pp = m49482_presence_payload(
+                            {"user_name": user_name,
+                             "detection_type": "web_chat_message"},
+                            _is_test, _role, _session_id)
+                        self.server.info_field.publish(self.server.pulse_core.emit(
+                            source_organ="Web对话",
+                            event_type=ChatEvent.USER_PRESENCE_DETECTED,
+                            payload=_m49482_pp,
+                            priority=7,
+                            layer="L1"
+                        ))
 
                 # 发射文本消息
                 if parsed["text"]:

@@ -21,6 +21,7 @@ from typing import Any
 
 from config import EXTERNAL_CALL_TIMEOUTS, TIMEOUT_CONFIG
 from nucleus._silent_except import silent_exc
+from nucleus.truth_foundation import m49482_anti_green_on, m49482_attach_criteria
 
 # ========== ★P0 新增：测试脚本模板常量 ==========
 
@@ -158,13 +159,13 @@ class TestGenerator:
         if not _regression.get("passed"):
             _summary_parts.append(f"回归失败:{_regression.get('summary', '')}")
 
-        return {
+        return m49482_attach_criteria({
             "passed": _passed,
             "stages": _stages,
             "summary": "; ".join(_summary_parts) if _summary_parts else "全部通过",
             "script": _script or "",
             "output": _import_result.get("output", "") if _import_result else "",
-        }
+        })
 
     # ========== 1. 语法校验 ==========
 
@@ -312,9 +313,15 @@ if __name__ == "__main__":
             return {"passed": False, "detail": f"RUFF {len(_lines)}项问题", "output": _out[-1000:]}
         except subprocess.TimeoutExpired as _e:
             silent_exc(_e, where="TestGenerator._run_ruff_check[424刀1]", level="debug")
+            if m49482_anti_green_on():
+                return {"passed": False, "skipped": True,
+                        "detail": "RUFF 超时（未验证，不计成功）"}
             return {"passed": True, "detail": "RUFF 超时（跳过，不阻断）"}
         except Exception as _e:
             silent_exc(_e, where="TestGenerator._run_ruff_check[424刀1]", level="debug")
+            if m49482_anti_green_on():
+                return {"passed": False, "skipped": True,
+                        "detail": f"RUFF 不可用（未验证，不计成功）: {_e}"}
             return {"passed": True, "detail": f"RUFF 不可用（跳过）: {_e}"}
 
     # ========== 4. 端到端往返测试（★P0 新增） ==========
@@ -363,6 +370,9 @@ if __name__ == "__main__":
             return {"passed": False, "detail": "往返测试超时(120s)"}
         except Exception as _e:
             silent_exc(_e, where="TestGenerator._run_roundtrip_test[424刀1]", level="debug")
+            if m49482_anti_green_on():
+                return {"passed": False, "skipped": True,
+                        "detail": f"往返测试异常（未验证，不计成功）: {_e}"}
             return {"passed": True, "detail": f"往返测试异常（跳过）: {_e}"}
 
     def _render_roundtrip_script(self, patch_id: str, patch: dict[str, Any]) -> str | None:
@@ -392,6 +402,9 @@ if __name__ == "__main__":
                 _f.write(_script)
         except Exception as _e:
             silent_exc(_e, where="TestGenerator._run_compat_test[424刀1]", level="debug")
+            if m49482_anti_green_on():
+                return {"passed": False, "skipped": True,
+                        "detail": "脚本写入失败（未验证，不计成功）"}
             return {"passed": True, "detail": "脚本写入失败（跳过）"}
         try:
             _proc = subprocess.run(
@@ -411,6 +424,9 @@ if __name__ == "__main__":
             return {"passed": False, "detail": "兼容测试超时(120s)"}
         except Exception as _e:
             silent_exc(_e, where="TestGenerator._run_compat_test[424刀1]", level="debug")
+            if m49482_anti_green_on():
+                return {"passed": False, "skipped": True,
+                        "detail": f"兼容测试异常（未验证，不计成功）: {_e}"}
             return {"passed": True, "detail": f"兼容测试异常（跳过）: {_e}"}
 
     def _render_compat_script(self, patch_id: str, patch: dict[str, Any]) -> str | None:

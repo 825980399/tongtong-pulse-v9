@@ -14,6 +14,7 @@ import time
 import importlib
 import inspect
 from nucleus._silent_except import silent_exc
+from nucleus.truth_foundation import m49482_anti_green_on, m49482_attach_criteria
 
 _AUDIT_PATH = os.path.join("data", "monitor", "action_audit.jsonl")
 #: 493.10-7 进程代（启动时间戳）：同一进程内恒定，区分「本次启动」与历史样本
@@ -286,7 +287,7 @@ def _m49386_reason_code(err: str) -> str:
     return "UNKNOWN"
 
 
-def _m49386_readback(fn, a, params, safe_params) -> dict:
+def _m49386_readback(fn, a, params, safe_params, first_result=None) -> dict:
     """★493.86 刀4：**执行后真实状态回读**（read 类再读一次，比对是否真变化）。
 
     `verified=True` 不能只看「函数没抛异常」——必须对应**真实字节/结构变化**
@@ -294,18 +295,40 @@ def _m49386_readback(fn, a, params, safe_params) -> dict:
       * 两次结果都为空 ⇒ `changed=False, reason_code=EMPTY_RESULT`（空回执，不算 verified）；
       * 两次结果不同 ⇒ `changed=True`（有真实变化）；
       * 两次相同且非空 ⇒ `changed=False` 但 `stable=True`（只读查询的稳定回执，可 verified）。
+    ★493.483 A203-P0 WP2：总闸开时接收 first_result 做真比较/失败语义；关时逐字旧行为。
     """
     _out = {"attempted": False, "changed": None, "stable": None,
             "reason_code": "", "note": ""}
+    _anti = m49482_anti_green_on()
     try:
         _r2 = fn(**safe_params)
     except Exception as _e:  # noqa: BLE001
         silent_exc(_e, where="action_executor.readback", level="debug")
-        _out.update({"attempted": True, "reason_code": _m49386_reason_code(str(_e)),
-                     "note": f"回读异常: {type(_e).__name__}"})
+        if _anti:
+            _out.update({"attempted": True, "stable": None,
+                         "reason_code": "READBACK_ERROR",
+                         "note": f"回读异常: {type(_e).__name__}"})
+        else:
+            _out.update({"attempted": True, "reason_code": _m49386_reason_code(str(_e)),
+                         "note": f"回读异常: {type(_e).__name__}"})
         return _out
     _out["attempted"] = True
     _empty2 = _r2 is None or _r2 == "" or _r2 == {} or _r2 == []
+    if _anti:
+        _empty1 = (first_result is None or first_result == ""
+                   or first_result == {} or first_result == [])
+        if _empty1 or _empty2:
+            _note = ("回读为空（空回执）" if _empty2 else "首次结果为空（空回执）")
+            _out.update({"changed": False, "stable": False,
+                         "reason_code": "EMPTY_RESULT", "note": _note})
+            return _out
+        if _r2 == first_result:
+            _out.update({"changed": False, "stable": True,
+                         "note": "回读与首次一致（只读稳定回执）"})
+            return _out
+        _out.update({"changed": True, "stable": False,
+                     "note": "回读与首次不同（结果发生变化）"})
+        return _out
     if _empty2:
         _out.update({"changed": False, "stable": False,
                      "reason_code": "EMPTY_RESULT", "note": "回读为空（空回执）"})
@@ -316,31 +339,86 @@ def _m49386_readback(fn, a, params, safe_params) -> dict:
 
 def _exec_read(a, params, timeout_ms):
     # 493.10-5：总闸开且传了 module → 改派到过滤版入口 + 收紧型 verify
+    _ag_on = m49482_anti_green_on()
+    _t0_ag = time.perf_counter() if _ag_on else 0.0
     _a, _params = _m49310_effective(a, params)
     _fn, _reason = _resolve_callable(_a, _params)
     if _fn is None:
-        return {"ok": False, "reason": _reason, "blocked": True,
-                "action_id": a.get("action_id")}
+        _r_unres = {"ok": False, "reason": _reason, "blocked": True,
+                    "action_id": a.get("action_id")}
+        if _ag_on:
+            _r_unres["elapsed_ms"] = round((time.perf_counter() - _t0_ag) * 1000.0, 2)
+            _r_unres["timeout_ms"] = timeout_ms
+            m49482_attach_criteria(_r_unres)
+        return _r_unres
     try:
         _result = _fn(**_safe_params(_fn, _params))
         _verified = _verify(_a, _result)
-        # ★493.86 刀4（活账 #8.3）：**执行后真实状态回读**——
-        #   `verified=True` 不能只看「函数没抛」，必须对应真实非空回执。
-        _rb86 = _m49386_readback(_fn, _a, _params, _safe_params(_fn, _params))
+        # ★493.483 A203-P0 WP2：总闸开时预算检查 + 首次/回读真比较 + 失败语义
+        _ag_elapsed = (round((time.perf_counter() - _t0_ag) * 1000.0, 2)
+                       if _ag_on else None)
+        _ag_budget = 0.0
+        if _ag_on:
+            try:
+                _ag_budget = (float(timeout_ms)
+                              if timeout_ms is not None and not isinstance(timeout_ms, bool)
+                              else 0.0)
+            except (TypeError, ValueError) as _e_bud:
+                silent_exc(_e_bud, where="action_executor.read.timeout_cfg", level="debug")
+                _ag_budget = 0.0
+        if _ag_on and _ag_budget > 0 and _ag_elapsed is not None and _ag_elapsed >= _ag_budget:
+            _rb86 = {"attempted": False, "changed": None, "stable": None,
+                     "reason_code": "READ_TIMEOUT",
+                     "note": "首调用已超预算，未执行回读/未回读（仅预算检查+失败返回，不宣称硬中断）"}
+            _verified = dict(_verified or {})
+            _verified["readback"] = _rb86
+            _verified["ok"] = False
+            _verified["reason_code"] = "READ_TIMEOUT"
+            _audit(_a, _params, _verified, ok=False)
+            _resp_to = {"ok": False, "executed": True, "result": _result,
+                        "verified": _verified, "blocked": False, "readback": _rb86,
+                        "reason_code": "READ_TIMEOUT",
+                        "elapsed_ms": _ag_elapsed, "timeout_ms": _ag_budget,
+                        "action_id": a.get("action_id")}
+            return m49482_attach_criteria(_resp_to)
+        if _ag_on:
+            _rb86 = _m49386_readback(_fn, _a, _params, _safe_params(_fn, _params),
+                                     first_result=_result)
+        else:
+            _rb86 = _m49386_readback(_fn, _a, _params, _safe_params(_fn, _params))
         _verified = dict(_verified or {})
         _verified["readback"] = _rb86
         if _rb86.get("reason_code") == "EMPTY_RESULT":
             _verified["ok"] = False
             _verified["reason_code"] = "EMPTY_RESULT"
+        if _ag_on and _rb86.get("reason_code") == "READBACK_ERROR":
+            _verified["ok"] = False
+            _verified["reason_code"] = "READBACK_ERROR"
         _audit(_a, _params, _verified, ok=_verified.get("ok", False))
+        if _ag_on and not _m49310_honest_on():
+            _resp_ag = {"ok": bool(_verified.get("ok", False)), "executed": True,
+                        "result": _result, "verified": _verified, "blocked": False,
+                        "readback": _rb86,
+                        "reason_code": (_verified.get("reason_code")
+                                        or _rb86.get("reason_code") or ""),
+                        "action_id": a.get("action_id"),
+                        "elapsed_ms": round((time.perf_counter() - _t0_ag) * 1000.0, 2),
+                        "timeout_ms": timeout_ms}
+            return m49482_attach_criteria(_resp_ag)
         # 493.10-6：把「方法跑通」与「验证通过」分开。关总闸 → 逐字回 493.9（ok=True）。
         if _m49310_honest_on():
-            return {"ok": bool(_verified.get("ok", False)), "executed": True,
-                    "result": _result, "verified": _verified, "blocked": False,
-                    "readback": _rb86,
-                    "reason_code": _verified.get("reason_code")
-                    or _rb86.get("reason_code") or "",
-                    "action_id": a.get("action_id")}
+            _resp_h = {"ok": bool(_verified.get("ok", False)), "executed": True,
+                       "result": _result, "verified": _verified, "blocked": False,
+                       "readback": _rb86,
+                       "reason_code": _verified.get("reason_code")
+                       or _rb86.get("reason_code") or "",
+                       "action_id": a.get("action_id")}
+            if _ag_on:
+                _resp_h["elapsed_ms"] = round(
+                    (time.perf_counter() - _t0_ag) * 1000.0, 2)
+                _resp_h["timeout_ms"] = timeout_ms
+                m49482_attach_criteria(_resp_h)
+            return _resp_h
         return {"ok": True, "result": _result, "verified": _verified, "blocked": False,
                 "readback": _rb86, "action_id": a.get("action_id")}
     except Exception as _e:
@@ -351,6 +429,10 @@ def _exec_read(a, params, timeout_ms):
               "action_id": a.get("action_id")}
         if _m49310_honest_on():
             _r["executed"] = False
+        if _ag_on:
+            _r["elapsed_ms"] = round((time.perf_counter() - _t0_ag) * 1000.0, 2)
+            _r["timeout_ms"] = timeout_ms
+            m49482_attach_criteria(_r)
         return _r
 
 

@@ -28,6 +28,7 @@ import time
 from typing import Any, Callable
 
 from nucleus._silent_except import silent_exc
+from nucleus.truth_foundation import m49482_anti_green_on, m49482_attach_criteria
 
 SUBPROC_SCHEMA = "subproc_verify_pool/349.v1"
 MAX_WORKERS_CAP = 2
@@ -86,13 +87,22 @@ def _exec_task(task: dict) -> dict:
     """
     _kind = str(task.get("kind") or "ast_check")
     _pl = task.get("payload") or {}
+    _ag_on = (m49482_anti_green_on()
+              or task.get("_m49482_anti_green") is True)
     if _kind == "ast_check":
         import ast
 
+        _texts = _pl.get("texts") or []
+        _paths = _pl.get("paths") or []
+        # ★493.483 A203-P0 WP2：空补丁不是通过（仅总闸开时收紧）
+        if _ag_on and not _texts and not _paths:
+            return m49482_attach_criteria(
+                {"ok": False, "parsed": 0, "failed": 0, "error": "empty_patch"},
+                force=_ag_on)
         _ok = _bad = 0
         _errs = []
         # ★349刀11：支持**内存文本**校验（补丁产物还没落盘，不能只按路径读）
-        for _i, _txt in enumerate(_pl.get("texts") or []):
+        for _i, _txt in enumerate(_texts):
             try:
                 ast.parse(str(_txt), filename="<patch:%d>" % _i)
                 _ok += 1
@@ -100,7 +110,7 @@ def _exec_task(task: dict) -> dict:
                 silent_exc(_e, where="subproc_verify_pool.py::line99", level="debug")
                 _bad += 1
                 _errs.append("text%d:%s" % (_i, type(_e).__name__))
-        for _p in (_pl.get("paths") or []):
+        for _p in _paths:
             try:
                 with open(_p, "r", encoding="utf-8", errors="replace") as f:
                     ast.parse(f.read(), filename=str(_p))
@@ -109,17 +119,25 @@ def _exec_task(task: dict) -> dict:
                 silent_exc(_e, where="subproc_verify_pool.py::line107", level="debug")
                 _bad += 1
                 _errs.append("%s:%s" % (os.path.basename(str(_p)), type(_e).__name__))
-        return {"ok": _bad == 0, "parsed": _ok, "failed": _bad, "errors": _errs[:5]}
+        return m49482_attach_criteria(
+            {"ok": _bad == 0, "parsed": _ok, "failed": _bad, "errors": _errs[:5]},
+            force=_ag_on)
     if _kind == "callable":
         _fn = _resolve_callable(str(_pl.get("target") or ""))
         if _fn is None:
-            return {"ok": False, "error": "callable_unresolved"}
+            return m49482_attach_criteria(
+                {"ok": False, "error": "callable_unresolved"}, force=_ag_on)
         try:
-            return {"ok": True, "result": _fn(**_pl.get("kwargs") or {})}
+            return m49482_attach_criteria(
+                {"ok": True, "result": _fn(**_pl.get("kwargs") or {})},
+                force=_ag_on)
         except Exception as _e:  # noqa: BLE001
             silent_exc(_e, where="subproc_verify_pool::line115", level="debug")
-            return {"ok": False, "error": "callable_exc:%s" % type(_e).__name__}
-    return {"ok": False, "error": "unknown_kind:%s" % _kind}
+            return m49482_attach_criteria(
+                {"ok": False, "error": "callable_exc:%s" % type(_e).__name__},
+                force=_ag_on)
+    return m49482_attach_criteria(
+        {"ok": False, "error": "unknown_kind:%s" % _kind}, force=_ag_on)
 
 
 def _resolve_callable(dotted: str):
@@ -214,6 +232,9 @@ def run_verify_tasks(tasks: list, max_workers: int = MAX_WORKERS_CAP,
     if not _tasks:
         return {"results": [], "stats": {"schema": SUBPROC_SCHEMA, "n": 0,
                                          "note": "空任务表"}}
+    _ag_on = m49482_anti_green_on()
+    if _ag_on:
+        _tasks = [dict(t, _m49482_anti_green=True) for t in _tasks]
     _mw = max(1, min(MAX_WORKERS_CAP, int(max_workers or 1)))
     _ctx = mp.get_context("spawn")
     _tq = _ctx.Queue()
@@ -270,19 +291,21 @@ def run_verify_tasks(tasks: list, max_workers: int = MAX_WORKERS_CAP,
             # ★兜底判失败：分清"超时"与"崩溃"（不同事实不同措辞，铁律166）
             _err = "subproc_timeout" if _alive_at_deadline else (
                 "subproc_crashed" if _exited_bad else "subproc_no_result")
-            _results.append({"task_id": _tid, "success": False, "error": _err,
-                             "elapsed_ms": None, "cap_consumed": False})
+            _results.append(m49482_attach_criteria(
+                {"task_id": _tid, "success": False, "error": _err,
+                 "elapsed_ms": None, "cap_consumed": False}, force=_ag_on))
             continue
         _pulses.append(_m.get("pulse"))
-        _results.append({"task_id": _tid, "success": bool(_m.get("ok")),
-                         "error": ("" if _m.get("ok") else
-                                   str((_m.get("result") or {}).get("error") or "task_failed")),
-                         "elapsed_ms": _m.get("elapsed_ms"),
-                         "pid": _m.get("pid"),
-                         "write_denied": _m.get("write_denied"),
-                         "info_field": _m.get("info_field"),
-                         # ★只有**真跑完**的任务才消耗 cap；失败/超时/崩溃都不进 cap
-                         "cap_consumed": bool(_m.get("ok"))})
+        _results.append(m49482_attach_criteria(
+            {"task_id": _tid, "success": bool(_m.get("ok")),
+             "error": ("" if _m.get("ok") else
+                       str((_m.get("result") or {}).get("error") or "task_failed")),
+             "elapsed_ms": _m.get("elapsed_ms"),
+             "pid": _m.get("pid"),
+             "write_denied": _m.get("write_denied"),
+             "info_field": _m.get("info_field"),
+             # ★只有**真跑完**的任务才消耗 cap；失败/超时/崩溃都不进 cap
+             "cap_consumed": bool(_m.get("ok"))}, force=_ag_on))
     _ems = [r["elapsed_ms"] for r in _results if isinstance(r.get("elapsed_ms"), (int, float))]
     _stats = {
         "schema": SUBPROC_SCHEMA,
