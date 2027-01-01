@@ -2751,9 +2751,12 @@ class PatchManager:
                     continue
                 _reasons = self._m332_block_reasons(_p)
                 for _gate, _actual, _threshold in _reasons:
+                    _actual_disp = _actual if _actual is not None else "基线缺失"
+                    _threshold_disp = (_threshold if _threshold is not None
+                                       else "基线缺失")
                     _module_logger.info(
                         "[332刀3][挡因] id=%s gate=%s actual=%s threshold=%s blocked=True",
-                        _p.get("id"), _gate, _actual, _threshold)
+                        _p.get("id"), _gate, _actual_disp, _threshold_disp)
                     _n += 1
         except Exception as _e332:
             silent_exc(_e332, where="PatchManager.m332_log_pending_blockers", level="debug")

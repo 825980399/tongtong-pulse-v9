@@ -346,7 +346,9 @@ class PulseFormatter(logging.Formatter):
         except Exception as _m348_e:
             silent_exc(_m348_e, where="nucleus.logger::PulseFormatter.format pid", level="debug")
             _m348_stamp = ""
-        return (_m348_line + "  " + _m348_stamp) if _m348_stamp else _m348_line
+        if _m348_stamp and not re.search(r"\bproc_gen=", _m348_line):
+            return _m348_line + "  " + _m348_stamp
+        return _m348_line
 
     #: ★348刀1③：进程级缓存（pid/proc_gen 一个进程内不会变，避免每行都问内核）
     _m348_pid: int | None = None

@@ -758,10 +758,13 @@ def maybe_run_night_digest(project_root, now=None, state_path=None,
     try:
         _tol = float(tolerance_sec if tolerance_sec is not None
                      else NIGHT_DIGEST_TOLERANCE_SEC)
+        _m487_reason = (_out or {}).get("reason")
+        _m487_added = (_out or {}).get("added")
         _module_logger.debug(
             "[夜间编排] 调用 reason=%s ymd=%s ran=%s added=%s 窗=%02d:%02d±%.0fs proc_gen=%s",
-            (_out or {}).get("reason"), (_out or {}).get("ymd"),
-            (_out or {}).get("ran"), (_out or {}).get("added"),
+            "无原因" if _m487_reason is None else _m487_reason,
+            (_out or {}).get("ymd"), (_out or {}).get("ran"),
+            "未新增" if _m487_added is None else _m487_added,
             NIGHT_DIGEST_HOUR, NIGHT_DIGEST_MINUTE, _tol, _m335_pg())
     except Exception as _le:
         silent_exc(_le, where="night_orchestration.maybe_run_night_digest.log", level="debug")

@@ -1038,6 +1038,8 @@ class VerificationLearningHub:
             _owner = getattr(_c, "__self__", None)
             _cls = (type(_owner).__name__ if _owner is not None
                     else (getattr(_c, "__qualname__", "") or "callable"))
+            _cls_disp = (_cls.rsplit(".", 1)[-1]
+                         if (_owner is None and "." in _cls) else _cls)
             _applied = 0
             try:
                 _applied = int(_c(rules) or 0)
@@ -1055,6 +1057,14 @@ class VerificationLearningHub:
             _persisted = self._m335_persist_batch(_name, _tag, rules, _applied)
             _abs = getattr(_owner, "_m331_absorb_stats", None) if _owner is not None else None
             _reason = dict(_abs["reason"]) if isinstance(_abs, dict) else None
+            _reason_empty = (_reason is None or _reason == ""
+                             or _reason == {} or _reason == [])
+            if not _reason_empty:
+                _reason_disp = _reason
+            elif _applied == 0:
+                _reason_disp = "未记录原因（applied=0，上游未提供）"
+            else:
+                _reason_disp = "无原因"
             _per.append({"organ": _name, "tag": _tag, "class": _cls,
                          "rules": len(rules), "applied": _applied,
                          "tier": _m326_rule_tier(rules),
@@ -1084,9 +1094,9 @@ class VerificationLearningHub:
                                 f" 抑制={(_m49471_if or {}).get('suppressed', 0)}"
                                 if isinstance(_m49471_if, dict) and _m49471_if else "")
                 self._log(LogLevel.INFO,
-                          f"[326刀5][absorb] class={_cls} organ={_name} tag={_tag} "
+                          f"[326刀5][absorb] class={_cls_disp} organ={_name} tag={_tag} "
                           f"rules={len(rules)} applied={_applied} tier={_m326_rule_tier(rules)} "
-                          f"reason={_reason} "
+                          f"reason={_reason_disp} "
                           f"persisted={_persisted.get('ok')}:{_persisted.get('total')}"
                           f":cum={_persisted.get('cumulative')} "
                           f"proc_gen={_m335_pg()}{_m49471_cnt2}")

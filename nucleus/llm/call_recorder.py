@@ -1524,9 +1524,10 @@ class LLMCallRecorder:
         # ★340批刀4：取数行（model/tokens/cost 同打）。
         #   为什么必须有这行：预算熔断"永不跳闸"的根因是 model 未透传 ⇒ 单价查不到
         #   ⇒ cost 恒 null；没有这行，事后无法分辨"没花钱"与"没记上"。
+        _cost_disp = _m94_cost if _m94_cost is not None else "未定价"
         _module_logger.debug(
             "[340预算] 取数 model=%s tokens=%d cost=%s（单价源=EVOLUTION_LLM_PRICE_TABLE 单源）",
-            str(model or ""), _m94_tokens, _m94_cost)
+            str(model or ""), _m94_tokens, _cost_disp)
         # ★335批刀6：把本次调用费用累进进化预算侧账。
         #   为什么在这里：这是**唯一**能拿到 cost 的真实记账点（任务书写的
         #   `track_llm_cost` 全库不存在，T0 实测订正）。cost 为 None 时
@@ -2150,13 +2151,16 @@ def paid_usage_line(base_dir: str | None = None, log: bool = True) -> dict:
         })
         if log:
             _pct = lambda _x: ("%.2f%%" % (100.0 * _x)) if _x is not None else "N/A"
+            _src_label = {"current": "当日累计", "absent": "无当日记录"}.get(
+                _out["source"], _out["source"])
+            _top_txt = (",".join("%s=%d" % (k, int((v or {}).get("tokens") or 0))
+                                 for k, v in _top)
+                        if _top else "无（当日未调用付费模型）")
             _module_logger.info(
                 "[360付费占比] date=%s(%s) 付费token=%d 免费token=%d 付费占比=%s "
                 "免费占比=%s top付费模型=%s",
-                _out["date"] or "-", _out["source"], _paid, _free,
-                _pct(_out["paid_share"]), _pct(_out["free_share"]),
-                ",".join("%s=%d" % (k, int((v or {}).get("tokens") or 0))
-                         for k, v in _top) or "-")
+                _out["date"] or "-", _src_label, _paid, _free,
+                _pct(_out["paid_share"]), _pct(_out["free_share"]), _top_txt)
     except Exception as e:
         silent_exc(e, where="call_recorder::paid_usage_line", level="debug")
     return _out

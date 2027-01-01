@@ -46,6 +46,7 @@ from nucleus.knowledge_noise_filter import (
 )
 from nucleus.LLMDependencyMetrics import DIGEST_KNOWLEDGE, record_digestion, record_local_inference, KIND_RULE
 from nucleus.logger import exc_location
+from nucleus.logging.display import preview_text
 from nucleus.mnemosyne.PulseNode import PulseNode
 
 
@@ -401,7 +402,7 @@ class PulseStomach(BasePulseOrgan):
             self._rejected_count += 1
             self._log(LogLevel.INFO,
                       f"[493.346][胃入库闸] 拒 reason=SRC source_organ={source_organ} "
-                      f"content={str(content)[:20]}")
+                      f"content={preview_text(content, 20)}")
             try:
                 from nucleus.knowledge.ingest_gate import mark_rejected as _mr_a190
                 _mr_a190(content, "SRC")
@@ -421,7 +422,7 @@ class PulseStomach(BasePulseOrgan):
             _n13_key = hashlib.md5(content.encode("utf-8")).hexdigest()[:16]
             if _n13_key in _n13_dedup:
                 self._log(LogLevel.DEBUG,
-                          f"[N13 digest幂等] 跳过已派发占位说明书条目 key={_n13_key} 前40字={content[:40]!r}")
+                          f"[N13 digest幂等] 跳过已派发占位说明书条目 key={_n13_key} 前40字={preview_text(content, 40)}")
                 return {"status": "skipped", "reason": "说明书占位条目已派发"}
             _n13_dedup.add(_n13_key)
 
@@ -449,7 +450,7 @@ class PulseStomach(BasePulseOrgan):
             if not self._is_safe_knowledge(content):
                 # GIL-dependent atomic increment (safe on CPython 3.11/3.12, review before free-threaded migration)
                 self._rejected_count += 1
-                self._log("WARN", f"安全审查不通过: {str(content)[:50]}...")
+                self._log("WARN", f"安全审查不通过: {preview_text(content, 50)}")
                 return {"status": "rejected", "reason": "安全审查不通过"}
 
             # ===== 伦理审查同步执行 =====
@@ -458,7 +459,7 @@ class PulseStomach(BasePulseOrgan):
                     ethics_result = self._request_ethics_review(content)
                     if ethics_result and not ethics_result.get("passed", True):
                         self._rejected_count += 1
-                        self._log("WARN", f"伦理审查不通过: {str(content)[:50]}...")
+                        self._log("WARN", f"伦理审查不通过: {preview_text(content, 50)}")
                         return {"status": "rejected", "reason": "伦理审查不通过"}
                 except Exception:
                     self._log(LogLevel.DEBUG, f"[主线10批] 静默异常已记录: {exc_location()}")
@@ -535,7 +536,7 @@ class PulseStomach(BasePulseOrgan):
                 source_organ=source_organ)
             if not _ok346:
                 self._log(LogLevel.INFO,
-                          f"[493.346][胃入库闸] 拒 reason={_why346} content={str(content)[:20]}")
+                          f"[493.346][胃入库闸] 拒 reason={_why346} content={preview_text(content, 20)}")
                 try:
                     from nucleus.knowledge.ingest_gate import mark_rejected as _mr383
                     _mr383(content, _why346)
@@ -632,7 +633,7 @@ class PulseStomach(BasePulseOrgan):
         for _prefix in _thinking_prefixes:
             if cleaned_content.startswith(_prefix):
                 cleaned_content = cleaned_content[len(_prefix):].strip()
-                self._log(LogLevel.DEBUG, f"清洗思考前缀: 移除 '{_prefix[:30]}...'")
+                self._log(LogLevel.DEBUG, f"清洗思考前缀: 移除 '{preview_text(_prefix, 30)}'")
                 break
 
         # 清洗Markdown格式残留（###、**、---等）
@@ -1086,9 +1087,9 @@ class PulseStomach(BasePulseOrgan):
                     break
         # 统一日志输出（★控制台泄漏修复：内容仅保留 20 字符预览，避免大模型正文泄漏）
         if _is_invalid_knowledge:
-            self._log(LogLevel.INFO, f"无效知识拦截: 来源={source_organ}, 匹配模式={_matched_pattern}, 内容={cleaned_content[:20]}...")
+            self._log(LogLevel.INFO, f"无效知识拦截: 来源={source_organ}, 匹配模式={_matched_pattern}, 内容={preview_text(cleaned_content, 20)}")
         elif _is_meta_description:
-            self._log(LogLevel.INFO, f"元描述拦截: 来源={source_organ}, 匹配模式={_meta_matched}, 内容={cleaned_content[:20]}...")
+            self._log(LogLevel.INFO, f"元描述拦截: 来源={source_organ}, 匹配模式={_meta_matched}, 内容={preview_text(cleaned_content, 20)}")
         # ===== 合并检测结束 =====
         # ★类型安全：防止非字符串值进入知识库
         if not isinstance(cleaned_content, str):

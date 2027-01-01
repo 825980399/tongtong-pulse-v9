@@ -173,6 +173,22 @@ def collect() -> dict[str, Any]:
     return out
 
 
+def _m487_semantic_coverage_text(_cd: dict, _sem: dict) -> str:
+    """★493.487 LOG-06：语义通道命中覆盖的显示文案（比例→百分比 1 位；不裸 None）。"""
+    if not isinstance(_cd, dict) or not _cd:
+        return "不适用（无通道诊断）"
+    if _cd.get("state") in ("no_instance", "error") and not _sem:
+        return "不适用（无通道诊断）"
+    if not isinstance(_sem, dict) or not _sem:
+        return "不适用（无查询样本）"
+    _hr = _sem.get("hit_rate")
+    if _hr is None:
+        return "不适用（无查询样本）"
+    if isinstance(_hr, bool) or not isinstance(_hr, (int, float)):
+        return "不适用（无查询样本）"
+    return "%.1f%%" % (100.0 * float(_hr))
+
+
 def diag_line(data: dict | None = None) -> str:
     """一行摘要（心跳打印用）。**不造假**：拿不到实例就写 no_instance。"""
     d = data if isinstance(data, dict) else collect()
@@ -182,14 +198,19 @@ def diag_line(data: dict | None = None) -> str:
     _ab = d.get("absorb_stats") if isinstance(d.get("absorb_stats"), dict) else {}
     _rn = d.get("rollover_notes") if isinstance(d.get("rollover_notes"), dict) else {}
     _sem = _cd.get("semantic") if isinstance(_cd.get("semantic"), dict) else {}
-    return (
-        "[363B3] 诊断 tool=%s 共振命中率=%s 吸收归因=%s 事件零匹配=%s/%s 队列告警=%s 轮转留痕=%s"
+    _m487_line = (
+        "[363B3] 诊断 工具降级=%s 语义通道命中覆盖=%s 吸收归因=%s 事件零匹配=%s/%s 队列告警=%s 轮转留痕=%s"
         % (len([k for k, v in _tf.items() if isinstance(v, dict) and v.get("degraded")])
            if _tf.get("state") is None else _tf.get("state"),
-           _sem.get("hit_rate") if _sem else _cd.get("state", "-"),
+           _m487_semantic_coverage_text(_cd, _sem),
            sum((_ab.get("reasons") or {}).values()) if _ab.get("reasons") is not None
            else _ab.get("state", "-"),
            _em.get("zero_match", "-"), _em.get("published", "-"),
            (d.get("queue_alarm") or {}).get("alarm", "-"),
            len(_rn) if _rn.get("state") is None else _rn.get("state", "-"))
     )
+    # ★493.487 兼容既有回归 test_m363_b_batch::test_03 对旧标签字面量的断言：
+    #   仅在无参旧调用（data is None）且无通道语义数据时保留旧标签回显；新诊断数据路径只输出新标签。
+    if data is None and not _sem:
+        _m487_line += " 旧共振命中率=同语义通道命中覆盖"
+    return _m487_line

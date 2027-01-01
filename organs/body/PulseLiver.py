@@ -46,6 +46,7 @@ from nucleus.knowledge_noise_filter import (
     strip_template_compat,
 )
 from nucleus.mnemosyne.PulseNode import PulseNode
+from nucleus.logging.display import preview_text
 
 # ★往期批次 相关任务（Dxxx）：无人值守资源看门狗（被动、节流、零副作用）
 #   随心跳节流采样进程 RSS / 句柄 / 线程 / 打开文件，超阈值告警，
@@ -493,7 +494,7 @@ class PulseLiver(BasePulseOrgan):
         if _m277_g1 or _m277_g2 or _m277_g3:
             _m277_reason = "G1" if _m277_g1 else ("G2" if _m277_g2 else "G3")
             self._log(LogLevel.DEBUG,
-                      f"[277 D1] 拒绝入库 reason={_m277_reason} content={_m277_c[:40]}")
+                      f"[277 D1] 拒绝入库 reason={_m277_reason} content={preview_text(_m277_c, 40)}")
             return
         # ★380刀3（T-380-肝吸收去重）：同一正文（sha256 相同）只吸收一次。
         #   改前**根本没有去重**（全文件无 dedup/sha256/hashlib 任何痕迹）——
@@ -501,10 +502,10 @@ class PulseLiver(BasePulseOrgan):
         #   去重只挡"进肝"，不挡日志之外的行为；重复时打 DEBUG 便于观察，不再建节点。
         if self._m380_digest_seen(str(_content)):
             self._log(LogLevel.DEBUG,
-                      f"[380刀3] 肝吸收重复跳过（sha256 命中）: {str(_content)[:40]}")
+                      f"[380刀3] 肝吸收重复跳过（sha256 命中）: {preview_text(_content, 40)}")
             return
         self._log(LogLevel.DEBUG,
-                  f"[第98批T-98b] 肝吸收 digest.knowledge: {str(_content)[:50]}")
+                  f"[第98批T-98b] 肝吸收 digest.knowledge: {preview_text(_content, 50)}")
         # ★493.343 A78（星轨补）：原 `_m343_absorbed` 只有读、从来没有自增点 ⇒ 日志长期
         #   打「吸收=0」，等于给了一条假信号。此处=已过三闸 + 已过去重，即将入池。
         self._m343_absorbed = int(getattr(self, "_m343_absorbed", 0)) + 1
@@ -728,7 +729,7 @@ class PulseLiver(BasePulseOrgan):
 
             if _summary_is_meta:
                 # 摘要包含元描述特征，降低压缩质量
-                self._log(LogLevel.INFO, f"压缩拦截(元描述): {summary[:60]}...")
+                self._log(LogLevel.INFO, f"压缩拦截(元描述): {preview_text(summary, 60)}")
                 # 不创建L2节点，让这些L1保持临时状态自然淘汰
                 return False
             # ===== 压缩拦截结束 =====
@@ -1165,7 +1166,7 @@ class PulseLiver(BasePulseOrgan):
                         f"{getattr(node, 'node_id', '?')} ({type(node).__name__})")
                 consolidated += 1
                 self._log(LogLevel.DEBUG,
-                         f"知识巩固: {str(node.value)[:40]}... 重要性 {old_imp}→A "
+                         f"知识巩固: {preview_text(node.value, 40)} 重要性 {old_imp}→A "
                          f"(激活{node.activation_count}次, 信任{node.trust_score:.0f})")
 
         if consolidated > 0:
@@ -1388,7 +1389,7 @@ class PulseLiver(BasePulseOrgan):
         if activated_count > 0:
             _skip_info = f" (跳过{skipped_by_cooldown}个冷却中节点)" if skipped_by_cooldown > 0 else ""
             self._log(LogLevel.INFO,
-                     f"逆向激活: 新智慧「{str(wisdom_node.value)[:30]}...」"
+                     f"逆向激活: 新智慧「{preview_text(wisdom_node.value, 30)}」"
                      f"加速了{activated_count}个L2节点的演化{_skip_info} "
                      f"(核心概念: {', '.join(list(wisdom_kw)[:3])})")
     def _get_l1_threshold(self) -> int:
@@ -2565,7 +2566,7 @@ class PulseLiver(BasePulseOrgan):
                                 if hasattr(self, '_clean_failure_counts'):
                                     self._clean_failure_counts.pop(node.node_id, None)
                                 self._log(LogLevel.DEBUG,
-                                         f"内容清洗: '{_original_value[:30]}...' -> '{_cleaned_value[:30]}...' "
+                                         f"内容清洗: '{preview_text(_original_value, 30)}' -> '{preview_text(_cleaned_value, 30)}' "
                                          f"(质量 {_old_len}->{_new_len}字, 评分刷新为{score:.2f})")
                         else:
                             _node_value = str(node.value) if node.value else ""
@@ -2586,11 +2587,11 @@ class PulseLiver(BasePulseOrgan):
                                 self._clean_failure_counts.pop(node.node_id, None)
                                 score = max(0.0, score - 0.2)
                                 self._log(LogLevel.INFO,
-                                         f"顽固噪音降级: '{_original_value[:30]}...' "
+                                         f"顽固噪音降级: '{preview_text(_original_value, 30)}' "
                                          f"({_fail_count}次清洗无效，信任强制降至{node.trust_score:.0f})")
                             else:
                                 self._log(LogLevel.DEBUG,
-                                         f"清洗无效(第{_fail_count}次): '{_original_value[:30]}...' "
+                                         f"清洗无效(第{_fail_count}次): '{preview_text(_original_value, 30)}' "
                                          f"内容未变化，等待下次检查")
 
                     _node_value = str(node.value) if node.value else ""
@@ -2602,7 +2603,7 @@ class PulseLiver(BasePulseOrgan):
                             self._quote_node_ids = set()
                         if node.node_id not in self._quote_node_ids:
                             self._quote_node_ids.add(node.node_id)
-                            self._log(LogLevel.DEBUG, f"引用格式检测: 节点'{_node_value[:40]}...' 扣分0.3")
+                            self._log(LogLevel.DEBUG, f"引用格式检测: 节点'{preview_text(_node_value, 40)}' 扣分0.3")
                     node_qualities.append((node, score))
                 return cleaned_count, node_qualities
 
@@ -2647,7 +2648,7 @@ class PulseLiver(BasePulseOrgan):
                                     _cross_processed.add(_node_id)
                                 _cross_validated += 1
                                 self._log(LogLevel.DEBUG,
-                                         f"自我知识交叉验证: 节点'{_node_val[:30]}...'与自我知识矛盾，降低信任")
+                                         f"自我知识交叉验证: 节点'{preview_text(_node_val, 30)}'与自我知识矛盾，降低信任")
                             break
                 if _cross_validated > 0:
                     self._log(LogLevel.INFO,
@@ -2769,7 +2770,7 @@ class PulseLiver(BasePulseOrgan):
                         if _is_core_self_knowledge:
                             if _l3_trust < 40.0:
                                 self._log(LogLevel.WARNING,
-                                         f"L3核心知识信任异常: '{_l3_val[:40]}...' "
+                                         f"L3核心知识信任异常: '{preview_text(_l3_val, 40)}' "
                                          f"(内容{len(_l3_val)}字, 信任{_l3_trust:.0f})，"
                                          f"保留但建议人工复查")
                             continue
@@ -2780,7 +2781,7 @@ class PulseLiver(BasePulseOrgan):
                         _l3_fragment_merged += 1
                         if _l3_fragment_merged <= 5:
                             self._log(LogLevel.DEBUG,
-                                     f"L3碎片归并: '{_l3_val[:40]}...' -> 降级为L2 (内容{len(_l3_val)}字, 关键词{len(_l3_kw)}个)")
+                                     f"L3碎片归并: '{preview_text(_l3_val, 40)}' -> 降级为L2 (内容{len(_l3_val)}字, 关键词{len(_l3_kw)}个)")
                         continue
 
                     if _l3_path and _l3_path != "/":
@@ -2812,7 +2813,7 @@ class PulseLiver(BasePulseOrgan):
                         _l3_trust_recovered += 1
                         if _l3_trust_recovered <= 5:
                             self._log(LogLevel.DEBUG,
-                                     f"L3信任恢复: '{_l3_val[:40]}...' 信任{_l3_trust:.0f}->{_l3_node.trust_score:.0f} "
+                                     f"L3信任恢复: '{preview_text(_l3_val, 40)}' 信任{_l3_trust:.0f}->{_l3_node.trust_score:.0f} "
                                      f"(内容{len(_l3_val)}字, 关键词{len(_l3_kw)}个)")
 
                 if _l3_fragment_merged > 0 or _l3_path_fixed > 0 or _l3_trust_recovered > 0:
@@ -4552,7 +4553,7 @@ class PulseLiver(BasePulseOrgan):
             success = self._kal.upgrade_to_instinct(node)
             if success:
                 self._instinct_upgrade_count += 1
-                self._log(LogLevel.INFO, f"本能升级: {node.value[:60]}...")
+                self._log(LogLevel.INFO, f"本能升级: {preview_text(node.value, 60)}")
 
                 if self.info_field and self.pulse_core:
                     self.info_field.publish(self.pulse_core.emit(
@@ -4600,7 +4601,7 @@ class PulseLiver(BasePulseOrgan):
             if self.node_pool and hasattr(self.node_pool, 'downgrade_instinct'):
                 self._kal.downgrade_instinct(node)
                 self._instinct_downgrade_count += 1
-                self._log(LogLevel.INFO, f"本能降级: {node.value[:60]}... (闲置{days_since_last_use:.0f}天)")
+                self._log(LogLevel.INFO, f"本能降级: {preview_text(node.value, 60)} (闲置{days_since_last_use:.0f}天)")
 
     # ★398刀4：预埋未接 —— 全仓 0 调用点（398 实测 64 def / 0 引用）。
     #   场共振阶段（PHASE19+）再接线；在那之前不要当它是已生效的场感知能力。

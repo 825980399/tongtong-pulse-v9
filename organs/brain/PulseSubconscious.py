@@ -45,6 +45,7 @@ from nucleus.const import (
     TouchEvent,
 )
 from nucleus.knowledge_noise_filter import is_noise_keyword
+from nucleus.logging.display import preview_text
 from nucleus.runtime_tempo import get_runtime_tempo
 from utils.time_utils import get_current_datetime, get_weather
 
@@ -642,7 +643,7 @@ class PulseSubconscious(BasePulseOrgan):
                     }, priority=4, layer="L1")
                     self._express_urge_level = 0.0
                     self._last_sharing_time = time.time()
-                    self._log(LogLevel.INFO, f"沉默陪伴表达: {_silence_warmth[:60]}...")
+                    self._log(LogLevel.INFO, f"沉默陪伴表达: {preview_text(_silence_warmth, 60)}")
 
         # ===== 新增: 情绪驱动的行为选择 =====
         _current_emotion = self._get_current_emotion()
@@ -768,7 +769,7 @@ class PulseSubconscious(BasePulseOrgan):
                 }, priority=6, layer="L1")
                 self._express_urge_level = 0.0  # 释放冲动
                 self._last_sharing_time = time.time()
-                self._log(LogLevel.INFO, f"冲动驱动分享: (冲动值=0.7+) {share_content[:60]}...")
+                self._log(LogLevel.INFO, f"冲动驱动分享: (冲动值=0.7+) {preview_text(share_content, 60)}")
 
         # ===== 新增: 主动深度交互——基于学习成果和思考发起有深度的对话 =====
         _deep_topic = self._generate_deep_interaction()
@@ -787,7 +788,7 @@ class PulseSubconscious(BasePulseOrgan):
                 self._express_urge_level = 0.0
                 self._last_deep_interaction_time = time.time()
                 self._last_sharing_time = time.time()
-                self._log(LogLevel.INFO, f"主动深度交互: {_deep_topic[:80]}...")
+                self._log(LogLevel.INFO, f"主动深度交互: {preview_text(_deep_topic, 80)}")
 
         # ===== 新增: 自主表达节律——让表达拥有自己的生命律动 =====
         # 不依赖冲动阈值，而是基于时间和状态的综合判断
@@ -805,7 +806,7 @@ class PulseSubconscious(BasePulseOrgan):
                     self._expression_rhythm["last_expression_time"] = time.time()
                     self._expression_rhythm["expression_count_today"] += 1
                     self._expression_rhythm["last_expression_type"] = "rhythm"
-                    self._log(LogLevel.INFO, f"节律表达: {rhythm_share[:60]}...")
+                    self._log(LogLevel.INFO, f"节律表达: {preview_text(rhythm_share, 60)}")
         # ===== v21.0新增结束 =====
 
         # ★v23.0新增：梯度趋势调制探索节奏
@@ -888,7 +889,7 @@ class PulseSubconscious(BasePulseOrgan):
                     "source": "内部积累分享",
                 }, priority=6, layer="L1")
                 self._last_sharing_time = time.time()
-                self._log(LogLevel.INFO, f"主动深度分享: {share_content[:60]}...")
+                self._log(LogLevel.INFO, f"主动深度分享: {preview_text(share_content, 60)}")
         topic = None
         explore_type = "normal"
         # ★v25.0治理：限制深度探索队列最大30条
@@ -902,7 +903,7 @@ class PulseSubconscious(BasePulseOrgan):
             topic_count = self._deep_exploration_counts.get(topic, 0)
             if topic_count >= 3:
                 self._log(LogLevel.INFO,
-                         f"好奇心质量评估: 话题'{topic[:40]}'已被深度探索{topic_count}次，自动移除")
+                         f"好奇心质量评估: 话题'{preview_text(topic, 40)}'已被深度探索{topic_count}次，自动移除")
                 self._deep_exploration_counts.pop(topic, None)
                 # 尝试取下一个话题，没有则回退到普通探索
                 if self._deep_exploration_queue:
@@ -956,7 +957,7 @@ class PulseSubconscious(BasePulseOrgan):
                     explore_type = "deep"
                     _step["executed"] = True
                     self._log(LogLevel.INFO,
-                             f"系统学习·{_step['type']}: '{topic[:60]}' "
+                             f"系统学习·{_step['type']}: '{preview_text(topic, 60)}' "
                              f"(来源={_step.get('source', '')}, 剩余{len(_pending_steps)-1}步)")
                 else:
                     # 计划全部执行完毕，清理
@@ -980,7 +981,7 @@ class PulseSubconscious(BasePulseOrgan):
                 topic = self._generate_autonomous_exploration_goal()
                 if topic:
                     explore_type = "deep"
-                    self._log(LogLevel.INFO, f"主动探索驱动: 自主生成探索目标 '{topic[:60]}'")
+                    self._log(LogLevel.INFO, f"主动探索驱动: 自主生成探索目标 '{preview_text(topic, 60)}'")
 
             # 第四步：都没有时，回退到普通探索策略
             if not topic:
@@ -1522,7 +1523,7 @@ class PulseSubconscious(BasePulseOrgan):
                         "timestamp": time.time(),
                         "priority": "high",
                     })
-            self._log(LogLevel.INFO, f"诊断报告已加入分享池: {_trigger_text[:60]}...")
+            self._log(LogLevel.INFO, f"诊断报告已加入分享池: {preview_text(_trigger_text, 60)}")
             return {"status": "diagnosis_queued", "pool_size": len(self._sharing_material_pool)}
 
         # 根据优先级决定冲动增量
@@ -1704,7 +1705,7 @@ class PulseSubconscious(BasePulseOrgan):
         _expect = "该方向在下一个认知窗内出现 ≥1 条被下游引用的节点"
         _hypothesis = "假设：{}｜验证法：{}｜预期观测：{}".format(_subject, _verify, _expect)
         # ★316批刀3：五段留痕之「假设」段（可 grep）。
-        self._log(LogLevel.INFO, f"[316刀3][假设] {_hypothesis[:120]}")
+        self._log(LogLevel.INFO, f"[316刀3][假设] {preview_text(_hypothesis, 120)}")
         try:
             from nucleus.mnemosyne.verification_learning_hub import get_verification_learning_hub
             _hub = get_verification_learning_hub()
@@ -1751,7 +1752,7 @@ class PulseSubconscious(BasePulseOrgan):
                 self._deep_exploration_queue = self._deep_exploration_queue[:30]
             self._log(LogLevel.INFO, f"收到成长目标，优先探索: {growth_topic}")
             # ★316批刀3：五段留痕之「growth.need_detected」段（可 grep）。
-            self._log(LogLevel.INFO, f"[316刀3][growth.need_detected] topic={growth_topic[:120]}")
+            self._log(LogLevel.INFO, f"[316刀3][growth.need_detected] topic={preview_text(growth_topic, 120)}")
             # 立即触发双腿优先学习
             # ★P3-1修复：跨器官 on_pulse 直调 → 发射脉冲（规则14）
             if self.legs:
@@ -2365,7 +2366,7 @@ class PulseSubconscious(BasePulseOrgan):
         self._autonomous_explore_cooldown = now
 
         self._log(LogLevel.INFO,
-                 f"主动探索驱动: 生成探索目标 '{_chosen['topic'][:40]}' "
+                 f"主动探索驱动: 生成探索目标 '{preview_text(_chosen['topic'], 40)}' "
                  f"(来源={_chosen['source']}, 置信度={_chosen['confidence']:.2f})")
 
         return _chosen["topic"]
@@ -2827,7 +2828,7 @@ class PulseSubconscious(BasePulseOrgan):
             return None
 
         _chosen = _random.choice(_candidates)
-        self._log(LogLevel.DEBUG, f"即时分享生成(素材池为空): {_chosen[:40]}")
+        self._log(LogLevel.DEBUG, f"即时分享生成(素材池为空): {preview_text(_chosen, 40)}")
         return _chosen
     def _generate_deep_interaction(self) -> str | None:
         """
@@ -3629,7 +3630,7 @@ class PulseSubconscious(BasePulseOrgan):
                             "importance": "B",
                             "view_mode": "OUTER_VIEW",
                         }, priority=2, layer="L3")
-                        self._log(LogLevel.INFO, f"反事实想象: {insight_content[:80]}")
+                        self._log(LogLevel.INFO, f"反事实想象: {preview_text(insight_content, 80)}")
                         return
                 # 2. 随机选择3-5个不同路径的种子节点（跨领域）
                 # ★修复：过滤未分类、异常路径、无意义领域名
@@ -3658,7 +3659,7 @@ class PulseSubconscious(BasePulseOrgan):
                 if _current_focus:
                     _focus_keywords = set(_current_focus.get("keywords", []))
                     self._log(LogLevel.DEBUG,
-                             f"创造性联想·问题导向: 关注='{_current_focus.get('topic', '')[:30]}' "
+                             f"创造性联想·问题导向: 关注='{preview_text(_current_focus.get('topic', ''), 30)}' "
                              f"关键词={list(_focus_keywords)[:3]}")
 
                 # 从不同分组中各选一个节点（问题导向：优先选与关注相关的领域）
@@ -3745,7 +3746,7 @@ class PulseSubconscious(BasePulseOrgan):
                 }, priority=2, layer="L3")
 
                 self._log(LogLevel.INFO, f"创造性联想: {' × '.join(domain_names)} (共{len(seeds)}个领域)"
-                         + (f" [关注: {_current_focus.get('topic', '')[:20]}]" if _current_focus else ""))
+                         + (f" [关注: {preview_text(_current_focus.get('topic', ''), 20)}]" if _current_focus else ""))
 
                 # ★P1补强：灵感质量评估 + 反馈记录
                 try:
@@ -3993,7 +3994,7 @@ class PulseSubconscious(BasePulseOrgan):
                     "view_mode": "INNER_VIEW",
                 }, priority=1, layer="L3")
 
-                self._log(LogLevel.INFO, f"静默自我对话: 主题={theme}, 内容={soliloquy_content[:60]}...")
+                self._log(LogLevel.INFO, f"静默自我对话: 主题={theme}, 内容={preview_text(soliloquy_content, 60)}")
 
             except Exception as e:
                 self._log(LogLevel.WARNING, f"异常已忽略（需关注）: {type(e).__name__}: {e}")
@@ -4266,7 +4267,7 @@ class PulseSubconscious(BasePulseOrgan):
                     "view_mode": "INNER_VIEW",
                 }, priority=2, layer="L3")
 
-                self._log(LogLevel.INFO, f"灵感涌现: {inspiration[:80]} (概念: {', '.join(concepts[:3])})")
+                self._log(LogLevel.INFO, f"灵感涌现: {preview_text(inspiration, 80)} (概念: {', '.join(concepts[:3])})")
 
                 # ★v25.1 P1补强：灵感涌现记录到叙事自我
                 try:
@@ -4490,7 +4491,7 @@ class PulseSubconscious(BasePulseOrgan):
                     "view_mode": "INNER_VIEW",
                 }, priority=2, layer="L3")
 
-                self._log(LogLevel.INFO, f"并行思维协同: {finding[:80]}")
+                self._log(LogLevel.INFO, f"并行思维协同: {preview_text(finding, 80)}")
 
                 # ===== 新增: 超越性体验——在认知交叉中发现意外之美 =====
                 # 当不同认知过程产生了意想不到的关联，这是一种值得惊叹的体验
@@ -4862,7 +4863,7 @@ class PulseSubconscious(BasePulseOrgan):
                             "importance": "C",
                             "view_mode": "OUTER_VIEW",
                         }, priority=2, layer="L3")
-                        self._log(LogLevel.INFO, f"虚构叙事梦境: (种子: {seed_value[:30]})")
+                        self._log(LogLevel.INFO, f"虚构叙事梦境: (种子: {preview_text(seed_value, 30)})")
                         return
                 # 根据关联类型生成梦境主题
                 if best_related:
