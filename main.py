@@ -637,6 +637,12 @@ class PulseFramework:
             )
             _git_hash = (_git_proc.stdout or "").strip() or "unknown"
             self._logger.info(f"[版本指纹] 启动 HEAD={_git_hash}")
+            # ★493.480 D13-4：进程启动时记录 HEAD 供回答只读（不猜工作树 HEAD；失败保持空串）
+            try:
+                import config as _c480boot
+                _c480boot.BOOT_HEAD = ("" if _git_hash == "unknown" else str(_git_hash))
+            except Exception as _e480boot:
+                silent_exc(_e480boot, where="main.m49480.boot_head", level="debug")
         except Exception as _ge:
             self._logger.warning(
                 f"[版本指纹] 获取失败（不影响启动）: {type(_ge).__name__}: {_ge}")

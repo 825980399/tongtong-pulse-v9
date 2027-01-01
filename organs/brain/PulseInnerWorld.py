@@ -3998,7 +3998,10 @@ class PulseInnerWorld(
                 clarify_followup_answer as _m49453_cfa,
                 select_clarify_previous as _m49453_scp,
             )
-            if bool(_m49453_iscf(_ctx.question)):
+            # ★493.480 D13-1（Q13）追问上下文守卫：裸“什么意思”类不当作上下文追问（守卫/影子逻辑在 d13_guards）
+            from nucleus import d13_guards as _m49480dg
+            if (bool(_m49453_iscf(_ctx.question))
+                    and _m49480dg.m49480_clarify_gate(_ctx.question, self._log, LogLevel.INFO)):
                 _p49453 = _ctx.payload if isinstance(_ctx.payload, dict) else {}
                 _cid49453 = str(getattr(_ctx, "correlation_id", "") or "")
                 _sid49453 = str((getattr(self, "_m49452_cid_sessions", None) or {})

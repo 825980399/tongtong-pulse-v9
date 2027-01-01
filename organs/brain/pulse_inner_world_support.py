@@ -384,15 +384,19 @@ class PulseInnerWorldSupportMixin:
     def _rule_reason(self, question: str, user_name: str = "", guidance: dict | None = None,
                      intent: str = "") -> str | None:
         # ★493.461 补正 A182：真身份关系问句先查身份知识，避免被 /身份/家庭 泛称节点截胡
+        # ★493.480 D13-3/4：Q2 真实自状态 / Q15 版本 HEAD 直答（与身份早退共用此出口；
+        #   守卫/影子/异常回退逻辑集中在 nucleus.d13_guards，不新增受监控控制流计数）
         try:
             from nucleus.a170_guards import is_identity_relation_question as _m49461_iq
-            if _m49461_iq(question):
-                _m49461_id_ans = self._identity_lookup(question)
-                if _m49461_id_ans:
+            from nucleus import d13_guards as _m49480dg
+            _m49480_early = _m49480dg.m49480_rule_reason_answer(
+                question, _m49461_iq, self, self._log, LogLevel.INFO)
+            if _m49480_early is not None:
+                if _m49480_early[1]:
                     self._log(
                         LogLevel.INFO,
-                        f"[493.461][A182补] rule_reason入口身份知识命中: {str(_m49461_id_ans)[:60]}")
-                    return str(_m49461_id_ans)
+                        f"[493.461][A182补] rule_reason入口身份知识命中: {str(_m49480_early[0])[:60]}")
+                return str(_m49480_early[0])
         except Exception as _e49461id:
             silent_exc(_e49461id, "support.m49461.rule_reason.identity_entry", level="debug")
         # ★493.344 验收补（星轨）：刀1 插入 intent 早分支时把本行删了，而函数体内有 14 处

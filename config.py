@@ -11082,3 +11082,16 @@ ENABLE_M49476_CALL_GATE_SHADOW = True
 # D3b 影子占位阈值（仅影子口径；7 天 p95>400/day 时只在报告给建议，不自行改）
 M49476_CALL_GATE_DAY_LIMIT = 500
 M49476_CALL_GATE_WEEK_LIMIT = 2000
+
+# ===== ★493.480 D13 行为守卫第一批（默认关/影子；不改既有默认）=====
+# 全局影子观察：只记录 would_*，绝不改外发/路由；False=连影子日志都不打
+M49478_D13_SHADOW = True
+# 四个独立守卫总闸（默认 False=旧行为逐字；True=启用该守卫）
+M49478_CLARIFY_FOLLOWUP_GUARD = False
+M49478_CONCEPT_FRAGMENT_GUARD = False
+M49478_SELF_STATUS_REAL = False
+M49478_VERSION_HEAD_DIRECT = False
+# 真实健康快照路径（空=默认 data/monitor/health_snapshot.json；测试必须注入 tmp 路径）
+M49478_HEALTH_SNAPSHOT_PATH = ""
+# 进程启动时 HEAD（默认空；由 main.py 启动时按实际结果写入，不猜工作树 HEAD）
+BOOT_HEAD = ""

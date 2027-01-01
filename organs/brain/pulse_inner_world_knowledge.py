@@ -1632,7 +1632,9 @@ class PulseInnerWorldKnowledgeMixin:
                 clarify_followup_answer as _m49453_caf,
                 select_clarify_previous as _m49453_scp,
             )
-            if _m49453_icf(_q):
+            # ★493.480 D13-1（Q13）追问上下文守卫：裸“什么意思”类不当作上下文追问（守卫/影子逻辑在 d13_guards）
+            from nucleus import d13_guards as _m49480dgc
+            if _m49453_icf(_q) and _m49480dgc.m49480_clarify_gate(_q, self._log, LogLevel.INFO):
                 _m49453_sid = str(getattr(self, "_m49453_current_session", "") or "")
                 _m49453_prev = _m49453_scp(
                     getattr(self, "_conversation_memory", None),
@@ -1867,7 +1869,12 @@ class PulseInnerWorldKnowledgeMixin:
         # ★493.460 A174：概念完整性门禁（拒“核心结论/数字化生/相关知识”类碎片/内部标签）
         try:
             from nucleus.a170_guards import is_complete_concept_text as _m49460_cc
-            related_concepts = [c for c in related_concepts if _m49460_cc(c, question)]
+            # ★493.480 D13-2（Q8）概念片段守卫：与既有完整性门禁同链剔除残片（守卫/影子逻辑在 d13_guards）
+            from nucleus import d13_guards as _m49480cf
+            related_concepts = [c for c in related_concepts
+                                if _m49460_cc(c, question)
+                                and _m49480cf.m49480_concept_allowed(
+                                    c, question, self._log, LogLevel.INFO)]
         except Exception as _e49460cc:
             silent_exc(_e49460cc, "knowledge.m49460.concept_gate", level="debug")
         # ★493.471 L10：概念必须来自当前问题实际命中（禁止无关概念/缓存概念混入）
