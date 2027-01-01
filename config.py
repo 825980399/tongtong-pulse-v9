@@ -11120,3 +11120,7 @@ M49482_POOL_EVIDENCE_HASH = False       # WP1 D1：证据行 SHA1 + 前120字符
 M49482_POOL_COUNTS_LEDGER = False       # WP2 D2：counts_ledger + channel_coverage + 审查完成日志扫描域（默认关）
 M49482_CANDIDATE_REJUDGE = False        # WP4 D3：patch_candidates 幂等 upsert 重判（默认关）
 M49482_L2A_DICT_AUTOREFRESH = False     # WP3 D5：L2-A 事件字典 24h 节流自动刷新（默认关）
+
+
+# ===== ★493.485 A203-P0 自述总线一：只读事实层（默认关，纯只读）=====
+M49485_SELF_REPORT_BUS = False          # 自述总线只读事实层总开关（默认关；关时不读任何文件）
