@@ -26,6 +26,7 @@ from typing import Any
 
 from config import EXTERNAL_CALL_TIMEOUTS, TIMEOUT_CONFIG
 from nucleus._silent_except import silent_exc  # 主线第78批 T2：静默异常可见化
+from nucleus.truth_foundation import m49482_flag
 from nucleus.proc_gen import proc_gen_str as _m335_pg
 from nucleus.const import (
     GOD_FILE_EXEMPT,
@@ -743,6 +744,45 @@ def _m378_get_tree(file_path: str):
     except Exception as _e378t:
         silent_exc(_e378t, "self_inspector._m378_get_tree", level="debug")
         return None, None
+
+_M49482_TOOLS = ("compileall", "ruff", "mypy", "bandit")
+
+
+def _m49482_tool_meta_from_results(results: Any) -> dict:
+    """★493.484 WP2：从 tooling_runner 结果整理工具记账（缺失 flag 计降级）。"""
+    if not isinstance(results, dict):
+        return {"state": "error", "error": "TypeError: results_not_dict",
+                "degraded_tools": list(_M49482_TOOLS),
+                "scan_domain": "fixed",
+                "ruff_scope": {"domain": "unavailable", "targets_count": 0}}
+    _flags = results.get("tool_flags")
+    _flags = _flags if isinstance(_flags, dict) else {}
+    _tools: dict = {}
+    _deg: list = []
+    for _t in _M49482_TOOLS:
+        _f = _flags.get(_t)
+        if not isinstance(_f, dict):
+            _tools[_t] = {"degraded": True, "reason": "missing_flag",
+                          "domain": "", "targets": []}
+            _deg.append(_t)
+            continue
+        _tg = _f.get("targets")
+        _tg_list = list(_tg) if isinstance(_tg, (list, tuple)) else []
+        _is_deg = bool(_f.get("degraded"))
+        _tools[_t] = {"degraded": _is_deg,
+                      "reason": str(_f.get("reason") or ""),
+                      "domain": str(_f.get("domain") or ""),
+                      "targets": _tg_list}
+        if _is_deg:
+            _deg.append(_t)
+    _ruff = _tools.get("ruff") or {}
+    _rd = str(_ruff.get("domain") or "")
+    _rt = _ruff.get("targets") or []
+    return {"state": "ok", "tools": _tools, "degraded_tools": _deg,
+            "scan_domain": "incremental" if _rd == "explicit" else "fixed",
+            "ruff_scope": {"domain": _rd or "unavailable",
+                           "targets_count": len(_rt)}}
+
 
 class SelfInspector(SilentLogMixin):
     """
@@ -5372,11 +5412,14 @@ class SelfInspector(SilentLogMixin):
         """
         # ★493.342 刀7：每轮自检先读软伤队列（读端接线，不动写端）
         self._m342_read_soft_injuries()
+        _m49482_cov_on = bool(m49482_flag("M49482_POOL_COUNTS_LEDGER"))
         try:
             from nucleus.tooling_runner import get_tooling_runner
             _project_root = self._project_root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             _runner = get_tooling_runner(_project_root)
             _results = _runner.run_all_checks()
+            if _m49482_cov_on:
+                self._m49482_tool_meta = _m49482_tool_meta_from_results(_results)
             _issues = []
             for _tool_issues in _results.values():
                 # ★493.314 刀1：tool_flags 是 dict（342 刀2 下游契约），按类型跳过，
@@ -5393,6 +5436,13 @@ class SelfInspector(SilentLogMixin):
             return _issues
         except Exception as _e170:
             silent_exc(_e170, where="nucleus/self_inspector.py::run_tool_checks.5080", level="debug")
+            if _m49482_cov_on:
+                self._m49482_tool_meta = {
+                    "state": "error",
+                    "error": f"{type(_e170).__name__}: {_e170}",
+                    "degraded_tools": list(_M49482_TOOLS),
+                    "scan_domain": "fixed",
+                    "ruff_scope": {"domain": "unavailable", "targets_count": 0}}
             return []
 
     def analyze_issue_trends(self) -> dict[str, Any]:

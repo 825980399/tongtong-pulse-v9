@@ -47,6 +47,7 @@ import time
 
 from nucleus import audit_problem_pool as _pool
 from nucleus._silent_except import silent_exc
+from nucleus.truth_foundation import m49482_flag
 from nucleus.drop_tracker import note_drop
 
 from nucleus.logger import get_module_logger
@@ -215,6 +216,122 @@ def _append_jsonl_dedup(path: str, records: list) -> dict:
     return _out
 
 
+# ========== ★493.484 A203-P0 WP4：patch_candidates 幂等重判 upsert ==========
+def _m49482_candidate_protected(old: dict) -> bool:
+    if old.get("approval_written") is True:
+        return True
+    if (old.get("approval_written") is None
+            and old.get("approval_patch_id")
+            and not old.get("approval_error")):
+        return True
+    return False
+
+
+def _m49482_upsert_patch_candidates(path: str, records: list, now: float) -> dict:
+    """patch_candidates 专用 upsert：同 id 覆盖旧行（保持行序/首次时间），新 id 追加。"""
+    _out = {"path": path, "ok": False, "appended": 0, "updated": 0, "skipped": 0}
+    _lines: list = []
+    try:
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as _f:
+                _lines = list(_f.read().splitlines())
+    except OSError as _e_rd:
+        silent_exc(_e_rd, where="audit_problem_pool_consumer._m49482_upsert.read",
+                   level="warning")
+        return _out
+    _index: dict = {}
+    _parsed: dict = {}
+    for _i, _line in enumerate(_lines):
+        _s = _line.strip()
+        if not _s:
+            continue
+        try:
+            _o = json.loads(_s)
+        except ValueError as _e_p:
+            silent_exc(_e_p, where="audit_problem_pool_consumer._m49482_upsert.parse",
+                       level="debug")
+            continue
+        if isinstance(_o, dict) and _o.get("id"):
+            _id = str(_o.get("id"))
+            if _id not in _index:
+                _index[_id] = _i
+                _parsed[_i] = _o
+    _changed = False
+    for _rec in (records or []):
+        if not isinstance(_rec, dict):
+            _out["skipped"] += 1
+            continue
+        _id = str(_rec.get("id") or "")
+        if not _id:
+            _out["skipped"] += 1
+            continue
+        if _id in _index:
+            _idx = _index[_id]
+            _old = _parsed.get(_idx) or {}
+            if _m49482_candidate_protected(_old):
+                _out["skipped"] += 1
+                continue
+            _first = (_old.get("first_seen_at") or _old.get("first_seen_ts")
+                      or _old.get("consumed_at") or now)
+            _new = dict(_rec)
+            _new["id"] = _id
+            _new["first_seen_at"] = _first
+            _new["consumed_at"] = _old.get("consumed_at") or _first
+            _new["last_seen_at"] = now
+            _new["rejudged"] = True
+            _new["rejudge_count"] = int(_old.get("rejudge_count") or 0) + 1
+            _new["rejudged_at"] = now
+            _lines[_idx] = json.dumps(_new, ensure_ascii=False)
+            _parsed[_idx] = _new
+            _changed = True
+            _out["updated"] += 1
+        else:
+            _new = dict(_rec)
+            _new["id"] = _id
+            _first = (_rec.get("first_seen_at") or _rec.get("consumed_at") or now)
+            _new["first_seen_at"] = _first
+            _new["consumed_at"] = _rec.get("consumed_at") or _first
+            _new["last_seen_at"] = _rec.get("last_seen_at") or now
+            _new["rejudged"] = False
+            _new["rejudge_count"] = 0
+            _lines.append(json.dumps(_new, ensure_ascii=False))
+            _index[_id] = len(_lines) - 1
+            _parsed[_index[_id]] = _new
+            _changed = True
+            _out["appended"] += 1
+    if not _changed:
+        _out["ok"] = True
+        return _out
+    _tmp = path + ".tmp"
+    try:
+        _dir = os.path.dirname(path)
+        if _dir:
+            os.makedirs(_dir, exist_ok=True)
+        with open(_tmp, "w", encoding="utf-8") as _f:
+            _f.write("\n".join(_lines) + "\n")
+        os.replace(_tmp, path)
+        _out["ok"] = True
+    except OSError as _e_wr:
+        silent_exc(_e_wr, where="audit_problem_pool_consumer._m49482_upsert.write",
+                   level="warning")
+        try:
+            if os.path.exists(_tmp):
+                os.remove(_tmp)
+        except OSError as _e_rm:
+            silent_exc(_e_rm, where="audit_problem_pool_consumer._m49482_upsert.rm",
+                       level="debug")
+        _out["ok"] = False
+    return _out
+
+
+def _m49482_with_rejudged(ret: dict, updated: int, on: bool) -> dict:
+    if not on:
+        return ret
+    _r = dict(ret)
+    _r["rejudged"] = {"patch_candidates": int(updated or 0)}
+    return _r
+
+
 # ========== 三族分流 ==========
 
 
@@ -308,7 +425,8 @@ def guard_pending_path(path: str | None, root: str | None) -> tuple:
 
 
 def _route_patch_candidate(entry: dict, root: str | None, now: float,
-                           pending_path: str | None = None) -> dict:
+                           pending_path: str | None = None,
+                           rejudge: bool = False) -> dict:
     """`code_defect` → 补丁候选工单；带完整代码时进 `save_pending_patch` 审批流。
 
     ★「候选」与「补丁」必须可区分（铁律166）：池条目没有代码，产物只能是工单。
@@ -350,6 +468,8 @@ def _route_patch_candidate(entry: dict, root: str | None, now: float,
         _rec["requires"] = ["calibration_passed"]
         _rec["approval_written"] = False
         _rec["calibration_blocked"] = True
+        if rejudge:
+            _rec["rejudge_only"] = True
         _module_logger.info("%s 校准拦下 %s type=%s action=%s rate=%s",
                             TRACE_TAG, _id, _rec["issue_type"],
                             _cal_row.get("action"), _cal_row.get("rate"))
@@ -362,6 +482,14 @@ def _route_patch_candidate(entry: dict, root: str | None, now: float,
         # 缺代码 ⇒ 明确列出还缺什么，**不假装已进审批流**
         _rec["requires"] = ["original_code", "modified_code"]
         _rec["approval_written"] = False
+        if rejudge:
+            _rec["rejudge_only"] = True
+        return _rec
+    # ★493.484 A203-P0 WP4：重判只读候选，不写审批/不生成补丁/不建 pending
+    if rejudge:
+        _rec["requires"] = []
+        _rec["approval_written"] = False
+        _rec["rejudge_only"] = True
         return _rec
     # ★351刀2：注入路径先过守卫，越界即拒（不"就近写入"、不静默降级）
     if pending_path:
@@ -461,11 +589,14 @@ def consume_pool(limit: int | None = None, root: str | None = None,
       · `disabled`                 —— 灰度开关关闭
       · `write_failed`             —— 行动队列写失败（状态不推进，避免"认领了却没工单"）
     """
+    _m49482_on = bool(m49482_flag("M49482_CANDIDATE_REJUDGE"))
     if not _enabled(enable):
         # ★363刀A3：静默 return 会让人分不清「没跑到」与「跑到但开关关着」
         _module_logger.debug("%s 本拍未消费：灰度开关关闭（enable=%s）",
                              TRACE_TAG, enable)
-        return {"state": "disabled", "consumed": 0, "reason": "switch_off"}
+        return _m49482_with_rejudged(
+            {"state": "disabled", "consumed": 0, "reason": "switch_off"},
+            0, _m49482_on)
     _now = float(now if now is not None else time.time())
     _limit = CONSUME_BATCH_MAX if limit is None else max(0, int(limit))
 
@@ -473,14 +604,17 @@ def consume_pool(limit: int | None = None, root: str | None = None,
     if _doc["state"] == "empty":
         _module_logger.debug("%s 本拍未消费：池快照为空（无 open 条目可认领）",
                              TRACE_TAG)
-        return {"state": "noop_pool_empty", "consumed": 0, "pool_total": 0,
-                "open_before": 0, "reason": "no_snapshot"}
+        return _m49482_with_rejudged(
+            {"state": "noop_pool_empty", "consumed": 0, "pool_total": 0,
+             "open_before": 0, "reason": "no_snapshot"}, 0, _m49482_on)
     if _doc["state"] != "ok":
         _module_logger.warning(
             "%s 本拍未消费：池读不出来（state=%s reason=%s）——**不猜 0**",
             TRACE_TAG, _doc.get("state"), _doc.get("reason", ""))
-        return {"state": "unavailable", "consumed": 0, "pool_total": None,
-                "open_before": None, "reason": _doc.get("reason", "")}
+        return _m49482_with_rejudged(
+            {"state": "unavailable", "consumed": 0, "pool_total": None,
+             "open_before": None, "reason": _doc.get("reason", "")},
+            0, _m49482_on)
 
     _entries = _doc["entries"]
     _picked = select_consumable(_entries, _limit)
@@ -490,8 +624,10 @@ def consume_pool(limit: int | None = None, root: str | None = None,
         _module_logger.debug(
             "%s 本拍未消费：池内 %d 条、open=%d，但**无可消费条目**（非失败）",
             TRACE_TAG, len(_entries), _open_before)
-        return {"state": "noop_pool_empty", "consumed": 0, "pool_total": len(_entries),
-                "open_before": _open_before, "reason": "no_open_entry"}
+        return _m49482_with_rejudged(
+            {"state": "noop_pool_empty", "consumed": 0, "pool_total": len(_entries),
+             "open_before": _open_before, "reason": "no_open_entry"},
+            0, _m49482_on)
 
     _cand: list = []
     _opt: list = []
@@ -500,14 +636,19 @@ def consume_pool(limit: int | None = None, root: str | None = None,
     _by_route: dict[str, int] = {_pool.ROUTE_PATCH_POOL: 0,
                                  _pool.ROUTE_OPTIMIZE_LIST: 0,
                                  _pool.ROUTE_CLEANUP_QUEUE: 0}
+    _m49482_pc_path = os.path.join(
+        _pool.audit_dir(root, audit_dir_path), "routes", PATCH_CANDIDATE_FILE)
+    _m49482_existing_ids = (_read_jsonl_ids(_m49482_pc_path)
+                            if _m49482_on else set())
     for _e in _picked:
         _route = str(_e.get("route") or "")
         if _route not in _by_route:
             _route = _pool.classify_route(_e.get("issue_type"), bool(_e.get("severity_invalid")))
         _id = _dedup_key_of(_e)
         if _route == _pool.ROUTE_PATCH_POOL:
-            _cand.append(_route_patch_candidate(_e, root, _now,
-                                             pending_path=pending_path))
+            _m49482_rj = bool(_m49482_on and _id in _m49482_existing_ids)
+            _cand.append(_route_patch_candidate(
+                _e, root, _now, pending_path=pending_path, rejudge=_m49482_rj))
         elif _route == _pool.ROUTE_CLEANUP_QUEUE:
             _cln.append(_route_cleanup(_e, _now))
         else:
@@ -516,14 +657,24 @@ def consume_pool(limit: int | None = None, root: str | None = None,
         _traces.append("%s %s → %s" % (TRACE_TAG, _id, _route))
 
     if dry_run:
-        return {"state": "ok", "dry_run": True, "consumed": 0, "would_consume": len(_picked),
-                "pool_total": len(_entries), "open_before": _open_before,
-                "routes": _by_route, "traces": _traces}
+        return _m49482_with_rejudged(
+            {"state": "ok", "dry_run": True, "consumed": 0,
+             "would_consume": len(_picked), "pool_total": len(_entries),
+             "open_before": _open_before, "routes": _by_route,
+             "traces": _traces}, 0, _m49482_on)
 
+    if _cand:
+        if _m49482_on:
+            _m49482_pc_wr = _m49482_upsert_patch_candidates(
+                _m49482_pc_path, _cand, _now)
+        else:
+            _m49482_pc_wr = _append_jsonl_dedup(_m49482_pc_path, _cand)
+    elif _m49482_on:
+        _m49482_pc_wr = {"ok": True, "appended": 0, "updated": 0, "skipped": 0}
+    else:
+        _m49482_pc_wr = {"ok": True}
     _writes = {
-        "patch_candidates": _append_jsonl_dedup(
-            os.path.join(_pool.audit_dir(root, audit_dir_path), "routes",
-                         PATCH_CANDIDATE_FILE), _cand) if _cand else {"ok": True},
+        "patch_candidates": _m49482_pc_wr,
         "optimize": _append_jsonl_dedup(
             os.path.join(_dir_of("optimize", root), "optimize_%s.jsonl" % _pool.day_stamp(_now)),
             _opt) if _opt else {"ok": True},
@@ -531,12 +682,15 @@ def consume_pool(limit: int | None = None, root: str | None = None,
             os.path.join(_dir_of("cleanup", root), "cleanup_%s.jsonl" % _pool.day_stamp(_now)),
             _cln) if _cln else {"ok": True},
     }
+    _m49482_upd = (int(_writes["patch_candidates"].get("updated", 0))
+                   if _m49482_on else 0)
     _bad = [_k for _k, _v in _writes.items() if not _v.get("ok")]
     if _bad:
         _module_logger.warning("%s 行动队列写失败，本拍不推进状态: %s", TRACE_TAG, ",".join(_bad))
-        return {"state": "write_failed", "consumed": 0, "pool_total": len(_entries),
-                "open_before": _open_before, "routes": _by_route,
-                "failed": _bad, "traces": _traces}
+        return _m49482_with_rejudged(
+            {"state": "write_failed", "consumed": 0, "pool_total": len(_entries),
+             "open_before": _open_before, "routes": _by_route,
+             "failed": _bad, "traces": _traces}, _m49482_upd, _m49482_on)
 
     # 路由已落地才推进状态（顺序不能反：反了就会"认领了却没工单"）
     _claimed = 0
@@ -558,12 +712,13 @@ def consume_pool(limit: int | None = None, root: str | None = None,
         TRACE_TAG, _claimed, len(_picked), _by_route[_pool.ROUTE_PATCH_POOL],
         _by_route[_pool.ROUTE_OPTIMIZE_LIST], _by_route[_pool.ROUTE_CLEANUP_QUEUE],
         len(_entries), _open_before)
-    return {"state": "ok", "consumed": len(_picked), "claimed": _claimed,
-            "pool_total": len(_entries), "open_before": _open_before,
-            "routes": _by_route,
-            "appended": {_k: _v.get("appended", 0) for _k, _v in _writes.items()},
-            "skipped": {_k: _v.get("skipped", 0) for _k, _v in _writes.items()},
-            "traces": _traces}
+    return _m49482_with_rejudged(
+        {"state": "ok", "consumed": len(_picked), "claimed": _claimed,
+         "pool_total": len(_entries), "open_before": _open_before,
+         "routes": _by_route,
+         "appended": {_k: _v.get("appended", 0) for _k, _v in _writes.items()},
+         "skipped": {_k: _v.get("skipped", 0) for _k, _v in _writes.items()},
+         "traces": _traces}, _m49482_upd, _m49482_on)
 
 
 def consume_heartbeat(project_root: str | None = None, now: float | None = None,

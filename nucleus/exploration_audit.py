@@ -18,10 +18,13 @@ from typing import Any
 
 from config import TIMEOUT_CONFIG
 from nucleus._silent_except import silent_exc
+from nucleus.truth_foundation import m49482_flag
 from nucleus.logger import get_module_logger
 from nucleus.probe_types import ProbeIssue
 
 _logger = get_module_logger(__name__)
+_M49482_TOOLS = ("compileall", "ruff", "mypy", "bandit")
+_M49482_CHANNEL_ERROR: dict = {"tool": "", "rule": "", "llm": ""}
 
 # 严重级别归一映射：三通道可能产出不同大小写/粒度的级别，统一到 high/medium/low
 _SEVERITY_ALIASES = {
@@ -126,6 +129,7 @@ def _tool_channel(self_inspector=None) -> list[dict[str, Any]]:
         return []
     except Exception as _e174:
         silent_exc(_e174, where="nucleus/exploration_audit.py::_tool_channel.126", level="debug")
+        _M49482_CHANNEL_ERROR["tool"] = f"{type(_e174).__name__}: {_e174}"
         return []
 
 
@@ -255,6 +259,7 @@ def _rule_channel(self_inspector=None) -> list[dict[str, Any]]:
         return []
     except Exception as _e174:
         silent_exc(_e174, where="nucleus/exploration_audit.py::_rule_channel.254", level="debug")
+        _M49482_CHANNEL_ERROR["rule"] = f"{type(_e174).__name__}: {_e174}"
         return []
 
 
@@ -279,6 +284,7 @@ def _llm_channel(self_inspector=None) -> dict[str, Any]:
         return _executor.run_runtime_guided_review(self_inspector)
     except Exception as _e174:
         silent_exc(_e174, where="nucleus/exploration_audit.py::_llm_channel.277", level="debug")
+        _M49482_CHANNEL_ERROR["llm"] = f"{type(_e174).__name__}: {_e174}"
         return {"status": "error", "reviewed": 0, "distilled": 0, "report": []}
 
 
@@ -563,6 +569,241 @@ def aggregate_audit_results(tool_issues: list, rule_issues: list,
     }
 
 
+def _m49482_tool_result(self_inspector, cov_state: dict) -> list:
+    """D2 开关开：调用原 _tool_channel 并记录 channel_coverage.tool 状态。"""
+    if self_inspector is None or not hasattr(self_inspector, "run_tool_checks"):
+        cov_state["tool"] = {
+            "status": "skipped", "count": 0, "degraded_tools": [],
+            "reason": "no_inspector", "scan_domain": "unknown",
+            "ruff_scope": {"domain": "unavailable", "targets_count": 0}}
+        return []
+    _M49482_CHANNEL_ERROR["tool"] = ""
+    try:
+        _issues = _tool_channel(self_inspector)
+        if not isinstance(_issues, list):
+            _issues = []
+    except Exception as _e:
+        silent_exc(_e, where="exploration_audit._m49482_tool_result", level="debug")
+        cov_state["tool"] = {
+            "status": "error", "count": 0,
+            "degraded_tools": list(_M49482_TOOLS),
+            "reason": f"{type(_e).__name__}: {_e}",
+            "scan_domain": "fixed",
+            "ruff_scope": {"domain": "unavailable", "targets_count": 0}}
+        return []
+    _meta = getattr(self_inspector, "_m49482_tool_meta", None)
+    if not isinstance(_meta, dict):
+        _meta = {"state": "ok", "degraded_tools": [], "scan_domain": "unknown",
+                 "ruff_scope": {"domain": "unavailable", "targets_count": 0}}
+    _deg = list(_meta.get("degraded_tools") or [])
+    _err = str(_meta.get("error") or _M49482_CHANNEL_ERROR.get("tool") or "")
+    _count = len(_issues)
+    if _meta.get("state") == "error" or _err:
+        _status, _reason = "error", _err or "error"
+    elif all(_t in _deg for _t in _M49482_TOOLS):
+        _status, _reason = "degraded", str(_meta.get("reason") or "all_tools_degraded")
+    elif _deg:
+        _status, _reason = "partial", str(_meta.get("reason") or
+                                         ("degraded:" + ",".join(str(x) for x in _deg)))
+    elif _count > 0:
+        _status, _reason = "ok", ""
+    else:
+        _status, _reason = "empty", ""
+    _rs = _meta.get("ruff_scope")
+    if not isinstance(_rs, dict):
+        _rs = {"domain": "unavailable", "targets_count": 0}
+    cov_state["tool"] = {
+        "status": _status, "count": _count, "degraded_tools": _deg,
+        "reason": _reason, "scan_domain": str(_meta.get("scan_domain") or "unknown"),
+        "ruff_scope": {"domain": str(_rs.get("domain") or "unavailable"),
+                       "targets_count": int(_rs.get("targets_count") or 0)}}
+    return _issues
+
+
+def _m49482_rule_result(self_inspector, cov_state: dict) -> list:
+    if self_inspector is None or not hasattr(self_inspector, "detect_code_issues"):
+        cov_state["rule"] = {"status": "skipped", "count": 0,
+                             "reason": "no_inspector"}
+        return []
+    _M49482_CHANNEL_ERROR["rule"] = ""
+    try:
+        _issues = _rule_channel(self_inspector)
+        if not isinstance(_issues, list):
+            _issues = []
+    except Exception as _e:
+        silent_exc(_e, where="exploration_audit._m49482_rule_result", level="debug")
+        cov_state["rule"] = {"status": "error", "count": 0,
+                             "reason": f"{type(_e).__name__}: {_e}"}
+        return []
+    _err = str(_M49482_CHANNEL_ERROR.get("rule") or "")
+    if _err:
+        cov_state["rule"] = {"status": "error", "count": len(_issues),
+                             "reason": _err}
+    else:
+        cov_state["rule"] = {
+            "status": ("ok" if len(_issues) > 0 else "empty"),
+            "count": len(_issues), "reason": ""}
+    return _issues
+
+
+def _m49482_llm_result(self_inspector, cov_state: dict) -> dict:
+    _M49482_CHANNEL_ERROR["llm"] = ""
+    try:
+        _rep = _llm_channel(self_inspector)
+    except Exception as _e:
+        silent_exc(_e, where="exploration_audit._m49482_llm_result", level="debug")
+        cov_state["llm"] = {"status": "error", "reviewed": 0, "distilled": 0,
+                            "report_count": 0,
+                            "reason": f"{type(_e).__name__}: {_e}"}
+        return {"status": "error", "reviewed": 0, "distilled": 0, "report": []}
+    if not isinstance(_rep, dict):
+        cov_state["llm"] = {"status": "error", "reviewed": 0, "distilled": 0,
+                            "report_count": 0, "reason": "non_dict_report"}
+        return {"status": "error", "reviewed": 0, "distilled": 0, "report": []}
+    _reviewed = int(_rep.get("reviewed", 0) or 0)
+    _distilled = int(_rep.get("distilled", 0) or 0)
+    _rep_list = _rep.get("report")
+    _rep_count = len(_rep_list) if isinstance(_rep_list, list) else 0
+    _err = str(_M49482_CHANNEL_ERROR.get("llm") or "")
+    if str(_rep.get("status") or "") == "error" or _err:
+        _status, _reason = "error", (_err or "status_error")
+    elif _rep_count > 0 or _reviewed > 0:
+        _status, _reason = "ok", ""
+    else:
+        _status, _reason = "empty", ""
+    cov_state["llm"] = {"status": _status, "reviewed": _reviewed,
+                        "distilled": _distilled, "report_count": _rep_count,
+                        "reason": _reason}
+    return _rep
+
+
+def _m49482_top_coverage_status(tool_st: str, rule_st: str, llm_st: str) -> str:
+    if (all(s in ("ok", "empty") for s in (tool_st, rule_st, llm_st))
+            and tool_st not in ("partial", "degraded")):
+        return "ok"
+    if all(s in ("error", "skipped", "degraded") for s in (tool_st, rule_st, llm_st)):
+        return "degraded"
+    return "partial"
+
+
+def _m49482_build_coverage(tool_issues, rule_issues, llm_report,
+                           cov_state: dict) -> dict:
+    _tool = dict(cov_state.get("tool") or {})
+    _rule = dict(cov_state.get("rule") or {})
+    _llm = dict(cov_state.get("llm") or {})
+    _tool.update({"count": len(tool_issues or [])})
+    _tool.setdefault("status", "empty")
+    _tool.setdefault("degraded_tools", [])
+    _tool.setdefault("reason", "")
+    _tool.setdefault("scan_domain", "unknown")
+    _tool.setdefault("ruff_scope", {"domain": "unavailable", "targets_count": 0})
+    _rule.update({"count": len(rule_issues or [])})
+    _rule.setdefault("status", "empty")
+    _rule.setdefault("reason", "")
+    _ll = llm_report if isinstance(llm_report, dict) else {}
+    _rl = _ll.get("report")
+    _llm_count = len(_rl) if isinstance(_rl, list) else 0
+    _llm["report_count"] = _llm_count
+    _llm["reviewed"] = int(_ll.get("reviewed", _llm.get("reviewed", 0)) or 0)
+    _llm["distilled"] = int(_ll.get("distilled", _llm.get("distilled", 0)) or 0)
+    _llm.setdefault("status", "ok" if (_llm_count > 0 or _llm["reviewed"] > 0)
+                    else "empty")
+    _llm.setdefault("reason", "")
+    _cc = {"tool": len(tool_issues or []), "rule": len(rule_issues or []),
+           "llm": _llm_count}
+    return {"tool": _tool, "rule": _rule, "llm": _llm,
+            "channel_counts": _cc,
+            "status": _m49482_top_coverage_status(
+                str(_tool.get("status") or "empty"),
+                str(_rule.get("status") or "empty"),
+                str(_llm.get("status") or "empty"))}
+
+
+def _m49482_registry_coverage(results: list) -> dict:
+    _by: dict = {"tool": [], "rule": [], "llm": [], "other": []}
+    _channels: list = []
+    for _item in (results or []):
+        try:
+            _name, _channel, _res = _item
+        except Exception as _e_item:
+            silent_exc(_e_item,
+                       where="exploration_audit._m49482_registry_coverage",
+                       level="debug")
+            continue
+        _ch = str(_channel or "other")
+        if _ch == "llm":
+            _cnt = len((_res.get("report") or [])) if isinstance(_res, dict) else 0
+            _by["llm"].append(_res)
+        elif isinstance(_res, list):
+            _cnt = len(_res)
+            if _ch in _by:
+                _by[_ch].append(_res)
+            else:
+                _by["other"].append(_res)
+        elif isinstance(_res, dict):
+            _cnt = len(_res.get("issues") or [])
+            if _ch in _by:
+                _by[_ch].append(_res)
+            else:
+                _by["other"].append(_res)
+        else:
+            _cnt = 0
+        _channels.append({"name": str(_name), "channel": _ch,
+                          "status": ("ok" if _cnt > 0 else "empty"),
+                          "count": int(_cnt)})
+    _tool_count = sum(len(x) for x in _by["tool"] if isinstance(x, list))
+    _rule_count = sum(len(x) for x in _by["rule"] if isinstance(x, list))
+    _llm_reports = _by["llm"]
+    _llm_reported = sum(int(r.get("reviewed", 0) or 0)
+                        for r in _llm_reports if isinstance(r, dict))
+    _llm_distilled = sum(int(r.get("distilled", 0) or 0)
+                         for r in _llm_reports if isinstance(r, dict))
+    _llm_count = sum(len(r.get("report") or []) for r in _llm_reports
+                     if isinstance(r, dict))
+    _tool = {"status": ("ok" if _tool_count > 0 else ("skipped" if not _by["tool"] else "empty")),
+             "count": _tool_count, "degraded_tools": [], "reason": "",
+             "scan_domain": "unknown",
+             "ruff_scope": {"domain": "unavailable", "targets_count": 0}}
+    _rule = {"status": ("ok" if _rule_count > 0 else ("skipped" if not _by["rule"] else "empty")),
+             "count": _rule_count, "reason": ""}
+    _llm = {"status": ("ok" if (_llm_count > 0 or _llm_reported > 0)
+                       else ("skipped" if not _llm_reports else "empty")),
+            "reviewed": _llm_reported, "distilled": _llm_distilled,
+            "report_count": _llm_count, "reason": ""}
+    return {"mode": "registry", "tool": _tool, "rule": _rule, "llm": _llm,
+            "channel_counts": {"tool": _tool_count, "rule": _rule_count,
+                               "llm": _llm_count},
+            "channels": _channels,
+            "status": _m49482_top_coverage_status(
+                _tool["status"], _rule["status"], _llm["status"])}
+
+
+def format_audit_summary(report: dict, parallelism: int) -> str:
+    """并行审查日志摘要：关=逐字旧串；开=旧串+扫描域/ruff范围/通道计数/覆盖。"""
+    _rep = report if isinstance(report, dict) else {}
+    _sev = _rep.get("severity_counts", {}) or {}
+    _base = (
+        f"并行审查完成: 共{_rep.get('total_issues', 0)}个问题 "
+        f"(高{_sev.get('high', 0)}/中{_sev.get('medium', 0)}/低{_sev.get('low', 0)}) "
+        f"并行度={parallelism}"
+    )
+    if not m49482_flag("M49482_POOL_COUNTS_LEDGER"):
+        return _base
+    _cov = _rep.get("channel_coverage") or {}
+    _tool = _cov.get("tool") if isinstance(_cov.get("tool"), dict) else {}
+    _rs = _tool.get("ruff_scope") if isinstance(_tool.get("ruff_scope"), dict) else {}
+    _cc = _cov.get("channel_counts") if isinstance(_cov.get("channel_counts"), dict) else {}
+    return (
+        _base
+        + f" 扫描域={_tool.get('scan_domain') or 'unknown'}"
+        + f" ruff范围={_rs.get('domain') or 'unavailable'}"
+        + f"(targets={int(_rs.get('targets_count') or 0)})"
+        + f" 通道计数=tool={int(_cc.get('tool') or 0)}"
+        + f"/rule={int(_cc.get('rule') or 0)}/llm={int(_cc.get('llm') or 0)}"
+        + f" 覆盖={_cov.get('status') or 'unknown'}"
+    )
+
+
 def _m345_persist_after_audit(report: dict[str, Any], persist: bool | None = None) -> dict[str, Any]:
     """★345刀1/刀2：审查收口后把问题池落盘 + 按 issue_type 三类分流。
 
@@ -620,6 +861,11 @@ def _m345_persist_after_audit(report: dict[str, Any], persist: bool | None = Non
                 _pool.ROUTE_CLEANUP_QUEUE: len(_bucket.get(_pool.ROUTE_CLEANUP_QUEUE, [])),
             },
         }
+        if m49482_flag("M49482_POOL_EVIDENCE_HASH"):
+            report["problem_pool"]["evidence_coverage"] = _stats.get(
+                "evidence_coverage")
+        if m49482_flag("M49482_POOL_COUNTS_LEDGER"):
+            report["problem_pool"]["counts_ledger"] = _stats.get("counts_ledger")
     except Exception as _e:
         silent_exc(_e, "exploration_audit._m345_persist_after_audit 落盘/分流", level="warning")
     return report
@@ -636,6 +882,7 @@ def run_parallel_audit(self_inspector=None, strategy: dict | None = None,
     传入后聚合层对命中重点的 issue 标记 + 排序；传 None 时零回归。
     """
     # ★P2: 注册表驱动
+    _m49482_cov_on = m49482_flag("M49482_POOL_COUNTS_LEDGER")
     try:
         from nucleus.probe_registry import get_probe_registry
         _reg = get_probe_registry()
@@ -643,33 +890,43 @@ def run_parallel_audit(self_inspector=None, strategy: dict | None = None,
         if _probes:
             # 有注册的探查器：并行执行（复用全局并行调度器，失败降级本地线程池）
             _results = _reg.run_all(self_inspector)
-            return _m345_persist_after_audit(
-                _aggregate_registry_results(_results, strategy), persist)
+            _reg_report = _aggregate_registry_results(_results, strategy)
+            if _m49482_cov_on:
+                _reg_report["channel_coverage"] = _m49482_registry_coverage(_results)
+            return _m345_persist_after_audit(_reg_report, persist)
     except Exception as e:
         _logger.warning(f"异常已忽略（需关注）: {type(e).__name__}: {e}")
 
     # 回退：内置三通道并行审查
+    _cov_state = {"tool": None, "rule": None, "llm": None} if _m49482_cov_on else None
+    if _m49482_cov_on:
+        _t_call = (lambda: _m49482_tool_result(self_inspector, _cov_state))
+        _r_call = (lambda: _m49482_rule_result(self_inspector, _cov_state))
+        _l_call = (lambda: _m49482_llm_result(self_inspector, _cov_state))
+    else:
+        _t_call = (lambda: _tool_channel(self_inspector))
+        _r_call = (lambda: _rule_channel(self_inspector))
+        _l_call = (lambda: _llm_channel(self_inspector))
     try:
         from nucleus.parallel_scheduler import get_parallel_scheduler
-        _tasks = [
-            (lambda: _tool_channel(self_inspector)),
-            (lambda: _rule_channel(self_inspector)),
-            (lambda: _llm_channel(self_inspector)),
-        ]
+        _tasks = [_t_call, _r_call, _l_call]
         _tool_issues, _rule_issues, _llm_report = get_parallel_scheduler().submit_parallel(_tasks)
     except Exception as _e174:
         silent_exc(_e174, where="nucleus/exploration_audit.py::run_parallel_audit.656", level="debug")
         # 降级：调度器不可用时退回本地线程池，保证审查能力不中断
         with ThreadPoolExecutor(max_workers=3, thread_name_prefix="audit") as _pool:
-            _f_tool = _pool.submit(_tool_channel, self_inspector)
-            _f_rule = _pool.submit(_rule_channel, self_inspector)
-            _f_llm = _pool.submit(_llm_channel, self_inspector)
+            _f_tool = _pool.submit(_t_call)
+            _f_rule = _pool.submit(_r_call)
+            _f_llm = _pool.submit(_l_call)
             _tool_issues = _f_tool.result()
             _rule_issues = _f_rule.result()
             _llm_report = _f_llm.result()
 
-    return _m345_persist_after_audit(
-        aggregate_audit_results(_tool_issues, _rule_issues, _llm_report, strategy), persist)
+    _rep = aggregate_audit_results(_tool_issues, _rule_issues, _llm_report, strategy)
+    if _m49482_cov_on:
+        _rep["channel_coverage"] = _m49482_build_coverage(
+            _tool_issues, _rule_issues, _llm_report, _cov_state)
+    return _m345_persist_after_audit(_rep, persist)
 
 
 def _aggregate_registry_results(results: list[tuple[str, str, Any]],

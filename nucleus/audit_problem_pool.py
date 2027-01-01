@@ -52,6 +52,7 @@
 
 import re
 import functools
+import subprocess
 from nucleus.pathkey import norm_file
 import hashlib
 import json
@@ -61,6 +62,7 @@ import time
 from typing import Any
 
 from nucleus._silent_except import silent_exc
+from nucleus.truth_foundation import m49482_flag
 from nucleus.drop_tracker import note_drop
 
 from nucleus.logger import get_module_logger
@@ -512,6 +514,167 @@ def _m349_norm_enabled() -> bool:
         return True
 
 
+# ===== ★493.484 A203-P0 WP1：证据行回读（源码行 SHA1/前120字符/代码 commit）=====
+_M49482_GIT_COMMIT_CACHE: dict = {}
+
+
+def _m49482_code_commit(root: str | None = None) -> str:
+    """项目根执行 git rev-parse HEAD（≤2s，进程内按根缓存；失败/异常="unknown"）。"""
+    try:
+        _root = os.path.abspath(str(root or _project_root()))
+        _key = os.path.normcase(os.path.realpath(_root))
+    except Exception as _e_k:  # noqa: BLE001
+        silent_exc(_e_k, where="audit_problem_pool._m49482_code_commit.root", level="debug")
+        return "unknown"
+    if _key in _M49482_GIT_COMMIT_CACHE:
+        return str(_M49482_GIT_COMMIT_CACHE[_key])
+    _commit = "unknown"
+    try:
+        _r = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=_root, capture_output=True, text=True,
+            timeout=2, encoding="utf-8", errors="replace")
+        _txt = str(getattr(_r, "stdout", "") or "").strip()
+        if int(getattr(_r, "returncode", 1) or 0) == 0 and re.fullmatch(
+                r"[0-9a-fA-F]{40}", _txt):
+            _commit = _txt.lower()
+    except Exception as _e_git:  # noqa: BLE001
+        silent_exc(_e_git, where="audit_problem_pool._m49482_code_commit.git", level="debug")
+        _commit = "unknown"
+    _M49482_GIT_COMMIT_CACHE[_key] = _commit
+    return _commit
+
+
+def _m49482_evidence_read(root: str | None, file_val: Any, line_val: Any) -> dict:
+    """只读回读 file+line 对应源码行（根内安全校验；不泄露根外内容）。"""
+    _out = {"evidence_line_state": "absent", "evidence_line_sha1": "",
+            "evidence_line_preview": "", "evidence_code_commit": _m49482_code_commit(root)}
+    _file = str(file_val or "").strip()
+    try:
+        _line = int(line_val)
+    except (TypeError, ValueError) as _e_l:  # noqa: BLE001
+        silent_exc(_e_l, where="audit_problem_pool._m49482_evidence_read.line", level="debug")
+        _line = 0
+    if not _file or _line <= 0:
+        return _out
+    try:
+        _root = os.path.realpath(os.path.abspath(str(root or _project_root())))
+        _cand = _file if os.path.isabs(_file) else os.path.join(_root, _file)
+        _abs = os.path.realpath(os.path.abspath(_cand))
+        _root_n = os.path.normcase(_root)
+        _abs_n = os.path.normcase(_abs)
+        if not (_abs_n == _root_n or _abs_n.startswith(_root_n + os.sep)):
+            _out["evidence_line_state"] = "unreadable"
+            return _out
+    except Exception as _e_path:  # noqa: BLE001
+        silent_exc(_e_path, where="audit_problem_pool._m49482_evidence_read.path",
+                   level="debug")
+        _out["evidence_line_state"] = "unreadable"
+        return _out
+    try:
+        if not os.path.isfile(_abs):
+            return _out
+        with open(_abs, "r", encoding="utf-8") as _f:
+            _lines = _f.readlines()
+        if _line > len(_lines):
+            return _out
+        _raw = _lines[_line - 1]
+        _txt = _raw.rstrip("\r\n")
+        if not _txt.strip():
+            return _out
+        _sha1 = hashlib.sha1(_txt.encode("utf-8")).hexdigest()
+        _out.update({
+            "evidence_line_state": "ok",
+            "evidence_line_sha1": _sha1,
+            "evidence_line_preview": _txt[:120],
+        })
+        return _out
+    except Exception as _e_rd:  # noqa: BLE001
+        silent_exc(_e_rd, where="audit_problem_pool._m49482_evidence_read.read",
+                   level="debug")
+        _out["evidence_line_state"] = "unreadable"
+        _out["evidence_line_sha1"] = ""
+        _out["evidence_line_preview"] = ""
+        return _out
+
+
+def _m49482_evidence_coverage(entries: list) -> dict:
+    """覆盖统计：total=ok+absent+unreadable+missing（无字段旧存量计 missing）。"""
+    _cov = {"total": 0, "ok": 0, "absent": 0, "unreadable": 0, "missing": 0}
+    for _e in (entries or []):
+        _cov["total"] += 1
+        _st = _e.get("evidence_line_state") if isinstance(_e, dict) else None
+        if _st == "ok":
+            _cov["ok"] += 1
+        elif _st == "absent":
+            _cov["absent"] += 1
+        elif _st == "unreadable":
+            _cov["unreadable"] += 1
+        else:
+            _cov["missing"] += 1
+    return _cov
+
+
+def _m49482_counts_ledger(raw_issues, kept, new_entries, old_entries,
+                          added, updated, low_dropped) -> dict:
+    """★493.484 A203-P0 WP2：四本账（原始/命中/净新增/低危未收录/存量/路由）。"""
+    _raw = list(raw_issues or [])
+    _leg = {
+        "raw_hits": len(_raw),
+        "raw_by_severity": {"high": 0, "medium": 0, "low": 0, "invalid": 0},
+        "new_keys": int(added or 0),
+        "raw_matched": int(updated or 0),
+        "added_after_cap": 0,
+        "dropped_low": len(low_dropped or []),
+        "pool_total": len(kept or []),
+        "pool_by_status": _status_counts(kept or []),
+        "pool_by_severity": {"high": 0, "medium": 0, "low": 0, "invalid": 0},
+        "routes_raw": {ROUTE_PATCH_POOL: 0, ROUTE_OPTIMIZE_LIST: 0,
+                       ROUTE_CLEANUP_QUEUE: 0},
+        "routes_pool": {ROUTE_PATCH_POOL: 0, ROUTE_OPTIMIZE_LIST: 0,
+                        ROUTE_CLEANUP_QUEUE: 0},
+    }
+    for _it in _raw:
+        if isinstance(_it, dict):
+            _s, _ok, _ = normalize_severity(_it.get("severity"))
+            _itype = _it.get("issue_type") or _it.get("type")
+        else:
+            _s, _ok, _itype = "low", False, None
+        _leg["raw_by_severity"]["invalid" if not _ok else _s] += 1
+        _rt = classify_route(_itype, not _ok)
+        if _rt not in _leg["routes_raw"]:
+            _rt = ROUTE_OPTIMIZE_LIST
+        _leg["routes_raw"][_rt] += 1
+    _old_keys = set()
+    for _oe in (old_entries or []):
+        if isinstance(_oe, dict) and _oe.get("dedup_key"):
+            _old_keys.add(str(_oe.get("dedup_key")))
+    _new_keys = set()
+    for _ne in (new_entries or []):
+        if isinstance(_ne, dict) and _ne.get("dedup_key"):
+            _k = str(_ne.get("dedup_key"))
+            if _k not in _old_keys:
+                _new_keys.add(_k)
+    for _ke in (kept or []):
+        if not isinstance(_ke, dict):
+            continue
+        if str(_ke.get("dedup_key") or "") in _new_keys:
+            _leg["added_after_cap"] += 1
+        if _ke.get("severity_invalid") is True:
+            _leg["pool_by_severity"]["invalid"] += 1
+        else:
+            _ps, _pok, _ = normalize_severity(_ke.get("severity"))
+            _leg["pool_by_severity"]["invalid" if not _pok else _ps] += 1
+        _rt = str(_ke.get("route") or "")
+        if _rt not in _leg["routes_pool"]:
+            _rt = classify_route(
+                _ke.get("issue_type") or _ke.get("type"),
+                bool(_ke.get("severity_invalid")))
+        if _rt not in _leg["routes_pool"]:
+            _rt = ROUTE_OPTIMIZE_LIST
+        _leg["routes_pool"][_rt] += 1
+    return _leg
+
+
 # ========== 条目构造 ==========
 
 
@@ -782,6 +945,17 @@ def entry_from_issue(issue: dict, now: float | None = None,
     #   不留"池里有条目却没有出口"的中间态（本批实测踩过：s10f 直接读 route 落空）。
     _route = issue.get("route")
     _entry["route"] = str(_route) if _route else classify_route(_itype, bool(_entry.get("severity_invalid")))
+    if m49482_flag("M49482_POOL_EVIDENCE_HASH"):
+        _ev = _m49482_evidence_read(root, _entry.get("file", ""), _entry.get("line", 0))
+        _entry.update(_ev)
+        _att = dict(_entry.get("attribution") or {})
+        if _ev.get("evidence_line_state") == "ok":
+            _att["source_line_state"] = "ok"
+            _att["source_line"] = _ev.get("evidence_line_preview", "")
+        else:
+            _att["source_line_state"] = "absent"
+            _att["source_line"] = ""
+        _entry["attribution"] = _att
     return _entry
 
 
@@ -1044,6 +1218,19 @@ def _merge(old_entries: list, new_entries: list, now: float) -> tuple[list, int,
                    "criteria_version", "code_version"):
             if _n.get(_f) not in (None, ""):
                 _old[_f] = _n[_f]
+        if m49482_flag("M49482_POOL_EVIDENCE_HASH"):
+            for _f in ("evidence_line_state", "evidence_line_sha1",
+                       "evidence_line_preview", "evidence_code_commit"):
+                if _f in _n:
+                    _old[_f] = _n[_f]
+            _n_att = _n.get("attribution")
+            if isinstance(_n_att, dict):
+                _o_att = (dict(_old.get("attribution"))
+                          if isinstance(_old.get("attribution"), dict)
+                          else dict(_n_att))
+                _o_att["source_line_state"] = _n_att.get("source_line_state", "absent")
+                _o_att["source_line"] = _n_att.get("source_line", "")
+                _old["attribution"] = _o_att
         if _n.get("severity_invalid"):
             _old["severity_invalid"] = True
             _old["severity_raw"] = _n.get("severity_raw", "")
@@ -1104,7 +1291,7 @@ def _status_counts(entries: list) -> dict:
 
 
 def _m493399_persist_apply(_new, _rejected, _now, root, audit_dir_path,
-                           retain_days, _stamps, _pg):
+                           retain_days, _stamps, _pg, _raw_issues=None):
     """★493.399 方案B：persist_pool 锁内唯一写入核心（调用方必须经 _m493399_pool_write_core 持锁）。"""
     _prev = load_pool(root, audit_dir_path, _now)
     if _prev["state"] == "unavailable":
@@ -1165,6 +1352,15 @@ def _m493399_persist_apply(_new, _rejected, _now, root, audit_dir_path,
         _truncated = len(_kept) - MAX_POOL_ENTRIES
         _kept = _kept[:MAX_POOL_ENTRIES]
 
+    _m49482_ev_on = m49482_flag("M49482_POOL_EVIDENCE_HASH")
+    _m49482_ledger_on = m49482_flag("M49482_POOL_COUNTS_LEDGER")
+    _m49482_cov = _m49482_evidence_coverage(_kept) if _m49482_ev_on else None
+    _m49482_ledger = (
+        _m49482_counts_ledger(
+            _raw_issues if _raw_issues is not None else _new,
+            _kept, _new, _old, _added, _updated, _low_dropped)
+        if _m49482_ledger_on else None)
+
     _path = snapshot_path(_now, root, audit_dir_path)
     _payload = {
         "schema": SCHEMA,
@@ -1182,10 +1378,19 @@ def _m493399_persist_apply(_new, _rejected, _now, root, audit_dir_path,
         "prev_state": _prev["state"],
         "entries": _kept,
     }
+    if _m49482_ev_on:
+        _payload["evidence_coverage"] = _m49482_cov
+    if _m49482_ledger_on:
+        _payload["counts_ledger"] = _m49482_ledger
     if _truncated:
         _module_logger.warning("[345池] 条目超上限 %d，截断 %d 条", MAX_POOL_ENTRIES, _truncated)
     if not _atomic_write_json(_path, _payload):
-        return {"state": "write_failed", "reason": "guard_or_os", "total": len(_kept)}
+        _r_wf = {"state": "write_failed", "reason": "guard_or_os", "total": len(_kept)}
+        if _m49482_ev_on:
+            _r_wf["evidence_coverage"] = _m49482_cov
+        if _m49482_ledger_on:
+            _r_wf["counts_ledger"] = _m49482_ledger
+        return _r_wf
 
     # severity 非法值：不吞不弃，逐条留痕（按 id 去重后打，避免每拍刷屏）
     for _r in _rejected[:20]:
@@ -1195,14 +1400,43 @@ def _m493399_persist_apply(_new, _rejected, _now, root, audit_dir_path,
                                len(_rejected) - 20)
     if _pruned:
         _module_logger.info("[345池] prune: %d 条", _pruned)
-    _module_logger.info(
-        "[345池] persist: total=%d new=%d updated=%d pruned=%d stale=%d sev_invalid=%d file=%s proc_gen=%s",
-        len(_kept), _added, _updated, _pruned, _stale_n, len(_rejected),
-        os.path.basename(_path), _pg)
+    if _m49482_ledger_on and isinstance(_m49482_ledger, dict):
+        _l = _m49482_ledger
+        _rbs = _l.get("raw_by_severity") or {}
+        _pbs = _l.get("pool_by_status") or {}
+        _psv = _l.get("pool_by_severity") or {}
+        _module_logger.info(
+            "[345池] persist: total=%d raw_hits=%d new_keys=%d raw_matched=%d "
+            "added_after_cap=%d dropped_low=%d pruned=%d stale=%d sev_invalid=%d "
+            "file=%s proc_gen=%s",
+            len(_kept), _l.get("raw_hits", 0), _l.get("new_keys", 0),
+            _l.get("raw_matched", 0), _l.get("added_after_cap", 0),
+            _l.get("dropped_low", 0), _pruned, _stale_n, len(_rejected),
+            os.path.basename(_path), _pg)
+        _module_logger.info(
+            "[345池] 四本账: 本轮原始=%d(高%d/中%d/低%d/非法%d) 原始命中=%d "
+            "去重新增=%d 净新增留存=%d 低危未收录=%d 落盘存量=%d(状态=%s 严重度=%s) "
+            "路由原始=%s 路由存量=%s",
+            _l.get("raw_hits", 0), _rbs.get("high", 0), _rbs.get("medium", 0),
+            _rbs.get("low", 0), _rbs.get("invalid", 0), _l.get("raw_matched", 0),
+            _l.get("new_keys", 0), _l.get("added_after_cap", 0),
+            _l.get("dropped_low", 0), _l.get("pool_total", len(_kept)),
+            _pbs, _psv, _l.get("routes_raw"), _l.get("routes_pool"))
+    else:
+        _module_logger.info(
+            "[345池] persist: total=%d new=%d updated=%d pruned=%d stale=%d sev_invalid=%d file=%s proc_gen=%s",
+            len(_kept), _added, _updated, _pruned, _stale_n, len(_rejected),
+            os.path.basename(_path), _pg)
+    if _m49482_ev_on and isinstance(_m49482_cov, dict):
+        _module_logger.info(
+            "[493.484][证据覆盖] ok=%d absent=%d unreadable=%d missing=%d total=%d",
+            _m49482_cov.get("ok", 0), _m49482_cov.get("absent", 0),
+            _m49482_cov.get("unreadable", 0), _m49482_cov.get("missing", 0),
+            _m49482_cov.get("total", 0))
     # ★348刀8：**先记账再查删**（顺序不可倒：反了会把本拍刚写的快照报成"指纹缺失"）。
     _m348_fp = note_pool_fingerprint(_path, _payload, _now, root, audit_dir_path)
     _m348_loss = detect_pool_loss(root, audit_dir_path, _now, current_path=_path)
-    return {"state": "ok", "path": _path, "total": len(_kept), "added": _added,
+    _ret = {"state": "ok", "path": _path, "total": len(_kept), "added": _added,
             "updated": _updated, "pruned": _pruned, "truncated": _truncated,
             "stale_converted": _stale_n,
             "severity_rejected": len(_rejected),
@@ -1213,6 +1447,11 @@ def _m493399_persist_apply(_new, _rejected, _now, root, audit_dir_path,
                           "alarms": _m348_loss.get("alarms"),
                           "unregistered": _m348_loss.get("unregistered"),
                           "missing": _m348_loss.get("missing")}}
+    if _m49482_ev_on:
+        _ret["evidence_coverage"] = _m49482_cov
+    if _m49482_ledger_on:
+        _ret["counts_ledger"] = _m49482_ledger
+    return _ret
 
 
 
@@ -1236,13 +1475,24 @@ def persist_pool(report: dict, root: str | None = None, audit_dir_path: str | No
     _pg = _proc_gen()
     _new: list = []
     _rejected: list = []
+    _m49482_ev_mode = m49482_flag("M49482_POOL_EVIDENCE_HASH")
+    _m49482_ledger_mode = m49482_flag("M49482_POOL_COUNTS_LEDGER")
     for _it in _issues:
-        _e = entry_from_issue(_it, _now, stamps=_stamps, proc_gen=_pg, gate=_gate_batch)
+        if _m49482_ev_mode:
+            _e = entry_from_issue(_it, _now, stamps=_stamps, proc_gen=_pg,
+                                  root=root, gate=_gate_batch)
+        else:
+            _e = entry_from_issue(_it, _now, stamps=_stamps, proc_gen=_pg,
+                                  gate=_gate_batch)
         if _e is None:
             continue
         if _e.get("severity_invalid"):
             _rejected.append({"id": _e["id"], "severity_raw": _e.get("severity_raw", "")})
         _new.append(_e)
+    if _m49482_ledger_mode:
+        return _m493399_pool_write_core(
+            _m493399_persist_apply, _new, _rejected, _now, root, audit_dir_path,
+            retain_days, _stamps, _pg, _raw_issues=_issues)
     return _m493399_pool_write_core(
         _m493399_persist_apply, _new, _rejected, _now, root, audit_dir_path,
         retain_days, _stamps, _pg)

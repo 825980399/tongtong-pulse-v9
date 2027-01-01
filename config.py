@@ -11113,3 +11113,10 @@ M49482_PRESENCE_SCOPE_GUARD = False       # WP1 S-02：presence / persona 事件
 M49482_MESSAGE_IDENTITY_CONTEXT = False   # WP1 S-03：消息级身份优先，控制台/未知用户不沿用 test 全局名
 M49482_ANTI_GREEN = False                 # WP2 总闸：TestGenerator 5 分支 + subproc 空补丁 + action_executor 回读预算
 M49482_RFL_LOG_TOPRATE = False            # WP3 D6：optimize_params 顶层补 success_rate，同行两个成功率一致
+
+
+# ===== ★493.484 A203-P0 真相地基二（全部默认关，D4只读）=====
+M49482_POOL_EVIDENCE_HASH = False       # WP1 D1：证据行 SHA1 + 前120字符 + code_commit（默认关）
+M49482_POOL_COUNTS_LEDGER = False       # WP2 D2：counts_ledger + channel_coverage + 审查完成日志扫描域（默认关）
+M49482_CANDIDATE_REJUDGE = False        # WP4 D3：patch_candidates 幂等 upsert 重判（默认关）
+M49482_L2A_DICT_AUTOREFRESH = False     # WP3 D5：L2-A 事件字典 24h 节流自动刷新（默认关）

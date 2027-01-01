@@ -5022,7 +5022,10 @@ class PulseCortex(BasePulseOrgan):
 
             def _do_audit():
                 try:
-                    from nucleus.exploration_audit import run_parallel_audit
+                    from nucleus.exploration_audit import (
+                        format_audit_summary,
+                        run_parallel_audit,
+                    )
                     from nucleus.self_inspector import get_self_inspector
                     _inspector = get_self_inspector()
 
@@ -5044,12 +5047,9 @@ class PulseCortex(BasePulseOrgan):
                             _strategy = None
 
                     _report = run_parallel_audit(_inspector, strategy=_strategy)
-                    _sev = _report.get("severity_counts", {})
                     self._log(
                         LogLevel.INFO,
-                        f"并行审查完成: 共{_report.get('total_issues', 0)}个问题 "
-                        f"(高{_sev.get('high', 0)}/中{_sev.get('medium', 0)}/低{_sev.get('low', 0)}) "
-                        f"并行度={_scheduler.get_parallelism()}"
+                        format_audit_summary(_report, _scheduler.get_parallelism())
                     )
                     # ★P1: 将审查结果回流到终身学习枢纽，闭合 exploration→learning 回灌链
                     try:

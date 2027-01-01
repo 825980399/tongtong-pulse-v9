@@ -18,6 +18,7 @@ import time
 from typing import Any
 
 from nucleus._silent_except import silent_exc
+from nucleus.truth_foundation import m49482_flag
 from nucleus.const import InferenceEngineEvent, LogLevel, SystemEvent
 from nucleus.evolution.DiffArchiver import DiffArchiver
 from nucleus.evolution.EvolutionDriver import EvolutionDriver
@@ -31,6 +32,104 @@ from nucleus.evolution.TestGenerator import TestGenerator
 from nucleus.logging.SilentLogMixin import SilentLogMixin  # ★P0-1: 幽灵_log兜底
 
 _module_logger = logging.getLogger("EvolutionLoop")
+
+
+# ===== ★493.484 A203-P0 WP3：事件字典 L2-A 24h 节流自动刷新 =====
+def m49482_l2a_root() -> str:
+    return os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))
+
+
+def m49482_event_dictionary_path(root: str) -> str:
+    return os.path.join(str(root), "data", "contracts", "event_dictionary.json")
+
+
+def _m49482_parse_dict_generated_at(value: Any) -> float | None:
+    try:
+        import datetime as _dt
+        return float(_dt.datetime.strptime(
+            str(value or "")[:19], "%Y-%m-%dT%H:%M:%S").timestamp())
+    except Exception as _e:  # noqa: BLE001
+        silent_exc(_e, where="EvolutionLoop.m49482.parse_generated_at", level="debug")
+        return None
+
+
+def m49482_maybe_autorefresh_event_dictionary(root: str,
+                                              now: float | None = None) -> dict:
+    """开关开时按 24h 节流刷新既有 event_dictionary.json；失败保留旧文件。"""
+    if not m49482_flag("M49482_L2A_DICT_AUTOREFRESH"):
+        return {"action": "skipped_off"}
+    _now = float(now if now is not None else time.time())
+    _path = m49482_event_dictionary_path(root)
+    _gen = ""
+    _age = None
+    try:
+        if os.path.isfile(_path):
+            import json as _json
+            with open(_path, encoding="utf-8") as _f:
+                _old = _json.load(_f)
+            if isinstance(_old, dict):
+                _gen = str(_old.get("generated_at") or "")
+                _ts = _m49482_parse_dict_generated_at(_gen)
+                if _ts is not None:
+                    _age = _now - _ts
+    except Exception as _e_rd:  # noqa: BLE001
+        silent_exc(_e_rd, where="EvolutionLoop.m49482_maybe_autorefresh.read",
+                   level="debug")
+        _age = None
+    if _age is not None and _age < 86400:
+        return {"action": "fresh", "path": _path, "generated_at": _gen,
+                "age_s": round(float(_age), 3)}
+    _tmp = ""
+    try:
+        _build = globals().get("build_dictionary")
+        if not callable(_build):
+            from tools.m49482_event_dictionary_refresh import (
+                build_event_dictionary as _build,
+            )
+        _new = _build(root)
+        if not isinstance(_new, dict):
+            raise TypeError("build_dictionary returned %s" % type(_new).__name__)
+        _new = dict(_new)
+        if now is not None:
+            _new["generated_at"] = time.strftime(
+                "%Y-%m-%dT%H:%M:%S", time.localtime(_now))
+        _new_gen = str(_new.get("generated_at") or "")
+        _dir = os.path.dirname(_path)
+        os.makedirs(_dir, exist_ok=True)
+        import json as _json
+        import tempfile as _tf
+        _fd, _tmp = _tf.mkstemp(prefix=".event_dictionary_", suffix=".tmp",
+                                dir=_dir)
+        os.close(_fd)
+        try:
+            with open(_tmp, "w", encoding="utf-8", newline="\n") as _f:
+                _json.dump(_new, _f, ensure_ascii=False, indent=1,
+                           sort_keys=False)
+                _f.write("\n")
+            os.replace(_tmp, _path)
+            _tmp = ""
+        finally:
+            if _tmp and os.path.exists(_tmp):
+                try:
+                    os.remove(_tmp)
+                except OSError as _e_rm:  # noqa: BLE001
+                    silent_exc(_e_rm, where="EvolutionLoop.m49482.autorefresh.rm",
+                               level="debug")
+        _new_ts = _m49482_parse_dict_generated_at(_new_gen)
+        _new_age = round(max(0.0, _now - _new_ts), 3) if _new_ts is not None else 0.0
+        _module_logger.info(
+            "[M49482][L2A] 事件字典自动刷新: path=%s generated_at=%s",
+            _path, _new_gen)
+        return {"action": "refreshed", "path": _path,
+                "generated_at": _new_gen, "age_s": _new_age}
+    except Exception as _e_rf:  # noqa: BLE001
+        silent_exc(_e_rf, where="EvolutionLoop.m49482_maybe_autorefresh.refresh",
+                   level="debug")
+        _module_logger.warning(
+            "[M49482][L2A] 事件字典自动刷新失败（旧字典保留）: %s: %s",
+            type(_e_rf).__name__, _e_rf)
+        return {"action": "failed", "reason": f"{type(_e_rf).__name__}: {_e_rf}"}
 
 # ===== ★325批刀0：需求源（growth_intake）可观测计数 =====
 # 为什么要有：旧实现 `_file, _method = "", ""` 恒空，而缺陷源里大量日志类条目
@@ -297,9 +396,15 @@ class EvolutionLoop(SilentLogMixin):
         import os as _os
         import time as _t
         _out: list[dict] = []
-        _root = _os.path.dirname(_os.path.dirname(_os.path.dirname(
-            _os.path.abspath(__file__))))
-        _p = _os.path.join(_root, "data", "contracts", "event_dictionary.json")
+        _root = m49482_l2a_root()
+        try:
+            if m49482_flag("M49482_L2A_DICT_AUTOREFRESH"):
+                m49482_maybe_autorefresh_event_dictionary(_root)
+        except Exception as _e49482a:  # noqa: BLE001
+            silent_exc(_e49482a,
+                       where="EvolutionLoop._discover_l2_protocol_issues.autorefresh",
+                       level="debug")
+        _p = m49482_event_dictionary_path(_root)
         try:
             with open(_p, encoding="utf-8") as _f:
                 _d = _json.load(_f)
