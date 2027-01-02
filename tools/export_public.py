@@ -44,7 +44,9 @@ import fnmatch
 import json
 import os
 import re
+import shutil
 import sys
+import time
 import zipfile
 from collections.abc import Iterator
 
@@ -863,6 +865,60 @@ def verify_scanner_self_scan(root: str) -> list[tuple[str, int, str]]:
     return scan_text(self_path)
 
 
+def _m49492_staging_path(out: str) -> str:
+    """★493.492 P1-04：同卷 staging 路径（位于最终 out 同目录，先暂存后复扫再发布）。"""
+    return f"{out}.staging.{os.getpid()}.{time.time_ns()}"
+
+
+def _m49492_cleanup_staging(path: str, is_zip: bool) -> None:
+    """★493.492 P1-04：失败/异常清理 staging（zip 文件或目录递归）。"""
+    try:
+        if is_zip:
+            if os.path.isfile(path) or os.path.islink(path):
+                os.remove(path)
+        elif os.path.isdir(path):
+            shutil.rmtree(path)
+        elif os.path.exists(path):
+            os.remove(path)
+    except OSError as _e_clean:
+        silent_exc(_e_clean, where="export_public.cleanup_staging", level="warning")
+
+
+def _m49492_publish_staging(staging: str, final_out: str, is_zip: bool) -> None:
+    """★493.492 P1-04：全部闸门通过后才发布 staging → final_out。
+
+    · zip：同卷 os.replace 原子替换；
+    · 目录：已有 final_out 先改名备份 → 换入 staging → 成功后删备份；
+      换入失败恢复原 final_out（不留下半成品/不破坏旧包）。
+    """
+    if is_zip:
+        os.replace(staging, final_out)
+        return
+    _backup = None
+    if os.path.exists(final_out):
+        _backup = f"{final_out}.backup.{os.getpid()}.{time.time_ns()}"
+        os.replace(final_out, _backup)
+    try:
+        os.replace(staging, final_out)
+    except Exception:
+        if _backup and os.path.exists(_backup) and not os.path.exists(final_out):
+            try:
+                os.replace(_backup, final_out)
+            except Exception as _e_restore:
+                silent_exc(_e_restore, where="export_public.publish.restore",
+                           level="warning")
+        raise
+    if _backup and os.path.exists(_backup):
+        try:
+            if os.path.isdir(_backup):
+                shutil.rmtree(_backup)
+            else:
+                os.remove(_backup)
+        except OSError as _e_bak:
+            silent_exc(_e_bak, where="export_public.publish.cleanup_backup",
+                       level="warning")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="对外发布包导出（第143批 T-143d）")
     ap.add_argument("--out", default=None,
@@ -919,82 +975,109 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     print("[OK] 属主 PII 闸门：已加载 %d 条属主真名/路径规则。" % len(_owner_pats))
 
-    # ---- 落盘 ----
-    out = os.path.abspath(args.out)
-    is_zip = out.lower().endswith(".zip")
-    if is_zip:
-        export_zip(root, out, files)
-        out_size = os.path.getsize(out)
-    else:
-        export_dir(root, out, files)
-        out_size = -1
-    print(f"\n导出完成: {out}")
-
-    # ---- 弱告警扫描（第146批 T146-2：只提示，不阻断） ----
-    if not args.no_scan:
-        _weak = verify_weak(root, files)
-        if _weak:
-            print(f"\n[WARN] 弱告警 {len(_weak)} 处（不阻断导出，需人工复核）：")
-            for rel, name, ln, snip in _weak[:20]:
-                print(f"  {rel}:{ln}  [{name}]  {snip}")
-            if len(_weak) > 20:
-                print(f"  ... 其余 {len(_weak)-20} 处略")
+    # ---- 落盘（★493.492 P1-04：先写 staging，全部闸门通过后才发布到最终 out）----
+    _final_out = os.path.abspath(args.out)
+    is_zip = _final_out.lower().endswith(".zip")
+    out = _m49492_staging_path(_final_out)
+    try:
+        if is_zip:
+            export_zip(root, out, files)
+            out_size = os.path.getsize(out)
         else:
-            print("\n[OK] 弱告警扫描通过：无「年份 + 出生/生日」同段命中。")
+            export_dir(root, out, files)
+            out_size = -1
+    except Exception as _e_stage:
+        _m49492_cleanup_staging(out, is_zip)
+        print(f"[FAIL] 导出失败: {type(_e_stage).__name__}: {_e_stage}",
+              file=sys.stderr)
+        return 1
 
-    # ---- PII 复扫 ----
-    if not args.no_scan:
-        hits = verify_clean(root, files)
-        if hits:
-            print(f"\n[FAIL] PII 复扫发现 {len(hits)} 处敏感信息，发布包不干净：",
-                  file=sys.stderr)
-            for rel, name, ln, snip in hits[:50]:
-                print(f"  {rel}:{ln}  [{name}]  {snip}", file=sys.stderr)
-            if len(hits) > 50:
-                print(f"  ... 其余 {len(hits)-50} 处略", file=sys.stderr)
-            return 1
-        print("[OK] PII 复扫通过：导出清单零敏感信息命中。")
+    try:
+        # ---- 弱告警扫描（第146批 T146-2：只提示，不阻断） ----
+        if not args.no_scan:
+            _weak = verify_weak(root, files)
+            if _weak:
+                print(f"\n[WARN] 弱告警 {len(_weak)} 处（不阻断导出，需人工复核）：")
+                for rel, name, ln, snip in _weak[:20]:
+                    print(f"  {rel}:{ln}  [{name}]  {snip}")
+                if len(_weak) > 20:
+                    print(f"  ... 其余 {len(_weak)-20} 处略")
+            else:
+                print("\n[OK] 弱告警扫描通过：无「年份 + 出生/生日」同段命中。")
 
-        # ---- ★第161批段A A3a：包体复扫（唯一可信口径 = 扫写包后的字节）----
-        #   此前 verify_clean 扫的是**源文件**，而源→包体要经过
-        #   export_normalize_text 归一（:648/:659），归一会改写内容；
-        #   归一后的包体与源文件不再等价 ⇒ 源文件扫描无法证明包体干净。
-        pkg_hits = verify_package(out, is_zip)
-        if pkg_hits:
-            print(f"\n[FAIL] 包体复扫发现 {len(pkg_hits)} 处敏感信息，发布包不干净：",
-                  file=sys.stderr)
-            for arc, name, ln, snip in pkg_hits[:50]:
-                print(f"  {arc}:{ln}  [{name}]  {snip}", file=sys.stderr)
-            if len(pkg_hits) > 50:
-                print(f"  ... 其余 {len(pkg_hits)-50} 处略", file=sys.stderr)
-            return 1
-        print("[OK] 包体复扫通过：source=post_render_package（扫描对象=写包后包体字节）")
+        # ---- PII 复扫（在 staging 上执行；失败清理 staging、不触碰正式 out）----
+        if not args.no_scan:
+            hits = verify_clean(root, files)
+            if hits:
+                _m49492_cleanup_staging(out, is_zip)
+                print(f"\n[FAIL] PII 复扫发现 {len(hits)} 处敏感信息，发布包不干净：",
+                      file=sys.stderr)
+                for rel, name, ln, snip in hits[:50]:
+                    print(f"  {rel}:{ln}  [{name}]  {snip}", file=sys.stderr)
+                if len(hits) > 50:
+                    print(f"  ... 其余 {len(hits)-50} 处略", file=sys.stderr)
+                return 1
+            print("[OK] PII 复扫通过：导出清单零敏感信息命中。")
 
-        # ---- Dxxx-1 闸门：扫描器自身复扫（必须扫自己，自身命中即阻断） ----
-        if SELF_SCAN_REL in SCAN_EXEMPT_FILES:
-            print(f"\n[FAIL] SCAN_EXEMPT_FILES 仍含扫描器自身 {SELF_SCAN_REL}，"
-                  f"违反 D148-1 自豁免禁令。", file=sys.stderr)
-            return 1
-        self_hits = verify_scanner_self_scan(root)
-        if self_hits:
-            print(f"\n[FAIL] 扫描器自身 {SELF_SCAN_REL} 复扫命中 "
-                  f"{len(self_hits)} 处 PII，禁止导出：", file=sys.stderr)
-            for name, ln, snip in self_hits[:20]:
-                print(f"  {SELF_SCAN_REL}:{ln}  [{name}]  {snip}", file=sys.stderr)
-            return 1
-        print(f"[OK] 扫描器自复扫通过：{SELF_SCAN_REL} 零 PII 命中。")
+            # ---- ★第161批段A A3a：包体复扫（唯一可信口径 = 扫写包后的字节）----
+            #   此前 verify_clean 扫的是**源文件**，而源→包体要经过
+            #   export_normalize_text 归一（:648/:659），归一会改写内容；
+            #   归一后的包体与源文件不再等价 ⇒ 源文件扫描无法证明包体干净。
+            pkg_hits = verify_package(out, is_zip)
+            if pkg_hits:
+                _m49492_cleanup_staging(out, is_zip)
+                print(f"\n[FAIL] 包体复扫发现 {len(pkg_hits)} 处敏感信息，发布包不干净：",
+                      file=sys.stderr)
+                for arc, name, ln, snip in pkg_hits[:50]:
+                    print(f"  {arc}:{ln}  [{name}]  {snip}", file=sys.stderr)
+                if len(pkg_hits) > 50:
+                    print(f"  ... 其余 {len(pkg_hits)-50} 处略", file=sys.stderr)
+                return 1
+            print("[OK] 包体复扫通过：source=post_render_package（扫描对象=写包后包体字节）")
 
-        # ---- Dxxx-14：占位符渲染兜底函数（config._apply_placeholder_render）
-        #   此前为死代码（全库零调用方）。此处显式调用一次作为导出前自检，
-        #   验证渲染路径可用，避免死代码回潮。函数内部自带兜底，失败不影响导出。
-        import config as _cfg
-        _cfg._apply_placeholder_render()
-        print("[OK] 占位符渲染自检通过：config._apply_placeholder_render 可调用。")
-    else:
-        # ★A3a：--no-scan 是包体复扫的完整旁路，此分支**不得**打印
-        #   [OK] …source=post_render_package 哨兵，否则红队演练可被 --no-scan 绕过而 CI 无感。
-        #   （本分支刻意不提及包体复扫标识串，避免机器检查把提示语误判为已执行）
-        print("[WARN] 已跳过 PII 复扫（--no-scan）：包体复扫未执行，不可据此判断发布包是否干净。")
+            # ---- Dxxx-1 闸门：扫描器自身复扫（必须扫自己，自身命中即阻断） ----
+            if SELF_SCAN_REL in SCAN_EXEMPT_FILES:
+                _m49492_cleanup_staging(out, is_zip)
+                print(f"\n[FAIL] SCAN_EXEMPT_FILES 仍含扫描器自身 {SELF_SCAN_REL}，"
+                      f"违反 D148-1 自豁免禁令。", file=sys.stderr)
+                return 1
+            self_hits = verify_scanner_self_scan(root)
+            if self_hits:
+                _m49492_cleanup_staging(out, is_zip)
+                print(f"\n[FAIL] 扫描器自身 {SELF_SCAN_REL} 复扫命中 "
+                      f"{len(self_hits)} 处 PII，禁止导出：", file=sys.stderr)
+                for name, ln, snip in self_hits[:20]:
+                    print(f"  {SELF_SCAN_REL}:{ln}  [{name}]  {snip}", file=sys.stderr)
+                return 1
+            print(f"[OK] 扫描器自复扫通过：{SELF_SCAN_REL} 零 PII 命中。")
+
+            # ---- Dxxx-14：占位符渲染兜底函数（config._apply_placeholder_render）
+            #   此前为死代码（全库零调用方）。此处显式调用一次作为导出前自检，
+            #   验证渲染路径可用，避免死代码回潮。函数内部自带兜底，失败不影响导出。
+            import config as _cfg
+            _cfg._apply_placeholder_render()
+            print("[OK] 占位符渲染自检通过：config._apply_placeholder_render 可调用。")
+        else:
+            # ★A3a：--no-scan 是包体复扫的完整旁路，此分支**不得**打印
+            #   [OK] …source=post_render_package 哨兵，否则红队演练可被 --no-scan 绕过而 CI 无感。
+            #   （本分支刻意不提及包体复扫标识串，避免机器检查把提示语误判为已执行）
+            print("[WARN] 已跳过 PII 复扫（--no-scan）：包体复扫未执行，不可据此判断发布包是否干净。")
+    except Exception as _e_gate:
+        _m49492_cleanup_staging(out, is_zip)
+        print(f"[FAIL] 导出复扫异常: {type(_e_gate).__name__}: {_e_gate}",
+              file=sys.stderr)
+        return 1
+
+    # ---- 全部闸门通过后发布（失败恢复/清理 staging，不打印“导出完成”）----
+    try:
+        _m49492_publish_staging(out, _final_out, is_zip)
+    except Exception as _e_pub:
+        _m49492_cleanup_staging(out, is_zip)
+        print(f"[FAIL] 发布失败: {type(_e_pub).__name__}: {_e_pub}",
+              file=sys.stderr)
+        return 1
+    out = _final_out
+    print(f"\n导出完成: {out}")
 
     if is_zip:
         print(f"压缩包大小: {out_size/1024/1024:.2f} MB")

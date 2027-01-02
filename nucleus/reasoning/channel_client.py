@@ -20,6 +20,7 @@
 """
 from __future__ import annotations
 
+import io
 import json
 import logging
 import os
@@ -77,6 +78,69 @@ def pick_channel(channel: dict | None = None, model: str | None = None,
             if _ch.get("model") == model:
                 return _ch
     return _pool[0]
+
+
+class _M49492Resp:
+    """★493.492：严格 POST 响应包装（只读 bytes，兼容旧 read() 口径）。"""
+
+    def __init__(self, data: bytes) -> None:
+        self._data = bytes(data or b"")
+
+    def read(self, n: int | None = None) -> bytes:
+        if n is None or n < 0:
+            return self._data
+        return self._data[:n]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _m49492_strict_post(req, timeout: float | None = None):
+    """★493.492 P1-03：渠道 POST 严格出口（requests + allow_redirects=False）。
+
+    默认拒绝任何 3xx 重定向：allow_redirects=False，收到 3xx 直接转成
+    `urllib.error.HTTPError(code=3xx)` 失败返回，**不发起第二跳**，
+    `Authorization` 仅随首个同源请求发送、绝不跨主机泄漏。
+    >=400 同样转 HTTPError（保留响应体供结构化错误分支读取）；2xx 返回
+    可 `read()` 的字节包装；响应与会话均关闭。
+    """
+    import requests
+    _url = str(getattr(req, "full_url", "") or "")
+    _data = getattr(req, "data", None) or b""
+    _headers = dict(getattr(req, "headers", {}) or {})
+    _get_method = getattr(req, "get_method", None)
+    _method = str(_get_method() if callable(_get_method) else "POST") or "POST"
+    _to = float(timeout) if timeout else 60.0
+    with requests.Session() as _session:
+        _resp = _session.request(
+            _method, _url, data=_data, headers=_headers,
+            timeout=_to, allow_redirects=False)
+        try:
+            _code = int(getattr(_resp, "status_code", 0) or 0)
+            _raw = getattr(_resp, "content", b"") or b""
+            if isinstance(_raw, str):
+                _raw = _raw.encode("utf-8")
+            _raw = bytes(_raw)
+            _hdrs = getattr(_resp, "headers", None)
+            if 300 <= _code < 400:
+                raise urllib.error.HTTPError(
+                    _url, _code, "redirect_denied", _hdrs, io.BytesIO(b""))
+            if _code >= 400:
+                raise urllib.error.HTTPError(
+                    _url, _code,
+                    str(getattr(_resp, "reason", "") or "HTTP error"),
+                    _hdrs, io.BytesIO(_raw))
+            return _M49492Resp(_raw)
+        finally:
+            try:
+                _resp.close()
+            except Exception as _e_close:
+                silent_exc(_e_close,
+                           where="nucleus.reasoning.channel_client::_m49492_strict_post.close",
+                           level="debug")
 
 
 def call_channel(channel: dict, prompt: str, *, api_key: str | None = None,
@@ -211,7 +275,8 @@ def call_channel(channel: dict, prompt: str, *, api_key: str | None = None,
         _ok85, _why85 = _m49385_safe(str(_url))
         if not _ok85:
             raise ValueError(f"[SSRF] 拒绝渠道出站请求: {_url} -> {_why85}")
-        with urllib.request.urlopen(_req, timeout=timeout or 60) as _resp:
+        # ★493.492 P1-03：严格 POST 出口（禁自动跟随重定向；3xx 直接拒绝，不二次请求）
+        with _m49492_strict_post(_req, timeout=timeout or 60) as _resp:
             _raw = _resp.read().decode("utf-8", errors="replace")
         _data = json.loads(_raw)
     except urllib.error.HTTPError as exc:

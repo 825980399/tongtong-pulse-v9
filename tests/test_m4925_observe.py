@@ -124,7 +124,7 @@ def test_4925_1_channel_client_path_accounted(cfg, monkeypatch):
     _calls = []
     monkeypatch.setattr(css, "mark_http_error",
                         lambda n, c, e: _calls.append((n, c, e)))
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: _raise403())
+    monkeypatch.setattr(CC, "_m49492_strict_post", lambda *a, **k: _raise403())
 
     class _Ad:
         def build_request(self, model, messages, **kw):

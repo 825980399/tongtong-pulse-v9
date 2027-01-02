@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from nucleus._silent_except import silent_exc
 from nucleus.data.DataAccessLayer import safe_read_json
@@ -136,12 +136,73 @@ class WikiResult:
     fetched_at: float = 0.0
 
 
+class _M49492Resp:
+    """★493.492：严格抓取响应包装（只支持 read/close 兼容旧读取口径）。"""
+
+    def __init__(self, data: bytes) -> None:
+        self._data = bytes(data or b"")
+
+    def read(self, n: int | None = None) -> bytes:
+        if n is None or n < 0:
+            return self._data
+        return self._data[:n]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _m49492_strict_get(req, timeout: float | None = None):
+    """★493.492 P1-03：GET 逐跳校验（requests.Session + safe_get_with_hops）。
+
+    返回带 `read()` 的响应；非 2xx 转为 `urllib.error.HTTPError`（保留 403 证据
+    读取与重试语义）；重定向被拒/逐跳失败抛 ValueError（不得当 403 重试放行）。
+    """
+    import io as _io
+    import requests
+    from nucleus.ssrf_guard import safe_get_with_hops
+    _url = str(getattr(req, "full_url", "") or "")
+    _headers = dict(getattr(req, "headers", {}) or {})
+    _to = float(timeout) if timeout is not None else 8.0
+    with requests.Session() as _session:
+        _resp, _fin, _why = safe_get_with_hops(
+            _session, _url, timeout=_to, headers=_headers)
+        if _why:
+            raise ValueError(
+                f"[SSRF] 拒绝 wiki 出站请求: {_url} -> {_why}")
+        try:
+            _code = int(getattr(_resp, "status_code", 0) or 0)
+            _data = getattr(_resp, "content", b"") or b""
+            if isinstance(_data, str):
+                _data = _data.encode("utf-8")
+            _data = bytes(_data)
+            if _code >= 400:
+                _hdrs = getattr(_resp, "headers", {}) or {}
+                _reason_txt = str(getattr(_resp, "reason", "") or "HTTP error")
+                raise HTTPError(_url, _code, _reason_txt, _hdrs,
+                                _io.BytesIO(_data))
+            if not (200 <= _code < 300):
+                raise ValueError(f"HTTP {_code}: {_url}")
+            return _M49492Resp(_data)
+        finally:
+            try:
+                _resp.close()
+            except Exception as _e_close:
+                silent_exc(_e_close,
+                           where="nucleus.knowledge.WikiQuerier::_m49492_strict_get.close",
+                           level="debug")
+
+
 def _default_fetch(url: str, timeout: float = 8.0) -> str:
     """默认网络抓取（可注入替身做离线测试）。
 
     ★P2-85：开关开启时使用含联系方式的合规 UA；遇 403 时短退避重试一次
     （部分站点对「首次请求」与「稍后重试」的风控策略不同），仍失败则上抛
     由调用方 query() 捕获并 fallback 浏览器。
+    ★493.492 P1-03：每次尝试均走 `_m49492_strict_get` 严格逐跳校验
+    （禁自动跟随重定向；任一跳被拒直接失败并留痕，不当 403 重试放行）。
     """
     _headers = {
         "User-Agent": _get_ua(),
@@ -172,7 +233,7 @@ def _default_fetch(url: str, timeout: float = 8.0) -> str:
             if not _ok85:
                 raise ValueError(f"[SSRF] 拒绝 wiki 出站请求: {url} -> {_why85}")
             req = Request(url, headers=_h)
-            with urlopen(req, timeout=timeout) as resp:
+            with _m49492_strict_get(req, timeout=timeout) as resp:
                 return resp.read().decode("utf-8", errors="replace")
         except HTTPError as _he:
             _last_err = _he
@@ -195,6 +256,8 @@ def _default_fetch(url: str, timeout: float = 8.0) -> str:
             raise
         except Exception as _e:
             _last_err = _e
+            _logger.warning(
+                f"[WikiQuerier] 抓取被拒/失败: url={str(url)[:80]} -> {_e}")
             raise
     # 理论不可达（循环内必 return 或 raise），兜底上抛最后一次异常
     if _last_err is not None:

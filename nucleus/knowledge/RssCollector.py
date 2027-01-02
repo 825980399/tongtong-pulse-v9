@@ -19,7 +19,6 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.request import Request, urlopen
 
 from nucleus._silent_except import silent_exc
 
@@ -49,15 +48,43 @@ class RssArticle:
 
 
 def _default_fetch(url: str, timeout: float = 8.0) -> bytes:
-    """默认网络抓取（可注入替身做离线测试）"""
+    """默认网络抓取（可注入替身做离线测试）。
+
+    ★493.492 P1-03：禁止自动跟随重定向 —— 走 requests.Session +
+    `nucleus.ssrf_guard.safe_get_with_hops` 逐跳校验（SSRF/协议/主机），
+    任一跳被拒 fail-closed 上抛；非 2xx 保持抛错语义；响应与会话均关闭。
+    """
     # ★往期批次 相关任务：出站白名单前置检查（fail-closed，拒绝即上抛，不放行）。
     from nucleus.ssrf_guard import is_safe_http_url
     _ok, _reason = is_safe_http_url(url)
     if not _ok:
         raise ValueError(f"[SSRF] 拒绝出站请求: {url} -> {_reason}")
-    req = Request(url, headers={"User-Agent": _UA, "Accept": "*/*"})
-    with urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+    import requests
+    from nucleus.ssrf_guard import safe_get_with_hops
+    _headers = {"User-Agent": _UA, "Accept": "*/*"}
+    with requests.Session() as _session:
+        _resp, _fin, _why = safe_get_with_hops(
+            _session, url, timeout=timeout, headers=_headers)
+        if _why:
+            raise ValueError(f"[SSRF] 拒绝出站请求: {url} -> {_why}")
+        try:
+            _code = int(getattr(_resp, "status_code", 0) or 0)
+            if not (200 <= _code < 300):
+                _rfs = getattr(_resp, "raise_for_status", None)
+                if callable(_rfs):
+                    _rfs()
+                raise ValueError(f"HTTP {_code}: {url}")
+            _data = getattr(_resp, "content", b"")
+            if isinstance(_data, str):
+                _data = _data.encode("utf-8")
+            return bytes(_data or b"")
+        finally:
+            try:
+                _resp.close()
+            except Exception as _e_close:
+                silent_exc(_e_close,
+                           where="nucleus.knowledge.RssCollector::_default_fetch.close",
+                           level="debug")
 
 
 class RssCollector:

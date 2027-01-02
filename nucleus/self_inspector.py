@@ -412,6 +412,20 @@ def _m331_new_absorb_stats() -> dict:
             "tier_filters_active": False}
 
 
+def _m49492_absorb_shape(rules) -> tuple:
+    """★493.492 LOG-03-02：吸收事件稳定形状（仅类别/字段维度，不含任何累计计数）。"""
+    _shape = set()
+    for _rule in (rules or []):
+        if not isinstance(_rule, dict):
+            _shape.add(("bad_entry", "", False))
+            continue
+        _type = str(_rule.get("type") or "")
+        _issue = str(_rule.get("issue_type") or "")
+        _has_strategy = bool(str(_rule.get("fix_strategy") or ""))
+        _shape.add((_type, _issue, _has_strategy))
+    return tuple(sorted(_shape))
+
+
 #: ★364刀B3：自适应 TTL 的最近决策记录（进程内，最近 50 条）
 _m364_ttl_events: list = []
 
@@ -1162,8 +1176,7 @@ class SelfInspector(SilentLogMixin):
                     _g = self._m49471_noise_gate()
                     if _g is not None:
                         _m49471_emit_e, _m49471_ie = _g.hit(
-                            ("absorb_empty", _st["reason"].get("no_category_match", 0),
-                             _st["reason"].get("empty", 0)))
+                            ("absorb_empty",))
             except Exception as _e49471na:
                 silent_exc(_e49471na, "self_inspector.absorb_noise.empty", level="debug")
             if _m49471_emit_e:
@@ -1208,10 +1221,11 @@ class SelfInspector(SilentLogMixin):
             if _m49471_nta2.is_noise_throttle_on():
                 _g2 = self._m49471_noise_gate()
                 if _g2 is not None:
+                    # ★493.492 LOG-03-02：key 只含稳定事件形状/原因键，不含累计计数
                     _m49471_emit_a, _m49471_ia = _g2.hit(
-                        ("absorb", _st["delivered"], _st["categorized"],
-                         _st["tier_checked"], _st["applied"],
-                         tuple(sorted((_st["reason"] or {}).items()))))
+                        ("absorb", _m49492_absorb_shape(rules),
+                         tuple(sorted((_st.get("reason") or {}).keys())),
+                         bool(_st.get("tier_filters_active"))))
         except Exception as _e49471na2:
             silent_exc(_e49471na2, "self_inspector.absorb_noise.main", level="debug")
         if _m49471_emit_a:

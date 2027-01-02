@@ -256,7 +256,7 @@ def test_d3b_channel_client_gate_block_and_recorder(tmp_path, monkeypatch):
         calls.append(req)
         return _Resp(body)
 
-    monkeypatch.setattr(CC.urllib.request, "urlopen", _fake_urlopen)
+    monkeypatch.setattr(CC, "_m49492_strict_post", _fake_urlopen)
     # 拦截：总闸开 + shadow 关 + 超阈 → urlopen 未发起、blocked_calls+1、coverage.calls 不增
     bp, _d, _now = _mk_budget(tmp_path, monkeypatch, calls=500)
     _switches(monkeypatch, True, False)
@@ -418,7 +418,7 @@ def test_d3b_default_shadow_no_block_and_shadow_report(tmp_path, monkeypatch):
         calls.append(req)
         return _Resp(body)
 
-    monkeypatch.setattr(CC.urllib.request, "urlopen", _fake_urlopen)
+    monkeypatch.setattr(CC, "_m49492_strict_post", _fake_urlopen)
     bp, _d, now = _mk_budget(tmp_path, monkeypatch, calls=500)
     _switches(monkeypatch, False, True)  # 出厂默认：总闸关 + 影子开
     rec = CR.LLMCallRecorder(base_dir=str(tmp_path / "traces"))

@@ -85,7 +85,7 @@ class TestUAConvergence(unittest.TestCase):
             _seen["ua"] = req.headers.get("User-agent")
             return _FakeResp()
 
-        with mock.patch.object(_wq_mod, "urlopen", _fake_urlopen):
+        with mock.patch.object(_wq_mod, "_m49492_strict_get", _fake_urlopen):
             _wq_mod._default_fetch("http://127.0.0.1/zh/wiki/x", timeout=1.0)
         self.assertEqual(_seen.get("ua"), _get_ua(),
                          "首次请求必须使用合规 UA（一处收口，避免被无条件轮换覆盖）")
@@ -101,7 +101,7 @@ class TestUAConvergence(unittest.TestCase):
                 raise _make_403()
             return _FakeResp()
 
-        with mock.patch.object(_wq_mod, "urlopen", _fake_urlopen), \
+        with mock.patch.object(_wq_mod, "_m49492_strict_get", _fake_urlopen), \
                 mock.patch.object(time, "sleep", lambda *a, **k: None):
             _wq_mod._default_fetch("http://127.0.0.1/zh/wiki/x", timeout=1.0)
         self.assertGreaterEqual(len(_calls), 2, "403 后应进入重试（轮换 UA）")
@@ -140,7 +140,7 @@ class Test403Evidence(unittest.TestCase):
         def _raise_403(req, timeout=None):
             raise _make_403()
 
-        with mock.patch.object(_wq_mod, "urlopen", _raise_403), \
+        with mock.patch.object(_wq_mod, "_m49492_strict_get", _raise_403), \
                 mock.patch.object(time, "sleep", lambda *a, **k: None), \
                 mock.patch.object(_wq_mod, "_logger", _logger_mock), self.assertRaises(HTTPError):
             _wq_mod._default_fetch("http://127.0.0.1/zh/wiki/x", timeout=1.0)

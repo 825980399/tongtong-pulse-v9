@@ -49,7 +49,7 @@ def _call(code):
     _ch = {"name": "c", "model": "m", "api_url": "https://x", "api_key": "k"}
     with mock.patch("nucleus.ssrf_guard.is_safe_http_url",
                     return_value=(True, "")), \
-         mock.patch.object(cc.urllib.request, "urlopen",
+         mock.patch.object(cc, "_m49492_strict_post",
                            side_effect=_HTTPError(code)):
         return cc.call_channel(_ch, "p")
 
