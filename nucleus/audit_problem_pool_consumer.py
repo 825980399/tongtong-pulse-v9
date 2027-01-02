@@ -495,6 +495,25 @@ def guard_pending_path(path: str | None, root: str | None) -> tuple:
     return True, "ok"
 
 
+# ========== ★493.489 C组 LOG-08：候选 kind 三分（只读兼容反推） ==========
+CANDIDATE_KIND_VALUES = ("calibration_blocked", "missing_code", "candidate_ready")
+
+
+def candidate_kind_of(rec) -> str:
+    """只读纯函数：返回候选 kind；旧行无 kind 时按既有字段兼容反推，非 dict→unknown。"""
+    if not isinstance(rec, dict):
+        return "unknown"
+    _k = str(rec.get("kind") or "")
+    if _k in CANDIDATE_KIND_VALUES:
+        return _k
+    if rec.get("calibration_blocked") is True:
+        return "calibration_blocked"
+    _req = rec.get("requires")
+    if isinstance(_req, list) and ("original_code" in _req or "modified_code" in _req):
+        return "missing_code"
+    return "candidate_ready"
+
+
 def _route_patch_candidate(entry: dict, root: str | None, now: float,
                            pending_path: str | None = None,
                            rejudge: bool = False) -> dict:
@@ -509,6 +528,7 @@ def _route_patch_candidate(entry: dict, root: str | None, now: float,
       守卫见 `guard_pending_path`：越界/等于生产路径一律拒绝（不做"就近写入"）。
     """
     _id = _dedup_key_of(entry)
+    _m49489_on = bool(m49482_flag("M49489_CANDIDATE_KIND_SPLIT"))
     _rec = {
         "id": _id,
         "source": "audit_problem_pool",
@@ -539,6 +559,8 @@ def _route_patch_candidate(entry: dict, root: str | None, now: float,
         _rec["requires"] = ["calibration_passed"]
         _rec["approval_written"] = False
         _rec["calibration_blocked"] = True
+        if _m49489_on:
+            _rec["kind"] = "calibration_blocked"
         if rejudge:
             _rec["rejudge_only"] = True
         _module_logger.info("%s 校准拦下 %s type=%s action=%s rate=%s",
@@ -553,9 +575,14 @@ def _route_patch_candidate(entry: dict, root: str | None, now: float,
         # 缺代码 ⇒ 明确列出还缺什么，**不假装已进审批流**
         _rec["requires"] = ["original_code", "modified_code"]
         _rec["approval_written"] = False
+        if _m49489_on:
+            _rec["kind"] = "missing_code"
         if rejudge:
             _rec["rejudge_only"] = True
         return _rec
+    # ★493.489 C组 LOG-08：有完整代码且过校准闸 ⇒ 可审批候选（后续分支均带此 kind）
+    if _m49489_on:
+        _rec["kind"] = "candidate_ready"
     # ★493.484 A203-P0 WP4：重判只读候选，不写审批/不生成补丁/不建 pending
     if rejudge:
         _rec["requires"] = []
@@ -662,6 +689,7 @@ def consume_pool(limit: int | None = None, root: str | None = None,
     """
     _m49482_on = bool(m49482_flag("M49482_CANDIDATE_REJUDGE"))
     _m49488_on = bool(m49482_flag("M49488_CLAIM_LEDGER"))
+    _m49489_on = bool(m49482_flag("M49489_CANDIDATE_KIND_SPLIT"))
     if not _enabled(enable):
         # ★363刀A3：静默 return 会让人分不清「没跑到」与「跑到但开关关着」
         _module_logger.debug("%s 本拍未消费：灰度开关关闭（enable=%s）",
@@ -817,11 +845,32 @@ def consume_pool(limit: int | None = None, root: str | None = None,
         _module_logger.info("%s", _t)
     if len(_traces) > TRACE_PRINT_MAX:
         _module_logger.info("%s 另有 %d 条未逐条打印", TRACE_TAG, len(_traces) - TRACE_PRINT_MAX)
-    _module_logger.info(
-        "%s 本拍: 认领=%d/%d 补丁候选=%d 优化项=%d 清洗=%d 池总=%d open_before=%d",
-        TRACE_TAG, _claimed, len(_picked), _by_route[_pool.ROUTE_PATCH_POOL],
-        _by_route[_pool.ROUTE_OPTIMIZE_LIST], _by_route[_pool.ROUTE_CLEANUP_QUEUE],
-        len(_entries), _open_before)
+    if _m49489_on:
+        _m49489_counts = {"candidate_ready": 0, "missing_code": 0,
+                          "calibration_blocked": 0}
+        for _m49489_c in _cand:
+            _m49489_k = candidate_kind_of(_m49489_c)
+            if _m49489_k in _m49489_counts:
+                _m49489_counts[_m49489_k] += 1
+        _m49489_w = _writes.get("patch_candidates") or {}
+        _m49489_app = int(_m49489_w.get("appended", 0) or 0)
+        _m49489_skip = int(_m49489_w.get("skipped", 0) or 0)
+        _m49489_upd = int(_m49489_w.get("updated", 0) or 0)
+        _module_logger.info(
+            "%s 本拍: 认领=%d/%d 补丁候选=%d 优化项=%d 清洗=%d 池总=%d open_before=%d"
+            "｜候选分类: 可审批=%d 缺码=%d 校准拦=%d｜写盘: 新增=%d 已有=%d 更新=%d",
+            TRACE_TAG, _claimed, len(_picked), _by_route[_pool.ROUTE_PATCH_POOL],
+            _by_route[_pool.ROUTE_OPTIMIZE_LIST],
+            _by_route[_pool.ROUTE_CLEANUP_QUEUE], len(_entries), _open_before,
+            _m49489_counts["candidate_ready"], _m49489_counts["missing_code"],
+            _m49489_counts["calibration_blocked"], _m49489_app, _m49489_skip,
+            _m49489_upd)
+    else:
+        _module_logger.info(
+            "%s 本拍: 认领=%d/%d 补丁候选=%d 优化项=%d 清洗=%d 池总=%d open_before=%d",
+            TRACE_TAG, _claimed, len(_picked), _by_route[_pool.ROUTE_PATCH_POOL],
+            _by_route[_pool.ROUTE_OPTIMIZE_LIST], _by_route[_pool.ROUTE_CLEANUP_QUEUE],
+            len(_entries), _open_before)
     return _m49488_with_claim_stats(_m49482_with_rejudged(
         {"state": "ok", "consumed": len(_picked), "claimed": _claimed,
          "pool_total": len(_entries), "open_before": _open_before,
