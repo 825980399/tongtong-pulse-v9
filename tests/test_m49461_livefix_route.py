@@ -73,11 +73,11 @@ def test_t01_fastpath_summary_organ_enum_and_daily_regressions():
 def test_t02_rule_reason_and_detector_identity_route(monkeypatch):
     class _Mgr:
         def get_stats(self):
-            return {"people": 3, "names": ["小林", "任桂林", "谁", "用户"]}
+            return {"people": 3, "names": ["小林", "林伯", "谁", "用户"]}
         def describe(self, name):
             return {
-                "小林": "小林（任桂林）是我的父亲。",
-                "任桂林": "任桂林（小林）是我的父亲。",
+                "小林": "小林（林伯）是我的父亲。",
+                "林伯": "林伯（小林）是我的父亲。",
                 "谁": "谁是我的父亲。",
                 "用户": "用户是某个身份。",
             }.get(name, "")
@@ -100,16 +100,16 @@ def test_t02_rule_reason_and_detector_identity_route(monkeypatch):
     iw._enhance_answer = lambda answer, question=None, **k: answer
     iw._analyze_relation_signals = lambda *a, **k: None
     iw._m343_intent_of = lambda ctx: ""
-    for q in ("谁是我的父亲", "小林是谁", "任桂林是谁", "你记得我父亲是谁吗"):
+    for q in ("谁是我的父亲", "小林是谁", "林伯是谁", "你记得我父亲是谁吗"):
         ans = iw._rule_reason(q, "小林", None)
-        assert ans and ("任桂林" in str(ans) or "小林" in str(ans)), (q, ans)
+        assert ans and ("林伯" in str(ans) or "小林" in str(ans)), (q, ans)
         assert "父亲" in str(ans), (q, ans)
         assert str(ans) != "家人（父亲）是我的父亲和创造者", (q, ans)
         assert "家人（父亲）" not in str(ans), (q, ans)
     # 真实检测器入口（rule_reason detector）同样走身份知识先手
     r_det = iw._detect_rule_reason(_Ctx("谁是我的父亲"))
     assert r_det and r_det.get("status") == "rule_match", r_det
-    assert ("任桂林" in str(r_det.get("answer")) or "小林" in str(r_det.get("answer"))), r_det
+    assert ("林伯" in str(r_det.get("answer")) or "小林" in str(r_det.get("answer"))), r_det
     assert any("[493.461][A182补] rule_reason入口身份知识命中" in m for m in iw.logs), iw.logs
     # B#21 记忆/用户不一致：不命中身份知识，不出现“谁是我的父亲”
     iw.logs.clear()

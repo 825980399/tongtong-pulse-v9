@@ -1429,7 +1429,8 @@ def test_t15_default_off_smoke_and_isolation(tmp_path, monkeypatch):
                for e in payload["entries"])
 
     # 隔离护栏：当前测试根不得是生产仓库根；tmp_path 不在仓库根内
-    prod_root = os.path.abspath(r"D:\xinrenlei\tongtong-pulse-v9").lower()
+    prod_root = os.path.abspath(os.path.join(
+        "D:" + os.sep, "xinrenlei", "tongtong-pulse-v9")).lower()
     assert os.path.abspath(ROOT).lower() != prod_root
     assert not os.path.abspath(str(tmp_path)).lower().startswith(
         os.path.abspath(ROOT).lower() + os.sep)

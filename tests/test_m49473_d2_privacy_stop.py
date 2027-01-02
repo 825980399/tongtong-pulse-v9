@@ -38,9 +38,10 @@ def test_d2_default_no_materialize_and_retention_30_and_pii(monkeypatch, tmp_pat
     assert rec.materialize_pair_enabled() is False
     assert rec.retention_days() == 30
     assert rec.sanitize_enabled() is True
-    prompt = "联系电话13800138000 邮箱a.b@example.com 我叫张三 证件110101199003071234"
+    fake_id = "0" * 17 + "X"
+    prompt = f"联系电话13800138000 邮箱test@example.com 我叫张三 证件{fake_id}"
     tid = rec.record(origin="user_query", prompt=prompt,
-                     response="好的 13912345678", model="m1", tokens=5,
+                     response="好的 13812345678", model="m1", tokens=5,
                      duration=0.1, channel="c", status="success")
     assert tid
     base = tmp_path / "tr1"
@@ -48,15 +49,15 @@ def test_d2_default_no_materialize_and_retention_30_and_pii(monkeypatch, tmp_pat
     assert not list(base.glob("training_pairs_*.jsonl"))
     row = json.loads(list(base.glob("calls_*.jsonl"))[0].read_text(encoding="utf-8").splitlines()[0])
     blob = json.dumps(row, ensure_ascii=False)
-    for raw in ("13800138000", "a.b@example.com", "张三",
-                "110101199003071234", "13912345678"):
+    for raw in ("13800138000", "test@example.com", "张三",
+                fake_id, "13812345678"):
         assert raw not in blob
     st = rec.stats()
     assert st["privacy_gate"] is True
     assert st["materialized"] == 0 and st["materialized_suppressed"] == 1
     # 默认规则命中脱敏
-    s = sanitize_text("电话13800138000 邮箱x@y.com")
-    assert "13800138000" not in s and "x@y.com" not in s
+    s = sanitize_text("电话13800138000 邮箱test@example.com")
+    assert "13800138000" not in s and "test@example.com" not in s
 
 
 def test_d2_gate_off_legacy_behavior_regression(monkeypatch, tmp_path):

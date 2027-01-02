@@ -105,7 +105,7 @@ def test_t1_origin_host_exact_match(tmp_path, monkeypatch):
     for _origin in (
         "http://127.0.0.1.evil.com",
         "http://localhost.evil.com",
-        "http://localhost@evil.com",
+        "http://localhost@example.com",
         "http://evil.com",
         "file:///etc/passwd",
         "null",

@@ -885,7 +885,8 @@ def test_t15_compile_and_isolation(tmp_path):
             cp = subprocess.run([exe, "-m", "py_compile", full],
                                 env=env, capture_output=True, text=True)
             assert cp.returncode == 0, "%s %s: %s" % (exe, rel, cp.stderr)
-    prod_root = os.path.abspath(r"D:\xinrenlei\tongtong-pulse-v9").lower()
+    prod_root = os.path.abspath(os.path.join(
+        "D:" + os.sep, "xinrenlei", "tongtong-pulse-v9")).lower()
     assert os.path.abspath(ROOT).lower() != prod_root
     assert not os.path.abspath(str(tmp_path)).lower().startswith(
         os.path.abspath(ROOT).lower() + os.sep)

@@ -1062,7 +1062,8 @@ def test_t15_default_off_smoke_and_isolation(tmp_path, monkeypatch):
     assert hasattr(PSR, "build_self_report_answer")
     assert hasattr(PSR, "extract_code_evidence")
     assert hasattr(PSR, "build_code_reasoning_answer")
-    prod_root = os.path.abspath(r"D:\xinrenlei\tongtong-pulse-v9").lower()
+    prod_root = os.path.abspath(os.path.join(
+        "D:" + os.sep, "xinrenlei", "tongtong-pulse-v9")).lower()
     assert os.path.abspath(ROOT).lower() != prod_root
     assert not os.path.abspath(str(tmp_path)).lower().startswith(
         os.path.abspath(ROOT).lower() + os.sep)

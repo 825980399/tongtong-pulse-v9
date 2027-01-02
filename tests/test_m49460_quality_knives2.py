@@ -189,7 +189,7 @@ def test_t05_a182_identity_relevance_and_tail_suppressed(monkeypatch):
             return {"people": 2, "names": ["小林", "谁", "用户"]}
         def describe(self, name):
             return {
-                "小林": "小林（任桂林）是我的父亲。",
+                "小林": "小林（林伯）是我的父亲。",
                 "谁": "谁是我的父亲。",
                 "用户": "用户是某个身份。",
             }.get(name, "")

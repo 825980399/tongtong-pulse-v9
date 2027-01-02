@@ -197,8 +197,9 @@ def test_wp4_gate_on_no_materialize_and_pii_redaction(monkeypatch, tmp_path, cap
     monkeypatch.setattr(config, "M49471_LLM_TRACE_PII_PATTERNS", None)
     rec = LLMCallRecorder(base_dir=str(tmp_path / "traces"))
     assert rec.retention_days() == 90
-    prompt = "我手机13800138000 邮箱test.user@example.com 我叫张三，身份证110101199003071234"
-    tid = rec.record(origin="user_query", prompt=prompt, response="收到 13912345678",
+    fake_id = "0" * 17 + "X"
+    prompt = f"我手机13800138000 邮箱test.user@example.com 我叫张三，身份证{fake_id}"
+    tid = rec.record(origin="user_query", prompt=prompt, response="收到 13812345678",
                      model="m1", tokens=12, duration=0.5, channel="ch1",
                      status="success", correlation_id="cid-wp4-1")
     assert tid
@@ -212,8 +213,8 @@ def test_wp4_gate_on_no_materialize_and_pii_redaction(monkeypatch, tmp_path, cap
     assert row["duration"] == 0.5 and row["channel"] == "ch1"
     assert row["status"] == "success" and row["correlation_id"] == "cid-wp4-1"
     blob = json.dumps(row, ensure_ascii=False)
-    for raw in ("13800138000", "13912345678", "test.user@example.com",
-                "110101199003071234", "张三"):
+    for raw in ("13800138000", "13812345678", "test.user@example.com",
+                fake_id, "张三"):
         assert raw not in blob
     assert "[PII:PHONE]" in blob and "[PII:EMAIL]" in blob
     assert "[PII:ID_CARD]" in blob and "[PII:NAME]" in blob
