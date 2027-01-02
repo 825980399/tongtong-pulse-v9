@@ -232,6 +232,71 @@ def _m480_max_upload_bytes() -> int:
         return 32 * 1024 * 1024
 
 
+def _parse_content_length(raw) -> int | None:
+    """★493.491 P1-05：严格解析 Content-Length。
+
+    缺失（None）/空串按 0 兼容旧行为；去空白后必须是纯 ASCII 十进制数字；
+    负数、正负号、小数、非 ASCII 数字或任意非数字一律返回 None（非法）。
+    """
+    if raw is None:
+        return 0
+    try:
+        _s = str(raw).strip()
+    except Exception as _e:
+        silent_exc(_e, where="functions.web_chat::_parse_content_length",
+                   level="debug")
+        return None
+    if _s == "":
+        return 0
+    if not _s.isascii() or not _s.isdigit():
+        return None
+    try:
+        return int(_s, 10)
+    except (TypeError, ValueError) as _e:
+        silent_exc(_e, where="functions.web_chat::_parse_content_length.int",
+                   level="debug")
+        return None
+
+
+def _m491_parse_host_header(host) -> str | None:
+    """★493.491 P1-02：严格解析 Host 头 → 归一化小写 hostname；畸形返回 None。"""
+    try:
+        from urllib.parse import urlsplit as _us
+        _p = _us("//" + str(host or "").strip())
+        _port = _p.port
+    except (ValueError, UnicodeError) as _e:
+        silent_exc(_e, where="functions.web_chat::_m491_parse_host_header",
+                   level="debug")
+        return None
+    if (_p.username is not None or _p.password is not None
+            or _p.path or _p.query or _p.fragment or not _p.hostname):
+        return None
+    if _port is not None and not (0 <= _port <= 65535):
+        return None
+    return _p.hostname.lower()
+
+
+def _m491_parse_origin_host(origin) -> str | None:
+    """★493.491 P1-02：严格解析 Origin 头 → 归一化小写 hostname；畸形返回 None。"""
+    try:
+        from urllib.parse import urlsplit as _us
+        _p = _us(str(origin or "").strip())
+        _port = _p.port
+    except (ValueError, UnicodeError) as _e:
+        silent_exc(_e, where="functions.web_chat::_m491_parse_origin_host",
+                   level="debug")
+        return None
+    if _p.scheme.lower() not in ("http", "https"):
+        return None
+    if (_p.username is not None or _p.password is not None
+            or _p.path not in ("", "/") or _p.query or _p.fragment
+            or not _p.hostname):
+        return None
+    if _port is not None and not (0 <= _port <= 65535):
+        return None
+    return _p.hostname.lower()
+
+
 # ★493.466 A189-3：上传文件名清洗（白名单字符 + 保留最终扩展名 + 禁保留设备名/尾随点空格/..）
 _M49466_RESERVED_NAMES = frozenset((
     "CON", "PRN", "AUX", "NUL",
@@ -670,20 +735,33 @@ class WebChatHandler(BaseHTTPRequestHandler):
         防止本机恶意网页通过 CSRF 访问 5052 端口。
         175刀3：可信 Host 改由配置驱动（WEB_CHAT_ALLOWED_HOSTS，默认本机）；
         Origin 校验支持 http/https 双 scheme 白名单。
+        ★493.491 P1-02：Host/Origin 精确匹配（urlsplit 严格解析，fail-closed）。
         """
         import sys as _sys
         _cfg = _sys.modules.get("config")
-        allowed_hosts = tuple(getattr(_cfg, "WEB_CHAT_ALLOWED_HOSTS",
-                                     ("127.0.0.1", "localhost"))) if _cfg is not None else ("127.0.0.1", "localhost")
-        host = self.headers.get('Host', '')
-        origin = self.headers.get('Origin', '')
-        if host:
-            host_name = host.split(':')[0]
-            if host_name not in allowed_hosts:
+        _raw_allowed = (getattr(_cfg, "WEB_CHAT_ALLOWED_HOSTS",
+                                ("127.0.0.1", "localhost"))
+                        if _cfg is not None else ("127.0.0.1", "localhost"))
+        if isinstance(_raw_allowed, str):
+            _raw_allowed = _raw_allowed.replace(";", ",").split(",")
+        try:
+            _allowed = {str(_h).strip().lower() for _h in _raw_allowed
+                        if str(_h).strip()}
+        except Exception as _e:
+            silent_exc(_e, where="functions.web_chat::_check_origin allowed_hosts",
+                       level="debug")
+            return False
+        if not _allowed:
+            return False
+        _raw_host = self.headers.get('Host', None)
+        if _raw_host is not None:
+            _host_name = _m491_parse_host_header(_raw_host)
+            if not _host_name or _host_name not in _allowed:
                 return False
-        if origin:
-            # 175刀3：scheme 白名单 http/https 均支持
-            if not any(origin.startswith(f'{_s}://{h}') for h in allowed_hosts for _s in ("http", "https")):
+        _raw_origin = self.headers.get('Origin', None)
+        if _raw_origin is not None:
+            _origin_host = _m491_parse_origin_host(_raw_origin)
+            if not _origin_host or _origin_host not in _allowed:
                 return False
         return True
     def do_GET(self):
@@ -762,9 +840,6 @@ class WebChatHandler(BaseHTTPRequestHandler):
 
     def _handle_upload(self):
         """处理文件上传"""
-        # 确保上传目录存在
-        os.makedirs(_UPLOAD_DIR, exist_ok=True)
-
         # 解析multipart/form-data
         content_type = self.headers.get('Content-Type', '')
         if 'multipart/form-data' not in content_type:
@@ -773,11 +848,20 @@ class WebChatHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"error": "需要multipart/form-data"}).encode('utf-8'))
             return
 
+        # ★493.491 P1-05：Content-Length 严格解析 + 上限判定必须在 read 之前；
+        #   非法（负数/非数字/非 ASCII 等）→ 400 JSON，且不创建上传目录/不读 body。
+        content_length = _parse_content_length(
+            self.headers.get('Content-Length', None))
+        if content_length is None:
+            self.send_response(400)
+            self.end_headers()
+            self.wfile.write(json.dumps(
+                {"error": "非法的Content-Length"}).encode('utf-8'))
+            return
         # 读取body
         # ★480 刀10（台账 S13）：此前**无任何大小上限**，整个 body 直接进内存
         #   ⇒ 一个超大 Content-Length 就能把进程撑爆（内存放大 DoS）。
         _m480_max = _m480_max_upload_bytes()
-        content_length = int(self.headers.get('Content-Length', 0) or 0)
         if _m480_max > 0 and content_length > _m480_max:
             self.send_response(413)
             self.send_header('Content-Type', 'application/json; charset=utf-8')
@@ -845,6 +929,8 @@ class WebChatHandler(BaseHTTPRequestHandler):
                     self.end_headers()
                     self.wfile.write(json.dumps({"error": "路径非法"}).encode('utf-8'))
                     return
+                # ★493.491 P1-05：上传目录仅在全部校验通过、真正落盘前创建（非法请求零副作用）
+                os.makedirs(_UPLOAD_DIR, exist_ok=True)
                 with open(file_path, 'wb') as f:
                     f.write(file_content)
                 saved_path = file_path
@@ -865,7 +951,24 @@ class WebChatHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"error": "未找到文件"}).encode('utf-8'))
 
     def _handle_send(self):
-        content_length = int(self.headers.get('Content-Length', 0))
+        # ★493.491 P1-05：同一 Content-Length 严格解析 + 同一上传上限；校验通过才 read
+        content_length = _parse_content_length(
+            self.headers.get('Content-Length', None))
+        if content_length is None:
+            self.send_response(400)
+            self.end_headers()
+            self.wfile.write(json.dumps(
+                {"error": "非法的Content-Length"}).encode('utf-8'))
+            return
+        _m480_max = _m480_max_upload_bytes()
+        if _m480_max > 0 and content_length > _m480_max:
+            self.send_response(413)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.end_headers()
+            self.wfile.write(json.dumps(
+                {"error": f"文件过大: {content_length} > 上限 {_m480_max}"},
+                ensure_ascii=False).encode('utf-8'))
+            return
         body = self.rfile.read(content_length)
         try:
             data = json.loads(body)

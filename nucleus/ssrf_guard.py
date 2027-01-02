@@ -881,6 +881,34 @@ M49396_MAX_REDIRECT_HOPS = 3
 _REDIRECT_CODES = (301, 302, 303, 307, 308)
 
 
+def classify_fetch_failure_reason(why: str) -> str:
+    """★493.491 LOG-03-03：把 safe_get_with_hops 的失败原因映射为稳定审计分类。
+
+    只读纯函数：不改写 `why` 原文/返回三元组，仅按固定口径归类：
+      · request_error:* 且含 timeout（大小写不敏感）→ request_timeout；其余 → request_error
+      · redirect_* / https_to_http_downgrade / too_many_hops → redirect_denied
+      · validate_reject:* / dns_reject:* → ssrf_rejected
+      · circuit_* → circuit_open
+      · 其他/空 → fetch_failed
+    """
+    _w = str(why or "").strip()
+    if not _w:
+        return "fetch_failed"
+    if _w.startswith("request_error:"):
+        if "timeout" in _w.lower():
+            return "request_timeout"
+        return "request_error"
+    if (_w.startswith("redirect_")
+            or _w.startswith("https_to_http_downgrade")
+            or _w.startswith("too_many_hops")):
+        return "redirect_denied"
+    if _w.startswith("validate_reject:") or _w.startswith("dns_reject:"):
+        return "ssrf_rejected"
+    if _w.startswith("circuit_"):
+        return "circuit_open"
+    return "fetch_failed"
+
+
 def m49395_fetch_redirect_strict() -> bool:
     """★493.96 刀5：逐跳校验开关（默认 True；False ⇒ 回退旧「允许自动跟随」）。"""
     try:

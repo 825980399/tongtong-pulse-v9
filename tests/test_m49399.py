@@ -253,9 +253,9 @@ def test_m49399_knife6_four_exits_wired():
     assert _s.count("self._audit_fetch(") >= 4, _s.count("self._audit_fetch(")
     for _kw in ("ssrf_denied", "http_status", "fetch_exception", "fetch_ok"):
         assert _kw in _s, _kw
-    # redirect_denied 不重复：只应出现在 **493.96 那处**（本批不再加第二处）
-    assert _s.count('reason="redirect_denied"') == 1, \
-        _s.count('reason="redirect_denied"')
+    # ★493.491 LOG-03-03：493.96 那处审计 reason 改按失败原因分类（不再无条件 redirect_denied）
+    assert "classify_fetch_failure_reason" in _s
+    assert 'reason="redirect_denied"' not in _s
 
 
 # ══════════════════════════════════════════════════════════════════════

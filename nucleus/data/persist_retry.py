@@ -114,6 +114,7 @@ def save_json_with_retry(path: str, obj, *, indent: int | None = 2,
     _last_err: BaseException | None = None
     _backoff = _RETRY_BACKOFF if _on() else ()
     _tries = 1 + len(_backoff)
+    _tmp: str | None = None
 
     for _i in range(_tries):
         _attempts += 1
@@ -139,7 +140,7 @@ def save_json_with_retry(path: str, obj, *, indent: int | None = 2,
             _last_err = _e
             # 清理可能残留的 tmp（失败路径，尽力而为）
             try:
-                if os.path.isfile(_tmp):
+                if _tmp and os.path.isfile(_tmp):
                     os.remove(_tmp)
             except OSError as _e_rm:  # noqa: BLE001
                 silent_exc(_e_rm, where="persist_retry::save_json.cleanup_tmp",

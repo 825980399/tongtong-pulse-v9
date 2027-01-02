@@ -4444,6 +4444,7 @@ class PulseController(BasePulseOrgan):
                 from nucleus.ssrf_guard import (
                     safe_get_with_hops as _m49396_safe_get,
                     m49395_fetch_redirect_strict as _m49396_strict,
+                    classify_fetch_failure_reason as _m49396_classify,
                 )
                 _m229_to = self._m229_fetch_timeout()
                 if _m49396_strict():
@@ -4453,9 +4454,10 @@ class PulseController(BasePulseOrgan):
                     if _m49396_resp is None:
                         self._log(LogLevel.WARNING,
                                   f"[493.96 刀5] 抓取被拒(逐跳校验): {_m49396_why}")
+                        # ★493.491 LOG-03-03：按失败原因分类（超时不再误标 redirect_denied）
                         self._write_audit("fetch_url", url, "denied",
                                           detail=_m49396_why,
-                                          reason="redirect_denied",
+                                          reason=_m49396_classify(_m49396_why),
                                           source_organ="PulseController")
                         return None
                     response = _m49396_resp
