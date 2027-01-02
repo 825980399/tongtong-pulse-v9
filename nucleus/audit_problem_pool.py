@@ -1122,7 +1122,63 @@ def stale_o3_open_entries(entries: list, now: float | None = None,
     return entries, _changed
 
 
-def cap_low_severity(entries: list, cap: int | None = None) -> tuple:
+def _m49488_low_cap_plan(entries: list, cap: int, exempt_claimed: bool) -> tuple:
+    """★493.488 LOG-07 低危限额纯规划：返回 (kept, dropped, overflow_claimed)。
+
+    exempt_claimed=False 时与原 cap_low_severity 算法逐字等价；
+    True 时先豁免 status==claimed 的低危，未认领 low 按原规则竞争剩余名额；
+    claimed low 自身超过 cap 时按 first_seen_ts 最老先裁并返回溢出条数。
+    """
+    _cap = max(0, int(cap))
+
+    def _is_low(_e: dict) -> bool:
+        return str(_e.get("severity") or "").strip().lower() == "low"
+
+    def _is_claimed(_e: dict) -> bool:
+        return str(_e.get("status") or STATUS_OPEN) == STATUS_CLAIMED
+
+    _low = [_e for _e in entries if _is_low(_e)]
+    if len(_low) <= _cap:
+        return list(entries), [], 0
+    if not exempt_claimed:
+        _low_sorted = sorted(
+            _low, key=lambda _e: (0 if _m383_is_actionable(_e) else 1,
+                                  -(_first_ts(_e) or 0)))
+        _keep_low_ids = {id(_e) for _e in _low_sorted[:_cap]}
+        _dropped = _low_sorted[_cap:]
+        _kept = [_e for _e in entries
+                 if (not _is_low(_e)) or id(_e) in _keep_low_ids]
+        return _kept, _dropped, 0
+    _claimed_low = [_e for _e in _low if _is_claimed(_e)]
+    _open_low = [_e for _e in _low if not _is_claimed(_e)]
+    _overflow = 0
+    if len(_claimed_low) > _cap:
+        # 认领中自身超 cap：告警后按最老（first_seen_ts 最小）先裁，保留较新 cap 条
+        _claimed_sorted = sorted(_claimed_low, key=lambda _e: (_first_ts(_e) or 0))
+        _overflow = len(_claimed_sorted) - _cap
+        _drop_claimed = _claimed_sorted[:_overflow]
+        _keep_claimed = _claimed_sorted[_overflow:]
+        _open_sorted = sorted(
+            _open_low, key=lambda _e: (0 if _m383_is_actionable(_e) else 1,
+                                       -(_first_ts(_e) or 0)))
+        _keep_open: list = []
+        _dropped = list(_drop_claimed) + list(_open_sorted)
+    else:
+        _keep_claimed = list(_claimed_low)
+        _remaining = _cap - len(_claimed_low)
+        _open_sorted = sorted(
+            _open_low, key=lambda _e: (0 if _m383_is_actionable(_e) else 1,
+                                       -(_first_ts(_e) or 0)))
+        _keep_open = _open_sorted[:_remaining]
+        _dropped = _open_sorted[_remaining:]
+    _keep_ids = {id(_e) for _e in list(_keep_claimed) + list(_keep_open)}
+    _kept = [_e for _e in entries
+             if (not _is_low(_e)) or id(_e) in _keep_ids]
+    return _kept, _dropped, int(_overflow)
+
+
+def cap_low_severity(entries: list, cap: int | None = None,
+                     exempt_claimed: bool | None = None) -> tuple:
     """★367 后续：低危（severity=low）条目入池限额。纯函数，可单测。
 
     规则（顺序即优先级）：
@@ -1130,6 +1186,9 @@ def cap_low_severity(entries: list, cap: int | None = None) -> tuple:
       · `low` 按「open 优先 → 首次时间新优先」保留前 `cap` 条
         （与全局截断 `MAX_POOL_ENTRIES` 的排序键一致，避免两处口径分叉）；
       · 未超限时**原样返回**（连顺序都不动），保证无超限时零影响。
+      · ★493.488 LOG-07：exempt_claimed（或开关 M49488_LOW_CAP_EXEMPT_CLAIMED）
+        开启时，claimed low 先从待裁集合豁免（自身超 cap 时按最老先裁并 WARNING）；
+        默认关保持原结果逐字一致。
 
     ★为什么返回 dropped 而不是就地删：调用方必须留痕（铁律 156 不静默降级）。
       被截下的条目**不是被判定为无价值**，只是本拍快照不收录。
@@ -1140,24 +1199,19 @@ def cap_low_severity(entries: list, cap: int | None = None) -> tuple:
     _cap = MAX_LOW_ENTRIES if cap is None else int(cap)
     if _cap < 0:
         _cap = 0
-
-    def _is_low(_e: dict) -> bool:
-        return str(_e.get("severity") or "").strip().lower() == "low"
-
-    _low = [_e for _e in entries if _is_low(_e)]
-    if len(_low) <= _cap:
-        return list(entries), []
-
-    # ★383刀4：排序用「可推进」而非「未结案」—— stale 条目要让位，但不结案。
-    _low_sorted = sorted(_low, key=lambda _e: (0 if _m383_is_actionable(_e) else 1,
-                                               -(_first_ts(_e) or 0)))
-    _keep_low_ids = {id(_e) for _e in _low_sorted[:_cap]}
-    _dropped = _low_sorted[_cap:]
-    # 保序重建：原来的 entries 顺序里筛，避免重排影响下游按序消费
-    _kept = [_e for _e in entries
-             if (not _is_low(_e)) or id(_e) in _keep_low_ids]
+    _exempt = (bool(exempt_claimed) if exempt_claimed is not None
+               else bool(m49482_flag("M49488_LOW_CAP_EXEMPT_CLAIMED")))
+    _kept, _dropped, _overflow = _m49488_low_cap_plan(entries, _cap, _exempt)
+    if _exempt and _overflow > 0:
+        _module_logger.warning(
+            "[367低危限额][claimed超限] claimed low=%d 超过限额 cap=%d，"
+            "按最老 first_seen_ts 先裁 %d 条（最终低危仍受 cap 约束）",
+            sum(1 for _e in entries
+                if isinstance(_e, dict)
+                and str(_e.get("severity") or "").strip().lower() == "low"
+                and str(_e.get("status") or STATUS_OPEN) == STATUS_CLAIMED),
+            _cap, _overflow)
     return _kept, _dropped
-
 
 def _first_ts(entry: dict) -> float:
     """兼容 `first_seen_ts`（新口径）与 `first_seen_at`（旧快照）。"""
@@ -1322,7 +1376,26 @@ def _m493399_persist_apply(_new, _rejected, _now, root, audit_dir_path,
                 _m383_o3_stale_ttl_days(), _stale_n)
     _kept, _pruned = prune(_merged, _now, retain_days)
     # ★367 后续：低危限额（必须在全局截断**之前**：否则全局截断先砍，限额就形同虚设）
-    _kept, _low_dropped = cap_low_severity(_kept)
+    _m49488_pre_cap = list(_kept)
+    _kept, _low_dropped = cap_low_severity(_m49488_pre_cap)
+    # ★493.488 LOG-07：豁免 claimed 假想方案影子计数（纯只读，不改默认裁剪结果）
+    _m49488_would_drop_claimed = sum(
+        1 for _e in _low_dropped
+        if isinstance(_e, dict)
+        and str(_e.get("status") or STATUS_OPEN) == STATUS_CLAIMED)
+    _m49488_shadow_kept, _m49488_shadow_dropped, _m49488_shadow_overflow = (
+        _m49488_low_cap_plan(_m49488_pre_cap, MAX_LOW_ENTRIES, True))
+    _m49488_would_drop_open = sum(
+        1 for _e in _m49488_shadow_dropped
+        if not (isinstance(_e, dict)
+                and str(_e.get("status") or STATUS_OPEN) == STATUS_CLAIMED))
+    if (_low_dropped or _m49488_would_drop_claimed > 0
+            or _m49488_would_drop_open > 0):
+        _module_logger.info(
+            "[367低危限额][影子] would_drop_claimed=%d would_drop_open=%d"
+            "（现状 low 丢弃=%d；豁免 claimed 假想方案仅影子观察，不改变本次裁剪）",
+            int(_m49488_would_drop_claimed), int(_m49488_would_drop_open),
+            len(_low_dropped))
     if _low_dropped:
         # ★450刀5：这条是**配置事实**（cap=600 vs 实际 995 条），不是事故。
         #   367 起每拍快照都 WARNING 一遍（实测 7 条/78 分钟，间隔 11 分钟）——
@@ -1374,6 +1447,8 @@ def _m493399_persist_apply(_new, _rejected, _now, root, audit_dir_path,
         "status_counts": _status_counts(_kept),
         "severity_invalid_count": len(_rejected),
         "low_severity_capped": len(_low_dropped),
+        "would_drop_claimed": int(_m49488_would_drop_claimed),
+        "would_drop_open": int(_m49488_would_drop_open),
         "prev_source": _prev.get("source", ""),
         "prev_state": _prev["state"],
         "entries": _kept,
@@ -1385,7 +1460,10 @@ def _m493399_persist_apply(_new, _rejected, _now, root, audit_dir_path,
     if _truncated:
         _module_logger.warning("[345池] 条目超上限 %d，截断 %d 条", MAX_POOL_ENTRIES, _truncated)
     if not _atomic_write_json(_path, _payload):
-        _r_wf = {"state": "write_failed", "reason": "guard_or_os", "total": len(_kept)}
+        _r_wf = {"state": "write_failed", "reason": "guard_or_os",
+                 "total": len(_kept),
+                 "would_drop_claimed": int(_m49488_would_drop_claimed),
+                 "would_drop_open": int(_m49488_would_drop_open)}
         if _m49482_ev_on:
             _r_wf["evidence_coverage"] = _m49482_cov
         if _m49482_ledger_on:
@@ -1442,6 +1520,8 @@ def _m493399_persist_apply(_new, _rejected, _now, root, audit_dir_path,
             "severity_rejected": len(_rejected),
             "snapshot_day": day_stamp(_now), "prev_state": _prev["state"],
             "proc_gen": _pg,
+            "would_drop_claimed": int(_m49488_would_drop_claimed),
+            "would_drop_open": int(_m49488_would_drop_open),
             "fingerprint_ok": bool(_m348_fp.get("ok")),
             "pool_loss": {"state": _m348_loss.get("state"),
                           "alarms": _m348_loss.get("alarms"),

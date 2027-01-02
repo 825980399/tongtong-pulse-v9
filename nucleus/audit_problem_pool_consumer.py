@@ -332,6 +332,77 @@ def _m49482_with_rejudged(ret: dict, updated: int, on: bool) -> dict:
     return _r
 
 
+# ========== ★493.488 C组 LOG-07：认领台账（旁路/只追加/幂等） ==========
+def _m49488_round_id(now: float) -> str:
+    return "%.6f" % float(now)
+
+
+def _m49488_with_claim_stats(ret: dict, on: bool, appended: int = 0,
+                             duplicate: int = 0, failed: int = 0) -> dict:
+    if on:
+        ret["claim_ledger_appended"] = int(appended or 0)
+        ret["claim_ledger_duplicate"] = int(duplicate or 0)
+        ret["claim_ledger_failed"] = int(failed or 0)
+    return ret
+
+
+def _m49488_append_claim_ledger(path: str, records: list) -> dict:
+    """只追加认领台账（UTF-8 无 BOM、一行一 JSON，(dedup_key, round_id) 幂等）。"""
+    _out = {"appended": 0, "duplicate": 0, "failed": 0}
+    _lines: list = []
+    _seen: set = set()
+    try:
+        _need_nl = False
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as _f:
+                _txt = _f.read()
+            if _txt and not _txt.endswith("\n"):
+                _need_nl = True
+            for _ln in _txt.splitlines():
+                _s = _ln.strip()
+                if not _s:
+                    continue
+                try:
+                    _o = json.loads(_s)
+                except ValueError as _e_line:
+                    _module_logger.debug(
+                        "%s 认领台账旧行非 JSON，跳过幂等索引（不重写）: %s",
+                        TRACE_TAG, _e_line)
+                    continue
+                if isinstance(_o, dict):
+                    _seen.add((str(_o.get("dedup_key") or ""),
+                               str(_o.get("round_id") or "")))
+        _batch_seen: set = set()
+        for _rec in (records or []):
+            if not isinstance(_rec, dict):
+                _out["failed"] += 1
+                continue
+            _pair = (str(_rec.get("dedup_key") or ""),
+                     str(_rec.get("round_id") or ""))
+            if not _pair[0] or _pair in _seen or _pair in _batch_seen:
+                _out["duplicate"] += 1
+                continue
+            _batch_seen.add(_pair)
+            _lines.append(json.dumps(_rec, ensure_ascii=False))
+        if _lines:
+            _dir = os.path.dirname(path)
+            if _dir:
+                os.makedirs(_dir, exist_ok=True)
+            with open(path, "a", encoding="utf-8", newline="\n") as _f:
+                if _need_nl:
+                    _f.write("\n")
+                for _l in _lines:
+                    _f.write(_l + "\n")
+            _out["appended"] = len(_lines)
+    except Exception as _e_led:
+        _module_logger.warning(
+            "%s 认领台账写失败（已认领/状态保持，不影响本拍结果）: %s: %s",
+            TRACE_TAG, type(_e_led).__name__, _e_led)
+        _out["appended"] = 0
+        _out["failed"] = max(1, len(_lines) or len(records or []) or 1)
+    return _out
+
+
 # ========== 三族分流 ==========
 
 
@@ -590,13 +661,14 @@ def consume_pool(limit: int | None = None, root: str | None = None,
       · `write_failed`             —— 行动队列写失败（状态不推进，避免"认领了却没工单"）
     """
     _m49482_on = bool(m49482_flag("M49482_CANDIDATE_REJUDGE"))
+    _m49488_on = bool(m49482_flag("M49488_CLAIM_LEDGER"))
     if not _enabled(enable):
         # ★363刀A3：静默 return 会让人分不清「没跑到」与「跑到但开关关着」
         _module_logger.debug("%s 本拍未消费：灰度开关关闭（enable=%s）",
                              TRACE_TAG, enable)
-        return _m49482_with_rejudged(
+        return _m49488_with_claim_stats(_m49482_with_rejudged(
             {"state": "disabled", "consumed": 0, "reason": "switch_off"},
-            0, _m49482_on)
+            0, _m49482_on), _m49488_on)
     _now = float(now if now is not None else time.time())
     _limit = CONSUME_BATCH_MAX if limit is None else max(0, int(limit))
 
@@ -604,17 +676,18 @@ def consume_pool(limit: int | None = None, root: str | None = None,
     if _doc["state"] == "empty":
         _module_logger.debug("%s 本拍未消费：池快照为空（无 open 条目可认领）",
                              TRACE_TAG)
-        return _m49482_with_rejudged(
+        return _m49488_with_claim_stats(_m49482_with_rejudged(
             {"state": "noop_pool_empty", "consumed": 0, "pool_total": 0,
-             "open_before": 0, "reason": "no_snapshot"}, 0, _m49482_on)
+             "open_before": 0, "reason": "no_snapshot"}, 0, _m49482_on),
+            _m49488_on)
     if _doc["state"] != "ok":
         _module_logger.warning(
             "%s 本拍未消费：池读不出来（state=%s reason=%s）——**不猜 0**",
             TRACE_TAG, _doc.get("state"), _doc.get("reason", ""))
-        return _m49482_with_rejudged(
+        return _m49488_with_claim_stats(_m49482_with_rejudged(
             {"state": "unavailable", "consumed": 0, "pool_total": None,
              "open_before": None, "reason": _doc.get("reason", "")},
-            0, _m49482_on)
+            0, _m49482_on), _m49488_on)
 
     _entries = _doc["entries"]
     _picked = select_consumable(_entries, _limit)
@@ -624,10 +697,10 @@ def consume_pool(limit: int | None = None, root: str | None = None,
         _module_logger.debug(
             "%s 本拍未消费：池内 %d 条、open=%d，但**无可消费条目**（非失败）",
             TRACE_TAG, len(_entries), _open_before)
-        return _m49482_with_rejudged(
+        return _m49488_with_claim_stats(_m49482_with_rejudged(
             {"state": "noop_pool_empty", "consumed": 0, "pool_total": len(_entries),
              "open_before": _open_before, "reason": "no_open_entry"},
-            0, _m49482_on)
+            0, _m49482_on), _m49488_on)
 
     _cand: list = []
     _opt: list = []
@@ -657,11 +730,11 @@ def consume_pool(limit: int | None = None, root: str | None = None,
         _traces.append("%s %s → %s" % (TRACE_TAG, _id, _route))
 
     if dry_run:
-        return _m49482_with_rejudged(
+        return _m49488_with_claim_stats(_m49482_with_rejudged(
             {"state": "ok", "dry_run": True, "consumed": 0,
              "would_consume": len(_picked), "pool_total": len(_entries),
              "open_before": _open_before, "routes": _by_route,
-             "traces": _traces}, 0, _m49482_on)
+             "traces": _traces}, 0, _m49482_on), _m49488_on)
 
     if _cand:
         if _m49482_on:
@@ -687,13 +760,16 @@ def consume_pool(limit: int | None = None, root: str | None = None,
     _bad = [_k for _k, _v in _writes.items() if not _v.get("ok")]
     if _bad:
         _module_logger.warning("%s 行动队列写失败，本拍不推进状态: %s", TRACE_TAG, ",".join(_bad))
-        return _m49482_with_rejudged(
+        return _m49488_with_claim_stats(_m49482_with_rejudged(
             {"state": "write_failed", "consumed": 0, "pool_total": len(_entries),
              "open_before": _open_before, "routes": _by_route,
-             "failed": _bad, "traces": _traces}, _m49482_upd, _m49482_on)
+             "failed": _bad, "traces": _traces}, _m49482_upd, _m49482_on),
+            _m49488_on)
 
     # 路由已落地才推进状态（顺序不能反：反了就会"认领了却没工单"）
     _claimed = 0
+    _m49488_rows: list = []
+    _m49488_round = _m49488_round_id(_now)
     for _e in _picked:
         _id = _dedup_key_of(_e)
         _route = str(_e.get("route") or "")
@@ -702,6 +778,40 @@ def consume_pool(limit: int | None = None, root: str | None = None,
                               note="%s %s → %s" % (TRACE_TAG, _id, _route))
         if _r.get("changed"):
             _claimed += 1
+            if _m49488_on:
+                _m49488_route = _route
+                if _m49488_route not in _by_route:
+                    _m49488_route = _pool.classify_route(
+                        _e.get("issue_type"), bool(_e.get("severity_invalid")))
+                _m49488_rows.append({
+                    "dedup_key": _id,
+                    "round_id": _m49488_round,
+                    "route": _m49488_route,
+                    "severity": _e.get("severity"),
+                    "pool_total": len(_entries),
+                    "open_before": _open_before,
+                    "ts": float(_now),
+                    "first_seen_ts": _e.get("first_seen_ts"),
+                    "source": "consume_pool",
+                })
+    _m49488_app = 0
+    _m49488_dup = 0
+    _m49488_fail = 0
+    if _m49488_on and _m49488_rows:
+        _m49488_path = os.path.join(
+            _pool.audit_dir(root, audit_dir_path),
+            "claim_ledger_%s.jsonl" % _pool.day_stamp(_now))
+        try:
+            _m49488_lr = _m49488_append_claim_ledger(_m49488_path, _m49488_rows)
+        except Exception as _e_ledger:
+            _module_logger.warning(
+                "%s 认领台账写失败（已认领/池状态/行动队列保持）: %s",
+                TRACE_TAG, _e_ledger)
+            _m49488_lr = {"appended": 0, "duplicate": 0,
+                          "failed": len(_m49488_rows)}
+        _m49488_app = int(_m49488_lr.get("appended") or 0)
+        _m49488_dup = int(_m49488_lr.get("duplicate") or 0)
+        _m49488_fail = int(_m49488_lr.get("failed") or 0)
 
     for _t in _traces[:TRACE_PRINT_MAX]:
         _module_logger.info("%s", _t)
@@ -712,13 +822,14 @@ def consume_pool(limit: int | None = None, root: str | None = None,
         TRACE_TAG, _claimed, len(_picked), _by_route[_pool.ROUTE_PATCH_POOL],
         _by_route[_pool.ROUTE_OPTIMIZE_LIST], _by_route[_pool.ROUTE_CLEANUP_QUEUE],
         len(_entries), _open_before)
-    return _m49482_with_rejudged(
+    return _m49488_with_claim_stats(_m49482_with_rejudged(
         {"state": "ok", "consumed": len(_picked), "claimed": _claimed,
          "pool_total": len(_entries), "open_before": _open_before,
          "routes": _by_route,
          "appended": {_k: _v.get("appended", 0) for _k, _v in _writes.items()},
          "skipped": {_k: _v.get("skipped", 0) for _k, _v in _writes.items()},
-         "traces": _traces}, _m49482_upd, _m49482_on)
+         "traces": _traces}, _m49482_upd, _m49482_on),
+        _m49488_on, _m49488_app, _m49488_dup, _m49488_fail)
 
 
 def consume_heartbeat(project_root: str | None = None, now: float | None = None,

@@ -11128,3 +11128,8 @@ M49485_SELF_REPORT_BUS = False          # 自述总线只读事实层总开关�
 
 # ===== ★493.486 A203-P0 自述总线二：对话路由与诚实表达（默认关；需同时开 M49485_SELF_REPORT_BUS）=====
 M49486_SELF_REPORT_ROUTE = False        # 自述总线对话路由总开关（默认关；关时不读文件、不进路由）
+
+
+# ===== ★493.488 C组 LOG-07：认领台账 + 低危限额豁免影子（全默认关）=====
+M49488_CLAIM_LEDGER = False          # LOG-07 认领台账旁路写盘开关（默认关；关时不创建/打开/写入任何台账文件）
+M49488_LOW_CAP_EXEMPT_CLAIMED = False  # LOG-07 低危限额是否豁免 claimed 的 ENFORCE 开关（默认关；关时只影子计数与诊断输出）
