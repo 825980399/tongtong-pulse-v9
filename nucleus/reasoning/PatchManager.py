@@ -36,6 +36,16 @@ from nucleus.logger import (
 
 _module_logger = get_module_logger("PatchManager")
 
+
+def _m49490_agg_log_on() -> bool:
+    """★493.490 LOG-09：挡因聚合日志开关（运行期读 config，无导入期缓存）。"""
+    try:
+        from nucleus.truth_foundation import m49482_flag
+        return bool(m49482_flag("M49490_BLOCKER_AGG_LOG"))
+    except Exception as _e49490:
+        silent_exc(_e49490, where="PatchManager._m49490_agg_log_on", level="debug")
+        return False
+
 # ★第162批刀5（E2）：事件总线发布失败累计计数（可观测 + 门控读取）
 _publish_fail_count = 0
 
@@ -2738,12 +2748,119 @@ class PatchManager:
             _out.append(("channel", _rank, "rank<=2"))
         return _out
 
+    @staticmethod
+    def _m49490_baseline_state(_val: Any) -> str:
+        """★493.490：baseline_errors 三态（缺失 / 0 / 达线），只读。"""
+        if isinstance(_val, bool) or not isinstance(_val, (int, float)):
+            return "缺失"
+        if _val != _val:
+            return "缺失"
+        if _val < 0:
+            return "缺失"
+        return "0" if _val == 0 else "达线"
+
+    @staticmethod
+    def _m49490_disp_val(_val: Any) -> str:
+        return "基线缺失" if _val is None else str(_val)
+
+    @staticmethod
+    def _m49490_stable_json(_obj: Any) -> str:
+        try:
+            return json.dumps(_obj, ensure_ascii=False, sort_keys=True,
+                              separators=(",", ":"))
+        except Exception as _e49490j:
+            silent_exc(_e49490j, where="PatchManager._m49490_stable_json", level="debug")
+            return str(_obj)
+
+    def m332_blocker_snapshot(self) -> dict:
+        """★493.490 LOG-09：只读挡因快照（零写盘/零审批/零状态变更）。"""
+        _out = {
+            "pending": 0,
+            "gates": 0,
+            "by_gate": {},
+            "by_patch": {},
+            "baseline": {"缺失": 0, "0": 0, "达线": 0},
+        }
+        try:
+            _rows = self._load_patch_list(self._pending_file)
+            if not isinstance(_rows, list):
+                _rows = []
+            _by_gate: dict = {}
+            _by_patch: dict = {}
+            _base = {"缺失": 0, "0": 0, "达线": 0}
+            _pending = 0
+            for _p in _rows:
+                if not isinstance(_p, dict):
+                    continue
+                _pending += 1
+                _base[self._m49490_baseline_state(_p.get("baseline_errors"))] += 1
+                _pid = str(_p.get("id") or "")
+                _items: list = []
+                for _gate, _actual, _threshold in self._m332_block_reasons(_p):
+                    _by_gate[_gate] = _by_gate.get(_gate, 0) + 1
+                    _items.append("%s=%s/%s" % (
+                        _gate, self._m49490_disp_val(_actual),
+                        self._m49490_disp_val(_threshold)))
+                _by_patch[_pid] = _items
+            _out["pending"] = _pending
+            _out["by_gate"] = {_k: _by_gate[_k] for _k in sorted(_by_gate)}
+            _out["by_patch"] = {_k: _by_patch[_k] for _k in sorted(_by_patch)}
+            _out["gates"] = len(_out["by_gate"])
+            _out["baseline"] = _base
+        except Exception as _e49490s:
+            silent_exc(_e49490s, where="PatchManager.m332_blocker_snapshot", level="debug")
+            return {
+                "pending": 0,
+                "gates": 0,
+                "by_gate": {},
+                "by_patch": {},
+                "baseline": {"缺失": 0, "0": 0, "达线": 0},
+            }
+        return _out
+
+    def m332_blocker_summary_text(self) -> str:
+        """★493.490 LOG-09：同口径紧凑摘要（不含 by_patch 正文，零写盘）。"""
+        _snap = self.m332_blocker_snapshot()
+        _by_patch = _snap.get("by_patch") or {}
+        _blocked = 0
+        if isinstance(_by_patch, dict):
+            _blocked = sum(1 for _v in _by_patch.values()
+                           if isinstance(_v, list) and _v)
+        return "pending=%d blocked=%d by_gate=%s baseline=%s" % (
+            int(_snap.get("pending") or 0),
+            _blocked,
+            self._m49490_stable_json(_snap.get("by_gate") or {}),
+            self._m49490_stable_json(_snap.get("baseline") or {}),
+        )
+
     def m332_log_pending_blockers(self) -> int:
-        """周期 apply 前逐条打印挡因（INFO，300s 节流）。返回打印条数。"""
+        """周期 apply 前逐条打印挡因（INFO，300s 节流）；开关开时按 1800s 聚合。"""
         _now = time.time()
         if _now - float(getattr(self, "_m332_block_log_ts", 0.0) or 0.0) < 300.0:
             return 0
         self._m332_block_log_ts = _now
+        if _m49490_agg_log_on():
+            try:
+                _last_agg = float(getattr(self, "_m332_block_agg_ts", 0.0) or 0.0)
+                if _last_agg > 0 and (_now - _last_agg) < 1800.0:
+                    return 0
+                self._m332_block_agg_ts = _now
+                _snap = self.m332_blocker_snapshot()
+                _module_logger.info(
+                    "[332刀3][挡因汇总] pending=%d gates=%d by_gate=%s "
+                    "by_patch=%s baseline=%s",
+                    int(_snap.get("pending") or 0),
+                    int(_snap.get("gates") or 0),
+                    self._m49490_stable_json(_snap.get("by_gate") or {}),
+                    self._m49490_stable_json(_snap.get("by_patch") or {}),
+                    self._m49490_stable_json(_snap.get("baseline") or {}),
+                )
+                return 1
+            except Exception as _e49490l:
+                silent_exc(_e49490l,
+                           where="PatchManager.m332_log_pending_blockers[agg]",
+                           level="debug")
+                return 0
         _n = 0
         try:
             for _p in self._load_patch_list(self._pending_file):

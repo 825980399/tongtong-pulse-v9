@@ -11137,3 +11137,7 @@ M49488_LOW_CAP_EXEMPT_CLAIMED = False  # LOG-07 低危限额是否豁免 claimed
 
 # ===== ★493.489 C组 LOG-08：候选 kind 三分 + 日志对平（默认关）=====
 M49489_CANDIDATE_KIND_SPLIT = False    # LOG-08 候选口径三分/汇总日志扩展开关（默认关；关时无 kind/日志逐字旧行）
+
+
+# ===== ★493.490 C组 LOG-09：挡因聚合告警 + 只读处置队列聚合视图（默认关）=====
+M49490_BLOCKER_AGG_LOG = False    # LOG-09 挡因聚合日志/周期 apply 挡因摘要开关（默认关；关时逐门逐条旧日志与汇总行逐字不变、零额外 PatchManager 调用）

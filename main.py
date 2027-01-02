@@ -5336,14 +5336,29 @@ def _m422_periodic_apply_tick(framework, now: float | None = None) -> dict:
         #   不是审批桥故障 —— 文案把这条放最前，避免把人引向错误方向。
         _log444 = (_logger.warning
                    if (_pend_n > 0 and _emit422) else _logger.debug)
+        _b422_tail_fmt = ""
+        _b422_tail_args: tuple = ()
+        if _pend_n > 0 and bool(getattr(config, "M49490_BLOCKER_AGG_LOG", False)):
+            try:
+                from nucleus.reasoning.PatchManager import PatchManager as _PM49490
+                _pm49490 = _PM49490(os.path.dirname(os.path.abspath(__file__)))
+                _b422_tail_fmt = "｜挡因分布=%s"
+                _b422_tail_args = (_pm49490.m332_blocker_summary_text(),)
+            except Exception as _e49490m:
+                silent_exc(_e49490m,
+                           "main.py:_m422_periodic_apply_tick M49490 挡因摘要",
+                           level="debug")
+                _b422_tail_fmt = "｜挡因分布=%s"
+                _b422_tail_args = ("unavailable",)
         _log444(
             "[422刀3][周期apply] approved=0 ⇒ 本轮不应用：pending=%d approved=%d "
             "最近一条 approved=%s%s｜连续第 %d 次｜建议：先确认队列里是否有**需人工批准**的件"
             "（verified/pending 不会自动转 approved），再查审批桥是否放行、"
-            "pending 是否全被判 stale、或基线闸门 baseline_positive 是否拦住了",
+            "pending 是否全被判 stale、或基线闸门 baseline_positive 是否拦住了"
+            + _b422_tail_fmt,
             _pend_n, _appr_n,
             (time.strftime("%m-%d %H:%M", time.localtime(_last_appr)) if _last_appr else "从未"),
-            _age_txt, _streak422)
+            _age_txt, _streak422, *_b422_tail_args)
         return {"status": "idle", "count": _cnt}
     if int(_cnt.get("live", 0)) <= 0:
         # 有 approved 件但**全部**已 dead ⇒ 重启只会空转，明确拒绝（防无限重启末闸）

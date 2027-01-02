@@ -43,9 +43,78 @@ def _unavailable(path: str, reason: str) -> dict:
         "path": path,
         "reason": str(reason or "unavailable"),
         "summary": {"total": 0, "by_status": {}, "by_verdict": {},
-                    "auto_approve_allowed": 0},
+                    "auto_approve_allowed": 0,
+                    "by_gate": {}, "by_blocker": {},
+                    "waiting_days": {"count": 0, "missing": 0, "min": None,
+                                     "p50": None, "p95": None, "max": None}},
         "items": [],
     }
+
+
+def _m49490_now() -> float:
+    """★493.490：当前时间（不新增顶层 time import，惰性读 nucleus 侧 time）。"""
+    from nucleus import audit_problem_pool as _pool
+    return float(_pool.time.time())
+
+
+def _m49490_by_gate(raw_items) -> dict:
+    """★493.490 LOG-09：与 PatchManager 快照同口径的只读门→件数统计。"""
+    _counts: dict = {}
+    try:
+        from nucleus.reasoning.PatchManager import PatchManager
+        for _rec in raw_items:
+            if not isinstance(_rec, dict):
+                continue
+            for _gate, _actual, _threshold in PatchManager._m332_block_reasons(_rec):
+                _g = str(_gate)
+                _counts[_g] = _counts.get(_g, 0) + 1
+    except Exception as _e:
+        silent_exc(_e, where="tools.m49482_pending_report.by_gate", level="debug")
+        return {}
+    return {_k: _counts[_k] for _k in sorted(_counts)}
+
+
+def _m49490_by_blocker(items) -> dict:
+    _counts: dict = {}
+    for _it in items:
+        if not isinstance(_it, dict):
+            continue
+        for _b in (_it.get("blocked_by") or []):
+            if isinstance(_b, str):
+                _counts[_b] = _counts.get(_b, 0) + 1
+    return {_k: _counts[_k] for _k in sorted(_counts)}
+
+
+def _m49490_waiting_days(raw_items, now=None) -> dict:
+    """★493.490 LOG-09：等待天数分布（created_at 有效秒数；整数百分位口径）。"""
+    _now = now
+    if isinstance(_now, bool) or not isinstance(_now, (int, float)):
+        try:
+            _now = _m49490_now()
+        except Exception as _e:
+            silent_exc(_e, where="tools.m49482_pending_report.waiting_days.now",
+                       level="debug")
+            _now = 0.0
+    _vals: list = []
+    _missing = 0
+    for _rec in raw_items:
+        _ca = _rec.get("created_at") if isinstance(_rec, dict) else None
+        if isinstance(_ca, (int, float)) and not isinstance(_ca, bool):
+            _d = (float(_now) - float(_ca)) / 86400.0
+            if _d < 0.0:
+                _d = 0.0
+            _vals.append(round(_d, 2))
+        else:
+            _missing += 1
+    _n = len(_vals)
+    if _n <= 0:
+        return {"count": 0, "missing": _missing, "min": None,
+                "p50": None, "p95": None, "max": None}
+    _vals.sort()
+    _p50 = _vals[(_n + 1) // 2 - 1]
+    _p95 = _vals[(95 * _n + 99) // 100 - 1]
+    return {"count": _n, "missing": _missing,
+            "min": _vals[0], "p50": _p50, "p95": _p95, "max": _vals[-1]}
 
 
 def _classify_item(rec) -> dict:
@@ -134,7 +203,7 @@ def _classify_item(rec) -> dict:
     }
 
 
-def build_pending_report(root: str | None = None) -> dict:
+def build_pending_report(root: str | None = None, now=None) -> dict:
     _path = pending_path(root)
     if not os.path.isfile(_path):
         return _unavailable(_path, "file_not_found")
@@ -169,6 +238,9 @@ def build_pending_report(root: str | None = None) -> dict:
             "by_status": _by_status,
             "by_verdict": _by_verdict,
             "auto_approve_allowed": 0,
+            "by_gate": _m49490_by_gate(_raw_items),
+            "by_blocker": _m49490_by_blocker(_items),
+            "waiting_days": _m49490_waiting_days(_raw_items, now),
         },
         "items": _items,
     }
@@ -198,6 +270,9 @@ def format_human(report: dict) -> str:
     _lines.append("汇总: total=%s by_status=%s by_verdict=%s auto_approve_allowed=0" % (
         _sum.get("total", 0), _sum.get("by_status", {}),
         _sum.get("by_verdict", {})))
+    _lines.append("挡因汇总: by_gate=%s by_blocker=%s waiting_days=%s" % (
+        _sum.get("by_gate", {}), _sum.get("by_blocker", {}),
+        _sum.get("waiting_days", {})))
     _lines.append(_READ_ONLY_NOTE)
     return "\n".join(_lines)
 
