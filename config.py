@@ -11141,3 +11141,9 @@ M49489_CANDIDATE_KIND_SPLIT = False    # LOG-08 候选口径三分/汇总日志�
 
 # ===== ★493.490 C组 LOG-09：挡因聚合告警 + 只读处置队列聚合视图（默认关）=====
 M49490_BLOCKER_AGG_LOG = False    # LOG-09 挡因聚合日志/周期 apply 挡因摘要开关（默认关；关时逐门逐条旧日志与汇总行逐字不变、零额外 PatchManager 调用）
+
+
+# ===== ★493.493 A203-VF：验证反馈负缓存影子 + 98条去重隔离队列（全默认关；影子仅内存/只读处置）=====
+ENABLE_M49493_VERIFY_FEEDBACK_NEGCACHE = False   # A203-VF 总开关（默认关；关时零缓存状态访问/零队列文件 IO，行为逐字旧版）
+M49493_VERIFY_FEEDBACK_NEGCACHE_TTL_SEC = 3600  # 负缓存影子 TTL 秒（锚定首次写入，命中/重试不延长）
+M49493_VERIFY_FEEDBACK_NEGCACHE_MAX_ENTRIES = 10000  # 负缓存影子内存条目上限（超限按 last_seen 最旧 LRU 淘汰）
